@@ -1,0 +1,551 @@
+diff --git a/apps/larp/build.rs b/apps/larp/build.rs
+index 0f934a7..e9bce07 100644
+--- a/apps/larp/build.rs
++++ b/apps/larp/build.rs
+@@ -171,6 +171,9 @@ fn stage_replacements(out: &Path, built: &[PathBuf]) {
+             stage(&dir.join(label), &files)
+         };
+         variants("heap-2097152");
++        if variants("no-ray64") {
++            variants("no-ray64/heap-2097152");
++        }
+         if variants("no-ray") {
+             variants("no-ray/heap-2097152");
+         }
+@@ -274,7 +277,7 @@ fn replacements() {
+     }
+     compile_pending(jobs, &mut failed);
+     let mut compiler = None;
+-    for (variant, no_ray) in [("heap-2097152", false), ("no-ray", true), ("no-ray/heap-2097152", true)] {
++    for (variant, no_ray) in [("heap-2097152", false), ("no-ray", true), ("no-ray/heap-2097152", true), ("no-ray64", true), ("no-ray64/heap-2097152", true)] {
+         let input = shaders.join("nomesh-variants").join(variant);
+         let output = out.join(variant);
+         std::fs::create_dir_all(&output).expect("create replacement variant directory");
+@@ -285,6 +288,12 @@ fn replacements() {
+             if path.extension().and_then(|s| s.to_str()) != Some("hlsl") { continue; }
+             let name = path.file_stem().and_then(|s| s.to_str()).unwrap();
+             let profile = profile(name).expect("variant shader name");
++            let include = if variant.starts_with("no-ray64") {
++                let original = shaders.join("nomesh-variants").join(variant.replace("no-ray64", "no-ray"));
++                include.max(modified(&original.join(path.file_name().unwrap())))
++                    .max(modified(&original.join("trace_shadow_rays.hlsli")))
++                    .max(modified(&original.join("no_ray_query.hlsli")))
++            } else { include };
+             let to = output.join(format!("{name}.dxil"));
+             if modified(&to).is_none_or(|made| Some(made) < modified(&path) || Some(made) < include) {
+                 jobs.push((path, to, profile));
+diff --git a/crates/larp-gpu/src/shader_replace.rs b/crates/larp-gpu/src/shader_replace.rs
+index 1920527..ea05913 100644
+--- a/crates/larp-gpu/src/shader_replace.rs
++++ b/crates/larp-gpu/src/shader_replace.rs
+@@ -222,6 +222,7 @@ struct File {
+     wide: Option<Box<File>>,
+     no_ray: Option<Box<File>>,
+     no_ray_wide: Option<Box<File>>,
++    no_ray64: [Option<Box<File>>; 2],
+ }
+ 
+ impl File {
+@@ -409,7 +410,14 @@ struct Interface {
+     samplers: Vec<([u32; 4], bool)>,
+ }
+ 
+-/// The usable file for program `hash` of `stage`.
++#[test]
++fn wave64_rejects_fixed_32_but_accepts_native_variants() {
++    assert!(!wave_compatible(Some(32), true));
++    assert!(wave_compatible(Some(64), true));
++    assert!(wave_compatible(None, true));
++    assert!(wave_compatible(Some(32), false));
++}
++
+ fn wave_compatible(required: Option<u32>, wave64_only: bool) -> bool {
+     !wave64_only || required.is_none_or(|n| n == 64)
+ }
+@@ -425,6 +433,8 @@ fn file(hash: &str, stage: &str) -> Option<&'static File> {
+     let miss = larp_shader::emit::sites::missed();
+     let wide = larp_shader::emit::view_heap_limit() == 2_097_151;
+     let file = match (miss && (base.requires_ray || !base.views.is_empty() || base.heap), wide) {
++        (true, _) if larp_shader::emit::host_wave64_only() && base.no_ray64[wide as usize].is_some() =>
++            base.no_ray64[wide as usize].as_deref()?,
+         (true, true) => base.no_ray_wide.as_deref()?,
+         (true, false) => base.no_ray.as_deref()?,
+         (false, true) => base.wide.as_deref()?,
+@@ -674,7 +684,7 @@ impl Replacements {
+             hash.update(key.1.as_bytes());
+             hash.update(&(file.bytes.len() as u64).to_le_bytes());
+             hash.update(&file.bytes);
+-            for variant in [file.wide.as_deref(), file.no_ray.as_deref(), file.no_ray_wide.as_deref()] {
++            for variant in [file.wide.as_deref(), file.no_ray.as_deref(), file.no_ray_wide.as_deref(), file.no_ray64[0].as_deref(), file.no_ray64[1].as_deref()] {
+                 if let Some(variant) = variant {
+                     hash.update(&(variant.bytes.len() as u64).to_le_bytes());
+                     hash.update(&variant.bytes);
+@@ -984,6 +994,10 @@ fn read(dir: &Path, bundled: bool) -> Result<Replacements, String> {
+     for file in files.values_mut() {
+         let name = file.path.file_name().unwrap().to_owned();
+         file.wide = load_variant(&dir.join("heap-2097152").join(&name), file, false, &mut refused).map(Box::new);
++        file.no_ray64 = ["no-ray64", "no-ray64/heap-2097152"].map(|folder| {
++            load_variant(&dir.join(folder).join(&name), file, true, &mut refused)
++                .filter(|v| v.fixed_wave == Some(64)).map(Box::new)
++        });
+         file.no_ray = load_variant(&dir.join("no-ray").join(&name), file, true, &mut refused).map(Box::new);
+         file.no_ray_wide = load_variant(&dir.join("no-ray/heap-2097152").join(&name), file, true, &mut refused).map(Box::new);
+     }
+@@ -992,6 +1006,7 @@ fn read(dir: &Path, bundled: bool) -> Result<Replacements, String> {
+         folder = %dir.display(),
+         usable = files.len(),
+         wide = files.values().filter(|f| f.wide.is_some()).count(),
++        no_ray64_pairs = files.values().filter(|f| f.no_ray64.iter().all(Option::is_some)).count(),
+         no_ray = files.values().filter(|f| f.no_ray.is_some()).count(),
+         no_ray_wide = files.values().filter(|f| f.no_ray_wide.is_some()).count(),
+         with_structure_views = files.values().filter(|f| !f.views.is_empty()).count(),
+@@ -1420,7 +1435,7 @@ fn load_file(path: &Path, bundled: bool) -> Result<(ReplacementKey, File), Strin
+         requires_ray,
+         wide: None,
+         no_ray: None,
+-        no_ray_wide: None,
++        no_ray_wide: None, no_ray64: [None, None],
+     };
+     Ok(((hash, stage), file))
+ }
+@@ -1967,6 +1982,24 @@ mod tests {
+ 
+     // #1107: verify the actual DXIL and its fixed bindings even on a
+     // build machine where the Radeon/Wine replacement stays inactive.
++    #[test]
++    #[ignore = "requires the generated Windows shader pack"]
++    fn packaged_wave64_pairs() {
++        let pack = super::read(&packaged_dir(), true).unwrap();
++        let mut pairs = 0;
++        for base in pack.files.values().filter(|f| f.no_ray64.iter().any(Option::is_some)) {
++            assert!(base.requires_ray || !base.views.is_empty() || base.heap);
++            for (i, regular) in [&base.no_ray, &base.no_ray_wide].into_iter().enumerate() {
++                assert_eq!(regular.as_ref().unwrap().fixed_wave, Some(32));
++                let native = base.no_ray64[i].as_ref().unwrap();
++                assert_eq!(native.fixed_wave, Some(64));
++                assert!(!native.requires_ray);
++            }
++            pairs += 1;
++        }
++        assert_eq!(pairs, 7);
++    }
++
+     #[test]
+     #[ignore = "requires the unpacked release or LARP_SHADER_REPLACE"]
+     fn packaged_facial_rig_uses_only_user_data_and_the_table_srv() {
+@@ -2061,7 +2094,7 @@ mod tests {
+                 .join(format!("missing-shadow-{}", std::process::id()))
+                 .join("191ecaed66eea3b1.compute.dxil"),
+             bytes: vec![byte],
+-            fixed_wave: None, requires_ray: false, wide: None, no_ray: None, no_ray_wide: None,
++            fixed_wave: None, requires_ray: false, wide: None, no_ray: None, no_ray_wide: None, no_ray64: [None, None],
+             digest_set: false,
+             bindings: vec![],
+             views: vec![],
+@@ -2311,7 +2344,7 @@ mod tests {
+             requires_ray: false,
+             wide: None,
+             no_ray: None,
+-            no_ray_wide: None,
++            no_ray_wide: None, no_ray64: [None, None],
+             views: Vec::new(),
+             interface: None,
+             heap: false,
+diff --git a/launcher/src-tauri/build.rs b/launcher/src-tauri/build.rs
+index 9dd8378..f8f446a 100644
+--- a/launcher/src-tauri/build.rs
++++ b/launcher/src-tauri/build.rs
+@@ -47,7 +47,7 @@ fn emit_shipped_shaders() {
+     let variants_dir = shaders_dir.parent().unwrap().join("nomesh-variants");
+     println!("cargo:rerun-if-changed={}", variants_dir.display());
+     let mut variants = Vec::new();
+-    for label in ["heap-2097152", "no-ray", "no-ray/heap-2097152"] {
++    for label in ["heap-2097152", "no-ray", "no-ray/heap-2097152", "no-ray64", "no-ray64/heap-2097152"] {
+         for entry in fs::read_dir(variants_dir.join(label)).expect("generated NoMesh variants") {
+             let path = entry.unwrap().path();
+             if path.extension().and_then(|s| s.to_str()) == Some("hlsl") {
+diff --git a/launcher/src-tauri/src/updater.rs b/launcher/src-tauri/src/updater.rs
+index f00bcc5..a543fe0 100644
+--- a/launcher/src-tauri/src/updater.rs
++++ b/launcher/src-tauri/src/updater.rs
+@@ -593,8 +593,8 @@ fn allowed_release_entry(raw: &str) -> Option<PathBuf> {
+             let valid = match (name, rest.as_slice()) {
+                 ("nvidia-od", ["191ecaed66eea3b1.compute.dxil"]) |
+                 ("nvidia-od", ["heap-2097152", "191ecaed66eea3b1.compute.dxil"]) => true,
+-                ("heap-2097152" | "no-ray", [file]) |
+-                ("no-ray", ["heap-2097152", file]) =>
++                ("heap-2097152" | "no-ray" | "no-ray64", [file]) |
++                ("no-ray" | "no-ray64", ["heap-2097152", file]) =>
+                     file.ends_with(".dxil") && crate::pcsetup::release_shader_name(file),
+                 (_, []) => crate::pcsetup::release_shader_name(name),
+                 _ => false,
+@@ -1011,7 +1011,7 @@ mod tests {
+     #[test]
+     fn nomesh_release_accepts_only_known_variant_layouts() {
+         let file = "e4a9f58e3acfcf7b.compute.dxil";
+-        for dir in ["heap-2097152", "no-ray", "no-ray/heap-2097152"] {
++        for dir in ["heap-2097152", "no-ray", "no-ray/heap-2097152", "no-ray64", "no-ray64/heap-2097152"] {
+             assert!(allowed_release_entry(&format!("shader-replace/{dir}/{file}")).is_some());
+         }
+         assert!(allowed_release_entry("shader-replace/nvidia-od/heap-2097152/191ecaed66eea3b1.compute.dxil").is_some());
+diff --git a/launcher/src/locales/ar.ts b/launcher/src/locales/ar.ts
+index 2426274..2cd6a4a 100644
+--- a/launcher/src/locales/ar.ts
++++ b/launcher/src/locales/ar.ts
+@@ -489,7 +489,7 @@ export default {
+   "The crash occurred in a graphics driver or frame generation component.": "وقع العطل في برنامج تشغيل الرسومات أو أحد مكونات توليد الإطارات.",
+   "The crash occurred in the AMD shader compiler.": "تعطّل مترجم المظللات من AMD.",
+   "The game closed unexpectedly. The exit code alone does not explain why.": "أُغلقت اللعبة بشكل غير متوقع. لا يكفي رمز الخروج وحده لتحديد السبب.",
+-  "The game could not start its HTTP client (libHttpClient.GDK.dll!HCInitialize).": "تعذّر على اللعبة تشغيل عميل HTTP الخاص بها (libHttpClient.GDK.dll!HCInitialize).",
++  "The game could not start its HTTP client (libHttpClient.GDK.dll!HCInitialize). Verify the original game DLL beside game_scarlett_master.exe.": "تعذّر على اللعبة تشغيل عميل HTTP الخاص بها (libHttpClient.GDK.dll!HCInitialize). تحقق من ملف DLL الأصلي للعبة بجوار game_scarlett_master.exe.",
+   "The game could not use hardware ray tracing.": "تعذّر على اللعبة استخدام تتبّع الأشعة المسرّع بالعتاد.",
+   "The game may have timed out waiting for a frame or shader compilation.": "ربما انتهت مهلة انتظار إطار أو تجميع المظللات.",
+   "The game or one of its components could not handle a C++ exception.": "تعذّر على اللعبة أو أحد مكوناتها معالجة استثناء في C++.",
+diff --git a/launcher/src/locales/de.ts b/launcher/src/locales/de.ts
+index 8588574..d2a24fe 100644
+--- a/launcher/src/locales/de.ts
++++ b/launcher/src/locales/de.ts
+@@ -526,7 +526,7 @@ export default {
+   "The crash occurred in a graphics driver or frame generation component.": "Der Absturz trat im Grafiktreiber oder in einer Komponente zur Frame-Generierung auf.",
+   "The crash occurred in the AMD shader compiler.": "Der AMD-Shader-Compiler ist abgestürzt.",
+   "The game closed unexpectedly. The exit code alone does not explain why.": "Das Spiel wurde unerwartet beendet. Der Exitcode allein erklärt die Ursache nicht.",
+-  "The game could not start its HTTP client (libHttpClient.GDK.dll!HCInitialize).": "Das Spiel konnte den HTTP-Client nicht starten (libHttpClient.GDK.dll!HCInitialize).",
++  "The game could not start its HTTP client (libHttpClient.GDK.dll!HCInitialize). Verify the original game DLL beside game_scarlett_master.exe.": "Das Spiel konnte den HTTP-Client nicht starten (libHttpClient.GDK.dll!HCInitialize). Prüfe die Original-DLL des Spiels im Ordner von game_scarlett_master.exe.",
+   "The game could not use hardware ray tracing.": "Das Spiel konnte kein Hardware-Raytracing nutzen.",
+   "The game may have timed out waiting for a frame or shader compilation.": "Mögliche Zeitüberschreitung beim Warten auf einen Frame oder die Shader-Kompilierung.",
+   "The game or one of its components could not handle a C++ exception.": "Das Spiel oder eine Komponente konnte eine C++-Ausnahme nicht behandeln.",
+diff --git a/launcher/src/locales/es.ts b/launcher/src/locales/es.ts
+index 8406ac2..f3ab130 100644
+--- a/launcher/src/locales/es.ts
++++ b/launcher/src/locales/es.ts
+@@ -489,7 +489,7 @@ export default {
+   "The crash occurred in a graphics driver or frame generation component.": "El fallo se produjo en un controlador gráfico o un componente de generación de fotogramas.",
+   "The crash occurred in the AMD shader compiler.": "El fallo se produjo en el compilador de shaders de AMD.",
+   "The game closed unexpectedly. The exit code alone does not explain why.": "El juego se cerró de forma inesperada. El código de salida por sí solo no explica la causa.",
+-  "The game could not start its HTTP client (libHttpClient.GDK.dll!HCInitialize).": "El juego no pudo iniciar su cliente HTTP (libHttpClient.GDK.dll!HCInitialize).",
++  "The game could not start its HTTP client (libHttpClient.GDK.dll!HCInitialize). Verify the original game DLL beside game_scarlett_master.exe.": "El juego no pudo iniciar su cliente HTTP (libHttpClient.GDK.dll!HCInitialize). Verifica la DLL original del juego en la carpeta de game_scarlett_master.exe.",
+   "The game could not use hardware ray tracing.": "El juego no pudo usar el trazado de rayos por hardware.",
+   "The game may have timed out waiting for a frame or shader compilation.": "Puede que se agotara el tiempo de espera de un fotograma o de la compilación de shaders.",
+   "The game or one of its components could not handle a C++ exception.": "El juego o uno de sus componentes no pudo gestionar una excepción de C++.",
+diff --git a/launcher/src/locales/fr.ts b/launcher/src/locales/fr.ts
+index 7675576..8bed601 100644
+--- a/launcher/src/locales/fr.ts
++++ b/launcher/src/locales/fr.ts
+@@ -486,7 +486,7 @@ export default {
+   "The crash occurred in a graphics driver or frame generation component.": "Le plantage s’est produit dans un pilote graphique ou un composant de génération d’images.",
+   "The crash occurred in the AMD shader compiler.": "Le compilateur de shaders AMD a planté.",
+   "The game closed unexpectedly. The exit code alone does not explain why.": "Le jeu s’est fermé de façon inattendue. Le code de sortie seul n’en indique pas la cause.",
+-  "The game could not start its HTTP client (libHttpClient.GDK.dll!HCInitialize).": "Le jeu n’a pas pu lancer son client HTTP (libHttpClient.GDK.dll!HCInitialize).",
++  "The game could not start its HTTP client (libHttpClient.GDK.dll!HCInitialize). Verify the original game DLL beside game_scarlett_master.exe.": "Le jeu n’a pas pu lancer son client HTTP (libHttpClient.GDK.dll!HCInitialize). Vérifiez la DLL d’origine du jeu dans le dossier de game_scarlett_master.exe.",
+   "The game could not use hardware ray tracing.": "Le jeu n’a pas pu utiliser le ray tracing matériel.",
+   "The game may have timed out waiting for a frame or shader compilation.": "Le délai d’attente d’une image ou de la compilation des shaders a peut-être expiré.",
+   "The game or one of its components could not handle a C++ exception.": "Le jeu ou l’un de ses composants n’a pas pu gérer une exception C++.",
+diff --git a/launcher/src/locales/it.ts b/launcher/src/locales/it.ts
+index 56fc5e5..3f633e7 100644
+--- a/launcher/src/locales/it.ts
++++ b/launcher/src/locales/it.ts
+@@ -489,7 +489,7 @@ export default {
+   "The crash occurred in a graphics driver or frame generation component.": "Arresto anomalo in un driver grafico o in un componente di generazione fotogrammi.",
+   "The crash occurred in the AMD shader compiler.": "Il compilatore di shader AMD si è arrestato in modo anomalo.",
+   "The game closed unexpectedly. The exit code alone does not explain why.": "Il gioco si è chiuso in modo imprevisto. Il solo codice di uscita non ne spiega la causa.",
+-  "The game could not start its HTTP client (libHttpClient.GDK.dll!HCInitialize).": "Il gioco non ha potuto avviare il client HTTP (libHttpClient.GDK.dll!HCInitialize).",
++  "The game could not start its HTTP client (libHttpClient.GDK.dll!HCInitialize). Verify the original game DLL beside game_scarlett_master.exe.": "Il gioco non ha potuto avviare il client HTTP (libHttpClient.GDK.dll!HCInitialize). Verifica la DLL originale del gioco nella cartella di game_scarlett_master.exe.",
+   "The game could not use hardware ray tracing.": "Il gioco non ha potuto usare il ray tracing hardware.",
+   "The game may have timed out waiting for a frame or shader compilation.": "Possibile timeout in attesa di un fotogramma o della compilazione degli shader.",
+   "The game or one of its components could not handle a C++ exception.": "Il gioco o un suo componente non ha potuto gestire un’eccezione C++.",
+diff --git a/launcher/src/locales/ja.ts b/launcher/src/locales/ja.ts
+index 230abd0..56bec53 100644
+--- a/launcher/src/locales/ja.ts
++++ b/launcher/src/locales/ja.ts
+@@ -484,7 +484,7 @@ export default {
+   "The crash occurred in a graphics driver or frame generation component.": "グラフィックスドライバーまたはフレーム生成コンポーネントでクラッシュが発生しました。",
+   "The crash occurred in the AMD shader compiler.": "AMD シェーダーコンパイラーでクラッシュが発生しました。",
+   "The game closed unexpectedly. The exit code alone does not explain why.": "ゲームが予期せず終了しました。終了コードだけでは原因がわかりません。",
+-  "The game could not start its HTTP client (libHttpClient.GDK.dll!HCInitialize).": "ゲームが HTTP クライアントを開始できませんでした (libHttpClient.GDK.dll!HCInitialize)。",
++  "The game could not start its HTTP client (libHttpClient.GDK.dll!HCInitialize). Verify the original game DLL beside game_scarlett_master.exe.": "ゲームが HTTP クライアントを開始できませんでした (libHttpClient.GDK.dll!HCInitialize)。 game_scarlett_master.exe と同じフォルダーにあるゲーム本来の DLL を確認してください。",
+   "The game could not use hardware ray tracing.": "ゲームがハードウェア レイトレーシングを使用できませんでした。",
+   "The game may have timed out waiting for a frame or shader compilation.": "フレームまたはシェーダーのコンパイルを待っている間にタイムアウトした可能性があります。",
+   "The game or one of its components could not handle a C++ exception.": "ゲームまたはそのコンポーネントが C++ 例外を処理できませんでした。",
+diff --git a/launcher/src/locales/ko.ts b/launcher/src/locales/ko.ts
+index 7a8fc04..910179a 100644
+--- a/launcher/src/locales/ko.ts
++++ b/launcher/src/locales/ko.ts
+@@ -489,7 +489,7 @@ export default {
+   "The crash occurred in a graphics driver or frame generation component.": "그래픽 드라이버 또는 프레임 생성 구성 요소에서 비정상 종료가 발생했습니다.",
+   "The crash occurred in the AMD shader compiler.": "AMD 셰이더 컴파일러가 비정상 종료되었습니다.",
+   "The game closed unexpectedly. The exit code alone does not explain why.": "게임이 예기치 않게 종료되었습니다. 종료 코드만으로는 원인을 알 수 없습니다.",
+-  "The game could not start its HTTP client (libHttpClient.GDK.dll!HCInitialize).": "게임에서 HTTP 클라이언트를 시작할 수 없었습니다(libHttpClient.GDK.dll!HCInitialize).",
++  "The game could not start its HTTP client (libHttpClient.GDK.dll!HCInitialize). Verify the original game DLL beside game_scarlett_master.exe.": "게임에서 HTTP 클라이언트를 시작할 수 없었습니다(libHttpClient.GDK.dll!HCInitialize). game_scarlett_master.exe와 같은 폴더에 있는 게임 원본 DLL을 확인하세요.",
+   "The game could not use hardware ray tracing.": "게임에서 하드웨어 레이 트레이싱을 사용할 수 없었습니다.",
+   "The game may have timed out waiting for a frame or shader compilation.": "프레임 또는 셰이더 컴파일을 기다리다 시간이 초과되었을 수 있습니다.",
+   "The game or one of its components could not handle a C++ exception.": "게임 또는 구성 요소에서 C++ 예외를 처리하지 못했습니다.",
+diff --git a/launcher/src/locales/pl.ts b/launcher/src/locales/pl.ts
+index 0145f39..de0bfef 100644
+--- a/launcher/src/locales/pl.ts
++++ b/launcher/src/locales/pl.ts
+@@ -526,7 +526,7 @@ export default {
+   "The crash occurred in a graphics driver or frame generation component.": "Awaria wystąpiła w sterowniku graficznym lub komponencie generowania klatek.",
+   "The crash occurred in the AMD shader compiler.": "Awaria wystąpiła w kompilatorze shaderów AMD.",
+   "The game closed unexpectedly. The exit code alone does not explain why.": "Gra nieoczekiwanie się zamknęła. Sam kod wyjścia nie wyjaśnia przyczyny.",
+-  "The game could not start its HTTP client (libHttpClient.GDK.dll!HCInitialize).": "Gra nie mogła uruchomić klienta HTTP (libHttpClient.GDK.dll!HCInitialize).",
++  "The game could not start its HTTP client (libHttpClient.GDK.dll!HCInitialize). Verify the original game DLL beside game_scarlett_master.exe.": "Gra nie mogła uruchomić klienta HTTP (libHttpClient.GDK.dll!HCInitialize). Sprawdź oryginalną bibliotekę DLL gry w folderze z plikiem game_scarlett_master.exe.",
+   "The game could not use hardware ray tracing.": "Gra nie mogła użyć sprzętowego śledzenia promieni.",
+   "The game may have timed out waiting for a frame or shader compilation.": "Mógł upłynąć limit czasu oczekiwania na klatkę lub kompilację shaderów.",
+   "The game or one of its components could not handle a C++ exception.": "Gra lub jeden z jej komponentów nie obsłużył wyjątku C++.",
+diff --git a/launcher/src/locales/pt-BR.ts b/launcher/src/locales/pt-BR.ts
+index 2888056..c2e3eea 100644
+--- a/launcher/src/locales/pt-BR.ts
++++ b/launcher/src/locales/pt-BR.ts
+@@ -526,7 +526,7 @@ export default {
+   "The crash occurred in a graphics driver or frame generation component.": "A falha ocorreu em um driver de vídeo ou componente de geração de quadros.",
+   "The crash occurred in the AMD shader compiler.": "A falha ocorreu no compilador de shaders da AMD.",
+   "The game closed unexpectedly. The exit code alone does not explain why.": "O jogo fechou inesperadamente. O código de saída por si só não explica a causa.",
+-  "The game could not start its HTTP client (libHttpClient.GDK.dll!HCInitialize).": "O jogo não conseguiu iniciar o cliente HTTP (libHttpClient.GDK.dll!HCInitialize).",
++  "The game could not start its HTTP client (libHttpClient.GDK.dll!HCInitialize). Verify the original game DLL beside game_scarlett_master.exe.": "O jogo não conseguiu iniciar o cliente HTTP (libHttpClient.GDK.dll!HCInitialize). Verifique a DLL original do jogo na pasta de game_scarlett_master.exe.",
+   "The game could not use hardware ray tracing.": "O jogo não conseguiu usar o ray tracing por hardware.",
+   "The game may have timed out waiting for a frame or shader compilation.": "O tempo de espera por um quadro ou pela compilação de shaders pode ter se esgotado.",
+   "The game or one of its components could not handle a C++ exception.": "O jogo ou um de seus componentes não conseguiu tratar uma exceção de C++.",
+diff --git a/launcher/src/locales/ru.ts b/launcher/src/locales/ru.ts
+index cd9d163..f234009 100644
+--- a/launcher/src/locales/ru.ts
++++ b/launcher/src/locales/ru.ts
+@@ -484,7 +484,7 @@ export default {
+   "The crash occurred in a graphics driver or frame generation component.": "Сбой в видеодрайвере или компоненте генерации кадров.",
+   "The crash occurred in the AMD shader compiler.": "Сбой компилятора шейдеров AMD.",
+   "The game closed unexpectedly. The exit code alone does not explain why.": "Игра неожиданно закрылась. По одному коду выхода причину не определить.",
+-  "The game could not start its HTTP client (libHttpClient.GDK.dll!HCInitialize).": "Не удалось запустить HTTP-клиент игры (libHttpClient.GDK.dll!HCInitialize).",
++  "The game could not start its HTTP client (libHttpClient.GDK.dll!HCInitialize). Verify the original game DLL beside game_scarlett_master.exe.": "Не удалось запустить HTTP-клиент игры (libHttpClient.GDK.dll!HCInitialize). Проверьте исходную DLL игры в папке с game_scarlett_master.exe.",
+   "The game could not use hardware ray tracing.": "Игра не смогла задействовать аппаратную трассировку лучей.",
+   "The game may have timed out waiting for a frame or shader compilation.": "Возможно, истекло время ожидания кадра или компиляции шейдеров.",
+   "The game or one of its components could not handle a C++ exception.": "Игра или один из её компонентов не смогли обработать исключение C++.",
+diff --git a/launcher/src/locales/tr.ts b/launcher/src/locales/tr.ts
+index 03751f7..2ae6b95 100644
+--- a/launcher/src/locales/tr.ts
++++ b/launcher/src/locales/tr.ts
+@@ -489,7 +489,7 @@ export default {
+   "The crash occurred in a graphics driver or frame generation component.": "Çökme, grafik sürücüsünde veya kare oluşturma bileşeninde meydana geldi.",
+   "The crash occurred in the AMD shader compiler.": "AMD shader derleyicisi çöktü.",
+   "The game closed unexpectedly. The exit code alone does not explain why.": "Oyun beklenmedik şekilde kapandı. Çıkış kodu tek başına nedeni açıklamıyor.",
+-  "The game could not start its HTTP client (libHttpClient.GDK.dll!HCInitialize).": "Oyun HTTP istemcisini başlatamadı (libHttpClient.GDK.dll!HCInitialize).",
++  "The game could not start its HTTP client (libHttpClient.GDK.dll!HCInitialize). Verify the original game DLL beside game_scarlett_master.exe.": "Oyun HTTP istemcisini başlatamadı (libHttpClient.GDK.dll!HCInitialize). game_scarlett_master.exe ile aynı klasördeki orijinal oyun DLL dosyasını doğrulayın.",
+   "The game could not use hardware ray tracing.": "Oyun donanım destekli ışın izlemeyi kullanamadı.",
+   "The game may have timed out waiting for a frame or shader compilation.": "Bir kare veya shader derlemesi beklenirken zaman aşımı olmuş olabilir.",
+   "The game or one of its components could not handle a C++ exception.": "Oyun veya bileşenlerinden biri bir C++ özel durumunu işleyemedi.",
+diff --git a/launcher/src/locales/zh-CN.ts b/launcher/src/locales/zh-CN.ts
+index a238df9..fe09696 100644
+--- a/launcher/src/locales/zh-CN.ts
++++ b/launcher/src/locales/zh-CN.ts
+@@ -489,7 +489,7 @@ export default {
+   "The crash occurred in a graphics driver or frame generation component.": "崩溃发生在显卡驱动程序或帧生成组件中。",
+   "The crash occurred in the AMD shader compiler.": "AMD 着色器编译器崩溃。",
+   "The game closed unexpectedly. The exit code alone does not explain why.": "游戏意外退出。仅凭退出代码无法确定原因。",
+-  "The game could not start its HTTP client (libHttpClient.GDK.dll!HCInitialize).": "游戏无法启动 HTTP 客户端（libHttpClient.GDK.dll!HCInitialize）。",
++  "The game could not start its HTTP client (libHttpClient.GDK.dll!HCInitialize). Verify the original game DLL beside game_scarlett_master.exe.": "游戏无法启动 HTTP 客户端（libHttpClient.GDK.dll!HCInitialize）。 请核对 game_scarlett_master.exe 所在目录中的游戏原版 DLL 文件。",
+   "The game could not use hardware ray tracing.": "游戏无法使用硬件光线追踪。",
+   "The game may have timed out waiting for a frame or shader compilation.": "游戏可能在等待帧或着色器编译完成时超时。",
+   "The game or one of its components could not handle a C++ exception.": "游戏或其组件无法处理 C++ 异常。",
+diff --git a/launcher/src/locales/zh-TW.ts b/launcher/src/locales/zh-TW.ts
+index abd3f09..457eb2d 100644
+--- a/launcher/src/locales/zh-TW.ts
++++ b/launcher/src/locales/zh-TW.ts
+@@ -490,7 +490,7 @@ export default {
+   "The crash occurred in a graphics driver or frame generation component.": "當機發生在顯示卡驅動程式或影格生成元件中。",
+   "The crash occurred in the AMD shader compiler.": "AMD 著色器編譯器當機。",
+   "The game closed unexpectedly. The exit code alone does not explain why.": "遊戲意外關閉。光憑結束代碼無法判斷原因。",
+-  "The game could not start its HTTP client (libHttpClient.GDK.dll!HCInitialize).": "遊戲無法啟動 HTTP 用戶端（libHttpClient.GDK.dll!HCInitialize）。",
++  "The game could not start its HTTP client (libHttpClient.GDK.dll!HCInitialize). Verify the original game DLL beside game_scarlett_master.exe.": "遊戲無法啟動 HTTP 用戶端（libHttpClient.GDK.dll!HCInitialize）。 請檢查 game_scarlett_master.exe 所在資料夾中的遊戲原版 DLL 檔案。",
+   "The game could not use hardware ray tracing.": "遊戲無法使用硬體光線追蹤。",
+   "The game may have timed out waiting for a frame or shader compilation.": "遊戲可能在等待影格或著色器編譯完成時逾時。",
+   "The game or one of its components could not handle a C++ exception.": "遊戲或其元件無法處理 C++ 例外狀況。",
+diff --git a/linux/package.py b/linux/package.py
+index 8e7724d..7cb42b4 100644
+--- a/linux/package.py
++++ b/linux/package.py
+@@ -78,7 +78,7 @@ def payload(root: Path) -> dict[str, Path]:
+         checked(shaders / "nvidia-od", directory=True)
+         names.append(f"nvidia-od/{SHADOW}")
+     base_dxil = [name for name in names if "/" not in name and name.endswith(".dxil")]
+-    for label in ("heap-2097152", "no-ray", "no-ray/heap-2097152", "nvidia-od/heap-2097152"):
++    for label in ("heap-2097152", "no-ray", "no-ray/heap-2097152", "no-ray64", "no-ray64/heap-2097152", "nvidia-od/heap-2097152"):
+         folder = shaders / label
+         if not folder.exists():
+             continue
+@@ -93,6 +93,8 @@ def payload(root: Path) -> dict[str, Path]:
+     for name in base_dxil:
+         if f"heap-2097152/{name}" not in names:
+             raise ValueError(f"Missing wide replacement shader: {name}")
++        if (f"no-ray64/{name}" in names) != (f"no-ray64/heap-2097152/{name}" in names):
++            raise ValueError(f"Incomplete Wave64 replacement pair: {name}")
+         if (f"no-ray/{name}" in names) != (f"no-ray/heap-2097152/{name}" in names):
+             raise ValueError(f"Incomplete no-ray replacement pair: {name}")
+     if SHADOW in base_dxil and f"nvidia-od/heap-2097152/{SHADOW}" not in names:
+diff --git a/scripts/build-release.ps1 b/scripts/build-release.ps1
+index e23f5f4..2c3fb84 100644
+--- a/scripts/build-release.ps1
++++ b/scripts/build-release.ps1
+@@ -473,7 +473,7 @@ foreach ($source in $sources) {
+     }
+ }
+ 
+-$variantDirs = @('heap-2097152', 'no-ray', 'no-ray/heap-2097152')
++$variantDirs = @('heap-2097152', 'no-ray', 'no-ray/heap-2097152', 'no-ray64', 'no-ray64/heap-2097152')
+ foreach ($variant in $variantDirs) {
+     $variantSource = Join-Path (Join-Path $repo 'shaders/nomesh-variants') $variant
+     if (-not (Test-Path -LiteralPath $variantSource -PathType Container)) { throw "Missing generated shader directory '$variantSource'." }
+@@ -585,7 +585,7 @@ if (Test-Path -LiteralPath $release) {
+         }
+         if ($item.PSIsContainer -and $subfolders.ContainsKey($item.Name)) {
+             if ($item.Name -eq 'shader-replace') {
+-                $knownDirs = @('heap-2097152', 'no-ray', 'no-ray/heap-2097152', 'nvidia-od', 'nvidia-od/heap-2097152')
++                $knownDirs = @('heap-2097152', 'no-ray', 'no-ray/heap-2097152', 'no-ray64', 'no-ray64/heap-2097152', 'nvidia-od', 'nvidia-od/heap-2097152')
+                 $pending = [System.Collections.Generic.Queue[IO.DirectoryInfo]]::new()
+                 $pending.Enqueue($item)
+                 while ($pending.Count -gt 0) {
+@@ -693,7 +693,7 @@ try {
+             }
+             'Delete "$INSTDIR\' + $entryName.Replace('/', '\') + '"'
+         }
+-        foreach ($variant in @('no-ray/heap-2097152', 'nvidia-od/heap-2097152', 'heap-2097152', 'no-ray', 'nvidia-od')) {
++        foreach ($variant in @('no-ray64/heap-2097152', 'no-ray64', 'no-ray/heap-2097152', 'nvidia-od/heap-2097152', 'heap-2097152', 'no-ray', 'nvidia-od')) {
+             $deletes += 'RMDir "$INSTDIR\shader-replace\' + $variant.Replace('/', '\') + '"'
+         }
+         Set-Content -LiteralPath $uninstallFiles -Value $deletes -Encoding ascii
+diff --git a/scripts/tests/build-release.ps1 b/scripts/tests/build-release.ps1
+index 1c08448..04d5472 100644
+--- a/scripts/tests/build-release.ps1
++++ b/scripts/tests/build-release.ps1
+@@ -83,7 +83,7 @@ try {
+     }
+     Set-FixtureFile "target/$odName" ('2' * 32)
+     $variants = @()
+-    foreach ($variant in @('heap-2097152', 'no-ray', 'no-ray/heap-2097152')) {
++    foreach ($variant in @('heap-2097152', 'no-ray', 'no-ray/heap-2097152', 'no-ray64', 'no-ray64/heap-2097152')) {
+         $names = if ($variant -eq 'heap-2097152') { @('bbbbbbbbbbbbbbbb.compute', $shadow) } else { @('bbbbbbbbbbbbbbbb.compute') }
+         foreach ($shader in $names) {
+             Set-FixtureFile "shaders/nomesh-variants/$variant/$shader.hlsl" 'fixture'
+diff --git a/shaders/nomesh-variants/no-ray64/002e93a6cc2aa355.compute.hlsl b/shaders/nomesh-variants/no-ray64/002e93a6cc2aa355.compute.hlsl
+new file mode 100644
+index 0000000..8d4f69d
+--- /dev/null
++++ b/shaders/nomesh-variants/no-ray64/002e93a6cc2aa355.compute.hlsl
+@@ -0,0 +1,3 @@
++// One logical wave per group. The upper half stays inactive.
++#define WaveSize(n) WaveSize(64)
++#include "../no-ray/002e93a6cc2aa355.compute.hlsl"
+diff --git a/shaders/nomesh-variants/no-ray64/0e64f14fae060d04.compute.hlsl b/shaders/nomesh-variants/no-ray64/0e64f14fae060d04.compute.hlsl
+new file mode 100644
+index 0000000..7cf11c8
+--- /dev/null
++++ b/shaders/nomesh-variants/no-ray64/0e64f14fae060d04.compute.hlsl
+@@ -0,0 +1,3 @@
++// One logical wave per group. The upper half stays inactive.
++#define WaveSize(n) WaveSize(64)
++#include "../no-ray/0e64f14fae060d04.compute.hlsl"
+diff --git a/shaders/nomesh-variants/no-ray64/96ccb14ef981fd85.compute.hlsl b/shaders/nomesh-variants/no-ray64/96ccb14ef981fd85.compute.hlsl
+new file mode 100644
+index 0000000..b874c86
+--- /dev/null
++++ b/shaders/nomesh-variants/no-ray64/96ccb14ef981fd85.compute.hlsl
+@@ -0,0 +1,3 @@
++// One logical wave per group. The upper half stays inactive.
++#define WaveSize(n) WaveSize(64)
++#include "../no-ray/96ccb14ef981fd85.compute.hlsl"
+diff --git a/shaders/nomesh-variants/no-ray64/b58eb3ca6ee46427.compute.hlsl b/shaders/nomesh-variants/no-ray64/b58eb3ca6ee46427.compute.hlsl
+new file mode 100644
+index 0000000..81eeff0
+--- /dev/null
++++ b/shaders/nomesh-variants/no-ray64/b58eb3ca6ee46427.compute.hlsl
+@@ -0,0 +1,3 @@
++// One logical wave per group. The upper half stays inactive.
++#define WaveSize(n) WaveSize(64)
++#include "../no-ray/b58eb3ca6ee46427.compute.hlsl"
+diff --git a/shaders/nomesh-variants/no-ray64/dbdbf36298727135.compute.hlsl b/shaders/nomesh-variants/no-ray64/dbdbf36298727135.compute.hlsl
+new file mode 100644
+index 0000000..d7af1d9
+--- /dev/null
++++ b/shaders/nomesh-variants/no-ray64/dbdbf36298727135.compute.hlsl
+@@ -0,0 +1,3 @@
++// One logical wave per group. The upper half stays inactive.
++#define WaveSize(n) WaveSize(64)
++#include "../no-ray/dbdbf36298727135.compute.hlsl"
+diff --git a/shaders/nomesh-variants/no-ray64/f22a76fcb967ee59.compute.hlsl b/shaders/nomesh-variants/no-ray64/f22a76fcb967ee59.compute.hlsl
+new file mode 100644
+index 0000000..d5741f3
+--- /dev/null
++++ b/shaders/nomesh-variants/no-ray64/f22a76fcb967ee59.compute.hlsl
+@@ -0,0 +1,3 @@
++// One logical wave per group. The upper half stays inactive.
++#define WaveSize(n) WaveSize(64)
++#include "../no-ray/f22a76fcb967ee59.compute.hlsl"
+diff --git a/shaders/nomesh-variants/no-ray64/f607780aa8e502d0.compute.hlsl b/shaders/nomesh-variants/no-ray64/f607780aa8e502d0.compute.hlsl
+new file mode 100644
+index 0000000..d8a84d0
+--- /dev/null
++++ b/shaders/nomesh-variants/no-ray64/f607780aa8e502d0.compute.hlsl
+@@ -0,0 +1,3 @@
++// One logical wave per group. The upper half stays inactive.
++#define WaveSize(n) WaveSize(64)
++#include "../no-ray/f607780aa8e502d0.compute.hlsl"
+diff --git a/shaders/nomesh-variants/no-ray64/heap-2097152/002e93a6cc2aa355.compute.hlsl b/shaders/nomesh-variants/no-ray64/heap-2097152/002e93a6cc2aa355.compute.hlsl
+new file mode 100644
+index 0000000..5890020
+--- /dev/null
++++ b/shaders/nomesh-variants/no-ray64/heap-2097152/002e93a6cc2aa355.compute.hlsl
+@@ -0,0 +1,3 @@
++// One logical wave per group. The upper half stays inactive.
++#define WaveSize(n) WaveSize(64)
++#include "../../no-ray/heap-2097152/002e93a6cc2aa355.compute.hlsl"
+diff --git a/shaders/nomesh-variants/no-ray64/heap-2097152/0e64f14fae060d04.compute.hlsl b/shaders/nomesh-variants/no-ray64/heap-2097152/0e64f14fae060d04.compute.hlsl
+new file mode 100644
+index 0000000..5ed588a
+--- /dev/null
++++ b/shaders/nomesh-variants/no-ray64/heap-2097152/0e64f14fae060d04.compute.hlsl
+@@ -0,0 +1,3 @@
++// One logical wave per group. The upper half stays inactive.
++#define WaveSize(n) WaveSize(64)
++#include "../../no-ray/heap-2097152/0e64f14fae060d04.compute.hlsl"
+diff --git a/shaders/nomesh-variants/no-ray64/heap-2097152/96ccb14ef981fd85.compute.hlsl b/shaders/nomesh-variants/no-ray64/heap-2097152/96ccb14ef981fd85.compute.hlsl
+new file mode 100644
+index 0000000..dbe44b8
+--- /dev/null
++++ b/shaders/nomesh-variants/no-ray64/heap-2097152/96ccb14ef981fd85.compute.hlsl
+@@ -0,0 +1,3 @@
++// One logical wave per group. The upper half stays inactive.
++#define WaveSize(n) WaveSize(64)
++#include "../../no-ray/heap-2097152/96ccb14ef981fd85.compute.hlsl"
+diff --git a/shaders/nomesh-variants/no-ray64/heap-2097152/b58eb3ca6ee46427.compute.hlsl b/shaders/nomesh-variants/no-ray64/heap-2097152/b58eb3ca6ee46427.compute.hlsl
+new file mode 100644
+index 0000000..d1c937f
+--- /dev/null
++++ b/shaders/nomesh-variants/no-ray64/heap-2097152/b58eb3ca6ee46427.compute.hlsl
+@@ -0,0 +1,3 @@
++// One logical wave per group. The upper half stays inactive.
++#define WaveSize(n) WaveSize(64)
++#include "../../no-ray/heap-2097152/b58eb3ca6ee46427.compute.hlsl"
+diff --git a/shaders/nomesh-variants/no-ray64/heap-2097152/dbdbf36298727135.compute.hlsl b/shaders/nomesh-variants/no-ray64/heap-2097152/dbdbf36298727135.compute.hlsl
+new file mode 100644
+index 0000000..4527a8e
+--- /dev/null
++++ b/shaders/nomesh-variants/no-ray64/heap-2097152/dbdbf36298727135.compute.hlsl
+@@ -0,0 +1,3 @@
++// One logical wave per group. The upper half stays inactive.
++#define WaveSize(n) WaveSize(64)
++#include "../../no-ray/heap-2097152/dbdbf36298727135.compute.hlsl"
+diff --git a/shaders/nomesh-variants/no-ray64/heap-2097152/f22a76fcb967ee59.compute.hlsl b/shaders/nomesh-variants/no-ray64/heap-2097152/f22a76fcb967ee59.compute.hlsl
+new file mode 100644
+index 0000000..824483e
+--- /dev/null
++++ b/shaders/nomesh-variants/no-ray64/heap-2097152/f22a76fcb967ee59.compute.hlsl
+@@ -0,0 +1,3 @@
++// One logical wave per group. The upper half stays inactive.
++#define WaveSize(n) WaveSize(64)
++#include "../../no-ray/heap-2097152/f22a76fcb967ee59.compute.hlsl"
+diff --git a/shaders/nomesh-variants/no-ray64/heap-2097152/f607780aa8e502d0.compute.hlsl b/shaders/nomesh-variants/no-ray64/heap-2097152/f607780aa8e502d0.compute.hlsl
+new file mode 100644
+index 0000000..0e5640c
+--- /dev/null
++++ b/shaders/nomesh-variants/no-ray64/heap-2097152/f607780aa8e502d0.compute.hlsl
+@@ -0,0 +1,3 @@
++// One logical wave per group. The upper half stays inactive.
++#define WaveSize(n) WaveSize(64)
++#include "../../no-ray/heap-2097152/f607780aa8e502d0.compute.hlsl"

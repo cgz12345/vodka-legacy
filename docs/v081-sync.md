@@ -234,3 +234,11 @@ Status before this release. Open reports remain open pending hardware confirmati
 - [#14](https://github.com/cgz12345/vodka-legacy/issues/14) [崩溃已修复] &lt;5700XT&gt;:&lt;v0.6.0正式版进入大世界畅玩&gt;
 - [#2](https://github.com/cgz12345/vodka-legacy/issues/2) larp crash on startup
 - [#1](https://github.com/cgz12345/vodka-legacy/issues/1) Darner build files not applying
+
+### Vega and other Wave64-only devices
+
+Issue [#219](https://github.com/cgz12345/vodka-legacy/issues/219) reports a Vega 64 with both wave limits at 64. The Windows reports for [Old Wolf](https://github.com/cgz12345/vodka-legacy/issues/114#issuecomment-7684900171) and [Acontese AMD Legacy](https://github.com/cgz12345/vodka-legacy/issues/95#issuecomment-7812082625) motivated this comparison. The implementation reuses our existing no-ray sources.
+
+Seven compute shaders launch one 32-thread group per logical wave. On Wave64-only hosts the new no-ray variants request a 64-lane wave with the upper half inactive. Both heap layouts ship together. Look for no_ray64_pairs=7 in the shader folder log. This counts loaded pairs and does not confirm successful dispatch. The 64-thread shader 07c93bfb77fecebb still needs two independent logical waves and keeps its original guard.
+
+DXC compilation, runtime parsing and packaging passed locally. The GPU hang, lighting and performance still need a Vega 64 gameplay check.

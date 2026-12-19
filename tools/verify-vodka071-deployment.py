@@ -5,7 +5,7 @@ from pathlib import Path
 
 SHADER = re.compile(r"[0-9a-f]{16}\.(compute|pixel|vertex|mesh)\.(hlsl|views|interface|cbvs|srvs|tsrvs|tuavs)")
 SHADOW = "191ecaed66eea3b1.compute"
-VARIANTS = ("heap-2097152", "no-ray", "no-ray/heap-2097152")
+VARIANTS = ("heap-2097152", "no-ray", "no-ray/heap-2097152", "no-ray64", "no-ray64/heap-2097152")
 
 
 def expected(source):
