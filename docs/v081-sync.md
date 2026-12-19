@@ -248,3 +248,16 @@ DXC compilation, runtime parsing and packaging passed locally. The GPU hang, lig
 For [#196](https://github.com/cgz12345/vodka-legacy/issues/196) and [#204](https://github.com/cgz12345/vodka-legacy/issues/204), Intel under Wine now defaults to cold compute when lazy pipelines are enabled. An explicit LARP_LAZY_COMPUTE=0 restores full compute preload. Full precompilation stays unchanged. This can defer a driver stall until a required dispatch.
 
 For lighting flashes, compare the same fixed camera with frame generation off and LARP_AMBIENT_STABLE unset versus 1. The option limits short drops in the no-ray room estimate and prevents repeated mean updates within the same frame for a continuous camera. It defaults off. Compare separately with LARP_AMBIENT=0 to isolate the ambient pass. Record whether silhouettes vanish, textures change or only the brightness changes. The filter does not restore missing geometry.
+
+### Offline flash regression
+
+[Issue 197](https://github.com/cgz12345/vodka-legacy/issues/197) describes a blue-white flash at about 55 ms per base frame. The synthetic test uses that interval and injects one bright sample into a 5 by 5 cell. It runs the keep and mean kernels on D3D11 WARP with a procedural radiance input and without D3D12 root attributes. It reads linear cell luminance before gathering, material shading or exposure.
+
+With LARP_AMBIENT_STABLE=1 the isolated peak fell from 0.7154 to 0.0688 against a baseline of 0.0300. The second consecutive bright frame recovered full brightness. Broad sources, camera cuts, missing camera data, stale history and ray tracing bypassed the limit. A real small lamp can also appear dimmer for its first frame. The option remains off by default pending gameplay evidence.
+
+From a Visual Studio developer prompt with the prepared tree at vodka-candidate, run
+
+~~~bat
+cl /nologo /EHsc /std:c++17 tools\test-ambient-warp.cpp d3d11.lib d3dcompiler.lib
+test-ambient-warp.exe vodka-candidate\crates\larp-gpu\src\ambient.rs
+~~~
