@@ -242,3 +242,9 @@ Issue [#219](https://github.com/cgz12345/vodka-legacy/issues/219) reports a Vega
 Seven compute shaders launch one 32-thread group per logical wave. On Wave64-only hosts the new no-ray variants request a 64-lane wave with the upper half inactive. Both heap layouts ship together. Look for no_ray64_pairs=7 in the shader folder log. This counts loaded pairs and does not confirm successful dispatch. The 64-thread shader 07c93bfb77fecebb still needs two independent logical waves and keeps its original guard.
 
 DXC compilation, runtime parsing and packaging passed locally. The GPU hang, lighting and performance still need a Vega 64 gameplay check.
+
+### Intel startup and lighting comparisons
+
+For [#196](https://github.com/cgz12345/vodka-legacy/issues/196) and [#204](https://github.com/cgz12345/vodka-legacy/issues/204), Intel under Wine now defaults to cold compute when lazy pipelines are enabled. An explicit LARP_LAZY_COMPUTE=0 restores full compute preload. Full precompilation stays unchanged. This can defer a driver stall until a required dispatch.
+
+For lighting flashes, compare the same fixed camera with frame generation off and LARP_AMBIENT_STABLE unset versus 1. The option limits short drops in the no-ray room estimate and prevents repeated mean updates within the same frame for a continuous camera. It defaults off. Compare separately with LARP_AMBIENT=0 to isolate the ambient pass. Record whether silhouettes vanish, textures change or only the brightness changes. The filter does not restore missing geometry.

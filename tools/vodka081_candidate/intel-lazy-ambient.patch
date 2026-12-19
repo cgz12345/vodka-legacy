@@ -1,0 +1,98 @@
+diff --git a/crates/larp-gpu/src/ambient.rs b/crates/larp-gpu/src/ambient.rs
+index db1aac7..66fef0b 100644
+--- a/crates/larp-gpu/src/ambient.rs
++++ b/crates/larp-gpu/src/ambient.rs
+@@ -982,7 +982,6 @@ void mean(uint tid : SV_GroupIndex) {
+         float4 was = cells[CELLS];
+         float3 now = sh_mean[0] / CELLS;
+         float4 recent = cells[MEAN_META + 2];
+-        cells[MEAN_META + 2] = float4(now, 1.0);
+         float4 meta = cells[MEAN_META];
+         uint old_lo = asuint(meta.x), old_hi = asuint(meta.y);
+         bool same = frame_lo == old_lo && frame_hi == old_hi;
+@@ -990,6 +989,22 @@ void mean(uint tid : SV_GroupIndex) {
+                                             : frame_lo == old_lo + 1 && frame_hi == old_hi;
+         bool cut = camera_valid != 0 && meta.z == 1.0 && !same &&
+             (!adjacent || length(cells[MEAN_META + 1].xyz - camera_at.xyz) >= 15.0);
++#ifdef STABLE_AMBIENT
++        // Only filter consecutive no-ray samples from the same camera shot.
++        uint elapsed = time_ms - asuint(meta.w);
++        if (no_ray != 0 && camera_valid != 0 && meta.z == 1.0 && elapsed <= 100u &&
++            recent.a > 0.0 && finite3(recent.rgb) && finite3(now) && finite3(was.rgb) && was.a > 0.0 &&
++            length(cells[MEAN_META + 1].xyz - camera_at.xyz) < 1.25 &&
++            dot(cells[MEAN_META + 3].xyz, camera_forward.xyz) > 0.95) {
++            if (same) return;
++            if (adjacent && !cut) {
++                // Limit a momentary dip without holding a dark scene indefinitely.
++                float3 lost = max(min(recent.rgb, was.rgb) - now, 0.0);
++                now += min(lost * (50.0 / (50.0 + max(elapsed, 1u))), 0.02);
++            }
++        }
++#endif
++        cells[MEAN_META + 2] = float4(now, 1.0);
+         float rate = HOLD > 0.0 && dot(now, LUMA) < dot(was.rgb, LUMA) ? follow * 0.25 : follow;
+         cells[CELLS] = float4(was.a > 0.0 && !cut ? lerp(was.rgb, now, rate) : now, 1.0);
+         if (cut) points[POINTS_READY] = 0;
+@@ -1629,10 +1644,13 @@ fn turn_hold_enabled() -> bool {
+ 
+ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>) -> windows::core::Result<Pass> {
+     let mut root: Option<ID3D12RootSignature> = None;
++    let stable = if std::env::var("LARP_AMBIENT_STABLE").as_deref() == Ok("1") {
++        "#define STABLE_AMBIENT\n"
++    } else { "" };
+     let turn_hold_def = if turn_hold_enabled() { "#define TURN_HOLD\n" } else { "" };
+     let mut pipeline = |part: &str, entry| -> windows::core::Result<ID3D12PipelineState> {
+         let code = crate::host::compile(
+-            &format!("#define {part}\n{turn_hold_def}#define HOLD {:?}\n#define FLOOR {:?}\n{SOURCE}", hold(), floor_level()),
++            &format!("#define {part}\n{stable}{turn_hold_def}#define HOLD {:?}\n#define FLOOR {:?}\n{SOURCE}", hold(), floor_level()),
+             entry,
+             s!("cs_5_1"),
+         )?;
+diff --git a/crates/larp-gpu/src/pipeline/make.rs b/crates/larp-gpu/src/pipeline/make.rs
+index 3ba48c2..aed3b4a 100644
+--- a/crates/larp-gpu/src/pipeline/make.rs
++++ b/crates/larp-gpu/src/pipeline/make.rs
+@@ -1819,10 +1819,15 @@ fn compute_mode_for(value: &str) -> ComputeMode {
+     }
+ }
+ 
++fn lazy_compute_default(value: Option<&str>, defer: bool) -> ComputeMode {
++    compute_mode_for(value.unwrap_or(if defer { "cold" } else { "0" }))
++}
++
+ fn compute_mode() -> ComputeMode {
+     static MODE: OnceLock<ComputeMode> = OnceLock::new();
+     *MODE.get_or_init(|| {
+-        let mode = compute_mode_for(&std::env::var("LARP_LAZY_COMPUTE").unwrap_or_default());
++        let value = std::env::var("LARP_LAZY_COMPUTE").ok();
++        let mode = lazy_compute_default(value.as_deref(), crate::vendor::defer_compute_on_wine());
+         if mode == ComputeMode::Cold {
+             tracing::info!("pipelines: cold selective compute, unknown nonessential pipelines wait for dispatch");
+         }
+@@ -4293,6 +4298,10 @@ mod tests {
+ 
+     #[test]
+     fn cold_compute_preserves_dispatch_and_culling() {
++        assert!(lazy_compute_default(None, true) == ComputeMode::Cold);
++        assert!(lazy_compute_default(None, false) == ComputeMode::All);
++        assert!(lazy_compute_default(Some("0"), true) == ComputeMode::All);
++        assert!(lazy_compute_default(Some("1"), true) == ComputeMode::History);
+         let cold = compute_mode_for(" COLD ");
+         assert!(!preload_compute(true, 0, false, false, cold));
+         assert!(preload_compute(false, 0, false, false, cold));
+diff --git a/crates/larp-gpu/src/vendor.rs b/crates/larp-gpu/src/vendor.rs
+index 54d98b3..83aa39c 100644
+--- a/crates/larp-gpu/src/vendor.rs
++++ b/crates/larp-gpu/src/vendor.rs
+@@ -349,6 +349,11 @@ static HOST: OnceLock<HostPolicy> = OnceLock::new();
+ static STAND_IN: OnceLock<TranslationProfile> = OnceLock::new();
+ static PUBLICATION: std::sync::Mutex<()> = std::sync::Mutex::new(());
+ 
++pub(crate) fn defer_compute_on_wine() -> bool {
++    let host = policy();
++    host.vendor == Vendor::Intel && host.translator.wine
++}
++
+ pub(crate) fn order_exposure_sum() -> bool {
+     policy().vendor == Vendor::Intel
+ }
