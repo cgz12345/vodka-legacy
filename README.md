@@ -1,14 +1,14 @@
 # Vodka Legacy
 
-Vodka Legacy is an independent compatibility fork of [Vodka](https://github.com/skuza-oss/vodka) and LARP. Legacy v0.8.9 uses upstream Vodka 0.8.1.
+Vodka Legacy is an independent compatibility fork of [Vodka](https://github.com/skuza-oss/vodka) and LARP. Legacy v0.8.10 uses upstream Vodka 0.8.1.
 
-[**v0.8.9 (Windows x64)**](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.8.9) · [Direct ZIP download](https://github.com/cgz12345/vodka-legacy/releases/download/v0.8.9/vodka-nomesh-v0.8.9-win64.zip) · [v0.8.8 rollback](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.8.8) · [v0.8.5 rollback](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.8.5)
+[**v0.8.10 (Windows x64)**](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.8.10) · [Direct ZIP download](https://github.com/cgz12345/vodka-legacy/releases/download/v0.8.10/vodka-nomesh-v0.8.10-win64.zip) · [v0.8.9 rollback](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.8.9) · [v0.8.5 rollback](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.8.5)
 
 Vodka Legacy translates mesh shader work into compute and raster passes for Direct3D 12 GPUs without native mesh shaders. It also includes compatibility paths for missing barycentrics and ray tracing.
 
 | Choose | When to use it | Executable |
 | --- | --- | --- |
-| **Vodka Legacy v0.8.9** | Vodka 0.8.1 with Legacy compatibility and 8 GB buffer pooling fixes | `vodka.exe` |
+| **Vodka Legacy v0.8.10** | Vodka 0.8.1 with wide mesh dispatch, stable ambient lighting and Vega fixes | `vodka.exe` |
 | **Vodka Legacy v0.8.5** · prior release | Vodka 0.7.0 runtime, Radeon lighting changes and Mesh batch optimizations. Keep v0.8.4 available for rollback. | `vodka.exe` |
 | [Earlier LARP-based NoMesh v0.7.0](https://github.com/cgz12345/vodka-legacy/tree/daec7e03cd4b195de42c8365c831c629dd5b1583) | Use the earlier LARP-based NoMesh release if it runs better on your system or you need a comparison. | `larp.exe` |
 
@@ -22,19 +22,43 @@ Vodka Legacy translates mesh shader work into compute and raster passes for Dire
 
 [Archived branches and exact commit history](https://github.com/cgz12345/vodka-legacy/blob/vodka-dev/docs/branch-archive-20261216.md). Use version tags for reproducible builds.
 
-## Vodka Legacy v0.8.9 for Windows x64
+## Vodka Legacy v0.8.10 for Windows x64
 
-Built from [c09d212](https://github.com/cgz12345/vodka-legacy/commit/c09d212) on [Vodka 0.8.1](https://github.com/skuza-oss/vodka/releases/tag/v0.8.1). [Issue review and build instructions](https://github.com/cgz12345/vodka-legacy/blob/c09d212/docs/v081-sync.md).
+This release focuses on scenery that disappears as the camera moves, lighting in dark interiors, and underwater rendering. It uses [Vodka 0.8.1](https://github.com/skuza-oss/vodka/releases/tag/v0.8.1) with the [Legacy changes since v0.8.9](https://github.com/cgz12345/vodka-legacy/compare/v0.8.9...v0.8.10).
 
-### Changes since Legacy 0.8.8
+### What changed
 
-- The launcher ignores local proxy DLLs during startup and respects native resolution with Auto + Ultrawide. Legacy keeps Series S FSR support.
-- Cards reporting 7500–8191 MiB now use the small shadow buffer pool by default. This covers the 8170 MiB RX 580 reported in #208. Thanks to lucabae for the threshold change in #169. The FG wait and shader math experiments remain separate.
-- Includes upstream AMD terrain and Wine texture lifetime / RTAS copy fixes (#159, #216). The retirement diagnostics adapted from rafabots in #163 and AliasPool counters help investigate stalls.
+- **Mesh rendering.** The previous single-chunk path could drop groups beyond its capacity. Eligible indirect draws now fit up to four original chunks into a single wide dispatch. The same scene coverage is available in smaller batches. Our gameplay comparison found similar frame rates across modes, so we recommend the single dispatch for simplicity. Performance varies by scene and GPU.
+- **Lighting and water.** The Windows launcher enables stable ambient sampling and preserves more of the color of indirect light in dark areas. The underwater guard now handles the distant black tile mask as well as the full-screen composite. It defaults on for Wave64-only GPUs without RT. On other non-RT cards, try the optional profile below if you see a black horizon.
+- **AMD.** Native Windows AMD devices using legacy D3D12 barriers now prefer whole geometry buffers to avoid a sparse copy-queue hang. The release also guards texture aliasing and includes Wave64 shadow variants. These changes do not establish that every loading crash is fixed.
+- **Intel and NVIDIA.** Revised Intel exposure ordering and pipeline startup diagnostics. NVIDIA on Wine/Proton gets a synchronization point after long compute runs. Frame generation can wait on a GPU fence event when its queue fills, with polling as a fallback.
 
-### Known issues
+### Install and play
 
-AMD lighting, long-session slowdowns, Pascal device loss and Arc Proton stalls still need hardware confirmation. The HCInitialize import and Tenebrae Lux crash remain open. Keep a working build for comparison.
+1. Download **vodka-nomesh-v0.8.10-win64.zip** under Assets. Extract it into a new writable directory. Keep your old build and saves. Do not mix launcher, runtime or shader files from different releases.
+2. Open **vodka-launcher.exe**, select the game directory and start with **1664×936, XeSS Balanced and XeSS frame generation 2×** where supported. For troubleshooting, compare 1280×720 with frame generation off.
+3. **Recommended first run** — in Settings → Advanced, turn off Lazy Pipeline Compilation. Click **Prepare Shaders**, wait for completion, then **Play**.
+4. **Start sooner** — enable Lazy Pipeline Compilation and click **Play** directly. Cold compute compilation can still take several minutes. Initial traversal may stutter.
+
+### Optional comparisons
+
+Close the launcher before changing profiles. Run **Play-Vodka-Wide.cmd** for the single-dispatch profile with underwater, NVIDIA material and local shadow workarounds. In a terminal, add `paired`, `four` or `eight` to that command to compare smaller batches with the same workarounds. For example, run `./Play-Vodka-Wide.cmd four` in PowerShell. Restart the normal launcher to return to defaults.
+
+### Verification and open issues
+
+Both Windows executables were built locally. 342 frontend tests and 31 targeted GPU tests passed, including WARP barrier checks and packaged shader tests. We verified 311 shader files and compared the mesh preparation shader across 24 synthetic cases. The candidate gameplay checks covered object visibility, underwater rendering and lighting. The final archive has not been tested on every GPU.
+
+Still investigating RX 570/580 command-list failures (#235, #236, #240), Radeon VII missing assets and slow restarts (#241, #242), GTX 1070 device loss (#216), Arc startup stalls (#196, #204) and long-session frame pacing. If a problem persists, please reply on the existing issue with the build ID, driver, scene and a short log around the first error. Remove personal paths before sharing. [Previous release](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.8.9) · [Build instructions](https://github.com/cgz12345/vodka-legacy/blob/v0.8.10/docs/v081-sync.md)
+
+### Contributors
+
+- **meoxjdn** — merged [PR #238](https://github.com/cgz12345/vodka-legacy/pull/238), following the Vega 56 investigation in #237.
+- **lucabae** — adapted the fence wait from [PR #169](https://github.com/cgz12345/vodka-legacy/pull/169). The shadow-buffer threshold shipped in v0.8.9. The experimental shader arithmetic change is excluded.
+- **vinsent0loy** — RenderDoc captures and the underwater tile-mask diagnosis in [#178](https://github.com/cgz12345/vodka-legacy/issues/178).
+- **obojeoboje**, **rimu2222** and **OpusOfRivia** — ports of upstream [#2749](https://github.com/skuza-oss/vodka/pull/2749), [#3392](https://github.com/skuza-oss/vodka/pull/3392) and [#3517](https://github.com/skuza-oss/vodka/pull/3517).
+- **HombaGay420** ([#2792](https://github.com/skuza-oss/vodka/pull/2792), [#3999](https://github.com/skuza-oss/vodka/pull/3999), [#4370](https://github.com/skuza-oss/vodka/pull/4370)), **hodenbaer** ([#3688](https://github.com/skuza-oss/vodka/pull/3688)), **pitxyqq** ([#3040](https://github.com/skuza-oss/vodka/pull/3040)) and **Not4Eric** ([#2872](https://github.com/skuza-oss/vodka/pull/2872)) — upstream work adapted for this release.
+
+Thank you to the Vodka and LARP teams, and to everyone who supplied logs, patches, recordings and hardware comparisons. The reports from evpez93, Chiuauaa, Maresk7402, GabrielBosco and DTSDeveloper helped narrow down the remaining hardware-specific problems.
 
 ## Historical community-tested status — v0.8.5
 
@@ -76,11 +100,11 @@ $env:LARP_NO_LIVE_QUADS='35dff73759428365,43fc2af1f70920f1,59b1ba494f18c894,b375
 .\vodka-launcher.exe
 ```
 
-This historical, temporary session-only workaround is not a recommendation for v0.8.9; keep the current release defaults. To undo it, close the game, launcher and PowerShell, then launch normally. AMD users should keep the original compatibility defaults.
+This historical, temporary session-only workaround is not a recommendation for v0.8.10; keep the current release defaults. To undo it, close the game, launcher and PowerShell, then launch normally. AMD users should keep the original compatibility defaults.
 
-## Using v0.8.9
+## Using v0.8.10
 
-Use the complete Windows package from the [release page](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.8.9). Keep default GPU compatibility flags and a backup of your working release. Switching versions or performing further tests is entirely optional.
+Use the complete Windows package from the [release page](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.8.10). Keep default GPU compatibility flags and a backup of your working release. Switching versions or performing further tests is entirely optional.
 
 ## ❤️ Contributors wanted — help us fix the hard problems
 
@@ -202,7 +226,7 @@ This comparison covers [Vodka 89c42a0](https://github.com/cgz12345/vodka-legacy/
 
 ### Build from source
 
-**Reproduce v0.8.9** with the [source replay instructions](https://github.com/cgz12345/vodka-legacy/blob/v0.8.9/docs/v081-sync.md) and [Windows build workflow](https://github.com/cgz12345/vodka-legacy/blob/v0.8.9/.github/workflows/vodka-075-sync.yml).
+**Reproduce v0.8.10** with the [source replay instructions](https://github.com/cgz12345/vodka-legacy/blob/v0.8.10/docs/v081-sync.md) and [Windows build workflow](https://github.com/cgz12345/vodka-legacy/blob/v0.8.10/.github/workflows/vodka-075-sync.yml).
 
 **Reproduce v0.8.8:** check out [the exact release tag](https://github.com/cgz12345/vodka-legacy/tree/v0.8.8) in a clean clone. Follow the [pinned Windows integration workflow](https://github.com/cgz12345/vodka-legacy/blob/v0.8.8/.github/workflows/vodka-075-sync.yml) for toolchain, SDK, tests, build and runtime packaging. Despite the historical workflow filename, this release integrates Vodka 0.7.6.
 
