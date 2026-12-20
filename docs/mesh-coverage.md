@@ -1,8 +1,8 @@
 # Diagnosing intermittent mesh loss
 
 Set `LARP_MESH_INDIRECT_SPLIT=4` before launch to process up to four chunks
-of an eligible single-record indirect mesh draw. Use `2` to reduce overhead.
-Unset the variable or use `0` for normal rendering. The original `1` diagnostic
+of an eligible single-record indirect mesh draw. Use `2` to halve coverage for diagnostics.
+Use `0` for the old capacity. With both mesh switches unset, v0.8.10 uses one wide dispatch for eligible draws. The original `1` diagnostic
 covers the entire legal range and may be very slow.
 
 Each chunk costs work even when empty. Counts above the chosen capacity
@@ -29,6 +29,11 @@ It does not exercise D3D12 command recording or game rendering.
 
 ## Wide batches and ambient fill
 
+The default wide mode (`LARP_MESH_WIDE=2`) requests eight 32 MiB slots.
+For four batches set `LARP_MESH_INDIRECT_SPLIT=4` and `LARP_MESH_WIDE=0`.
+Add `LARP_MESH_HALF_CHUNKS=1` to split these into eight smaller ranges.
+These options preserve total coverage on eligible draws.
+
 With `LARP_MESH_INDIRECT_SPLIT=4`, set `LARP_MESH_WIDE=1` to request 16
 slots of 16 MiB each. Eligible single-record batched draws use two double
 chunks instead of four. Manual output size or group cap overrides disable
@@ -36,5 +41,4 @@ this mode. Smaller fallback allocations retain four chunks. Fewer slots
 can increase batch flushes, so compare frame times on the same route.
 
 Separately, `LARP_AMBIENT_TINTED_FILL=1` preserves more of the original
-bounce color when applying the no-RT minimum light level. Unset it for
-the original per-channel floor. Both options default to off.
+bounce color when applying the no-RT minimum light level. The Windows launcher enables tinted fill by default. Set it to `0` to compare.
