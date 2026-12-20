@@ -2,8 +2,8 @@
   "parts": 17,
   "overlay_sha256": "c242d5c595b1b63ac1e1aadefdf0ed3fbdb56405e1d9dedd17a74718c99949f0",
   "sync_source_tree": "5314591e84751e44d96772e75230734f3babc9db",
-  "source_tree": "aa19e728cd9062c81feaf16c5b5ae5bf26e49f3a",
-  "release_version": "0.8.100",
+  "source_tree": "7f14e2ff04bcc6cc2c709e3868c4549768b53f69",
+  "release_version": "0.8.10",
   "post_patches": [
     {
       "name": "legacy-gpu-followup.patch",
@@ -74,6 +74,11 @@
       "name": "mesh-eight-chunks.patch",
       "sha256": "8544d5696fcbe3c01f16c437fc668b5b36c0eea0be957546542f6b8a962f8baf",
       "source_tree": "aa19e728cd9062c81feaf16c5b5ae5bf26e49f3a"
+    },
+    {
+      "name": "release-0810.patch",
+      "sha256": "066e83b03ca05804450be81a14fc30d6d692e30e2ad6e9aa71221e0878ebc8b1",
+      "source_tree": "7f14e2ff04bcc6cc2c709e3868c4549768b53f69"
     }
   ]
 }

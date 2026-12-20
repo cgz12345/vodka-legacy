@@ -1,12 +1,11 @@
-# Legacy 0.8.100 release candidate
+# Legacy 0.8.10
 
 Close the launcher first. For a non-RT GPU with missing or flickering objects, open
 `Play-Vodka-Wide.cmd` and keep your normal launcher settings. This profile
 enables the underwater guard, local shadow and material workarounds, stable
 ambient lighting and tinted fill. It leaves frame rate and upscaling alone.
-The default is four chunks. Use `Play-Vodka-Wide.cmd eight` for eight
-smaller chunks covering the same groups. Both request the same 8 MiB
-slots. Use `paired` for two chunks or `single` for one. Compare frame times
+The default is a single wide dispatch. Use `Play-Vodka-Wide.cmd eight` for eight
+smaller chunks covering the same groups. Four and eight use 8 MiB slots. Use `paired` for two chunks or `four` for four. Compare frame times
 on the same route before choosing a mode.
 Start `vodka-launcher.exe` directly for the standard profile.
 

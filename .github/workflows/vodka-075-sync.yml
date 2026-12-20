@@ -231,7 +231,7 @@ jobs:
           }
           & ./vodka-candidate/scripts/get-runtimes.ps1 -Destination (Resolve-Path stage).Path
           $env:GITHUB_SHA | Set-Content -Encoding ascii stage/BUILD-COMMIT.txt
-          '0.8.100-dev-vodka081' | Set-Content -Encoding ascii stage/VERSION.txt
+          '0.8.10-dev-vodka081' | Set-Content -Encoding ascii stage/VERSION.txt
           foreach ($f in @('vodka.exe','vodka-launcher.exe','BUILD-COMMIT.txt','BUILD-ID.txt','VERSION.txt','SOURCE-LEDGER.json','D3D12/D3D12Core.dll','shader-replace','xess/libxess.dll','xess/libxess_fg.dll','fsr/amd_fidelityfx_loader_dx12.dll','fsr/amd_fidelityfx_framegeneration_dx12.dll','SDL3.dll','dittosr')) {
             if (-not (Test-Path "stage/$f")) { throw "Missing $f" }
           }

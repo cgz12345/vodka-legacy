@@ -1,0 +1,132 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index d83637b..b250194 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -241,7 +241,7 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
+ 
+ [[package]]
+ name = "larp"
+-version = "0.8.100"
++version = "0.8.10"
+ dependencies = [
+  "anyhow",
+  "blake3",
+diff --git a/apps/larp/Cargo.toml b/apps/larp/Cargo.toml
+index c948322..9c6a3f8 100644
+--- a/apps/larp/Cargo.toml
++++ b/apps/larp/Cargo.toml
+@@ -1,7 +1,7 @@
+ [package]
+ name = "larp"
+ description = "Command-line front end: inspect, census, convert, run."
+-version = "0.8.100"
++version = "0.8.10"
+ edition.workspace = true
+ rust-version.workspace = true
+ license.workspace = true
+diff --git a/crates/larp-gpu/src/mesh_emu.rs b/crates/larp-gpu/src/mesh_emu.rs
+index a1cfd15..d4e5479 100644
+--- a/crates/larp-gpu/src/mesh_emu.rs
++++ b/crates/larp-gpu/src/mesh_emu.rs
+@@ -424,7 +424,7 @@ fn chunk_limit(value: Option<&str>) -> usize {
+     match value {
+         Some("1") => 65535, // Original full-range diagnostic.
+         Some("2") => 2,
+-        Some("4") => 4,
++        None | Some("4") => 4,
+         _ => 1,
+     }
+ }
+@@ -436,7 +436,7 @@ pub(crate) fn indirect_chunk_limit() -> usize {
+ 
+ #[test]
+ fn bounded_mesh_chunks() {
+-    for (value, expected) in [(None, 1), (Some("0"), 1), (Some("1"), 16),
++    for (value, expected) in [(None, 4), (Some("0"), 1), (Some("1"), 16),
+                               (Some("2"), 2), (Some("4"), 4), (Some("bad"), 1)] {
+         let bases = indirect_chunk_bases(4096, true).take(chunk_limit(value));
+         assert!(bases.eq((0..expected).map(|i| i * 4096)));
+@@ -1708,6 +1708,7 @@ fn wide_mb() -> u64 {
+             return 0;
+         }
+         match std::env::var("LARP_MESH_WIDE").as_deref() {
++            Err(std::env::VarError::NotPresent) if std::env::var_os("LARP_MESH_INDIRECT_SPLIT").is_none() => 32,
+             Ok("2") => 32,
+             Ok("1") => 16,
+             _ => 0,
+diff --git a/launcher/package.json b/launcher/package.json
+index bd36277..1724442 100644
+--- a/launcher/package.json
++++ b/launcher/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "larp-launcher",
+-  "version": "0.8.100",
++  "version": "0.8.10",
+   "private": true,
+   "type": "module",
+   "scripts": {
+diff --git a/launcher/src-tauri/Cargo.lock b/launcher/src-tauri/Cargo.lock
+index 83aea7b..a0ef1c0 100644
+--- a/launcher/src-tauri/Cargo.lock
++++ b/launcher/src-tauri/Cargo.lock
+@@ -2003,7 +2003,7 @@ dependencies = [
+ 
+ [[package]]
+ name = "larp-launcher"
+-version = "0.8.100"
++version = "0.8.10"
+ dependencies = [
+  "anyhow",
+  "quick-xml",
+diff --git a/launcher/src-tauri/Cargo.toml b/launcher/src-tauri/Cargo.toml
+index 1c3fbd7..1846e81 100644
+--- a/launcher/src-tauri/Cargo.toml
++++ b/launcher/src-tauri/Cargo.toml
+@@ -1,6 +1,6 @@
+ [package]
+ name = "larp-launcher"
+-version = "0.8.100"
++version = "0.8.10"
+ edition = "2024"
+ 
+ [workspace]
+diff --git a/launcher/src-tauri/src/process/environment.rs b/launcher/src-tauri/src/process/environment.rs
+index b8de760..9a16364 100644
+--- a/launcher/src-tauri/src/process/environment.rs
++++ b/launcher/src-tauri/src/process/environment.rs
+@@ -266,6 +266,12 @@ fn build_for_adapter(
+         );
+     };
+     child.env("LARP_SHADER_REPLACE", dir);
++    #[cfg(windows)]
++    for key in ["LARP_AMBIENT_STABLE", "LARP_AMBIENT_TINTED_FILL"] {
++        if std::env::var_os(key).is_none() {
++            child.env(key, "1");
++        }
++    }
+     child.env("LARP_DITTOSR_PATH", root.join("dittosr"));
+     let launch = &config.launch;
+     if kind == Kind::Shaders {
+diff --git a/launcher/src-tauri/tauri.conf.json b/launcher/src-tauri/tauri.conf.json
+index 2ddc464..00073bf 100644
+--- a/launcher/src-tauri/tauri.conf.json
++++ b/launcher/src-tauri/tauri.conf.json
+@@ -1,7 +1,7 @@
+ {
+   "$schema": "https://schema.tauri.app/config/2",
+   "productName": "VODKA",
+-  "version": "0.8.100",
++  "version": "0.8.10",
+   "identifier": "app.cgz12345.vodka-nomesh",
+   "build": {
+     "beforeDevCommand": "pnpm dev",
+@@ -13,7 +13,7 @@
+     "windows": [{
+       "label": "main",
+       "create": false,
+-      "title": "VODKA NoMesh 0.8.100",
++      "title": "VODKA NoMesh 0.8.10",
+       "decorations": false,
+       "width": 1040,
+       "height": 700,
