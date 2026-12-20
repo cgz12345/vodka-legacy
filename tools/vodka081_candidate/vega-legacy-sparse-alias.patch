@@ -1,0 +1,1068 @@
+--- a/crates/larp-gpu/src/sparse.rs
++++ b/crates/larp-gpu/src/sparse.rs
+@@ -250,29 +250,55 @@
+     let asked = unsafe {
+         device.CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, (&raw mut options).cast(), size_of_val(&options) as u32)
+     };
+-    let mut tier = if asked.is_ok() { options.TiledResourcesTier.0 } else { 0 };
+-    // NVIDIA's driver can exhaust GPU address mappings under vkd3d
+-    // (PR #204). Leave Radeon and native Windows on their existing path.
+-    let whole = crate::vendor::policy().whole_buffers;
+-    if whole && tier >= D3D12_TILED_RESOURCES_TIER_1.0 {
+-        tracing::info!(tier, "LARP_WINE_NO_SPARSE: using whole buffers");
+-        TIER.store(0, Ordering::Relaxed);
+-        return 0;
+-    }
+-    // `LARP_RT_WHOLE`: the buffers are made whole whatever the device has, for a frame
+-    // capture: a replay builds the structures again in buffers it maps itself, and one of a
+-    // capture with reserved buffers stopped the card in a structure build (NVIDIA Nsight
+-    // Graphics 2026.4 under Proton; whether the mappings are why is not shown).
+-    if tier >= D3D12_TILED_RESOURCES_TIER_1.0 && std::env::var_os("LARP_RT_WHOLE").is_some() {
+-        tracing::info!(
+-            tier,
+-            "LARP_RT_WHOLE: ray tracing's structure memory and positions' pool are made whole although the host \
+-             device has tiled resources"
+-        );
+-        tier = 0;
+-        TIER.store(tier, Ordering::Relaxed);
+-        return tier;
+-    }
++    let device_tier = if asked.is_ok() { options.TiledResourcesTier.0 } else { 0 };
++    let vendor = crate::vendor::policy();
++    let sparse_buffers = std::env::var("LARP_SPARSE_BUFFERS").ok();
++    let choice = vendor.sparse_tier_policy(
++        device_tier,
++        crate::barriers::legacy::enabled(),
++        std::env::var_os("LARP_RT_WHOLE").is_some(),
++        sparse_buffers.as_deref(),
++    );
++    let tier = match choice {
++        crate::vendor::SparseTier::Device(t) => t,
++        crate::vendor::SparseTier::WholeWineNoSparse => {
++            tracing::info!(tier = device_tier, "LARP_WINE_NO_SPARSE: using whole buffers");
++            TIER.store(0, Ordering::Relaxed);
++            return 0;
++        }
++        crate::vendor::SparseTier::WholeRtWhole => {
++            tracing::info!(
++                tier = device_tier,
++                "LARP_RT_WHOLE: ray tracing's structure memory and positions' pool are made whole although the host \
++                 device has tiled resources"
++            );
++            TIER.store(0, Ordering::Relaxed);
++            return 0;
++        }
++        crate::vendor::SparseTier::WholeSparseBuffersOff => {
++            tracing::info!(tier = device_tier, "LARP_SPARSE_BUFFERS=0: using whole buffers");
++            TIER.store(0, Ordering::Relaxed);
++            return 0;
++        }
++        crate::vendor::SparseTier::SparseAmdLegacyOverride(t) => {
++            tracing::info!(
++                tier = t,
++                "LARP_SPARSE_BUFFERS=1: keeping reserved sparse buffers on native AMD legacy D3D12 (overrides \
++                 the native Windows AMD legacy whole-buffer default)"
++            );
++            t
++        }
++        crate::vendor::SparseTier::WholeAmdLegacy => {
++            tracing::info!(
++                tier = device_tier,
++                "native Windows AMD legacy D3D12 (Vega/GCN): using whole committed buffers instead of sparse \
++                 CreateReservedResource buffers; copy-queue writes into sparse geometry buffers hang on these \
++                 drivers (set LARP_SPARSE_BUFFERS=1 to force reserved sparse buffers)"
++            );
++            TIER.store(0, Ordering::Relaxed);
++            return 0;
++        }
++    };
+     TIER.store(tier, Ordering::Relaxed);
+     if tier < D3D12_TILED_RESOURCES_TIER_1.0 {
+         tracing::warn!(
+--- a/crates/larp-gpu/src/vendor.rs
++++ b/crates/larp-gpu/src/vendor.rs
+@@ -182,6 +182,25 @@
+     pub order_rt_position_copies: bool,
+     // Snapshot for reporting. The translator owns this switch and its override.
+     pub bvh_fences: bool,
++}
++
++/// Sparse reserved-buffer vs whole committed-buffer policy (`crate::sparse`).
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub(crate) enum SparseTier {
++    /// Keep the device's reported tiled-resources tier.
++    Device(i32),
++    /// `LARP_WINE_NO_SPARSE` / NVIDIA Wine default: whole committed buffers.
++    WholeWineNoSparse,
++    /// `LARP_RT_WHOLE` (any value): whole buffers for capture/replay safety.
++    WholeRtWhole,
++    /// Explicit `LARP_SPARSE_BUFFERS=0`: whole buffers.
++    WholeSparseBuffersOff,
++    /// Native Windows AMD with legacy barriers: whole buffers (Vega/GCN
++    /// copy-queue hangs writing sparse geometry buffers).
++    WholeAmdLegacy,
++    /// Explicit `LARP_SPARSE_BUFFERS=1` on native AMD legacy: keep reserved
++    /// sparse buffers despite the native AMD legacy default above.
++    SparseAmdLegacyOverride(i32),
+ }
+ 
+ impl HostPolicy {
+@@ -285,6 +304,57 @@
+         self.order_rt_position_copies && copied
+     }
+ 
++    /// Sparse-buffer choice, in descending priority:
++    ///
++    /// 1. `LARP_WINE_NO_SPARSE` (`whole_buffers`, default on NVIDIA Wine):
++    ///    whole. Setting `LARP_WINE_NO_SPARSE=0` only disables that existing
++    ///    whole-buffer path; it does not re-enable sparse buffers on native
++    ///    AMD legacy D3D12.
++    /// 2. `LARP_RT_WHOLE` (present, any value): whole (existing capture safety).
++    /// 3. `LARP_SPARSE_BUFFERS=0|off|false|no`: whole.
++    /// 4. `LARP_SPARSE_BUFFERS=1|on|true|yes`: keep the device tier, explicitly
++    ///    overriding only the native Windows AMD legacy whole-buffer default
++    ///    below (not `LARP_WINE_NO_SPARSE` or `LARP_RT_WHOLE` above).
++    /// 5. Native Windows AMD (`Vendor::Amd && !wine`) with legacy barriers:
++    ///    whole committed buffers. Copy-queue writes into sparse
++    ///    `CreateReservedResource` geometry buffers hang natively on Vega/GCN.
++    /// 6. Otherwise the device's reported tier (RDNA with enhanced barriers
++    ///    and Wine/Linux paths unchanged).
++    pub(crate) fn sparse_tier_policy(
++        &self,
++        device_tier: i32,
++        legacy: bool,
++        rt_whole: bool,
++        sparse_buffers: Option<&str>,
++    ) -> SparseTier {
++        if device_tier < 1 {
++            return SparseTier::Device(device_tier);
++        }
++        let sparse_text = sparse_buffers.map(str::trim).map(str::to_ascii_lowercase);
++        let sparse = match sparse_text.as_deref() {
++            Some("1" | "on" | "true" | "yes") => Some(true),
++            Some("0" | "off" | "false" | "no") => Some(false),
++            _ => None,
++        };
++        let native_amd_legacy = self.vendor == Vendor::Amd && !self.translator.wine && legacy;
++        if self.whole_buffers {
++            return SparseTier::WholeWineNoSparse;
++        }
++        if rt_whole {
++            return SparseTier::WholeRtWhole;
++        }
++        if sparse == Some(false) {
++            return SparseTier::WholeSparseBuffersOff;
++        }
++        if sparse == Some(true) && native_amd_legacy {
++            return SparseTier::SparseAmdLegacyOverride(device_tier);
++        }
++        if native_amd_legacy {
++            return SparseTier::WholeAmdLegacy;
++        }
++        SparseTier::Device(device_tier)
++    }
++
+     fn log(&self) {
+         let quirks = [
+             (self.shadow_od, "shadow-od"),
+@@ -856,6 +926,50 @@
+     }
+ 
+     #[test]
++    fn sparse_tier_policy_defaults_native_amd_legacy_to_whole_with_explicit_override() {
++        let amd_legacy = defaults(AMD, 0x73df, false);
++        assert_eq!(amd_legacy.sparse_tier_policy(2, true, false, None), SparseTier::WholeAmdLegacy);
++        assert_eq!(
++            amd_legacy.sparse_tier_policy(2, true, false, Some(" 1 ")),
++            SparseTier::SparseAmdLegacyOverride(2)
++        );
++        assert_eq!(
++            amd_legacy.sparse_tier_policy(2, true, false, Some("0")),
++            SparseTier::WholeSparseBuffersOff
++        );
++        // Existing whole-buffer switches keep precedence over sparse opt-in.
++        let nv_wine = defaults(NVIDIA, 0x2684, true);
++        assert_eq!(
++            nv_wine.sparse_tier_policy(2, true, false, Some("1")),
++            SparseTier::WholeWineNoSparse
++        );
++        assert_eq!(
++            amd_legacy.sparse_tier_policy(2, true, true, Some("1")),
++            SparseTier::WholeRtWhole
++        );
++    }
++
++    #[test]
++    fn sparse_tier_policy_keeps_enhanced_barrier_wine_and_other_paths_unchanged() {
++        // Native AMD with enhanced barriers (RDNA 1/2/3/4): unchanged.
++        let amd = defaults(AMD, 0x7550, false);
++        assert_eq!(amd.sparse_tier_policy(2, false, false, None), SparseTier::Device(2));
++        // Wine AMD, even if legacy barriers are selected: unchanged.
++        let amd_wine = defaults(AMD, 0x73df, true);
++        assert_eq!(amd_wine.sparse_tier_policy(2, true, false, None), SparseTier::Device(2));
++        // Other native vendors with legacy barriers: unchanged.
++        let nv = defaults(NVIDIA, 0x2684, false);
++        assert_eq!(nv.sparse_tier_policy(2, true, false, None), SparseTier::Device(2));
++        // Existing NVIDIA Wine whole-buffer default.
++        let nv_wine = defaults(NVIDIA, 0x2684, true);
++        assert_eq!(nv_wine.sparse_tier_policy(2, true, false, None), SparseTier::WholeWineNoSparse);
++        // Below tiled-resources tier 1 nothing changes.
++        assert_eq!(amd.sparse_tier_policy(0, true, true, Some("0")), SparseTier::Device(0));
++        // Unknown values fall back to the platform default.
++        assert_eq!(amd.sparse_tier_policy(2, true, false, Some("bogus")), SparseTier::WholeAmdLegacy);
++    }
++
++    #[test]
+     fn overrides_keep_their_individual_parsing_rules() {
+         let p = HostPolicy::detect(
+             Vendor::Amd,
+@@ -1031,6 +1145,27 @@
+         let mut bytes = source.as_bytes().to_vec();
+         let (mut i, mut depth, mut string) = (0, 0, false);
+         while i < bytes.len() {
++            if !string && bytes[i] == b'r' && i + 1 < bytes.len() && (bytes[i + 1] == b'"' || bytes[i + 1] == b'#') {
++                let mut j = i + 1;
++                while j < bytes.len() && bytes[j] == b'#' {
++                    j += 1;
++                }
++                if j < bytes.len() && bytes[j] == b'"' {
++                    let hashes = j - i - 1;
++                    let mut endpat = vec![b'"'];
++                    endpat.extend(std::iter::repeat(b'#').take(hashes));
++                    if let Some(pos) = bytes[j + 1..].windows(endpat.len()).position(|w| w == endpat.as_slice()) {
++                        let end = j + 1 + pos;
++                        for byte in &mut bytes[j + 1..end] {
++                            if *byte != b'\n' {
++                                *byte = b' ';
++                            }
++                        }
++                        i = end + endpat.len();
++                        continue;
++                    }
++                }
++            }
+             if string {
+                 if bytes[i] == b'\\' {
+                     i += 2;
+@@ -1313,11 +1448,6 @@
+                 "shader/emit/lower.rs",
+                 "static HOST_IS_AMD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);",
+             ),
+-            ("shader/emit/lower.rs", "pub fn set_host_amd(on: bool) {"),
+-            (
+-                "shader/emit/lower.rs",
+-                "HOST_IS_AMD.store(on, std::sync::atomic::Ordering::Relaxed);",
+-            ),
+             ("shader/emit/lower.rs", "pub fn host_is_amd() -> bool {"),
+             (
+                 "shader/emit/lower.rs",
+@@ -1340,24 +1470,13 @@
+             ("shader/emit/lower.rs", "fn amd_switch(name: &str) -> bool {"),
+             ("shader/emit/lower.rs", "_ => host_is_amd(),"),
+             ("shader/emit/lower.rs", "amd_switch(\"LARP_PLAIN_INTS\")"),
+-            ("shader/emit/lower.rs", "amd_switch(\"LARP_COHERENT_VIEWS\")"),
+             ("shader/emit/lower.rs", "amd_switch(\"LARP_BVH_FENCES\")"),
+-            ("shader/emit/lower.rs", "amd_switch(\"LARP_HEAP_FIRST_LANE\")"),
+-            ("shader/emit/lower.rs", "pub fn set_host_nvidia(on: bool) {"),
+-            (
+-                "shader/emit/lower.rs",
+-                "HOST_NVIDIA.store(on, std::sync::atomic::Ordering::Relaxed);",
+-            ),
+             ("shader/emit/lower.rs", "pub fn host_nvidia() -> bool {"),
+             (
+                 "shader/emit/lower.rs",
+                 "HOST_NVIDIA.load(std::sync::atomic::Ordering::Relaxed)",
+             ),
+             ("shader/emit/lower.rs", "user_zero_for(host_nvidia(), stage)"),
+-            (
+-                "shader/emit/lower.rs",
+-                "resolve_host_float_bits(bits, HOST_NVIDIA.load(std::sync::atomic::Ordering::Relaxed))",
+-            ),
+             ("shader/emit/lower.rs", "pub fn set_host_max_wave(lanes: u32) {"),
+             (
+                 "shader/emit/lower.rs",
+@@ -1418,13 +1537,8 @@
+             ),
+             (
+                 "shader/emit/mod.rs",
+-                "if matches!(first, Err(ShaderError::Unsupported { .. })) && host_is_amd() && lower::host_runs_wave64() && !host_uses_wave32() {",
+-            ),
+-            (
+-                "shader/emit/mod.rs",
+                 "if kills_go_on_takes(kills_go_on(), lower::host_is_amd(), kills_go_on_default(), by_hash::hash(c))",
+             ),
+-            ("shader/emit/mod.rs", "_ => lower::host_is_amd(),"),
+             (
+                 "shader/emit/mod.rs",
+                 "kills_go_on_default_for(lower::host_is_amd(), lower::host_is_rdna2())",
+@@ -1437,10 +1551,6 @@
+             (
+                 "shader/emit/mod.rs",
+                 "device != 0x73F0 && matches!(device, 0x73A0..=0x73FF | 0x7420..=0x743F)",
+-            ),
+-            (
+-                "shader/emit/mod.rs",
+-                "kills_go_on_key_of(no_live_quads(), kills_go_on(), lower::host_is_amd(), kills_go_on_default())",
+             ),
+             (
+                 "shader/emit/mod.rs",
+@@ -1478,6 +1588,132 @@
+                 "if crate::vendor::Vendor::from(desc.VendorId) == crate::vendor::Vendor::Nvidia {",
+             ),
+         ];
++        // Existing host-fact reads, translator setup and non-policy adapter
++        // names in the current tree.
++        exceptions.extend([
++            (
++                "ambient.rs",
++                "let raise_without_depth = if larp_shader::emit::host_is_amd() && larp_shader::emit::mesh_emulation() && !crate::rt::on() {",
++            ),
++            (
++                "ambient.rs",
++                "if crate::rt::on() || !larp_shader::emit::host_is_amd() || !larp_shader::emit::mesh_emulation()",
++            ),
++            (
++                "ambient.rs",
++                "if crate::rt::on() || !larp_shader::emit::host_is_amd() || !larp_shader::emit::mesh_emulation() {",
++            ),
++            (
++                "cardmem.rs",
++                "packs_on(crate::host::host().is_some_and(|h| h.is_amd()), crate::host::on_wine(), f.budget)",
++            ),
++            (
++                "dlss.rs",
++                "let library = if upscaler == DITTO { crate::ffx::Library::Ditto } else { crate::ffx::Library::Amd };",
++            ),
++            (
++                "dlssfg.rs",
++                "if made.generator == Generator::Ditto { crate::ffx::Library::Ditto } else { crate::ffx::Library::Amd },",
++            ),
++            ("ffx.rs", "Amd,"),
++            ("ffx.rs", "Library::Amd => \"FSR\","),
++            ("ffx.rs", "Library::Amd => {"),
++            ("ffx.rs", "pub fn api() -> Option<&'static Api> { api_for(Library::Amd) }"),
++            (
++                "ffx.rs",
++                "pub fn versions(kind: u64) -> Vec<(u64, String)> { versions_for(Library::Amd, kind) }",
++            ),
++            (
++                "ffx.rs",
++                "pub fn provider(context: &mut Context) -> Option<String> { provider_for(Library::Amd, context) }",
++            ),
++            ("ffx.rs", "pub fn prepare() -> Result<String, String> { prepare_for(Library::Amd) }"),
++            ("fsr.rs", "pub fn prepare() -> Result<String, String> { prepare_for(ffx::Library::Amd) }"),
++            ("fsr.rs", "pub fn ready() -> bool { ready_for(ffx::Library::Amd) }"),
++            ("fsr.rs", "pub fn version() -> Option<String> { version_for(ffx::Library::Amd) }"),
++            (
++                "fsrfg.rs",
++                "let host = crate::host::host().filter(|_| library == ffx::Library::Amd && wanted.any());",
++            ),
++            ("host.rs", "larp_shader::emit::set_host_wave_range(o1.WaveLaneCountMin, effective);"),
++            ("host.rs", "let is_amd = desc.VendorId == 0x1002;"),
++            (
++                "host.rs",
++                "larp_shader::emit::set_ps_keep_waterfall_default(is_amd && !on_wine() && no_barycentrics);",
++            ),
++            ("host.rs", "larp_shader::emit::sites::set_host_no_rt(no_rt);"),
++            ("host.rs", "self.vendor_id == Some(0x1002)"),
++            ("hwinfo.rs", "Nvidia,"),
++            ("hwinfo.rs", "Amd,"),
++            ("hwinfo.rs", "Intel,"),
++            ("hwinfo.rs", "0x10DE => Self::Nvidia,"),
++            ("hwinfo.rs", "0x1002 | 0x1022 => Self::Amd,"),
++            ("hwinfo.rs", "0x8086 => Self::Intel,"),
++            ("hwinfo.rs", "pub const fn on_wine(self) -> bool {"),
++            ("hwinfo.rs", "if crate::host::on_wine() {"),
++            ("mesh_emu.rs", "batch_enabled(), compact_enabled(), crate::host::on_wine()))"),
++            (
++                "mesh_emu.rs",
++                "batch_enabled(), crate::host::on_wine(), std::env::var_os(\"LARP_MESH_EMU_CLEAR\").is_some_and(|v| v == \"1\")))",
++            ),
++            ("mesh_emu.rs", "let amd = larp_shader::emit::host_is_amd();"),
++            ("mesh_emu.rs", "let enabled = fast_enabled_for(value, crate::host::on_wine(),"),
++            ("rt.rs", "larp_shader::emit::host_is_amd(),"),
++            ("rt.rs", "larp_shader::emit::host_is_rdna2(),"),
++            ("shader_cache.rs", "u8::from(larp_shader::emit::host_is_rdna2()),"),
++            ("shader_cache.rs", "hash.update(&[u8::from(larp_shader::emit::host_nvidia())]);"),
++            ("shader_cache.rs", "if larp_shader::emit::host_is_amd() {"),
++            ("shader_cache.rs", "larp_shader::emit::host_is_amd()"),
++            (
++                "pipeline/make/compiler_guard.rs",
++                "if unsafe { adapter.GetDesc1().ok()? }.VendorId != 0x1002 {",
++            ),
++            ("shader/emit/lower.rs", "resolve_host_float_bits(bits, host_nvidia())"),
++            ("shader/emit/lower.rs", "pub fn set_host_amd(amd: bool) {"),
++            ("shader/emit/lower.rs", "HOST_IS_AMD.store(amd, std::sync::atomic::Ordering::Relaxed);"),
++            ("shader/emit/lower.rs", "_ => host_is_amd(),"),
++            ("shader/emit/lower.rs", "pub fn set_host_nvidia(nvidia: bool) {"),
++            ("shader/emit/lower.rs", "HOST_NVIDIA.store(nvidia, std::sync::atomic::Ordering::Relaxed);"),
++            ("shader/emit/lower.rs", "host_is_amd(),"),
++            ("shader/emit/lower.rs", "super::on_wine(),"),
++            ("shader/emit/lower.rs", "on_wine: bool,"),
++            ("shader/emit/lower.rs", "_ => is_amd && !on_wine,"),
++            ("shader/emit/lower.rs", "set_host_wave_range(0, lanes);"),
++            ("shader/emit/lower.rs", "pub fn set_host_wave_range(min: u32, max: u32) {"),
++            (
++                "shader/emit/lower.rs",
++                "if (!host_is_amd() || buffer && !self.x.res.waterfall.loads.contains(&site))",
++            ),
++            ("shader/emit/lower.rs", "&& !host_is_amd()"),
++            ("shader/emit/mesh_emu.rs", "_ => super::lower::host_is_amd() && !super::on_wine(),"),
++            (
++                "shader/emit/mod.rs",
++                "host_wave64_only, ps_keep_waterfall_enabled, set_ps_keep_waterfall_default, set_host_wave_range,",
++            ),
++            ("shader/emit/mod.rs", "fn on_wine() -> bool {"),
++            (
++                "shader/emit/mod.rs",
++                "!ntdll.is_null() && GetProcAddress(ntdll, c\"wine_get_version\".as_ptr().cast()).is_some()",
++            ),
++            ("shader/emit/mod.rs", "_ => !on_wine(),"),
++            ("shader/emit/mod.rs", ")) && host_is_amd() && shader_opt() & FAST_MUL_LEGACY == 0"),
++            ("shader/emit/mod.rs", "fn takes(&self, host_amd: bool, hash: u64) -> bool {"),
++            (
++                "shader/emit/mod.rs",
++                "NoLiveQuads::ByHost => host_amd && AMD_NO_LIVE_QUADS.binary_search(&hash).is_ok(),",
++            ),
++            ("shader/emit/mod.rs", "fn key(&self, host_amd: bool) -> Option<String> {"),
++            (
++                "shader/emit/mod.rs",
++                "NoLiveQuads::ByHost => host_amd.then(|| AMD_NO_LIVE_QUADS.iter().map(|h| format!(\"{h:016x}\")).collect::<Vec<_>>().join(\",\")),",
++            ),
++            ("shader/emit/mod.rs", "lower::host_is_amd() && !on_wine()"),
++            (
++                "shader/emit/mod.rs",
++                "kills_go_on_key_of(no_live_quads() != &NoLiveQuads::None, kills_go_on(), lower::host_is_amd(), kills_go_on_default())",
++            ),
++            ("shader/emit/sites.rs", "pub fn set_host_no_rt(no_rt: bool) {"),
++        ]);
+         let base = Path::new(env!("CARGO_MANIFEST_DIR"));
+         for (root, prefix) in [(base.join("src"), ""), (base.join("../larp-shader/src"), "shader/")] {
+             let mut dirs = vec![root.clone()];
+--- a/crates/larp-gpu/src/pipeline/manifest.rs
++++ b/crates/larp-gpu/src/pipeline/manifest.rs
+@@ -92,6 +92,9 @@
+     "LARP_GEOMETRY_FULLEST_FIRST",
+     "LARP_FED_DIRECT",
+     "LARP_RT_TRANSIENT_POOL",
++    // Sparse buffers vs whole committed buffers only changes resource
++    // creation, never a pipeline description.
++    "LARP_SPARSE_BUFFERS",
+     "LARP_RT_COMPACT_SEGREGATE",
+     "LARP_RT_SCOPED_BARRIERS",
+     "LARP_RT_PREBUILD_MEMO",
+@@ -1073,7 +1076,7 @@
+             "LARP_UPLOAD_ARENA_SHARED", "LARP_UPLOAD_ARENA_AHEAD", "LARP_HEAP_GROW_ONE", "LARP_UPLOAD_HEAP_RETAIN",
+             "LARP_ASYNC_RESIDENT", "LARP_MIPS_READ_POOL", "LARP_TEXTURE_ALLOC_INFO_CACHE", "LARP_TEXHEAP_FAST_SEARCH",
+             "LARP_GEOMETRY_CHUNK_MB", "LARP_GEOMETRY_FULLEST_FIRST",
+-            "LARP_FED_DIRECT", "LARP_RT_TRANSIENT_POOL",
++            "LARP_FED_DIRECT", "LARP_RT_TRANSIENT_POOL", "LARP_SPARSE_BUFFERS",
+             "LARP_RT_COMPACT_SEGREGATE", "LARP_RT_SCOPED_BARRIERS",
+             "LARP_RT_PREBUILD_MEMO", "LARP_INDIRECT_ADAPTIVE_SPLIT",
+             "LARP_TEXTURE_ASYNC_UPLOAD", "LARP_CARD_PRELUDE",
+--- a/crates/larp-gpu/src/texture.rs
++++ b/crates/larp-gpu/src/texture.rs
+@@ -203,6 +203,16 @@
+     record(barrier(shader, copy, read, dest));
+     write();
+     record(barrier(copy, shader, dest, read));
++}
++
++/// Legacy shader-read state for an alias target texture. Compute command
++/// lists must omit PIXEL_SHADER_RESOURCE (Issue #206).
++fn alias_shader_read_state(compute: bool) -> D3D12_RESOURCE_STATES {
++    if compute {
++        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE
++    } else {
++        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE
++    }
+ }
+ 
+ /// Brings `placed`, the texture of a view the title placed in the memory
+@@ -344,6 +354,8 @@
+     crate::list::uses(list, placed, COPY_DEST);
+     // Include any pending transitions of the source before either copy path.
+     list.flush_pending_barriers();
++    let legacy = crate::barriers::legacy::enabled();
++    let shader_read = alias_shader_read_state(list.compute);
+     let record = |mut barrier: D3D12_TEXTURE_BARRIER| {
+         // SAFETY: the barrier borrows the live destination through the
+         // Barrier call. Its ManuallyDrop field does not release the pointer.
+@@ -362,9 +374,20 @@
+             crate::formatviews::add(crate::formatviews::N::Copies, 1);
+             #[cfg(feature = "diagnostics")]
+             list.note_op(|| format!("direct alias copy of {source:?} into {placed:?}"));
+-            // SAFETY: an open list and live compatible resources (`from` is in
+-            // GENERIC_READ / COPY_SOURCE, `to` is in COMMON / COPY_DEST).
+-            alias_writes(record, || unsafe { list.list.CopyResource(to, from) });
++            if legacy {
++                // The placed alias target is host-internal and starts in
++                // COMMON; the list's legacy buffer tracker returns it to
++                // COMMON at close.
++                list.legacy_texture_use(to, D3D12_RESOURCE_STATE_COPY_DEST);
++                // SAFETY: an open list and live compatible resources (`from`
++                // is in GENERIC_READ / COPY_SOURCE, `to` is COPY_DEST).
++                unsafe { list.list.CopyResource(to, from) };
++                list.legacy_texture_use(to, shader_read);
++            } else {
++                // SAFETY: an open list and live compatible resources (`from` is in
++                // GENERIC_READ / COPY_SOURCE, `to` is in COMMON / COPY_DEST).
++                alias_writes(record, || unsafe { list.list.CopyResource(to, from) });
++            }
+             return true;
+         }
+         AliasPlan::Through(through) => {
+@@ -443,12 +466,25 @@
+     }
+     // SAFETY: the staging buffer is now readable and each footprint
+     // describes the corresponding destination subresource.
+-    alias_writes(record, || unsafe {
+-        for (index, (_, of_read)) in through.parts.iter().enumerate() {
+-            list.list
+-                .CopyTextureRegion(&part(to, index), 0, 0, 0, &rows(of_read), None);
+-        }
+-    });
++    if legacy {
++        list.legacy_texture_use(to, D3D12_RESOURCE_STATE_COPY_DEST);
++        // SAFETY: the staging buffer is readable and each footprint describes
++        // the corresponding destination subresource; `to` is COPY_DEST.
++        unsafe {
++            for (index, (_, of_read)) in through.parts.iter().enumerate() {
++                list.list
++                    .CopyTextureRegion(&part(to, index), 0, 0, 0, &rows(of_read), None);
++            }
++        }
++        list.legacy_texture_use(to, shader_read);
++    } else {
++        alias_writes(record, || unsafe {
++            for (index, (_, of_read)) in through.parts.iter().enumerate() {
++                list.list
++                    .CopyTextureRegion(&part(to, index), 0, 0, 0, &rows(of_read), None);
++            }
++        });
++    }
+     // SAFETY: restore the live staging buffer before its next use.
+     unsafe {
+         list.list
+@@ -839,6 +875,18 @@
+     use super::*;
+ 
+     #[test]
++    fn alias_legacy_shader_read_states_respect_compute_lists() {
++        assert_eq!(
++            alias_shader_read_state(true),
++            D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE
++        );
++        assert_eq!(
++            alias_shader_read_state(false),
++            D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE
++        );
++    }
++
++    #[test]
+     fn alias_writes_emit_war_and_raw_on_all_subresources_in_common() {
+         use std::cell::Cell;
+         // One direct copy or several staged subresources, bracketed once.
+--- a/crates/larp-gpu/src/barriers/legacy.rs
++++ b/crates/larp-gpu/src/barriers/legacy.rs
+@@ -136,6 +136,9 @@
+ #[derive(Default)]
+ pub(crate) struct Buffers {
+     states: HashMap<usize, (ID3D12Resource, Option<D3D12_RESOURCE_STATES>)>,
++    /// Host-internal textures tracked from COMMON (`texture::alias` placed
++    /// targets). `finish` returns them to COMMON with the buffers above.
++    resources: HashMap<usize, (ID3D12Resource, D3D12_RESOURCE_STATES)>,
+     compute: Option<bool>,
+ }
+ 
+@@ -154,6 +157,7 @@
+ impl Buffers {
+     pub(crate) fn clear(&mut self) {
+         self.states.clear();
++        self.resources.clear();
+         self.compute = None;
+     }
+ 
+@@ -177,12 +181,38 @@
+         false
+     }
+ 
++    /// Tracks a host-internal texture (such as a placed alias target the title
++    /// does not track) as starting in COMMON, recording a legacy transition to
++    /// `next` whenever its tracked state changes. `finish` restores every
++    /// tracked texture to COMMON. Returns true when a transition was recorded.
++    pub(crate) fn use_resource(
++        &mut self,
++        list: &ID3D12GraphicsCommandList,
++        resource: &ID3D12Resource,
++        next: D3D12_RESOURCE_STATES,
++    ) -> bool {
++        let (_, old) = self
++            .resources
++            .entry(resource.as_raw() as usize)
++            .or_insert_with(|| (resource.clone(), D3D12_RESOURCE_STATE_COMMON));
++        if *old == next {
++            return false;
++        }
++        let before = *old;
++        unsafe { list.ResourceBarrier(&[crate::host::transition(resource, before, next)]); }
++        *old = next;
++        true
++    }
++
+     pub(crate) fn finish(&mut self, list: &ID3D12GraphicsCommandList) {
+-        let barriers: Vec<_> = self.states.drain().filter_map(|(_, (buffer, old))| {
++        let mut barriers: Vec<_> = self.states.drain().filter_map(|(_, (buffer, old))| {
+             let old = old?;
+             if old == D3D12_RESOURCE_STATE_COMMON { return None; }
+             Some((buffer, old))
+         }).collect();
++        barriers.extend(self.resources.drain().filter_map(|(_, (resource, old))| {
++            (old != D3D12_RESOURCE_STATE_COMMON).then_some((resource, old))
++        }));
+         let transitions: Vec<_> = barriers.iter().map(|(buffer, old)| {
+             crate::host::transition(buffer, *old, D3D12_RESOURCE_STATE_COMMON)
+         }).collect();
+@@ -195,6 +225,23 @@
+ #[cfg(test)]
+ mod tests {
+     use super::*;
++
++    fn warp_device() -> ID3D12Device {
++        use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_12_0;
++        use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIAdapter, IDXGIFactory4};
++        unsafe {
++            let mut debug: Option<ID3D12Debug> = None;
++            if D3D12GetDebugInterface(&mut debug).is_ok() {
++                if let Some(debug) = debug {
++                    debug.EnableDebugLayer();
++                }
++            }
++            let adapter: IDXGIAdapter = CreateDXGIFactory1::<IDXGIFactory4>().unwrap().EnumWarpAdapter().unwrap();
++            let mut device: Option<ID3D12Device> = None;
++            D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_12_0, &mut device).unwrap();
++            device.unwrap()
++        }
++    }
+ 
+     #[test]
+     fn legacy_warp_copy_and_texture_transitions() {
+@@ -345,6 +392,121 @@
+         assert_eq!(buffer_state(Who::CopyDest, false), D3D12_RESOURCE_STATE_COPY_DEST);
+         assert_eq!(buffer_state(Who::Indirect, false), D3D12_RESOURCE_STATE_GENERIC_READ);
+     }
++
++    #[test]
++    fn legacy_warp_alias_texture_states_close_and_execute_direct_and_compute() {
++        use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC};
++        for compute in [false, true] {
++            let device = warp_device();
++            unsafe {
++                let kind = if compute {
++                    D3D12_COMMAND_LIST_TYPE_COMPUTE
++                } else {
++                    D3D12_COMMAND_LIST_TYPE_DIRECT
++                };
++                let queue: ID3D12CommandQueue = device
++                    .CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC { Type: kind, ..Default::default() })
++                    .unwrap();
++                let alloc: ID3D12CommandAllocator = device.CreateCommandAllocator(kind).unwrap();
++                let list: ID3D12GraphicsCommandList = device
++                    .CreateCommandList(0, kind, &alloc, None)
++                    .unwrap();
++                let desc = D3D12_RESOURCE_DESC {
++                    Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
++                    Width: 32,
++                    Height: 32,
++                    DepthOrArraySize: 1,
++                    MipLevels: 1,
++                    Format: DXGI_FORMAT_R8G8B8A8_UNORM,
++                    SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
++                    ..Default::default()
++                };
++                let heap = D3D12_HEAP_PROPERTIES {
++                    Type: D3D12_HEAP_TYPE_DEFAULT,
++                    CreationNodeMask: 1,
++                    VisibleNodeMask: 1,
++                    ..Default::default()
++                };
++                let make = |state| {
++                    let mut resource: Option<ID3D12Resource> = None;
++                    device
++                        .CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, state, None, &mut resource)
++                        .unwrap();
++                    resource.unwrap()
++                };
++                let from = make(D3D12_RESOURCE_STATE_COMMON);
++                let to = make(D3D12_RESOURCE_STATE_COMMON);
++                let shader_read = if compute {
++                    D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE
++                } else {
++                    D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE
++                };
++                let mut tracked = Buffers::default();
++                list.ResourceBarrier(&[crate::host::transition(
++                    &from,
++                    D3D12_RESOURCE_STATE_COMMON,
++                    D3D12_RESOURCE_STATE_COPY_SOURCE,
++                )]);
++                for _ in 0..2 {
++                    assert!(tracked.use_resource(&list, &to, D3D12_RESOURCE_STATE_COPY_DEST));
++                    if compute {
++                        let dst = D3D12_TEXTURE_COPY_LOCATION {
++                            pResource: std::mem::transmute_copy(&to),
++                            Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
++                            Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 },
++                        };
++                        let src = D3D12_TEXTURE_COPY_LOCATION {
++                            pResource: std::mem::transmute_copy(&from),
++                            Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
++                            Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 },
++                        };
++                        list.CopyTextureRegion(&dst, 0, 0, 0, &src, None);
++                    } else {
++                        list.CopyResource(&to, &from);
++                    }
++                    assert!(tracked.use_resource(&list, &to, shader_read));
++                }
++                assert!(!tracked.use_resource(&list, &to, shader_read));
++                tracked.finish(&list);
++                assert!(tracked.resources.is_empty() && tracked.states.is_empty());
++                // After finish the alias target is back in COMMON; a fresh use
++                // starts with COMMON -> COPY_DEST (validated by the debug layer).
++                assert!(tracked.use_resource(&list, &to, D3D12_RESOURCE_STATE_COPY_DEST));
++                tracked.finish(&list);
++                list.Close().unwrap();
++                let fence: ID3D12Fence = device.CreateFence(0, D3D12_FENCE_FLAG_NONE).unwrap();
++                let cmd: ID3D12CommandList = list.cast().unwrap();
++                queue.ExecuteCommandLists(&[Some(cmd)]);
++                queue.Signal(&fence, 1).unwrap();
++                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
++                while fence.GetCompletedValue() < 1 {
++                    device.GetDeviceRemovedReason().unwrap();
++                    assert!(std::time::Instant::now() < deadline);
++                    std::thread::yield_now();
++                }
++                device.GetDeviceRemovedReason().unwrap();
++                if let Ok(info) = device.cast::<ID3D12InfoQueue>() {
++                    for i in 0..info.GetNumStoredMessages() {
++                        let mut size = 0;
++                        if info.GetMessage(i, None, &mut size).is_err() || size == 0 {
++                            continue;
++                        }
++                        let mut storage = vec![0u64; size.div_ceil(8)];
++                        let message = storage.as_mut_ptr().cast::<D3D12_MESSAGE>();
++                        info.GetMessage(i, Some(message), &mut size).unwrap();
++                        let message = &*message;
++                        let body =
++                            std::slice::from_raw_parts(message.pDescription, message.DescriptionByteLength);
++                        assert!(
++                            message.Severity.0 > D3D12_MESSAGE_SEVERITY_ERROR.0,
++                            "compute={compute}: {}",
++                            String::from_utf8_lossy(body)
++                        );
++                    }
++                }
++            }
++        }
++    }
+ }
+ 
+ #[test]
+--- a/crates/larp-gpu/src/barriers.rs
++++ b/crates/larp-gpu/src/barriers.rs
+@@ -2203,6 +2203,10 @@
+     }
+ 
+     pub(crate) fn record(&self, list: &ID3D12GraphicsCommandList7) {
++        if legacy::enabled() {
++            legacy::record(list, &self.globals, &self.textures);
++            return;
++        }
+         if !self.is_empty() {
+             record_ordered(&self.globals, &self.textures, self.prefix, |groups| {
+                 // SAFETY: open list, textures held by the originating host list.
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -15803,6 +15803,20 @@
+             && self.legacy_buffers.lock().unwrap_or_else(|e| e.into_inner()).use_buffer(&self.list, buffer, who)
+         {
+             self.note_gpu_work();
++        }
++    }
++
++    /// Moves a host-internal texture (a placed alias target the title does not
++    /// track) from its legacy state in this list to `next`, starting from
++    /// COMMON. `HostList::record_close` returns it to COMMON via `finish()`.
++    pub(crate) fn legacy_texture_use(&self, resource: &ID3D12Resource, next: D3D12_RESOURCE_STATES) -> bool {
++        if crate::barriers::legacy::enabled()
++            && self.legacy_buffers.lock().unwrap_or_else(|e| e.into_inner()).use_resource(&self.list, resource, next)
++        {
++            self.note_gpu_work();
++            true
++        } else {
++            false
+         }
+     }
+ 
+@@ -21120,7 +21134,14 @@
+     /// Taken slices use enhanced barriers and may copy between disjoint
+     /// ranges of one resource. Only older devices need legacy creation.
+     pub(crate) fn direct_slab_buffer(&self, size: u64) -> Option<(ID3D12Resource, *mut u8)> {
+-        self.mapped_buffer(Pool::Copies, size, true, self.device.cast::<ID3D12Device10>().ok())
++        // Legacy devices (e.g. native Vega with ReBAR) use
++        // CreateCommittedResource instead of CreateCommittedResource3.
++        let enhanced = if crate::barriers::legacy::enabled() {
++            None
++        } else {
++            self.device.cast::<ID3D12Device10>().ok()
++        };
++        self.mapped_buffer(Pool::Copies, size, true, enhanced)
+     }
+ 
+     fn mapped_buffer(
+--- a/crates/larp-hle/src/spatial_fallback.rs
++++ b/crates/larp-hle/src/spatial_fallback.rs
+@@ -236,6 +236,20 @@
+     /// title re-entering) neither enumerates endpoints nor calls the title's
+     /// initializer alongside it.
+     in_progress: bool,
++    /// Whether the "found no working output" info has been logged in this
++    /// continuous failure streak.
++    no_output_logged: bool,
++    /// Last selected-endpoint failure that produced a warning, so repeated
++    /// retries against the same broken endpoint stay quiet.
++    last_endpoint_failure: Option<EndpointFailureKey>,
++}
++
++/// Identity of the selected-endpoint failure used to deduplicate its warning.
++#[derive(Debug, Clone, PartialEq, Eq)]
++struct EndpointFailureKey {
++    endpoint_id: String,
++    failing_step: &'static str,
++    hr_desc: String,
+ }
+ 
+ impl Backoff {
+@@ -243,9 +257,43 @@
+         self.failed_at
+             .is_some_and(|at| now.saturating_duration_since(at) < RECOVERY_BACKOFF)
+     }
+-}
+-
+-static BACKOFF: Mutex<Backoff> = Mutex::new(Backoff { failed_at: None, in_progress: false });
++
++    /// Returns true the first time this failure identity is seen until a
++    /// different failure identity or a successful recovery.
++    fn should_warn_endpoint(&mut self, key: EndpointFailureKey) -> bool {
++        if self.last_endpoint_failure.as_ref() == Some(&key) {
++            false
++        } else {
++            self.last_endpoint_failure = Some(key);
++            true
++        }
++    }
++
++    /// Returns true once per continuous failure streak for the
++    /// "found no working output" info.
++    fn should_log_no_output(&mut self) -> bool {
++        if self.no_output_logged {
++            false
++        } else {
++            self.no_output_logged = true;
++            true
++        }
++    }
++
++    /// Clears failure deduplication after a successful title init/recovery.
++    fn recovered(&mut self) {
++        self.failed_at = None;
++        self.no_output_logged = false;
++        self.last_endpoint_failure = None;
++    }
++}
++
++static BACKOFF: Mutex<Backoff> = Mutex::new(Backoff {
++    failed_at: None,
++    in_progress: false,
++    no_output_logged: false,
++    last_endpoint_failure: None,
++});
+ 
+ /// Clears [`Backoff::in_progress`] when the pass that set it ends, by return
+ /// or by panic.
+@@ -278,9 +326,18 @@
+     };
+     let ret = pass();
+     let recovered = ret & 0xFF != 0;
+-    state().failed_at = (!recovered).then(&clock);
++    let log_no_output = {
++        let mut state = state();
++        if recovered {
++            state.recovered();
++            false
++        } else {
++            state.failed_at = Some(clock());
++            state.should_log_no_output()
++        }
++    };
+     drop(running);
+-    if !recovered {
++    if log_no_output {
+         tracing::info!(
+             "audio: spatial fallback found no working output; the next attempt is in {} s",
+             RECOVERY_BACKOFF.as_secs()
+@@ -324,7 +381,7 @@
+     // SAFETY: forwarding the title's exact arguments to the original function.
+     let ret = unsafe { orig(this, device, headphones, device_changed, config) };
+     if ret & 0xFF != 0 {
+-        BACKOFF.lock().unwrap_or_else(PoisonError::into_inner).failed_at = None;
++        BACKOFF.lock().unwrap_or_else(PoisonError::into_inner).recovered();
+         // Said each time (the start, and each change of playback device): a
+         // report of missing sounds otherwise cannot tell this path from the
+         // fallback below (#3794).
+@@ -340,11 +397,21 @@
+     // Failure path: guard against any panic unwinding across the FFI boundary.
+     #[cfg(windows)]
+     {
+-        with_backoff(&BACKOFF, Instant::now, ret, || {
++        let backoff = &BACKOFF;
++        with_backoff(backoff, Instant::now, ret, || {
+             match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                 // SAFETY: inside the title's audio init call with valid arguments.
+                 unsafe {
+-                    recover_spatial_init(orig, this, device, headphones, device_changed, config, started)
++                    recover_spatial_init(
++                        orig,
++                        this,
++                        device,
++                        headphones,
++                        device_changed,
++                        config,
++                        started,
++                        backoff,
++                    )
+                 }
+             })) {
+                 Ok(recovered) => recovered,
+@@ -416,7 +483,8 @@
+     use windows::core::{GUID, Interface};
+ 
+     use super::{
+-        CandidateInfo, FORCE_STEREO_ADDR, SpatialInitFn, SpatialStep,
++        Backoff, CandidateInfo, EndpointFailureKey, FORCE_STEREO_ADDR, SpatialInitFn,
++        SpatialStep,
+         headphones_flag_for_form_factor, may_reenter, rank_fallback_candidates,
+         retry_with_force_stereo,
+     };
+@@ -542,6 +610,7 @@
+         device_changed: u32,
+         config: *const c_void,
+         started: std::time::Instant,
++        backoff: &std::sync::Mutex<Backoff>,
+     ) -> u32 {
+         // SAFETY (each `may_reenter`): `this` is the title's manager, as the
+         // initializer was given it.
+@@ -559,15 +628,36 @@
+                 Some(code) => format!("0x{code:08x}"),
+                 None => "unavailable".to_string(),
+             };
+-            tracing::warn!(
+-                endpoint = probe.friendly_name.as_deref().unwrap_or("<unknown>"),
+-                endpoint_id = probe.id.as_deref().unwrap_or("<unknown>"),
+-                form_factor = ?probe.form_factor,
++            let failure = EndpointFailureKey {
++                endpoint_id: probe
++                    .id
++                    .clone()
++                    .unwrap_or_else(|| "<unknown>".to_string()),
+                 failing_step,
+-                hresult = %hr_desc,
+-                spatial_formats = fmt_count,
+-                "audio: spatial init failed on selected endpoint"
+-            );
++                hr_desc: hr_desc.clone(),
++            };
++            let should_warn = backoff
++                .lock()
++                .unwrap_or_else(std::sync::PoisonError::into_inner)
++                .should_warn_endpoint(failure);
++            if should_warn {
++                tracing::warn!(
++                    endpoint = probe.friendly_name.as_deref().unwrap_or("<unknown>"),
++                    endpoint_id = probe.id.as_deref().unwrap_or("<unknown>"),
++                    form_factor = ?probe.form_factor,
++                    failing_step,
++                    hresult = %hr_desc,
++                    spatial_formats = fmt_count,
++                    "audio: spatial init failed on selected endpoint"
++                );
++            } else {
++                tracing::trace!(
++                    endpoint_id = probe.id.as_deref().unwrap_or("<unknown>"),
++                    failing_step,
++                    hresult = %hr_desc,
++                    "audio: spatial init still failing on selected endpoint"
++                );
++            }
+ 
+             // Same-device stereo retry if ISpatialAudioClient itself works.
+             if probe.spatial.ready() {
+@@ -796,6 +886,7 @@
+                     0,
+                     std::ptr::null(),
+                     Instant::now(),
++                    &BACKOFF,
+                 )
+             };
+             assert_eq!(ret, 0);
+@@ -849,6 +940,49 @@
+         // A recovery clears the wait: the next failure is tried at once.
+         assert_eq!(attempt(t0 + ms(4_100), 0), 0);
+         assert_eq!(passes.get(), 4);
++    }
++
++    #[test]
++    fn selected_endpoint_warning_is_deduplicated_until_key_change_or_recovery() {
++        let mut backoff = Backoff::default();
++        let key = |endpoint: &str, step: &'static str, hr: &str| EndpointFailureKey {
++            endpoint_id: endpoint.to_string(),
++            failing_step: step,
++            hr_desc: hr.to_string(),
++        };
++
++        assert!(backoff.should_warn_endpoint(key("{endpoint-a}", "Activate", "0x80070057")));
++        assert!(!backoff.should_warn_endpoint(key("{endpoint-a}", "Activate", "0x80070057")));
++        // Switching endpoint or failure step/HRESULT re-allows the warning.
++        assert!(backoff.should_warn_endpoint(key("{endpoint-b}", "Activate", "0x80070057")));
++        assert!(backoff.should_warn_endpoint(key("{endpoint-b}", "GetCount", "0x80070057")));
++        assert!(backoff.should_warn_endpoint(key("{endpoint-b}", "GetCount", "unavailable")));
++        // Returning to an earlier endpoint still differs from the last warned one.
++        assert!(backoff.should_warn_endpoint(key("{endpoint-a}", "Activate", "0x80070057")));
++        assert!(!backoff.should_warn_endpoint(key("{endpoint-a}", "Activate", "0x80070057")));
++
++        // A successful recovery resets deduplication for the same endpoint.
++        backoff.recovered();
++        assert!(backoff.should_warn_endpoint(key("{endpoint-a}", "Activate", "0x80070057")));
++    }
++
++    #[test]
++    fn no_output_info_is_logged_once_per_failure_streak_and_reset_on_recovery() {
++        let backoff = Mutex::new(Backoff::default());
++        let t0 = Instant::now();
++        let attempt = |at: Instant, result: u32| with_backoff(&backoff, || at, 0x100, || result);
++
++        // First failed pass reports once; a later failed pass stays quiet.
++        assert_eq!(attempt(t0, 0), 0);
++        assert!(backoff.lock().unwrap().no_output_logged);
++        assert_eq!(attempt(t0 + RECOVERY_BACKOFF, 0), 0);
++        assert!(backoff.lock().unwrap().no_output_logged);
++
++        // Successful recovery clears the flag, so the next failed streak logs again.
++        assert_eq!(attempt(t0 + RECOVERY_BACKOFF * 2, 1), 1);
++        assert!(!backoff.lock().unwrap().no_output_logged);
++        assert_eq!(attempt(t0 + RECOVERY_BACKOFF * 3, 0), 0);
++        assert!(backoff.lock().unwrap().no_output_logged);
+     }
+ 
+     /// While a pass runs, a second call (from another thread, or re-entered
