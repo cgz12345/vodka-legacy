@@ -1,0 +1,146 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 42dcb05..61412cb 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -10822,6 +10822,7 @@ impl State {
+         count_base: u64,
+         count_off: u32,
+         has_count: u32,
++        wide: bool,
+     ) -> bool {
+         let single = safe_max == 1 && has_count == 0;
+         list.flush_mesh_emu();
+@@ -10862,7 +10863,7 @@ impl State {
+                 l.SetComputeRootUnorderedAccessView(3, slot.indirect_va);
+                 l.SetComputeRootUnorderedAccessView(4, slot.slot_map_va);
+             }
+-            crate::mesh_emu::note_dred(list, || format!("mesh fast indirect prep slot={} single={} {}", slot.index, single, p.name));
++            crate::mesh_emu::note_dred(list, || format!("mesh fast indirect prep slot={} single={} wide={} {}", slot.index, single, wide, p.name));
+             crate::cardzones::own(list, "mesh fast indirect prepare");
+             l.Dispatch(1, 1, 1);
+         }
+@@ -10931,7 +10932,7 @@ impl State {
+         crate::mesh_emu::STAT_FAST_INDIRECT.fetch_add(1, Ordering::Relaxed);
+         crate::benchmark::fast_draw();
+         if !fast.used.swap(true, Ordering::Relaxed) {
+-            tracing::info!(pipeline = %p.name, indexed = fast.indexed, "mesh fast indirect executed");
++            tracing::info!(pipeline = %p.name, indexed = fast.indexed, wide, "mesh fast indirect executed");
+         }
+         inc_drawn();
+         true
+@@ -11002,7 +11003,7 @@ impl State {
+             && (single_fast || (emu.cs_base_param.is_some() && emu.cs_map_param.is_some()))
+             && let Some(fast_cap) = crate::mesh_emu::indirect_fast_cap(cap, bufs.fast_group_cap(&emu.info))
+         {
+-            return self.execute_indirect_mesh_fast(list, p, emu, fast, bufs, args_base, args_off, fast_cap, safe_max, stride, count_base, count_off, has_count);
++            return self.execute_indirect_mesh_fast(list, p, emu, fast, bufs, args_base, args_off, fast_cap, safe_max, stride, count_base, count_off, has_count, false);
+         }
+         let batching = crate::mesh_emu::batch_enabled();
+         // Compact preparation uses its fourth constant for the direct count.
+@@ -11013,6 +11014,28 @@ impl State {
+             && crate::mesh_emu::queue_enabled_for(batching, crate::mesh_emu::compact_enabled())
+             && emu.batch_safe;
+ 
++        // Old Wolf's vertex-recompute idea already exists in FastMeshPipeline,
++        // but split coverage normally takes precedence. For the single wide
++        // case, keep the exact baseline coverage and use the validated index-only
++        // variant when both scratch buffers can hold the entire range.
++        if split_batch && can_batch
++            && batching && !crate::mesh_emu::half_chunks()
++            && crate::mesh_emu::fast_wide_enabled()
++            && emu.fast_indirect_safe
++            && let Some(fast) = emu.fast.as_ref()
++            && fast.indexed
++        {
++            let (groups, dispatches) =
++                crate::mesh_emu::paired_chunks(bufs.output_bytes, emu.info.group_bytes(), cap, limit);
++            let fast_cap = bufs.fast_group_cap(&emu.info);
++            if let Some(groups) =
++                crate::mesh_emu::wide_fast_cap(fast.indices_only, groups, dispatches, fast_cap)
++            {
++                return self.execute_indirect_mesh_fast(list, p, emu, fast, bufs, args_base, args_off,
++                    groups, safe_max, stride, count_base, count_off, has_count, true);
++            }
++        }
++
+         if can_batch {
+             let (cap, limit) = if split_batch {
+                 crate::mesh_emu::paired_chunks(bufs.output_bytes, emu.info.group_bytes(), cap, limit)
+diff --git a/crates/larp-gpu/src/mesh_emu.rs b/crates/larp-gpu/src/mesh_emu.rs
+index d4e5479..e4cbd2a 100644
+--- a/crates/larp-gpu/src/mesh_emu.rs
++++ b/crates/larp-gpu/src/mesh_emu.rs
+@@ -611,6 +611,11 @@ pub(crate) fn fast_enabled() -> bool {
+     })
+ }
+ 
++pub(crate) fn fast_wide_enabled() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| std::env::var_os("LARP_MESH_FAST_WIDE").is_some_and(|v| v == "1"))
++}
++
+ pub(crate) fn fast_requires_minimal() -> bool {
+     fast_override().is_none()
+ }
+@@ -640,6 +645,19 @@ pub(crate) fn indirect_fast_cap(baseline: u32, fast: u32) -> Option<u32> {
+     (baseline != 0 && fast >= baseline).then_some(fast)
+ }
+ 
++/// Reuse the existing one-dispatch VS-recompute path only when it covers
++/// exactly the same group range as the ordinary wide batch. A smaller
++/// index or output buffer would otherwise silently drop visible geometry.
++pub(crate) fn wide_fast_cap(
++    indices_only: bool,
++    paired_groups: u32,
++    paired_dispatches: usize,
++    fast_cap: u32,
++) -> Option<u32> {
++    (indices_only && paired_dispatches == 1 && paired_groups != 0 && fast_cap >= paired_groups)
++        .then_some(paired_groups)
++}
++
+ pub(crate) fn fast_index_capacity(bytes: u64, max_primitives: u32, cap: u32) -> u32 {
+     let stride = u64::from(max_primitives) * 12;
+     if stride == 0 {
+diff --git a/crates/larp-gpu/src/mesh_emu/record.rs b/crates/larp-gpu/src/mesh_emu/record.rs
+index 76e22d4..c7a0339 100644
+--- a/crates/larp-gpu/src/mesh_emu/record.rs
++++ b/crates/larp-gpu/src/mesh_emu/record.rs
+@@ -32,6 +32,16 @@ pub(super) fn unchanged_extra<T: Eq>(
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn wide_fast_cap_preserves_all_groups_and_does_not_extend_coverage() {
++        assert_eq!(super::super::wide_fast_cap(true, 1024, 1, 1024), Some(1024));
++        assert_eq!(super::super::wide_fast_cap(true, 1024, 1, 4096), Some(1024));
++        assert_eq!(super::super::wide_fast_cap(true, 1024, 1, 1023), None);
++        assert_eq!(super::super::wide_fast_cap(false, 1024, 1, 4096), None);
++        assert_eq!(super::super::wide_fast_cap(true, 1024, 2, 4096), None);
++        assert_eq!(super::super::wide_fast_cap(true, 0, 1, 4096), None);
++    }
++
+     #[test]
+     fn prep_root_replay_across_pipeline_switches() {
+         let mut cache = PrepBindings::<4>::new();
+diff --git a/crates/larp-gpu/src/pipeline/host.rs b/crates/larp-gpu/src/pipeline/host.rs
+index d1ea540..28acf4d 100644
+--- a/crates/larp-gpu/src/pipeline/host.rs
++++ b/crates/larp-gpu/src/pipeline/host.rs
+@@ -955,6 +955,7 @@ pub(crate) struct FastMeshPipeline {
+     pub(crate) gfx_base_param: u32,
+     pub(crate) gfx_map_param: u32,
+     pub(crate) indexed: bool,
++    pub(crate) indices_only: bool,
+     pub(crate) used: std::sync::atomic::AtomicBool,
+ }
+ 
+@@ -2247,7 +2248,7 @@ impl HostPipeline {
+                 tracing::info!(shader = %ms_shader.hash, indexed, indices_only, guarded = guard_positions, "mesh fast pipeline accepted");
+                 Some(FastMeshPipeline {
+                     cs_pso, cs_root, cs_ib_param, gfx_pso, gfx_root,
+-                    gfx_stages: bound, gfx_srv_param, gfx_base_param, gfx_map_param, indexed,
++                    gfx_stages: bound, gfx_srv_param, gfx_base_param, gfx_map_param, indexed, indices_only,
+                     used: std::sync::atomic::AtomicBool::new(false),
+                 })
+             })();

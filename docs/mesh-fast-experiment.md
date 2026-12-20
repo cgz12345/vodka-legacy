@@ -29,3 +29,24 @@ Keep the opt-in until GPU validation, image comparison and measured performance 
 See [cross-project audit and switch regression matrix](nomesh-cross-project-audit.md) for the complete source audit, measured CPU microbenchmark, scratch-pool sizing, and Windows release gates.
 
 Physical AMD compatibility and performance are not confirmed. On AMD, test the default-on position guard and both experimental switches independently; do not turn off the guard just to force a fast pipeline. The offscreen WARP fixture compares the generated guard geometry stage against the reference for finite and nonfinite triangles.
+
+## Vodka 0.8.10 development: compare the single-wide path
+
+[Old Wolf's mesh as vertex shader change](https://github.com/bymsec/victory-rx580/commit/84b3f22a89535d6eab09f2cdc632f886029e07a2)
+suggested testing our existing index-only vertex recomputation on indirect
+draws using the default single-wide coverage. No Old Wolf code is imported.
+
+Set `LARP_MESH_FAST_WIDE=1` for the experiment. Compare with it unset on the
+same warmed save, at the same resolution, with frame generation off. Both
+runs should keep the ordinary single-wide launch settings and the same
+`LARP_MESH_FAST` value. The existing pipeline validation, AMD triangle
+position guard, and read-only/batch-safe checks still apply. Counted draws,
+multiple chunks, and draws that do not fit the index or output buffer stay
+on the baseline. No geometry groups are skipped to fit the faster path.
+
+For confirmation, collect DRED only in a separate diagnostic run: look
+for `mesh fast indirect prep ... wide=true`. The first-use log
+`mesh fast indirect executed` also carries the wide field. Record
+same-scene native frame times and compare silhouettes, shadow boundaries
+and moving objects. The experiment is off by default and there is no
+Polaris frame-rate result yet.
