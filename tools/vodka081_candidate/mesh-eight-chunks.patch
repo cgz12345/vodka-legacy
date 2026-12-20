@@ -1,0 +1,88 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 848122e..42dcb05 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -11046,10 +11046,11 @@ impl State {
+                     list.keep_pair(&fused.cs_pso, &fused.cs_root);
+                 }
+             }
+-            let mut bases = crate::mesh_emu::indirect_chunk_bases(cap, split).take(limit).peekable();
++            let half = split_batch && crate::mesh_emu::half_chunks();
++            let mut ranges = crate::mesh_emu::batch_ranges(cap, if split { limit } else { 1 }, half).peekable();
+             let mut bindings = Some((cs_binding, gfx_bindings));
+-            while let Some(first_group) = bases.next() {
+-                let (cs_binding, gfx_bindings) = if bases.peek().is_some() {
++            while let Some((first_group, cap)) = ranges.next() {
++                let (cs_binding, gfx_bindings) = if ranges.peek().is_some() {
+                     bindings.as_ref().unwrap().clone()
+                 } else {
+                     bindings.take().unwrap()
+diff --git a/crates/larp-gpu/src/mesh_emu.rs b/crates/larp-gpu/src/mesh_emu.rs
+index a0bb17c..a1cfd15 100644
+--- a/crates/larp-gpu/src/mesh_emu.rs
++++ b/crates/larp-gpu/src/mesh_emu.rs
+@@ -1659,10 +1659,51 @@ fn mesh_memory_limit(dedicated: u64, budget: u64) -> u64 {
+     }
+ }
+ 
++pub(crate) fn half_chunks() -> bool {
++    static HALF: OnceLock<bool> = OnceLock::new();
++    *HALF.get_or_init(|| indirect_chunk_limit() == 4
++        && std::env::var_os("LARP_MESH_HALF_CHUNKS").is_some_and(|v| v == "1"))
++}
++
++// Split each existing range in place. The second half receives any odd
++// group, so the following range always starts at the original boundary.
++pub(crate) fn batch_ranges(cap: u32, limit: usize, half: bool) -> impl Iterator<Item = (u32, u32)> {
++    let split = half && cap > 1 && limit == 4;
++    let parts = if split { 2 } else { 1 };
++    (0..limit * parts).map(move |i| {
++        let base = (i / parts) as u32 * cap;
++        if !split {
++            (base, cap)
++        } else if i % 2 == 0 {
++            (base, cap / 2)
++        } else {
++            (base + cap / 2, cap - cap / 2)
++        }
++    })
++}
++
++#[test]
++fn eight_chunks_match_four() {
++    for cap in [1, 2, 3, 127, 1024, 2047, 4095, 4096] {
++        let mut end = 0;
++        let mut count = 0;
++        for (base, len) in batch_ranges(cap, 4, true) {
++            assert_eq!(base, end);
++            assert!(len > 0 && len <= cap);
++            end += len;
++            count += 1;
++        }
++        assert_eq!(end, 4 * cap);
++        assert_eq!(count, if cap == 1 { 4 } else { 8 });
++        assert_eq!(batch_ranges(cap, 4, false).count(), 4);
++        assert_eq!(batch_ranges(cap, 1, true).count(), 1);
++    }
++}
++
+ fn wide_mb() -> u64 {
+     static SIZE: OnceLock<u64> = OnceLock::new();
+     *SIZE.get_or_init(|| {
+-        if indirect_chunk_limit() != 4 || std::env::var_os("LARP_MESH_EMU_MB").is_some()
++        if indirect_chunk_limit() != 4 || half_chunks() || std::env::var_os("LARP_MESH_EMU_MB").is_some()
+             || std::env::var_os("LARP_MESH_EMU_GROUP_CAP").is_some() {
+             return 0;
+         }
+diff --git a/crates/larp-gpu/src/pipeline/manifest.rs b/crates/larp-gpu/src/pipeline/manifest.rs
+index d0b5a13..ae36daf 100644
+--- a/crates/larp-gpu/src/pipeline/manifest.rs
++++ b/crates/larp-gpu/src/pipeline/manifest.rs
+@@ -252,6 +252,7 @@ const RUNTIME_ONLY: &[&str] = &[
+     "LARP_KEPT_BY_HEAP",
+     "LARP_MESH_INDIRECT_SPLIT",
+     "LARP_MESH_WIDE",
++    "LARP_MESH_HALF_CHUNKS",
+     "LARP_BENCH_CSV",
+     "LARP_BENCH_CPU",
+     "LARP_DESC_STATS",

@@ -4,7 +4,10 @@ Close the launcher first. For a non-RT GPU with missing or flickering objects, o
 `Play-Vodka-Wide.cmd` and keep your normal launcher settings. This profile
 enables the underwater guard, local shadow and material workarounds, stable
 ambient lighting and tinted fill. It leaves frame rate and upscaling alone.
-Use `Play-Vodka-Wide.cmd paired` for the previous two-batch mode.
+The default is four chunks. Use `Play-Vodka-Wide.cmd eight` for eight
+smaller chunks covering the same groups. Both request the same 8 MiB
+slots. Use `paired` for two chunks or `single` for one. Compare frame times
+on the same route before choosing a mode.
 Start `vodka-launcher.exe` directly for the standard profile.
 
 - Eligible single-record mesh draws can now cover four original chunks in

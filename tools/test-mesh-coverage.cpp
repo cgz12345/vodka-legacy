@@ -61,7 +61,7 @@ int main(int argc, char **argv) {
   ComPtr<ID3D11UnorderedAccessView> uav;
   CHECK(d->CreateUnorderedAccessView(out.Get(), &ud, &uav));
   ctx->CSSetUnorderedAccessViews(0, 1, uav.GetAddressOf(), nullptr);
-  for (UINT cap : {1024u, 4096u})
+  for (UINT cap : {1024u, 2047u, 4096u})
     for (UINT count : {0u, cap - 1, cap, cap + 128, 4 * cap, 4 * cap + 1, 65535u, 65536u}) {
       UINT args[16] = {0, count};
       ctx->UpdateSubresource(in.Get(), 0, nullptr, args, 0, 0);
@@ -85,10 +85,12 @@ int main(int argc, char **argv) {
           bounded += emitted;
         total += emitted;
       }
-      for (UINT factor : {2u, 4u}) {
+      for (UINT chunks : {1u, 2u, 8u}) {
         UINT merged = 0;
-        for (UINT base = 0; base < 4 * cap; base += factor * cap) {
-          UINT constants[] = {factor * cap, 64, 4, base};
+        for (UINT i = 0; i < chunks; ++i) {
+          UINT base = i * (4 * cap) / chunks;
+          UINT width = (i + 1) * (4 * cap) / chunks - base;
+          UINT constants[] = {width, 64, 4, base};
           ctx->UpdateSubresource(cb.Get(), 0, nullptr, constants, 0, 0);
           ctx->Dispatch(1, 1, 1);
           ctx->CopyResource(read.Get(), out.Get());
@@ -97,7 +99,7 @@ int main(int argc, char **argv) {
           auto data = (UINT *)m.pData;
           UINT emitted = data[0], verts = data[4];
           ctx->Unmap(read.Get(), 0);
-          if (emitted > factor * cap || verts != emitted * 64 * 3 ||
+          if (emitted > width || verts != emitted * 64 * 3 ||
               (emitted && base != merged))
             return 3;
           merged += emitted;
