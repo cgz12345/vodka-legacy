@@ -1,4 +1,27 @@
-# Legacy 0.8.9 integration
+# Legacy 0.8.100 release candidate
+
+Close the launcher first. For a non-RT GPU with missing or flickering objects, open
+`Play-Vodka-Wide.cmd` and keep your normal launcher settings. This profile
+enables the underwater guard, local shadow and material workarounds, stable
+ambient lighting and tinted fill. It leaves frame rate and upscaling alone.
+Use `Play-Vodka-Wide.cmd paired` for the previous two-batch mode.
+Start `vodka-launcher.exe` directly for the standard profile.
+
+- Eligible single-record mesh draws can now cover four original chunks in
+  one dispatch. Eight 32 MiB output slots replace sixteen 16 MiB slots.
+  Fewer slots can cause more flushes. Compare the same route after warm-up.
+- Adapted the fence event wait from [lucabae #169](https://github.com/cgz12345/vodka-legacy/pull/169)
+  with a polling fallback. This affects frame generation at queue capacity.
+- Added the underwater tile mask for both heap layouts following
+  [vinsent0loy #178](https://github.com/cgz12345/vodka-legacy/issues/178).
+  It follows the non-RT underwater guard. Check submerged horizons and shorelines.
+- Ported [OpusOfRivia upstream #3517](https://github.com/skuza-oss/vodka/pull/3517)
+  for NVIDIA on Wine/Proton. Long runs of compute dispatches are separated
+  by a barrier every 64 dispatches. Set `LARP_COMPUTE_RUN=0` to compare.
+- Open reports include RX 570/580 command list failures (#235, #236, #240),
+  GTX 1070 device loss (#216) and Radeon VII restart slowdown (#241).
+  No hardware fix is confirmed for these reports.
+
 
 Based on [Vodka v0.8.1](https://github.com/skuza-oss/vodka/tree/da4549a766325faecbd58d7c0b830b1614d2b44b). Replay with `python tools/prepare-vodka081.py --vodka vodka-base --out vodka-candidate --ledger candidate081.json` using an upstream checkout containing that commit and Git autocrlf disabled.
 

@@ -85,24 +85,26 @@ int main(int argc, char **argv) {
           bounded += emitted;
         total += emitted;
       }
-      UINT paired = 0;
-      for (UINT base = 0; base < 4 * cap; base += 2 * cap) {
-        UINT constants[] = {2 * cap, 64, 4, base};
-        ctx->UpdateSubresource(cb.Get(), 0, nullptr, constants, 0, 0);
-        ctx->Dispatch(1, 1, 1);
-        ctx->CopyResource(read.Get(), out.Get());
-        D3D11_MAPPED_SUBRESOURCE m;
-        CHECK(ctx->Map(read.Get(), 0, D3D11_MAP_READ, 0, &m));
-        auto data = (UINT *)m.pData;
-        UINT emitted = data[0], verts = data[4];
-        ctx->Unmap(read.Get(), 0);
-        if (emitted > 2 * cap || verts != emitted * 64 * 3 ||
-            (emitted && base != paired))
-          return 3;
-        paired += emitted;
+      for (UINT factor : {2u, 4u}) {
+        UINT merged = 0;
+        for (UINT base = 0; base < 4 * cap; base += factor * cap) {
+          UINT constants[] = {factor * cap, 64, 4, base};
+          ctx->UpdateSubresource(cb.Get(), 0, nullptr, constants, 0, 0);
+          ctx->Dispatch(1, 1, 1);
+          ctx->CopyResource(read.Get(), out.Get());
+          D3D11_MAPPED_SUBRESOURCE m;
+          CHECK(ctx->Map(read.Get(), 0, D3D11_MAP_READ, 0, &m));
+          auto data = (UINT *)m.pData;
+          UINT emitted = data[0], verts = data[4];
+          ctx->Unmap(read.Get(), 0);
+          if (emitted > factor * cap || verts != emitted * 64 * 3 ||
+              (emitted && base != merged))
+            return 3;
+          merged += emitted;
+        }
+        if (merged != bounded)
+          return 5;
       }
-      if (paired != bounded)
-        return 5;
       if (total != (count <= 65535 ? count : 0) || initial != min(total, cap) ||
           bounded != min(total, 4 * cap))
         return 4;

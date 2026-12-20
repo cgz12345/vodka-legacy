@@ -1,0 +1,182 @@
+diff --git a/crates/larp-gpu/src/barriers.rs b/crates/larp-gpu/src/barriers.rs
+index a3b607d..fa59e91 100644
+--- a/crates/larp-gpu/src/barriers.rs
++++ b/crates/larp-gpu/src/barriers.rs
+@@ -2377,6 +2377,58 @@ pub(crate) fn sync_on(list: &ID3D12GraphicsCommandList7) {
+     record(list, &[FULL], &[]);
+ }
+ 
++/// The title dispatches a list records between two full barriers of
++/// [`before_dispatch`] on an NVIDIA card under Wine. A GeForce RTX 5070 Ti
++/// (620.85.02) stopped six times in the same mission in long lists of
++/// dispatches, at the same command of two of them with different shaders,
++/// once with Xid 13 `SKEDCHECK36_DEPENDENCE_COUNTER_UNDERFLOW`; with a full
++/// barrier every 64 dispatches the mission went through.
++const COMPUTE_RUN_NVIDIA_WINE: u32 = 64;
++
++fn compute_run_limit(asked: Option<&str>, nvidia: bool, wine: bool) -> u32 {
++    asked.and_then(|s| s.trim().parse().ok()).unwrap_or(if nvidia && wine { COMPUTE_RUN_NVIDIA_WINE } else { 0 })
++}
++
++/// The dispatches between two full barriers (`LARP_COMPUTE_RUN`), 0 for
++/// none.
++fn compute_run() -> u32 {
++    static LIMIT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
++    *LIMIT.get_or_init(|| {
++        let asked = std::env::var("LARP_COMPUTE_RUN").ok();
++        let limit = compute_run_limit(asked.as_deref(), larp_shader::emit::host_nvidia(), crate::host::on_wine());
++        if limit != 0 {
++            tracing::info!("compute runs: a full barrier every {limit} dispatches of a list (LARP_COMPUTE_RUN; 0: none)");
++        }
++        limit
++    })
++}
++
++/// Counts a dispatch in `run`: whether `limit` of them (0: no limit) went
++/// before it since the last barrier, so that one is due.
++fn run_is_full(run: &std::sync::atomic::AtomicU32, limit: u32) -> bool {
++    use std::sync::atomic::Ordering::Relaxed;
++    if limit == 0 {
++        return false;
++    }
++    // One thread records a list at a time.
++    let before = run.load(Relaxed);
++    let full = before >= limit;
++    run.store(if full { 1 } else { before + 1 }, Relaxed);
++    full
++}
++
++/// Right before a title dispatch on `list`, direct or indirect: a full
++/// barrier where the list has gone [`compute_run`] dispatches without one.
++/// It only orders more than the title asked for.
++pub(crate) fn before_dispatch(list: &HostList) {
++    if run_is_full(&list.compute_run, compute_run()) {
++        list.flush_pending_barriers();
++        sync_on(&list.list7);
++        #[cfg(feature = "diagnostics")]
++        recorded(list, stats::SITE_SYNC);
++    }
++}
++
+ /// What `crate::barriers` keeps of a host list's draws and barrier calls
+ /// (`crate::host::HostList::barrier_marks`), for the list numbered `id`
+ /// ([`HostList::id`]): taken anew when the number is not the list's now.
+@@ -2927,6 +2979,46 @@ mod tests {
+         assert_ne!(EXPOSURE_WAIT, FULL);
+     }
+ 
++    #[test]
++    fn compute_runs_are_cut_on_nvidia_under_wine_only() {
++        assert_eq!(compute_run_limit(None, true, true), COMPUTE_RUN_NVIDIA_WINE);
++        assert_eq!(compute_run_limit(None, true, false), 0);
++        assert_eq!(compute_run_limit(None, false, true), 0);
++        assert_eq!(compute_run_limit(Some(" 0 "), true, true), 0);
++        assert_eq!(compute_run_limit(Some("16"), false, false), 16);
++        assert_eq!(compute_run_limit(Some("many"), true, true), COMPUTE_RUN_NVIDIA_WINE);
++    }
++
++    #[test]
++    fn a_barrier_goes_before_the_dispatch_past_each_full_run() {
++        let run = std::sync::atomic::AtomicU32::new(0);
++        let due: Vec<u32> = (1..=10).filter(|_| run_is_full(&run, 4)).collect();
++        assert_eq!(due, [5, 9]);
++        let never = std::sync::atomic::AtomicU32::new(0);
++        assert!((0..1000).all(|_| !run_is_full(&never, 0)));
++    }
++
++    #[test]
++    fn title_dispatches_are_counted_right_before_they_are_recorded() {
++        let draw = include_str!("draw.rs");
++        for (name, call, command) in [
++            ("dispatch", "\n        crate::barriers::before_dispatch(list);\n", "list.list.Dispatch("),
++            (
++                "execute_indirect_resolved",
++                "\n        if kind == DISPATCH {\n            crate::barriers::before_dispatch(list);\n        }\n",
++                "list.list.ExecuteIndirect(",
++            ),
++        ] {
++            let (_, tail) = draw.split_once(&format!(" fn {name}(")).unwrap();
++            let (body, _) = tail.split_once("\n    }\n").unwrap();
++            let (before, after) = body.split_once(call).unwrap_or_else(|| panic!("{name} does not count its dispatches"));
++            assert!(!before.contains(command), "{name} records before it counts");
++            assert_eq!(after.matches(command).count(), 2, "{name}");
++            // Nothing may bind another pipeline or record in between.
++            assert!(!after.contains("self.bind("), "{name}");
++        }
++    }
++
+     fn transition(mip: u32, slice: u32) -> Texture {
+         Texture {
+             sync: [SYNC_COMPUTE_SHADING; 2],
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 2c33455..848122e 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -9089,6 +9089,7 @@ impl State {
+         }
+         let tracked = crate::cardzones::times() && p.stages.first().is_some_and(|stage| crate::cardzones::tracked_compute(&stage.shader.hash));
+         if tracked { crate::cardzones::tracked_dispatch(list, Some([x, y, z]), 0); }
++        crate::barriers::before_dispatch(list);
+         match p.group_base {
+             Some((param, dword)) if x > crate::indirect::PART => {
+                 // More than the host runs in one dimension: in parts.
+@@ -15572,6 +15573,9 @@ impl State {
+         let recorded = self.record_before(list, kind == DISPATCH, || {
+             format!("indirect kind {kind} max {max} stride {stride} at {arguments:#x}{}", if parts.is_some() { " in parts" } else { "" })
+         });
++        if kind == DISPATCH {
++            crate::barriers::before_dispatch(list);
++        }
+         // SAFETY: an open list with everything set; the scratch buffer and
+         // host copies are kept alive by the list, and the signature is cached on `self.last_sig`.
+         let signature = &self.last_sig.2.as_ref().unwrap().0;
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 542e974..be561d8 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -4268,6 +4268,9 @@ pub(crate) struct HostList {
+     /// memory (barriers, dispatches, copies, clears, foreign passes); scopes
+     /// `draw::State`'s cached zero-GS indirect argument expansion.
+     indirect_epoch: std::sync::atomic::AtomicU64,
++    /// Title dispatches recorded since the list opened or since the last
++    /// barrier of [`crate::barriers::before_dispatch`].
++    pub(crate) compute_run: std::sync::atomic::AtomicU32,
+     /// Whether at least one GPU-observable command (draw, dispatch, indirect,
+     /// barrier, copy, clear, resolve, occlusion query, or foreign pass) was
+     /// recorded since the list opened. Empty / state-only lists are skipped
+@@ -11204,6 +11207,7 @@ impl Host {
+                 id: std::sync::atomic::AtomicU64::new(fresh_id()),
+                 refresh_epoch: std::sync::atomic::AtomicU64::new(0),
+                 indirect_epoch: std::sync::atomic::AtomicU64::new(0),
++                compute_run: std::sync::atomic::AtomicU32::new(0),
+                 gpu_work: std::sync::atomic::AtomicU8::new(GPU_EMPTY),
+                 synced_twin: Mutex::new(TwinSyncTracker::default()),
+                 barrier_batches: Mutex::default(),
+@@ -16295,6 +16299,7 @@ impl HostList {
+             self.pending_barriers.lock().unwrap_or_else(|e| e.into_inner()).clear();
+         }
+         self.indirect_epoch.store(0, Ordering::Relaxed);
++        self.compute_run.store(0, Ordering::Relaxed);
+         {
+             let mut deferred = self.deferred();
+             let had_held = !deferred.copies_held.is_empty();
+diff --git a/crates/larp-gpu/src/pipeline/manifest.rs b/crates/larp-gpu/src/pipeline/manifest.rs
+index d1c36f5..d0b5a13 100644
+--- a/crates/larp-gpu/src/pipeline/manifest.rs
++++ b/crates/larp-gpu/src/pipeline/manifest.rs
+@@ -177,6 +177,7 @@ const RUNTIME_ONLY: &[&str] = &[
+     "LARP_BIND_SPARE_TRIM", "LARP_IDLE_INDIRECT_CAP_MB",
+     "LARP_ASYNC_CLOSE", "LARP_CBV_SCRATCH_REUSE", "LARP_SECONDARY_MIP_BIAS",
+     "LARP_SHADOW_SLABS", "LARP_COPY_SLAB", "LARP_DEFER_LISTS", "LARP_ALLOCATOR_RESETS",
++    "LARP_COMPUTE_RUN",
+     "LARP_KEEP_DRAWN_PIPELINES",
+     "LARP_KEEP_WORLD_LOAD",
+     "LARP_KEPT_MIPS_MB",
+@@ -1140,6 +1141,7 @@ mod tests {
+             "LARP_CUT_PSO_PRELOAD", "LARP_WARM_SIBLINGS",
+             "LARP_DATA_DIR", "LARP_TILES_AFTER_COPIES", "LARP_COMPILER_GUARD", "LARP_AMD_FAST_FP",
+             "LARP_SHADOW_SLABS", "LARP_COPY_SLAB", "LARP_DEFER_LISTS", "LARP_ALLOCATOR_RESETS",
++            "LARP_COMPUTE_RUN",
+             "LARP_DLSS_BIAS_MASK", "LARP_ALIAS_SHARE", "LARP_ALIAS_OWN", "LARP_ALIAS_WHOLE", "LARP_ALIAS_SHARE_MIN",
+             "LARP_GUARD_RT_DISPATCH",
+             "LARP_POOL_PACK", "LARP_UHD_PACK", "LARP_SWAP_BUFFERS", "LARP_BUFFER_SEQ_ISOLATE", "LARP_PLACED_UNMAP_EVICT",

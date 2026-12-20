@@ -2,8 +2,8 @@
   "parts": 17,
   "overlay_sha256": "c242d5c595b1b63ac1e1aadefdf0ed3fbdb56405e1d9dedd17a74718c99949f0",
   "sync_source_tree": "5314591e84751e44d96772e75230734f3babc9db",
-  "source_tree": "40d9e5762f72a29fc2e57239b3dac5e61bfccfcb",
-  "release_version": "0.8.9",
+  "source_tree": "4646d8039047762b4567ab23c56f66b6cb94d64c",
+  "release_version": "0.8.100",
   "post_patches": [
     {
       "name": "legacy-gpu-followup.patch",
@@ -59,6 +59,16 @@
       "name": "wide-mesh-tinted-fill.patch",
       "sha256": "be9f8a6fa43857e893764350aeb42138f26fd3da2a6a5e032337413bdc52a426",
       "source_tree": "40d9e5762f72a29fc2e57239b3dac5e61bfccfcb"
+    },
+    {
+      "name": "legacy-08100.patch",
+      "sha256": "a7e81709879b35a87a21cfd0b660ea67a417588f0dfbe8f8fd63879f62560e1d",
+      "source_tree": "e8ea407031a88ab28a2e77190f7ba6c55971aa36"
+    },
+    {
+      "name": "nvidia-wine-compute-run.patch",
+      "sha256": "b99ee58ac32cb5da5dcd7436d8dd7bbfc5ca46ed8d9c745e01971df4c835b428",
+      "source_tree": "4646d8039047762b4567ab23c56f66b6cb94d64c"
     }
   ]
 }
