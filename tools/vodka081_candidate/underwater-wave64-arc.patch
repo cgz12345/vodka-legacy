@@ -1,0 +1,242 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index fbc5851..424a297 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -7190,6 +7190,19 @@ impl State {
+         indexed: bool,
+         #[cfg(feature = "diagnostics")] path: PrepPath,
+     ) -> bool {
++        // #178: discarded transmission targets can be left unwritten by
++        // zero-sized indirect dispatches. Preserve HDR before this composite.
++        if p.stages.iter().any(|s| s.shader.hash == UNDERWATER_COMPOSITE && s.shader.stage == "pixel") {
++            static SKIP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++            if *SKIP.get_or_init(|| {
++                let skip = underwater_guard(larp_shader::emit::host_wave64_only(),
++                    !crate::rt::on(), std::env::var("LARP_UNDERWATER_GUARD").ok().as_deref());
++                tracing::info!(skip, "underwater transmission composite 68c114bb68fd1528");
++                skip
++            }) {
++                return false;
++            }
++        }
+         if p.rects != crate::pipeline::host::RectMode::None && self.topology != RECTANGLES {
+             // Its geometry stage or zero-GS expansion assumes rectangle lists.
+             once!("rectangle pipeline: drawn with another topology");
+@@ -10186,7 +10199,7 @@ impl State {
+     }
+ 
+     /// Optional performance knob (`LARP_SKIP_SHADOW_MESH`):
+-    /// - `0` / unset: keep all emulated shadow mesh draws.
++    /// - 0 keeps shadow draws. Unset skips them only on Intel under Wine.
+     /// - `1` / `all`: skip all emulated mesh passes into square depth-only shadow targets.
+     /// - `far` / `smart` (or `keep=N`): keep near cascades `0..N` (default `N=2`, i.e.
+     ///   character/vehicle/nearby shadows) and skip distant cascades `>= N`.
+@@ -10200,7 +10213,7 @@ impl State {
+         static POLICY: std::sync::OnceLock<Policy> = std::sync::OnceLock::new();
+         let policy = *POLICY.get_or_init(|| {
+             let Some(raw) = std::env::var("LARP_SKIP_SHADOW_MESH").ok() else {
+-                return Policy::KeepAll;
++                return if crate::vendor::skip_shadow_mesh_default() { Policy::SkipAll } else { Policy::KeepAll };
+             };
+             let v = raw.trim().to_ascii_lowercase();
+             match v.as_str() {
+@@ -16424,6 +16437,16 @@ enum IndexedDraw<P> {
+     Ready { pipeline: P, expand_rects: bool },
+ }
+ 
++const UNDERWATER_COMPOSITE: &str = "68c114bb68fd1528";
++
++fn underwater_guard(wave64: bool, no_rt: bool, setting: Option<&str>) -> bool {
++    match setting.map(str::trim) {
++        Some("0") => false,
++        Some("1") => true,
++        _ => wave64 && no_rt,
++    }
++}
++
+ fn skip_masked_draw(class: Quad, first_stage_stores: impl FnOnce() -> bool) -> bool {
+     matches!(class, Quad::Pixels(0, _)) && !first_stage_stores()
+ }
+@@ -16554,6 +16577,16 @@ pub(crate) fn depth_bounds(list: &HostList, min: f32, max: f32) {
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn underwater_guard_targets_only_the_reported_path() {
++        assert!(underwater_guard(true, true, None));
++        assert!(!underwater_guard(true, false, None));
++        assert!(!underwater_guard(false, true, None));
++        assert!(!underwater_guard(true, true, Some("0")));
++        assert!(underwater_guard(false, true, Some("1")));
++        assert_ne!(UNDERWATER_COMPOSITE, "2de553a08b3f5873");
++    }
++
+     #[test]
+     fn direct_dispatch_clamps_only_unsplittable_axes() {
+         const MAX: u32 = u32::MAX;
+diff --git a/crates/larp-gpu/src/pipeline/make.rs b/crates/larp-gpu/src/pipeline/make.rs
+index aed3b4a..5c7372f 100644
+--- a/crates/larp-gpu/src/pipeline/make.rs
++++ b/crates/larp-gpu/src/pipeline/make.rs
+@@ -1819,15 +1819,12 @@ fn compute_mode_for(value: &str) -> ComputeMode {
+     }
+ }
+ 
+-fn lazy_compute_default(value: Option<&str>, defer: bool) -> ComputeMode {
+-    compute_mode_for(value.unwrap_or(if defer { "cold" } else { "0" }))
+-}
+-
+ fn compute_mode() -> ComputeMode {
+     static MODE: OnceLock<ComputeMode> = OnceLock::new();
+     *MODE.get_or_init(|| {
+         let value = std::env::var("LARP_LAZY_COMPUTE").ok();
+-        let mode = lazy_compute_default(value.as_deref(), crate::vendor::defer_compute_on_wine());
++        // Deferring an ANV compile to first use can trip the intro watchdog.
++        let mode = compute_mode_for(value.as_deref().unwrap_or("0"));
+         if mode == ComputeMode::Cold {
+             tracing::info!("pipelines: cold selective compute, unknown nonessential pipelines wait for dispatch");
+         }
+@@ -4298,10 +4295,8 @@ mod tests {
+ 
+     #[test]
+     fn cold_compute_preserves_dispatch_and_culling() {
+-        assert!(lazy_compute_default(None, true) == ComputeMode::Cold);
+-        assert!(lazy_compute_default(None, false) == ComputeMode::All);
+-        assert!(lazy_compute_default(Some("0"), true) == ComputeMode::All);
+-        assert!(lazy_compute_default(Some("1"), true) == ComputeMode::History);
++        assert!(compute_mode_for("0") == ComputeMode::All);
++        assert!(compute_mode_for("1") == ComputeMode::History);
+         let cold = compute_mode_for(" COLD ");
+         assert!(!preload_compute(true, 0, false, false, cold));
+         assert!(preload_compute(false, 0, false, false, cold));
+diff --git a/crates/larp-gpu/src/shader_replace.rs b/crates/larp-gpu/src/shader_replace.rs
+index ea05913..ef128f2 100644
+--- a/crates/larp-gpu/src/shader_replace.rs
++++ b/crates/larp-gpu/src/shader_replace.rs
+@@ -1997,7 +1997,7 @@ mod tests {
+             }
+             pairs += 1;
+         }
+-        assert_eq!(pairs, 7);
++        assert_eq!(pairs, 8);
+     }
+ 
+     #[test]
+diff --git a/crates/larp-gpu/src/vendor.rs b/crates/larp-gpu/src/vendor.rs
+index 83aa39c..767aac4 100644
+--- a/crates/larp-gpu/src/vendor.rs
++++ b/crates/larp-gpu/src/vendor.rs
+@@ -236,7 +236,8 @@ impl HostPolicy {
+             glass_setting,
+             compiler_guard: cfg!(all(windows, target_env = "msvc", target_arch = "x86_64"))
+                 && compiler_guard(amd, wine, setting("LARP_COMPILER_GUARD").as_deref()),
+-            pipeline_worker_cap: amd.then_some(8),
++            // Arc ANV can spend tens of seconds spilling per compile (#204).
++            pipeline_worker_cap: if wine && vendor == Vendor::Intel { Some(2) } else { amd.then_some(8) },
+             probe_large_heap: probe_large_heap(wine, amd, setting("LARP_UNCAPPED_VIEWS").as_deref()),
+             radeon_descriptor_holds: amd,
+             cbv_stride_word: amd,
+@@ -349,7 +350,7 @@ static HOST: OnceLock<HostPolicy> = OnceLock::new();
+ static STAND_IN: OnceLock<TranslationProfile> = OnceLock::new();
+ static PUBLICATION: std::sync::Mutex<()> = std::sync::Mutex::new(());
+ 
+-pub(crate) fn defer_compute_on_wine() -> bool {
++pub(crate) fn skip_shadow_mesh_default() -> bool {
+     let host = policy();
+     host.vendor == Vendor::Intel && host.translator.wine
+ }
+@@ -822,7 +823,7 @@ mod tests {
+             for wine in [false, true] {
+                 let p = defaults(pci, id, wine);
+                 assert_eq!(p.skip_amd_glass_prepass, skip);
+-                assert_eq!(p.pipeline_worker_cap, amd.then_some(8));
++                assert_eq!(p.pipeline_worker_cap, if wine && pci == INTEL { Some(2) } else { amd.then_some(8) });
+                 assert_eq!(
+                     p.compiler_guard,
+                     amd && !wine && cfg!(all(windows, target_env = "msvc", target_arch = "x86_64"))
+diff --git a/shaders/nomesh-variants/no-ray64/07c93bfb77fecebb.compute.hlsl b/shaders/nomesh-variants/no-ray64/07c93bfb77fecebb.compute.hlsl
+new file mode 100644
+index 0000000..5943315
+--- /dev/null
++++ b/shaders/nomesh-variants/no-ray64/07c93bfb77fecebb.compute.hlsl
+@@ -0,0 +1,37 @@
++// One physical wave, two logical Wave32s sharing the original group LDS.
++// Evaluate both masked reductions before selecting the calling half.
++uint half_base() { return WaveGetLaneIndex() & 32u; }
++uint4 ballot32(bool pred) {
++    uint4 bits = WaveActiveBallot(pred);
++    return uint4(half_base() == 0 ? bits.x : bits.y, 0, 0, 0);
++}
++uint first32(uint v) {
++    uint lane = firstbitlow(ballot32(true).x);
++    return WaveReadLaneAt(v, half_base() + lane);
++}
++uint min32(uint v) {
++    bool lo = half_base() == 0;
++    uint a = WaveActiveMin(lo ? v : 0xffffffffu);
++    uint b = WaveActiveMin(lo ? 0xffffffffu : v);
++    return lo ? a : b;
++}
++float min32(float v) {
++    bool lo = half_base() == 0;
++    float a = WaveActiveMin(lo ? v : asfloat(0x7f800000u));
++    float b = WaveActiveMin(lo ? asfloat(0x7f800000u) : v);
++    return lo ? a : b;
++}
++float sum32(float v) {
++    bool lo = half_base() == 0;
++    float a = WaveActiveSum(lo ? v : 0.0);
++    float b = WaveActiveSum(lo ? 0.0 : v);
++    return lo ? a : b;
++}
++#define WaveSize(n) WaveSize(64)
++#define WaveGetLaneIndex() (WaveGetLaneIndex() & 31u)
++#define WaveReadLaneAt(v, lane) WaveReadLaneAt((v), half_base() + ((lane) & 31u))
++#define WaveReadLaneFirst first32
++#define WaveActiveBallot ballot32
++#define WaveActiveMin min32
++#define WaveActiveSum sum32
++#include "../no-ray/07c93bfb77fecebb.compute.hlsl"
+diff --git a/shaders/nomesh-variants/no-ray64/heap-2097152/07c93bfb77fecebb.compute.hlsl b/shaders/nomesh-variants/no-ray64/heap-2097152/07c93bfb77fecebb.compute.hlsl
+new file mode 100644
+index 0000000..5214a7a
+--- /dev/null
++++ b/shaders/nomesh-variants/no-ray64/heap-2097152/07c93bfb77fecebb.compute.hlsl
+@@ -0,0 +1,37 @@
++// One physical wave, two logical Wave32s sharing the original group LDS.
++// Evaluate both masked reductions before selecting the calling half.
++uint half_base() { return WaveGetLaneIndex() & 32u; }
++uint4 ballot32(bool pred) {
++    uint4 bits = WaveActiveBallot(pred);
++    return uint4(half_base() == 0 ? bits.x : bits.y, 0, 0, 0);
++}
++uint first32(uint v) {
++    uint lane = firstbitlow(ballot32(true).x);
++    return WaveReadLaneAt(v, half_base() + lane);
++}
++uint min32(uint v) {
++    bool lo = half_base() == 0;
++    uint a = WaveActiveMin(lo ? v : 0xffffffffu);
++    uint b = WaveActiveMin(lo ? 0xffffffffu : v);
++    return lo ? a : b;
++}
++float min32(float v) {
++    bool lo = half_base() == 0;
++    float a = WaveActiveMin(lo ? v : asfloat(0x7f800000u));
++    float b = WaveActiveMin(lo ? asfloat(0x7f800000u) : v);
++    return lo ? a : b;
++}
++float sum32(float v) {
++    bool lo = half_base() == 0;
++    float a = WaveActiveSum(lo ? v : 0.0);
++    float b = WaveActiveSum(lo ? 0.0 : v);
++    return lo ? a : b;
++}
++#define WaveSize(n) WaveSize(64)
++#define WaveGetLaneIndex() (WaveGetLaneIndex() & 31u)
++#define WaveReadLaneAt(v, lane) WaveReadLaneAt((v), half_base() + ((lane) & 31u))
++#define WaveReadLaneFirst first32
++#define WaveActiveBallot ballot32
++#define WaveActiveMin min32
++#define WaveActiveSum sum32
++#include "../../no-ray/heap-2097152/07c93bfb77fecebb.compute.hlsl"

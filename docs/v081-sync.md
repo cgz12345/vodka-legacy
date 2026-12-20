@@ -48,7 +48,7 @@ The [0.8.9 release](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.8.9
 
 On the reported Mesa stack, native mesh shaders are available but fragment barycentrics are missing. Legacy handles these capabilities independently. Keep automatic GPU settings. Translation wrote 25,753 shader files in #196. In #204 four workers were inside ANV via vkCreateComputePipelines, memory kept growing and progress stopped at 62486/83490. This does not identify the offending hash or prove a register allocator defect.
 
-Development builds can try **LARP_LAZY_PIPELINES=1 LARP_LAZY_COMPUTE=cold** before launching with the same Proton command. The older value 1 for lazy compute requires 50 previously dispatched keys. The new cold mode starts immediately with culling and previously dispatched compute pipelines, deferring the rest until needed. Keep memory limits in place. A required pipeline can still stall at first use. Stop if memory rises without progress. Unset both switches to restore defaults.
+The [A770 follow-up](https://github.com/cgz12345/vodka-legacy/issues/204#issuecomment-7876870327) reached gameplay with cold compute but reported a watchdog exit during the intro. Leave LARP_LAZY_COMPUTE unset to queue compute at creation, including when lazy graphics are enabled. Cold remains available as an explicit experiment. A full preload may take considerably longer. Stop if memory grows without progress.
 
 After 30 seconds without progress, capture the driver field and compare shader labels on repeat runs. It samples up to four active calls without blocking, even with a large queue. Adapted from [HombaGay420's upstream PR 2792](https://github.com/skuza-oss/vodka/pull/2792) at 0fb9d2281c9c7f7f6c7a49bb26d19bab9e5c58d6. Seven targeted tests passed locally. No physical Arc validation yet.
 
@@ -239,13 +239,13 @@ Status before this release. Open reports remain open pending hardware confirmati
 
 Issue [#219](https://github.com/cgz12345/vodka-legacy/issues/219) reports a Vega 64 with both wave limits at 64. The Windows reports for [Old Wolf](https://github.com/cgz12345/vodka-legacy/issues/114#issuecomment-7684900171) and [Acontese AMD Legacy](https://github.com/cgz12345/vodka-legacy/issues/95#issuecomment-7812082625) motivated this comparison. The implementation reuses our existing no-ray sources.
 
-Seven compute shaders launch one 32-thread group per logical wave. On Wave64-only hosts the new no-ray variants request a 64-lane wave with the upper half inactive. Both heap layouts ship together. Look for no_ray64_pairs=7 in the shader folder log. This counts loaded pairs and does not confirm successful dispatch. The 64-thread shader 07c93bfb77fecebb still needs two independent logical waves and keeps its original guard.
+Seven compute shaders launch one 32-thread group per logical wave. The eighth, 07c93bfb77fecebb, keeps one 64-thread group and its shared memory. Each half uses its own ballot, first active lane, lane reads, sum and minimum. Both heap layouts ship together. Look for no_ray64_pairs=8 in the shader folder log. This counts loaded pairs and does not confirm successful dispatch. [Vega 56 breadcrumbs](https://github.com/cgz12345/vodka-legacy/issues/232) and the [Vega 64 logs](https://github.com/cgz12345/vodka-legacy/issues/95#issuecomment-7880338638) do not identify a single faulting shader.
 
 DXC compilation, runtime parsing and packaging passed locally. The GPU hang, lighting and performance still need a Vega 64 gameplay check.
 
 ### Intel startup and lighting comparisons
 
-For [#196](https://github.com/cgz12345/vodka-legacy/issues/196) and [#204](https://github.com/cgz12345/vodka-legacy/issues/204), Intel under Wine now defaults to cold compute when lazy pipelines are enabled. An explicit LARP_LAZY_COMPUTE=0 restores full compute preload. Full precompilation stays unchanged. This can defer a driver stall until a required dispatch.
+On Intel under Wine the default worker cap is two to reduce concurrent driver allocations. LARP_PIPELINE_WORKERS overrides that limit. Emulated shadow meshes default to skipped on that path based on the [A770 report](https://github.com/cgz12345/vodka-legacy/issues/204#issuecomment-7875845039). Set LARP_SKIP_SHADOW_MESH=0 to restore them. Native Windows defaults are unchanged. These mitigations cannot fix a driver stall inside a single compile.
 
 For lighting flashes, compare the same fixed camera with frame generation off and LARP_AMBIENT_STABLE unset versus 1. The option limits short drops in the no-ray room estimate and prevents repeated mean updates within the same frame for a continuous camera. It defaults off. Compare separately with LARP_AMBIENT=0 to isolate the ambient pass. Record whether silhouettes vanish, textures change or only the brightness changes. The filter does not restore missing geometry.
 
@@ -261,3 +261,9 @@ From a Visual Studio developer prompt with the prepared tree at vodka-candidate,
 cl /nologo /EHsc /std:c++17 tools\test-ambient-warp.cpp d3d11.lib d3dcompiler.lib
 test-ambient-warp.exe vodka-candidate\crates\larp-gpu\src\ambient.rs
 ~~~
+
+### Underwater visibility on Wave64-only devices
+
+The [RenderDoc report in #178](https://github.com/cgz12345/vodka-legacy/issues/178#issuecomment-7879943770) shows a valid HDR scene before the underwater composite. Discarded transmission textures can remain unwritten on zero-group dispatches. On Wave64-only devices without ray tracing we skip the 68c114bb68fd1528 pixel pass to preserve the scene at the cost of volumetric attenuation and scattering. LARP_UNDERWATER_GUARD=0 restores the original pass. Set it to 1 to test the workaround on other adapters.
+
+The shared water surface 2de553a08b3f5873 stays active. This workaround does not reconstruct the transmission textures, repair missing 16 by 16 depth tiles or correct horizon refraction. The original issue reporter verified a discard shader. Our draw guard has offline coverage only.
