@@ -1,0 +1,173 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 4ddf832..e03a58e 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -10993,7 +10993,8 @@ impl State {
+         } else {
+             (args_base, 0u32, 0u32)
+         };
+-        let split = safe_max == 1 && (!emu.info.reads_group_id || emu.cs_base_param.is_some()) && emu.batch_safe && crate::mesh_emu::split_indirect_asked();
++        let limit = crate::mesh_emu::indirect_chunk_limit();
++        let split = safe_max == 1 && (!emu.info.reads_group_id || emu.cs_base_param.is_some()) && emu.batch_safe && limit > 1;
+         if !split
+             && let Some(fast) = emu.fast.as_ref()
+             && emu.fast_indirect_safe
+@@ -11003,7 +11004,11 @@ impl State {
+             return self.execute_indirect_mesh_fast(list, p, emu, fast, bufs, args_base, args_off, fast_cap, safe_max, stride, count_base, count_off, has_count);
+         }
+         let batching = crate::mesh_emu::batch_enabled();
+-        let can_batch = !split && single_fast
++        // Compact preparation uses its fourth constant for the direct count.
++        let split_batch = split && limit <= 4
++            && !crate::mesh_emu::compact_enabled()
++            && !crate::mesh_emu::indexed_unpack_enabled();
++        let can_batch = (!split || split_batch) && single_fast
+             && crate::mesh_emu::queue_enabled_for(batching, crate::mesh_emu::compact_enabled())
+             && emu.batch_safe;
+ 
+@@ -11035,36 +11040,45 @@ impl State {
+                     list.keep_pair(&fused.cs_pso, &fused.cs_root);
+                 }
+             }
+-            let slot = bufs.next_slot();
+-            list.mesh_emu_push(crate::mesh_emu::PendingMeshDraw {
+-                slot_index: slot.index,
+-                direct_groups: 0,
+-                direct_base: 0,
+-                args_base,
+-                args_resource: crate::mesh_emu::scoped_barriers_enabled().then(|| args.buffer.clone()),
+-                args_off,
+-                cap,
+-                max_primitives: emu.info.max_primitives,
+-                group_bytes: emu.info.group_bytes(),
+-                cs_pso: emu.cs_pso.clone(),
+-                pruned_outputs: emu.pruned_outputs,
+-                cs_root: emu.cs_root.clone(),
+-                cs_uav_param: emu.cs_uav_param,
+-                cs_base_param: emu.cs_base_param,
+-                cs_map_param: emu.cs_map_param,
+-                cs_binding,
+-                gfx_pso: p.pso.clone(),
+-                indexed_pso: emu.indexed_pso.clone(),
+-                max_vertices: emu.info.max_vertices,
+-                indexed_guard: emu.indexed_guard,
+-                fused_index_param: None,
+-                gfx_root: p.root.clone(),
+-                gfx_srv_param: emu.gfx_srv_param,
+-                gfx_bindings,
+-                pre_om: Vec::new(),
+-                dred_label: HostList::close_trace_enabled().then(|| p.name.to_string()),
+-                profile_label: crate::mesh_emu::pipeline_profile_enabled().then(|| p.name.to_string()),
+-            });
++            let mut bases = crate::mesh_emu::indirect_chunk_bases(cap, split).take(limit).peekable();
++            let mut bindings = Some((cs_binding, gfx_bindings));
++            while let Some(first_group) = bases.next() {
++                let (cs_binding, gfx_bindings) = if bases.peek().is_some() {
++                    bindings.as_ref().unwrap().clone()
++                } else {
++                    bindings.take().unwrap()
++                };
++                let slot = bufs.next_slot();
++                list.mesh_emu_push(crate::mesh_emu::PendingMeshDraw {
++                    slot_index: slot.index,
++                    direct_groups: 0,
++                    direct_base: first_group,
++                    args_base,
++                    args_resource: crate::mesh_emu::scoped_barriers_enabled().then(|| args.buffer.clone()),
++                    args_off,
++                    cap,
++                    max_primitives: emu.info.max_primitives,
++                    group_bytes: emu.info.group_bytes(),
++                    cs_pso: emu.cs_pso.clone(),
++                    pruned_outputs: emu.pruned_outputs,
++                    cs_root: emu.cs_root.clone(),
++                    cs_uav_param: emu.cs_uav_param,
++                    cs_base_param: emu.cs_base_param,
++                    cs_map_param: emu.cs_map_param,
++                    cs_binding,
++                    gfx_pso: p.pso.clone(),
++                    indexed_pso: emu.indexed_pso.clone(),
++                    max_vertices: emu.info.max_vertices,
++                    indexed_guard: emu.indexed_guard,
++                    fused_index_param: None,
++                    gfx_root: p.root.clone(),
++                    gfx_srv_param: emu.gfx_srv_param,
++                    gfx_bindings,
++                    pre_om: Vec::new(),
++                    dred_label: HostList::close_trace_enabled().then(|| p.name.to_string()),
++                    profile_label: crate::mesh_emu::pipeline_profile_enabled().then(|| p.name.to_string()),
++                });
++            }
+             if batching {
+                 crate::mesh_emu::STAT_INDIRECT_BATCH.fetch_add(1, Ordering::Relaxed);
+             } else {
+@@ -11081,7 +11095,7 @@ impl State {
+ 
+ 
+         let l = &list.list;
+-        for first_group in crate::mesh_emu::indirect_chunk_bases(cap, split) {
++        for first_group in crate::mesh_emu::indirect_chunk_bases(cap, split).take(limit) {
+             let slot = bufs.next_slot();
+             crate::mesh_emu::uav_barrier_all(l);
+             let ind_before = list.mesh_emu_take_indirect(slot.index);
+diff --git a/crates/larp-gpu/src/mesh_emu.rs b/crates/larp-gpu/src/mesh_emu.rs
+index 2280ed7..362e8fd 100644
+--- a/crates/larp-gpu/src/mesh_emu.rs
++++ b/crates/larp-gpu/src/mesh_emu.rs
+@@ -378,6 +378,7 @@ pub(crate) struct PendingMeshDraw {
+     /// Non-zero for direct `DispatchMesh` (skips `PREP_FAST` and `slot.indirect`);
+     /// 0 for `single_fast` indirect mesh dispatches.
+     pub(crate) direct_groups: u32,
++    /// First group for both mesh execution and indirect argument preparation.
+     pub(crate) direct_base: u32,
+     pub(crate) args_base: u64,
+     pub(crate) args_resource: Option<ID3D12Resource>,
+@@ -418,9 +419,27 @@ pub(crate) fn note_dred(list: &crate::host::HostList, what: impl FnOnce() -> Str
+     list.note_op(what);
+ }
+ 
+-pub(crate) fn split_indirect_asked() -> bool {
+-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+-    *ON.get_or_init(|| std::env::var_os("LARP_MESH_INDIRECT_SPLIT").is_some_and(|v| v == "1"))
++fn chunk_limit(value: Option<&str>) -> usize {
++    match value {
++        Some("1") => 65535, // Original full-range diagnostic.
++        Some("2") => 2,
++        Some("4") => 4,
++        _ => 1,
++    }
++}
++
++pub(crate) fn indirect_chunk_limit() -> usize {
++    static LIMIT: OnceLock<usize> = OnceLock::new();
++    *LIMIT.get_or_init(|| chunk_limit(std::env::var("LARP_MESH_INDIRECT_SPLIT").ok().as_deref()))
++}
++
++#[test]
++fn bounded_mesh_chunks() {
++    for (value, expected) in [(None, 1), (Some("0"), 1), (Some("1"), 16),
++                              (Some("2"), 2), (Some("4"), 4), (Some("bad"), 1)] {
++        let bases = indirect_chunk_bases(4096, true).take(chunk_limit(value));
++        assert!(bases.eq((0..expected).map(|i| i * 4096)));
++    }
+ }
+ 
+ pub(crate) fn indirect_chunk_bases(cap: u32, split: bool) -> impl Iterator<Item = u32> {
+@@ -814,7 +833,7 @@ pub(crate) fn flush_batch(
+                 let mut bindings = PrepBindings::<4>::new();
+                 for item in items.iter().filter(|item| item.direct_groups == 0 && !indexed_draw(item)) {
+                     let slot = bufs.slot(item.slot_index);
+-                    let consts = [item.cap, item.max_primitives, item.args_off, 0];
++                    let consts = [item.cap, item.max_primitives, item.args_off, item.direct_base];
+                     prep_root_elided += bind_prep(l, &mut bindings, consts, 4, item.args_base);
+                     l.SetComputeRootUnorderedAccessView(2, slot.indirect_va);
+                     l.Dispatch(1, 1, 1);
+@@ -871,7 +890,7 @@ pub(crate) fn flush_batch(
+                         item.dred_label.as_deref().unwrap_or("")
+                     )
+                 });
+-                let fast_consts: [u32; 4] = [item.cap, item.max_primitives, item.args_off, 0];
++                let fast_consts: [u32; 4] = [item.cap, item.max_primitives, item.args_off, item.direct_base];
+                 prep_root_elided += bind_prep(l, &mut bindings, fast_consts, 4, item.args_base);
+                 l.SetComputeRootUnorderedAccessView(2, slot.indirect_va);
+                 l.Dispatch(1, 1, 1);
