@@ -26,3 +26,15 @@ test-mesh-coverage.exe SOURCE\crates\larp-gpu\src\mesh_emu.rs
 The harness runs the embedded PREP_FAST shader on D3D11 WARP. It supplies
 chunk offsets manually and checks single, four-chunk and full coverage.
 It does not exercise D3D12 command recording or game rendering.
+
+## Wide batches and ambient fill
+
+With `LARP_MESH_INDIRECT_SPLIT=4`, set `LARP_MESH_WIDE=1` to request 16
+slots of 16 MiB each. Eligible single-record batched draws use two double
+chunks instead of four. Manual output size or group cap overrides disable
+this mode. Smaller fallback allocations retain four chunks. Fewer slots
+can increase batch flushes, so compare frame times on the same route.
+
+Separately, `LARP_AMBIENT_TINTED_FILL=1` preserves more of the original
+bounce color when applying the no-RT minimum light level. Unset it for
+the original per-channel floor. Both options default to off.

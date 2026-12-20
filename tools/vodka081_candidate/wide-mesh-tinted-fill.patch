@@ -1,0 +1,137 @@
+diff --git a/crates/larp-gpu/src/ambient.rs b/crates/larp-gpu/src/ambient.rs
+index eef7666..512ce4d 100644
+--- a/crates/larp-gpu/src/ambient.rs
++++ b/crates/larp-gpu/src/ambient.rs
+@@ -1535,7 +1535,17 @@ void raise(uint3 at : SV_DispatchThreadID) {
+         : 0.0;
+     float3 floor_light = floor_tint * (adaptive_floor * open);
+     if (no_ray != 0) floor_light = max(floor_light, points[POINTS_READY].w * level * open);
+-    found = (isnan(found) || isinf(found)) ? floor_light : max(found, floor_light);
++#ifdef TINTED_FILL
++    // Keep the safety floor in luminance without whitening warm or cool bounce.
++    if (no_ray != 0 && !any(isnan(found)) && !any(isinf(found))) {
++        found = max(found, 0.0);
++        float missing = saturate(1.0 - dot(found, LUMA) / max(dot(floor_light, LUMA), 1e-6));
++        found = lerp(max(found, floor_light), found + missing * floor_light, 0.65);
++    } else
++#endif
++    {
++        found = (isnan(found) || isinf(found)) ? floor_light : max(found, floor_light);
++    }
+     float3 was = unpack(light[p]);
+     was = (isnan(was) || isinf(was)) ? 0.0 : max(was, 0.0);
+     // Magenta/violet garbage the probes' memory held (green far under red and
+@@ -1678,13 +1688,16 @@ fn turn_hold_enabled() -> bool {
+ 
+ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>) -> windows::core::Result<Pass> {
+     let mut root: Option<ID3D12RootSignature> = None;
++    let tint = if std::env::var("LARP_AMBIENT_TINTED_FILL").as_deref() == Ok("1") {
++        "#define TINTED_FILL\n"
++    } else { "" };
+     let stable = if std::env::var("LARP_AMBIENT_STABLE").as_deref() == Ok("1") {
+         "#define STABLE_AMBIENT\n"
+     } else { "" };
+     let turn_hold_def = if turn_hold_enabled() { "#define TURN_HOLD\n" } else { "" };
+     let mut pipeline = |part: &str, entry| -> windows::core::Result<ID3D12PipelineState> {
+         let code = crate::host::compile(
+-            &format!("#define {part}\n{stable}{turn_hold_def}#define HOLD {:?}\n#define FLOOR {:?}\n{SOURCE}", hold(), floor_level()),
++            &format!("#define {part}\n{stable}{tint}{turn_hold_def}#define HOLD {:?}\n#define FLOOR {:?}\n{SOURCE}", hold(), floor_level()),
+             entry,
+             s!("cs_5_1"),
+         )?;
+@@ -2458,6 +2471,7 @@ mod tests {
+             ("SNAPSHOT", s!("snapshot")),
+             ("LINK_HISTORY", s!("link_history")),
+             ("TRACE_DIFFUSE", s!("trace_diffuse")),
++            ("RAISE\n#define TINTED_FILL\n#define STABLE_AMBIENT", s!("raise")),
+             ("RAISE", s!("raise")),
+             ("RAISE", s!("raise_without_depth")),
+             ("AIR", s!("clear_air")),
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index e03a58e..25c38df 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -11013,6 +11013,11 @@ impl State {
+             && emu.batch_safe;
+ 
+         if can_batch {
++            let (cap, limit) = if split_batch {
++                crate::mesh_emu::paired_chunks(bufs.output_bytes, emu.info.group_bytes(), cap, limit)
++            } else {
++                (cap, limit)
++            };
+             self.ensure_mesh_emu_heaps(list);
+             let needs_lists = emu.cs_stage.plan.lists || p.stages.iter().any(|s| s.plan.lists);
+             let list_ctx = self.list_context(list, needs_lists);
+diff --git a/crates/larp-gpu/src/mesh_emu.rs b/crates/larp-gpu/src/mesh_emu.rs
+index 362e8fd..ed142bb 100644
+--- a/crates/larp-gpu/src/mesh_emu.rs
++++ b/crates/larp-gpu/src/mesh_emu.rs
+@@ -187,7 +187,8 @@ impl Buffers {
+                 .unwrap_or(MAX_GROUP_CAP)
+                 .min(MAX_GROUP_CAP)
+         });
+-        bounded_group_cap(self.output_bytes, group_bytes, limit)
++        let bytes = if wide_pool() { self.output_bytes.min(8 << 20) } else { self.output_bytes };
++        bounded_group_cap(bytes, group_bytes, limit)
+     }
+ 
+     pub(crate) fn fast_group_cap(&self, info: &larp_shader::emit::MeshEmu) -> u32 {
+@@ -1658,6 +1659,38 @@ fn mesh_memory_limit(dedicated: u64, budget: u64) -> u64 {
+     }
+ }
+ 
++fn wide_pool() -> bool {
++    static WIDE: OnceLock<bool> = OnceLock::new();
++    *WIDE.get_or_init(|| indirect_chunk_limit() == 4
++        && std::env::var_os("LARP_MESH_WIDE").is_some_and(|v| v == "1")
++        && std::env::var_os("LARP_MESH_EMU_MB").is_none()
++        && std::env::var_os("LARP_MESH_EMU_GROUP_CAP").is_none())
++}
++
++// Single-record PREP_FAST uses no slot map. Merge pairs only when both
++// fit, retaining the original four-chunk coverage and local group order.
++pub(crate) fn paired_chunks(bytes: u64, stride: u32, cap: u32, limit: usize) -> (u32, usize) {
++    if limit == 4 && bytes == 16 << 20 && cap != 0
++        && u64::from(stride) * u64::from(cap) * 2 <= bytes && wide_pool()
++    {
++        (cap * 2, 2)
++    } else {
++        (cap, limit)
++    }
++}
++
++#[test]
++fn wide_mesh_coverage() {
++    for stride in [128, 2048, 2096, 4096, 8192, 9344, 65536] {
++        let cap = bounded_group_cap(8 << 20, stride, MAX_GROUP_CAP);
++        let (groups, count) = paired_chunks(16 << 20, stride, cap, 4);
++        assert_eq!(groups * count as u32, cap * 4);
++        assert!(u64::from(groups) * u64::from(stride) <= 16 << 20);
++        assert_eq!(count, if wide_pool() { 2 } else { 4 });
++        assert_eq!(paired_chunks(8 << 20, stride, cap, 4), (cap, 4));
++    }
++}
++
+ fn mesh_ring_size(memory: u64) -> usize {
+     if memory != 0 && memory <= 8 << 30 { 32 } else { RING }
+ }
+@@ -1683,7 +1716,7 @@ fn create_buffers(h: &Host) -> Option<Buffers> {
+     let preferred_ring = mesh_ring_size(memory);
+     let mut chosen = None;
+     let mut candidates = Vec::new();
+-    for size in custom_bytes.into_iter().chain(OUTPUT_FALLBACK_SIZES.iter().copied()) {
++    for size in custom_bytes.or_else(|| wide_pool().then_some(16 << 20)).into_iter().chain(OUTPUT_FALLBACK_SIZES.iter().copied()) {
+         if !candidates.contains(&size) {
+             candidates.push(size);
+         }
+@@ -1701,7 +1734,8 @@ fn create_buffers(h: &Host) -> Option<Buffers> {
+         } else {
+             COMPACT_FALLBACK_SIZES[2]
+         };
+-        for count in mesh_ring_candidates(preferred_ring) {
++        let ring = if wide_pool() && size == 16 << 20 { 16 } else { preferred_ring };
++        for count in mesh_ring_candidates(ring) {
+             if !mesh_pool_allowed(size, compact_size, count, memory) {
+                 tracing::warn!(output_mb = size >> 20, ring = count, "mesh emulation scratch exceeds memory allowance; trying a smaller pool");
+                 continue;
