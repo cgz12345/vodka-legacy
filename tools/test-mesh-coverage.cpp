@@ -17,11 +17,12 @@ using Microsoft::WRL::ComPtr;
     }                                                                          \
   } while (0)
 int main(int argc, char **argv) {
-  if (argc != 2)
+  bool counted = argc == 3 && std::string(argv[2]) == "--counted";
+  if (argc != 2 && !counted)
     return 1;
   std::ifstream file(argv[1]);
   std::string s((std::istreambuf_iterator<char>(file)), {});
-  auto pos = s.find("const PREP_FAST_SOURCE:");
+  auto pos = s.find(counted ? "const PREP_SOURCE:" : "const PREP_FAST_SOURCE:");
   if (pos == s.npos)
     return 2;
   pos = s.find('\n', pos);
@@ -38,7 +39,7 @@ int main(int argc, char **argv) {
                                nullptr, &cs));
   ctx->CSSetShader(cs.Get(), nullptr, 0);
   ComPtr<ID3D11Buffer> cb, in, out, read;
-  D3D11_BUFFER_DESC desc = {16, D3D11_USAGE_DEFAULT,
+  D3D11_BUFFER_DESC desc = {32, D3D11_USAGE_DEFAULT,
                             D3D11_BIND_CONSTANT_BUFFER};
   CHECK(d->CreateBuffer(&desc, nullptr, &cb));
   ctx->CSSetConstantBuffers(0, 1, cb.GetAddressOf());
@@ -61,13 +62,14 @@ int main(int argc, char **argv) {
   ComPtr<ID3D11UnorderedAccessView> uav;
   CHECK(d->CreateUnorderedAccessView(out.Get(), &ud, &uav));
   ctx->CSSetUnorderedAccessViews(0, 1, uav.GetAddressOf(), nullptr);
+  if (counted) ctx->CSSetShaderResources(1, 1, srv.GetAddressOf());
   for (UINT cap : {1024u, 2047u, 4096u})
     for (UINT count : {0u, cap - 1, cap, cap + 128, 4 * cap, 4 * cap + 1, 65535u, 65536u}) {
-      UINT args[16] = {0, count};
+      UINT args[16] = {count == 0 ? 0u : 1u, count == 0 && counted ? 123u : count};
       ctx->UpdateSubresource(in.Get(), 0, nullptr, args, 0, 0);
       UINT total = 0, initial = 0, bounded = 0;
       for (UINT base = 0; base < 65535; base += cap) {
-        UINT constants[] = {cap, 64, 4, base};
+        UINT constants[8] = {counted ? 1u : cap, counted ? 12u : 64u, counted ? cap : 4u, counted ? 64u : base, 4, 0, 1, base};
         ctx->UpdateSubresource(cb.Get(), 0, nullptr, constants, 0, 0);
         ctx->Dispatch(1, 1, 1);
         ctx->CopyResource(read.Get(), out.Get());
@@ -90,7 +92,7 @@ int main(int argc, char **argv) {
         for (UINT i = 0; i < chunks; ++i) {
           UINT base = i * (4 * cap) / chunks;
           UINT width = (i + 1) * (4 * cap) / chunks - base;
-          UINT constants[] = {width, 64, 4, base};
+          UINT constants[8] = {counted ? 1u : width, counted ? 12u : 64u, counted ? width : 4u, counted ? 64u : base, 4, 0, 1, base};
           ctx->UpdateSubresource(cb.Get(), 0, nullptr, constants, 0, 0);
           ctx->Dispatch(1, 1, 1);
           ctx->CopyResource(read.Get(), out.Get());

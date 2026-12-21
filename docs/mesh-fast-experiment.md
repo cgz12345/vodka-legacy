@@ -36,7 +36,7 @@ Physical AMD compatibility and performance are not confirmed. On AMD, test the d
 suggested testing our existing index-only vertex recomputation on indirect
 draws using the default single-wide coverage. No Old Wolf code is imported.
 
-Set `LARP_MESH_FAST_WIDE=1` for the experiment. Compare with it unset on the
+Wide recomputation now follows fast mesh eligibility. Compare with `LARP_MESH_FAST_WIDE=0` on the
 same warmed save, at the same resolution, with frame generation off. Both
 runs should keep the ordinary single-wide launch settings and the same
 `LARP_MESH_FAST` value. The existing pipeline validation, AMD triangle
@@ -48,7 +48,7 @@ For confirmation, collect DRED only in a separate diagnostic run: look
 for `mesh fast indirect prep ... wide=true`. The first-use log
 `mesh fast indirect executed` also carries the wide field. Record
 same-scene native frame times and compare silhouettes, shadow boundaries
-and moving objects. The experiment is off by default and there is no
+and moving objects. There is no
 Polaris frame-rate result yet.
 
 ### Wide dispatch capacity and flicker regression check
@@ -69,7 +69,7 @@ Compare both runs on this same dev build, using the ordinary launcher,
 `LARP_MESH_FAST=1`, `LARP_MESH_INDIRECT_SPLIT=4`,
 `LARP_MESH_WIDE=2`, `LARP_MESH_HALF_CHUNKS=0`,
 `LARP_AMBIENT_STABLE=1`, and `LARP_AMBIENT_TINTED_FILL=1`.
-Run A with `LARP_MESH_FAST_WIDE` unset, B with it set to `1`.
+Run A with `LARP_MESH_FAST_WIDE=0`, B with it set to `1`.
 Leave custom scratch size/group cap/compact overrides unset. Keep FG
 off and use the same warmed save and cache workflow. In B, verify
 `mesh wide fast path active` and track `fast_wide` and
@@ -83,3 +83,26 @@ four-chunk profiles, including their scratch layout changes; confirm
 coverage before attributing differences to dispatch overhead. Compare
 the exact flicker-prone objects as well as native frame times. Do not use
 a one-chunk rollback as a production optimization.
+
+## Coverage regression checks
+
+Wide recomputation follows the existing fast-mesh eligibility policy.
+The switch alone does not enable fast mesh on unsupported configurations.
+Use the same fast setting in every run. Compare the following cases
+after warming the same scene, with frame generation disabled.
+
+| Case | LARP_MESH_INDIRECT_SPLIT | LARP_MESH_WIDE | LARP_MESH_FAST_WIDE |
+| --- | --- | --- | --- |
+| Coverage control | 4 | 2 | 0 |
+| Vertex recomputation | 4 | 2 | 1 |
+| Narrow diagnostic | 0 | 2 | 0 |
+
+The narrow diagnostic can drop groups and bring back flicker. A speed
+gain there may reflect less visible geometry. The narrow mode also changes
+the scratch ring. Record both the frame time and whether objects vanish.
+
+For counted single-record draws, run the mesh coverage harness with
+`--counted` after the source path. It tests PREP_SOURCE including an empty
+counter with a nonzero argument. For UMA devices (#254), the scratch
+allowance now uses up to a quarter of the local DXGI budget, capped at
+512 MiB. Verify the chosen slot size in the runtime log.

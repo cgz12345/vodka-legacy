@@ -1,0 +1,71 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 69bc5f8..6fb307a 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -11137,6 +11137,13 @@ impl State {
+ 
+ 
+         let l = &list.list;
++        // PREP with max_cmds == 1 checks the count and never writes a slot
++        // map. Use the same wide range as queued draws, even with a counter.
++        let (cap, limit) = if split_batch && !crate::mesh_emu::half_chunks() {
++            crate::mesh_emu::paired_chunks(bufs.output_bytes, emu.info.group_bytes(), cap, limit)
++        } else {
++            (cap, limit)
++        };
+         for first_group in crate::mesh_emu::indirect_chunk_bases(cap, split).take(limit) {
+             let slot = bufs.next_slot();
+             crate::mesh_emu::uav_barrier_all(l);
+diff --git a/crates/larp-gpu/src/mesh_emu.rs b/crates/larp-gpu/src/mesh_emu.rs
+index 222f0ad..50eb837 100644
+--- a/crates/larp-gpu/src/mesh_emu.rs
++++ b/crates/larp-gpu/src/mesh_emu.rs
+@@ -622,7 +622,7 @@ pub(crate) fn fast_enabled() -> bool {
+ 
+ pub(crate) fn fast_wide_enabled() -> bool {
+     static ON: OnceLock<bool> = OnceLock::new();
+-    *ON.get_or_init(|| std::env::var_os("LARP_MESH_FAST_WIDE").is_some_and(|v| v == "1"))
++    *ON.get_or_init(|| std::env::var_os("LARP_MESH_FAST_WIDE").is_none_or(|v| v == "1"))
+ }
+ 
+ pub(crate) fn fast_requires_minimal() -> bool {
+@@ -1795,6 +1795,23 @@ fn wide_mesh_coverage() {
+     }
+ }
+ 
++// UMA dedicated memory can be only a firmware reservation (#254).
++fn scratch_budget(dedicated: u64, local: u64, uma: bool) -> u64 {
++    if uma && local > 0 { local.min(2 << 30) }
++    else { mesh_memory_limit(dedicated, local) }
++}
++
++#[test]
++fn uma_scratch_respects_local_budget() {
++    let reserved = 128 << 20;
++    assert_eq!(scratch_budget(reserved, 16 << 30, false), reserved);
++    assert_eq!(scratch_budget(reserved, 0, true), reserved);
++    assert_eq!(scratch_budget(reserved, 512 << 20, true), 512 << 20);
++    let budget = scratch_budget(reserved, 16 << 30, true);
++    assert!(mesh_pool_allowed(32 << 20, 8 << 20, 8, budget));
++    assert!(!mesh_pool_allowed(32 << 20, 8 << 20, 16, budget));
++}
++
+ fn mesh_ring_size(memory: u64) -> usize {
+     if memory != 0 && memory <= 8 << 30 { 32 } else { RING }
+ }
+@@ -1816,7 +1833,14 @@ fn mesh_pool_allowed(size: u64, compact_size: u64, slots: usize, memory: u64) ->
+ fn create_buffers(h: &Host) -> Option<Buffers> {
+     let custom_bytes = mesh_output_size_for(std::env::var("LARP_MESH_EMU_MB").ok().as_deref());
+ 
+-    let memory = mesh_memory_limit(h.adapter_memory(), h.video_memory_groups().map_or(0, |groups| groups[0][0]));
++    let mut arch = D3D12_FEATURE_DATA_ARCHITECTURE1::default();
++    // SAFETY: initialized node zero descriptor of the requested type and size.
++    let uma = unsafe {
++        h.device.CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE1,
++            (&raw mut arch).cast(), std::mem::size_of_val(&arch) as u32)
++    }.is_ok() && arch.UMA.as_bool();
++    let budget = h.video_memory_groups().map_or(0, |groups| groups[0][0]);
++    let memory = scratch_budget(h.adapter_memory(), budget, uma);
+     let preferred_ring = mesh_ring_size(memory);
+     let mut chosen = None;
+     let mut candidates = Vec::new();
