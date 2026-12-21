@@ -106,3 +106,11 @@ For counted single-record draws, run the mesh coverage harness with
 counter with a nonzero argument. For UMA devices (#254), the scratch
 allowance now uses up to a quarter of the local DXGI budget, capped at
 512 MiB. Verify the chosen slot size in the runtime log.
+## Ray tracing comparison on DXR hardware (#255)
+
+From the extracted Windows package run `./Play-LARP-NoMesh.cmd -RayTracing off`
+or `./Play-LARP-NoMesh.cmd -RayTracing hardware` in PowerShell. The option
+applies to the command-line launcher. The graphical launcher still chooses
+hardware tracing on supported cards. Off keeps DXR bindings valid with an
+empty acceleration structure. Check reflections and lighting before using
+this mode for play. No FPS gain is guaranteed.

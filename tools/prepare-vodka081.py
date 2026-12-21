@@ -50,7 +50,7 @@ def main():
     if digest(packed) != manifest["overlay_sha256"]:
         raise SystemExit("Legacy 0.8.1 overlay digest mismatch")
     post_patches = manifest.get("post_patches", [])
-    allowed = ("legacy-gpu-followup.patch", "arc-compute-startup.patch", "memory-exposure-diagnostics.patch", "vega-compat-locales.patch", "intel-lazy-ambient.patch", "ambient-local-spikes.patch", "underwater-wave64-arc.patch", "vega-legacy-sparse-alias.patch", "material-shadow-guards.patch", "mesh-indirect-coverage.patch", "wide-mesh-tinted-fill.patch", "legacy-08100.patch", "nvidia-wine-compute-run.patch", "mesh-eight-chunks.patch", "release-0810.patch", "mesh-wide-vertex-recompute.patch", "mesh-wide-fast-capacity.patch", "mesh-counted-uma.patch")
+    allowed = ("legacy-gpu-followup.patch", "arc-compute-startup.patch", "memory-exposure-diagnostics.patch", "vega-compat-locales.patch", "intel-lazy-ambient.patch", "ambient-local-spikes.patch", "underwater-wave64-arc.patch", "vega-legacy-sparse-alias.patch", "material-shadow-guards.patch", "mesh-indirect-coverage.patch", "wide-mesh-tinted-fill.patch", "legacy-08100.patch", "nvidia-wine-compute-run.patch", "mesh-eight-chunks.patch", "release-0810.patch", "mesh-wide-vertex-recompute.patch", "mesh-wide-fast-capacity.patch", "mesh-counted-uma.patch", "mesh-baseline-indexed-prep.patch")
     names = [entry["name"] for entry in post_patches]
     if names != [name for name in allowed if name in names]:
         raise SystemExit("unexpected or out-of-order 0.8.1 follow-up patches")

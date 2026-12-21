@@ -1,5 +1,7 @@
 # Diagnosing intermittent mesh loss
 
+Development builds after v0.8.10 restore the v0.8.9 capacity by default. This can reintroduce flicker. Use Play-Vodka-Wide.cmd for the full coverage profile.
+
 Set `LARP_MESH_INDIRECT_SPLIT=4` before launch to process up to four chunks
 of an eligible single-record indirect mesh draw. Use `2` to halve coverage for diagnostics.
 Use `0` for the old capacity. With both mesh switches unset, v0.8.10 uses one wide dispatch for eligible draws. The original `1` diagnostic
@@ -29,7 +31,7 @@ It does not exercise D3D12 command recording or game rendering.
 
 ## Wide batches and ambient fill
 
-The default wide mode (`LARP_MESH_WIDE=2`) requests eight 32 MiB slots.
+The optional wide mode (`LARP_MESH_WIDE=2`) requests eight 32 MiB slots.
 For four batches set `LARP_MESH_INDIRECT_SPLIT=4` and `LARP_MESH_WIDE=0`.
 Add `LARP_MESH_HALF_CHUNKS=1` to split these into eight smaller ranges.
 These options preserve total coverage on eligible draws.

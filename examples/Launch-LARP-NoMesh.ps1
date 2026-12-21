@@ -13,6 +13,8 @@
     .\Launch-LARP-NoMesh.ps1 -GameExe "D:\Games\GTA6\game_scarlett_master.exe"
 .EXAMPLE
     .\Launch-LARP-NoMesh.ps1 -DebugDred
+.EXAMPLE
+    .\Launch-LARP-NoMesh.ps1 -RayTracing off
 #>
 param(
     [string]$GameExe = '',
@@ -32,6 +34,8 @@ param(
     [int]$CardBudget = 0,
     [ValidateRange(-1, 60000)]
     [int]$PipelineWaitMs = -1,
+    [ValidateSet('hardware', 'off')]
+    [string]$RayTracing,
     [switch]$DebugDred,
     [switch]$ViewLightTest,
     [switch]$Reconfigure
@@ -185,6 +189,7 @@ if ($Adapter) { $env:LARP_ADAPTER = $Adapter }
 if ($Resolution) { $env:LARP_RESOLUTION = $Resolution }
 if ($DisplayMode) { $env:LARP_DISPLAY_MODE = $DisplayMode }
 if ([string]::IsNullOrWhiteSpace($env:LARP_ALLOW_NO_RT)) { $env:LARP_ALLOW_NO_RT = '1' }
+if ($RayTracing) { $env:LARP_RT = $RayTracing }
 $env:LARP_SKIP_SHADOW_MESH = $ShadowMode
 $env:LARP_PROMPTS = $Prompts
 if ([string]::IsNullOrWhiteSpace($env:LARP_DSP_REVERB)) { $env:LARP_DSP_REVERB = '1' }

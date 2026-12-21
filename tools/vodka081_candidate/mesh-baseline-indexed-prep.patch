@@ -1,0 +1,45 @@
+diff --git a/crates/larp-gpu/src/mesh_emu.rs b/crates/larp-gpu/src/mesh_emu.rs
+index 50eb837..590ad4c 100644
+--- a/crates/larp-gpu/src/mesh_emu.rs
++++ b/crates/larp-gpu/src/mesh_emu.rs
+@@ -433,7 +433,7 @@ fn chunk_limit(value: Option<&str>) -> usize {
+     match value {
+         Some("1") => 65535, // Original full-range diagnostic.
+         Some("2") => 2,
+-        None | Some("4") => 4,
++        Some("4") => 4,
+         _ => 1,
+     }
+ }
+@@ -445,7 +445,7 @@ pub(crate) fn indirect_chunk_limit() -> usize {
+ 
+ #[test]
+ fn bounded_mesh_chunks() {
+-    for (value, expected) in [(None, 4), (Some("0"), 1), (Some("1"), 16),
++    for (value, expected) in [(None, 1), (Some("0"), 1), (Some("1"), 16),
+                               (Some("2"), 2), (Some("4"), 4), (Some("bad"), 1)] {
+         let bases = indirect_chunk_bases(4096, true).take(chunk_limit(value));
+         assert!(bases.eq((0..expected).map(|i| i * 4096)));
+@@ -1758,7 +1758,6 @@ fn wide_mb() -> u64 {
+             return 0;
+         }
+         match std::env::var("LARP_MESH_WIDE").as_deref() {
+-            Err(std::env::VarError::NotPresent) if std::env::var_os("LARP_MESH_INDIRECT_SPLIT").is_none() => 32,
+             Ok("2") => 32,
+             Ok("1") => 16,
+             _ => 0,
+@@ -1940,10 +1939,13 @@ fn create_buffers(h: &Host) -> Option<Buffers> {
+         } else {
+             (prep, compact)
+         }
++    } else if indexed_unpack_enabled() {
++        // Ordered indirect draws also initialize their header in phase 1.
++        (create_prep_compact_pipeline(&h.device), None)
+     } else {
+         (None, None)
+     };
+-    let ordered_index = if indexed_unpack_enabled() {
++    let ordered_index = if indexed_unpack_enabled() && prep_compact.is_some() {
+         let pipeline = create_compact_pipeline(&h.device, ORDERED_INDEX_SOURCE, 7);
+         if pipeline.is_none() {
+             tracing::warn!("ordered mesh index compute pipeline unavailable; using baseline");
