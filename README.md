@@ -1,8 +1,8 @@
 # Vodka Legacy
 
-Vodka Legacy is an independent compatibility fork of [Vodka](https://github.com/skuza-oss/vodka) and LARP. Legacy v0.8.10 uses upstream Vodka 0.8.1.
+Vodka Legacy is an independent compatibility fork of [Vodka](https://github.com/skuza-oss/vodka) and LARP. Legacy v0.8.11 uses upstream Vodka 0.8.1.
 
-[**v0.8.10 (Windows x64)**](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.8.10) · [Direct ZIP download](https://github.com/cgz12345/vodka-legacy/releases/download/v0.8.10/vodka-nomesh-v0.8.10-win64.zip) · [v0.8.9 rollback](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.8.9) · [v0.8.5 rollback](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.8.5)
+[**v0.8.11 (Windows x64)**](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.8.11) · [Direct ZIP download](https://github.com/cgz12345/vodka-legacy/releases/download/v0.8.11/vodka-nomesh-v0.8.11-win64.zip) · [v0.8.10 rollback](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.8.10) · [v0.8.9 rollback](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.8.9) · [v0.8.5 rollback](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.8.5)
 
 Vodka Legacy translates mesh shader work into compute and raster passes for Direct3D 12 GPUs without native mesh shaders. It also includes compatibility paths for missing barycentrics and ray tracing.
 
@@ -22,43 +22,49 @@ Vodka Legacy translates mesh shader work into compute and raster passes for Dire
 
 [Archived branches and exact commit history](https://github.com/cgz12345/vodka-legacy/blob/vodka-dev/docs/branch-archive-20261216.md). Use version tags for reproducible builds.
 
-## Vodka Legacy v0.8.10 for Windows x64
+## Vodka Legacy v0.8.11 for Windows x64
 
-This release focuses on scenery that disappears as the camera moves, lighting in dark interiors, and underwater rendering. It uses [Vodka 0.8.1](https://github.com/skuza-oss/vodka/releases/tag/v0.8.1) with the [Legacy changes since v0.8.9](https://github.com/cgz12345/vodka-legacy/compare/v0.8.9...v0.8.10).
+This release directly fixes the **FPS regression introduced in v0.8.10** (#227, #248, #253, #257, #260) while keeping v0.8.10's wide anti-flicker mesh coverage, underwater tile-mask fix, and stable ambient lighting active by default — with **lower mesh scratch VRAM** and **no shader cache recompilation**. Built on [Vodka 0.8.1](https://github.com/skuza-oss/vodka/releases/tag/v0.8.1) ([changes since v0.8.10](https://github.com/cgz12345/vodka-legacy/compare/v0.8.10...v0.8.11)).
 
-### What changed
+### What caused the v0.8.10 FPS drop & how v0.8.11 fixes it
 
-- **Mesh rendering.** The previous single-chunk path could drop groups beyond its capacity. Eligible indirect draws now fit up to four original chunks into a single wide dispatch. The same scene coverage is available in smaller batches. Our gameplay comparison found similar frame rates across modes, so we recommend the single dispatch for simplicity. Performance varies by scene and GPU.
-- **Lighting and water.** The Windows launcher enables stable ambient sampling and preserves more of the color of indirect light in dark areas. The underwater guard now handles the distant black tile mask as well as the full-screen composite. It defaults on for Wave64-only GPUs without RT. On other non-RT cards, try the optional profile below if you see a black horizon.
-- **AMD.** Native Windows AMD devices using legacy D3D12 barriers now prefer whole geometry buffers to avoid a sparse copy-queue hang. The release also guards texture aliasing and includes Wave64 shadow variants. These changes do not establish that every loading crash is fixed.
-- **Intel and NVIDIA.** Revised Intel exposure ordering and pipeline startup diagnostics. NVIDIA on Wine/Proton gets a synchronization point after long compute runs. Frame generation can wait on a GPU fence event when its queue fills, with polling as a fallback.
+In v0.8.10, widening mesh scratch slots to 32 MiB to eliminate flickering/disappearing scenery shrank the ring buffer from 64 slots down to **8 slots**, forcing up to 8× more compute-to-graphics batch flushes per frame and stalling GPU overlap. We apologize for shipping that performance regression.
+
+- **4-Arena unified output + indirect mesh pool.** Replaces 64 fixed per-slot output/indirect buffers (and v0.8.10's 8-slot wide ring) with **4 rotating shared output+indirect arenas** and full 64-slot batching, cutting per-batch D3D12 resource barriers from ~55 down to **2** (`output` + `indirect`) and restoring full GPU batch overlap.
+- **GPU high-water mark adaptive wide coverage (default ON).** `PREP_FAST` tracks each indirect mesh pipeline's actual peak group count on the GPU and feeds it back asynchronously. Small pipelines reserve compact 128 KiB–2 MiB slices so batches stay full, while large or flicker-prone pipelines automatically expand up to full 32 MiB (4× wide) single-dispatch coverage. Existing shader caches stay valid.
+- **Lower mesh scratch VRAM across all card tiers:**
+  - `>= 12 GB` GPUs: `4 × 112 MiB = 448 MiB` (down from `524 MiB` in v0.8.9).
+  - `6–8 GB` GPUs (GTX 1060 6 GB, RX 5500 XT / 5700 XT, Vega 56/64): `4 × 64 MiB = 256 MiB` (half of v0.8.9).
+  - `<= 4 GB` GPUs & UMA iGPUs (GTX 1050 4 GB, Intel Arc 140T #254): `4 × 32 MiB = 128 MiB`, still keeping full 32 MiB single-draw wide coverage.
+- **UMA iGPU scratch budgeting (#254).** On unified-memory iGPUs where Windows reports a small firmware reservation (e.g. 128 MiB dedicated / 16 GB shared), scratch allowance now uses up to a quarter of the DXGI local budget (capped at 2 GiB) instead of collapsing the mesh pool to 2 MiB.
+- **Ray tracing toggle on DXR hardware (#255).** On lower-end RTX 20/30 cards, run `./Play-LARP-NoMesh.cmd -RayTracing off` in PowerShell (sets `LARP_RT=off`) to skip hardware BVH builds and trace against an empty TLAS for performance comparison.
+- **Counted indirect & indexed prep fixes.** Counted single-record indirect draws reuse wide coverage, and indexed mesh preparation initializes its header consistently.
 
 ### Install and play
 
-1. Download **vodka-nomesh-v0.8.10-win64.zip** under Assets. Extract it into a new writable directory. Keep your old build and saves. Do not mix launcher, runtime or shader files from different releases.
-2. Open **vodka-launcher.exe**, select the game directory and start with **1664×936, XeSS Balanced and XeSS frame generation 2×** where supported. For troubleshooting, compare 1280×720 with frame generation off.
-3. **Recommended first run** — in Settings → Advanced, turn off Lazy Pipeline Compilation. Click **Prepare Shaders**, wait for completion, then **Play**.
-4. **Start sooner** — enable Lazy Pipeline Compilation and click **Play** directly. Cold compute compilation can still take several minutes. Initial traversal may stutter.
+1. Download **vodka-nomesh-v0.8.11-win64.zip** under Assets and extract it into a new writable directory. Keep your existing saves and shader cache directory — **v0.8.11 does not invalidate v0.8.10 shader caches**. Do not mix executables or shader-replace folders from different releases.
+2. Open **vodka-launcher.exe**, select the game directory, and start with **1664×936, XeSS Balanced, and optional 2× Frame Generation** where supported. For troubleshooting, compare 1280×720 with frame generation off.
+3. **Recommended first run (if starting a fresh cache)** — in Settings → Advanced, turn off Lazy Pipeline Compilation, click **Prepare Shaders**, wait for completion, then click **Play**.
+4. **Start sooner** — enable Lazy Pipeline Compilation and click **Play** directly. Initial compute compilation and traversal may still stutter while new pipelines warm up.
 
-### Optional comparisons
+### Optional rollback & tuning switches
 
-Close the launcher before changing profiles. Run **Play-Vodka-Wide.cmd** for the single-dispatch profile with underwater, NVIDIA material and local shadow workarounds. In a terminal, add `paired`, `four` or `eight` to that command to compare smaller batches with the same workarounds. For example, run `./Play-Vodka-Wide.cmd four` in PowerShell. Restart the normal launcher to return to defaults.
+- `LARP_MESH_ADAPTIVE=0` — revert indirect mesh reservations to fixed 8 MiB per-draw sizing for A/B comparison.
+- `LARP_MESH_ARENA_MB=<8..256>` — override individual arena size in MiB.
+- `./Play-LARP-NoMesh.cmd -RayTracing off` — disable hardware RT on DXR-capable GPUs (#255).
 
-### Verification and open issues
+### Verification and known limitations
 
-Both Windows executables were built locally. 342 frontend tests and 31 targeted GPU tests passed, including WARP barrier checks and packaged shader tests. We verified 311 shader files and compared the mesh preparation shader across 24 synthetic cases. The candidate gameplay checks covered object visibility, underwater rendering and lighting. The final archive has not been tested on every GPU.
+Both Windows executables were built locally and verified against the clean source replay (`3ec96f22c9cd5a36cf7ef46d810ba8e80e87e78f`, 1,580 tracked files) and shader-pack SHA-256 fingerprint. All 25 mesh-emulation unit and D3D12 Debug Layer end-to-end tests passed, and live gameplay verification confirmed that v0.8.10's anti-flicker coverage is preserved while base frame rates recover to v0.8.9 levels with lower VRAM and zero device-removed errors.
 
-Still investigating RX 570/580 command-list failures (#235, #236, #240), Radeon VII missing assets and slow restarts (#241, #242), GTX 1070 device loss (#216), Arc startup stalls (#196, #204) and long-session frame pacing. If a problem persists, please reply on the existing issue with the build ID, driver, scene and a short log around the first error. Remove personal paths before sharing. [Previous release](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.8.9) · [Build instructions](https://github.com/cgz12345/vodka-legacy/blob/v0.8.10/docs/v081-sync.md)
+**Known limitations / still open:**
+- AMD Polaris (RX 570/580 #235, #236, #240, #259), Vega (#248), RDNA 1 (#227, #253, #257, #258), 4 GB Pascal (#251), and Intel Arc (#196, #204, #254) still need community hardware verification on v0.8.11 — no blanket fix is claimed for every GPU-specific crash or 4 GB VRAM bottleneck.
+- MVFG 4× was changed upstream in Vodka 0.8.1 (v0.8.8 was based on Vodka 0.7.6); v0.8.11 follows upstream 2× FG behavior (#257).
+- Please share feedback on existing issues with your GPU, driver, `BUILD-ID.txt`, and log excerpt (with personal paths removed). [Previous release](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.8.10) · [Build instructions](https://github.com/cgz12345/vodka-legacy/blob/v0.8.11/docs/v081-sync.md)
 
-### Contributors
+### Credits
 
-- **meoxjdn** — merged [PR #238](https://github.com/cgz12345/vodka-legacy/pull/238), following the Vega 56 investigation in #237.
-- **lucabae** — adapted the fence wait from [PR #169](https://github.com/cgz12345/vodka-legacy/pull/169). The shadow-buffer threshold shipped in v0.8.9. The experimental shader arithmetic change is excluded.
-- **vinsent0loy** — RenderDoc captures and the underwater tile-mask diagnosis in [#178](https://github.com/cgz12345/vodka-legacy/issues/178).
-- **obojeoboje**, **rimu2222** and **OpusOfRivia** — ports of upstream [#2749](https://github.com/skuza-oss/vodka/pull/2749), [#3392](https://github.com/skuza-oss/vodka/pull/3392) and [#3517](https://github.com/skuza-oss/vodka/pull/3517).
-- **HombaGay420** ([#2792](https://github.com/skuza-oss/vodka/pull/2792), [#3999](https://github.com/skuza-oss/vodka/pull/3999), [#4370](https://github.com/skuza-oss/vodka/pull/4370)), **hodenbaer** ([#3688](https://github.com/skuza-oss/vodka/pull/3688)), **pitxyqq** ([#3040](https://github.com/skuza-oss/vodka/pull/3040)) and **Not4Eric** ([#2872](https://github.com/skuza-oss/vodka/pull/2872)) — upstream work adapted for this release.
-
-Thank you to the Vodka and LARP teams, and to everyone who supplied logs, patches, recordings and hardware comparisons. The reports from evpez93, Chiuauaa, Maresk7402, GabrielBosco and DTSDeveloper helped narrow down the remaining hardware-specific problems.
+Thank you to **OldWolf** (`bymsec/victory-rx580`), **Carl**, the **Vodka** and **LARP** teams, and merged PR / diagnostic contributors **meoxjdn** (PR #238), **lucabae** (PR #169), **vinsent0loy** (#178), **obojeoboje**, **rimu2222**, **OpusOfRivia**, **HombaGay420**, **hodenbaer**, **pitxyqq**, **Not4Eric**, and everyone who provided v0.8.10 regression reports and logs (#227, #248, #251, #253, #254, #255, #257, #258, #259, #260).
 
 ## Historical community-tested status — v0.8.5
 
