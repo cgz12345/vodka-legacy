@@ -2,8 +2,8 @@
   "parts": 17,
   "overlay_sha256": "c242d5c595b1b63ac1e1aadefdf0ed3fbdb56405e1d9dedd17a74718c99949f0",
   "sync_source_tree": "5314591e84751e44d96772e75230734f3babc9db",
-  "source_tree": "7d69ed177555c66b48cab59bd83219e6338a6279",
-  "release_version": "0.8.10",
+  "source_tree": "3ec96f22c9cd5a36cf7ef46d810ba8e80e87e78f",
+  "release_version": "0.8.11",
   "post_patches": [
     {
       "name": "legacy-gpu-followup.patch",
@@ -99,6 +99,16 @@
       "name": "mesh-baseline-indexed-prep.patch",
       "sha256": "da9e8fbe847ea216cd1231113bb05e3c7f246a3265c8264644061ab906191622",
       "source_tree": "7d69ed177555c66b48cab59bd83219e6338a6279"
+    },
+    {
+      "name": "release-0811.patch",
+      "sha256": "f82b8a7b57f0696fc007e5b7f90aff67492e3bb3788f34834b2151b5304155dd",
+      "source_tree": "86a364a2896582fb5111785d688275775b4bb054"
+    },
+    {
+      "name": "mesh-arena-adaptive-wide.patch",
+      "sha256": "a71a4bc3d124e53e7d80b4316278b1419f8894d2879dd59a6b125d17da4ad3d6",
+      "source_tree": "3ec96f22c9cd5a36cf7ef46d810ba8e80e87e78f"
     }
   ]
 }

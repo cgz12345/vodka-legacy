@@ -1,3 +1,17 @@
+# Legacy 0.8.11
+
+Fixes the `0.8.10` wide-mode FPS regression while keeping wide anti-flicker mesh coverage active by default and lowering mesh scratch VRAM across all card tiers:
+
+- **4-Arena unified output + indirect pool (`mesh-arena-adaptive-wide.patch`)**: replaces 64 fixed per-slot output buffers (and `0.8.10`'s 8-slot wide ring that caused 8x more batch flushes) with 4 rotating shared output+indirect arenas and full 64-slot batching (`2` resource barriers per batch instead of ~55).
+- **GPU high-water mark adaptive wide coverage (default ON)**: `PREP_FAST` records each indirect mesh pipeline's real peak group count on the GPU and feeds it back asynchronously. Small pipelines reserve compact 128 KiB–2 MiB slices so batches stay full, while large/flickering pipelines automatically expand up to full 32 MiB (4x wide) single-dispatch coverage without shader cache recompilation.
+- **Lower mesh scratch VRAM by GPU tier**:
+  - `>= 12 GB` cards: `4 x 112 MiB = 448 MiB` (down from `524 MiB` in `0.8.9`).
+  - `6–8 GB` cards (e.g. GTX 1060 6 GB, RX 5500 XT / 5700 XT, Vega 56/64): `4 x 64 MiB = 256 MiB` (half of `0.8.9`).
+  - `<= 4 GB` cards & UMA iGPUs (e.g. GTX 1050 4 GB, Intel Arc 140T `#254`): `4 x 32 MiB = 128 MiB` while retaining full 32 MiB single-draw coverage.
+- **Rollback / tuning switches**: set `LARP_MESH_ADAPTIVE=0` to revert to fixed 8 MiB per-draw sizing, or `LARP_MESH_ARENA_MB=<8..256>` to override individual arena size.
+- **Ray tracing toggle on DXR hardware (`#255`)**: run `./Play-LARP-NoMesh.cmd -RayTracing off` (passes `LARP_RT=off`) to skip hardware BVH builds and trace against an empty TLAS on lower-end RTX 20/30 cards.
+- **Counted indirect & UMA budget (`#254`)**: counted single-record indirect draws reuse wide coverage, and UMA iGPUs size scratch against DXGI local budget (capped at 2 GiB) rather than small firmware reservations.
+
 # Legacy 0.8.10
 
 Close the launcher first. For a non-RT GPU with missing or flickering objects, open
