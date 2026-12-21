@@ -1,0 +1,289 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 61412cb..69bc5f8 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -10930,6 +10930,13 @@ impl State {
+         }
+         crate::mesh_emu::STAT_INDIRECT_IMM.fetch_add(1, Ordering::Relaxed);
+         crate::mesh_emu::STAT_FAST_INDIRECT.fetch_add(1, Ordering::Relaxed);
++        if wide && crate::mesh_emu::STAT_FAST_WIDE.fetch_add(1, Ordering::Relaxed) == 0 {
++            // Independent of the ordinary per-pipeline first-use latch.
++            static WIDE_REPORTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++            if !WIDE_REPORTED.swap(true, Ordering::Relaxed) {
++                tracing::info!(pipeline = %p.name, groups = cap, wide, "mesh wide fast path active");
++            }
++        }
+         crate::benchmark::fast_draw();
+         if !fast.used.swap(true, Ordering::Relaxed) {
+             tracing::info!(pipeline = %p.name, indexed = fast.indexed, wide, "mesh fast indirect executed");
+@@ -11027,13 +11034,18 @@ impl State {
+         {
+             let (groups, dispatches) =
+                 crate::mesh_emu::paired_chunks(bufs.output_bytes, emu.info.group_bytes(), cap, limit);
+-            let fast_cap = bufs.fast_group_cap(&emu.info);
++            let fast_cap = crate::mesh_emu::wide_fast_storage_cap(
++                bufs.output_bytes, bufs.compact_bytes, emu.info.fast_group_bytes(), emu.info.max_primitives,
++            );
+             if let Some(groups) =
+                 crate::mesh_emu::wide_fast_cap(fast.indices_only, groups, dispatches, fast_cap)
+             {
+                 return self.execute_indirect_mesh_fast(list, p, emu, fast, bufs, args_base, args_off,
+                     groups, safe_max, stride, count_base, count_off, has_count, true);
+             }
++            if fast.indices_only && dispatches == 1 && groups > fast_cap {
++                crate::mesh_emu::STAT_FAST_WIDE_CAP_MISS.fetch_add(1, Ordering::Relaxed);
++            }
+         }
+ 
+         if can_batch {
+diff --git a/crates/larp-gpu/src/mesh_emu.rs b/crates/larp-gpu/src/mesh_emu.rs
+index e4cbd2a..222f0ad 100644
+--- a/crates/larp-gpu/src/mesh_emu.rs
++++ b/crates/larp-gpu/src/mesh_emu.rs
+@@ -27,6 +27,8 @@ pub(crate) static STAT_DIRECT_GROUPS: AtomicU64 = AtomicU64::new(0);
+ pub(crate) static STAT_DIRECT_VERTS: AtomicU64 = AtomicU64::new(0);
+ pub(crate) static STAT_FAST_DIRECT: AtomicU64 = AtomicU64::new(0);
+ pub(crate) static STAT_FAST_INDIRECT: AtomicU64 = AtomicU64::new(0);
++pub(crate) static STAT_FAST_WIDE: AtomicU64 = AtomicU64::new(0);
++pub(crate) static STAT_FAST_WIDE_CAP_MISS: AtomicU64 = AtomicU64::new(0);
+ static STAT_INDEXED_UNPACK: AtomicU64 = AtomicU64::new(0);
+ static STAT_PREP_SKIPPED: AtomicU64 = AtomicU64::new(0);
+ static STAT_SCOPED_BARRIERS: AtomicU64 = AtomicU64::new(0);
+@@ -50,6 +52,8 @@ pub(crate) fn report(frames: f64) {
+     let dv = STAT_DIRECT_VERTS.swap(0, Ordering::Relaxed);
+     let fd = STAT_FAST_DIRECT.swap(0, Ordering::Relaxed);
+     let fi_fast = STAT_FAST_INDIRECT.swap(0, Ordering::Relaxed);
++    let fast_wide = STAT_FAST_WIDE.swap(0, Ordering::Relaxed);
++    let fast_wide_cap_miss = STAT_FAST_WIDE_CAP_MISS.swap(0, Ordering::Relaxed);
+     let indexed = STAT_INDEXED_UNPACK.swap(0, Ordering::Relaxed);
+     let prep_skipped = STAT_PREP_SKIPPED.swap(0, Ordering::Relaxed);
+     let scoped = STAT_SCOPED_BARRIERS.swap(0, Ordering::Relaxed);
+@@ -61,7 +65,7 @@ pub(crate) fn report(frames: f64) {
+     }
+     let avg_batch = if fl > 0 { fi as f64 / fl as f64 } else { 0.0 };
+     tracing::info!(
+-        "mesh_emu/frame: direct={:.0} (batch {:.0}, imm {:.0}), indirect={:.0} (batch {:.0}, imm {:.0}), flushes={:.0} (avg_batch={:.1}), shadow_skip={:.0}, direct_groups={:.0}, direct_Mverts={:.2}, fast_direct={:.0}, fast_indirect={:.0}, indexed_unpack={:.0}, prep_skipped={:.0}, scoped_barriers={:.0}, global_barriers={:.0}, prep_root_elided={:.0}, extra_root_elided={:.0}",
++        "mesh_emu/frame: direct={:.0} (batch {:.0}, imm {:.0}), indirect={:.0} (batch {:.0}, imm {:.0}), flushes={:.0} (avg_batch={:.1}), shadow_skip={:.0}, direct_groups={:.0}, direct_Mverts={:.2}, fast_direct={:.0}, fast_indirect={:.0}, fast_wide={:.2}, fast_wide_cap_miss={:.2}, indexed_unpack={:.0}, prep_skipped={:.0}, scoped_barriers={:.0}, global_barriers={:.0}, prep_root_elided={:.0}, extra_root_elided={:.0}",
+         (db + di) as f64 / frames,
+         db as f64 / frames,
+         di as f64 / frames,
+@@ -75,6 +79,8 @@ pub(crate) fn report(frames: f64) {
+         (dv as f64 / frames) / 1_000_000.0,
+         fd as f64 / frames,
+         fi_fast as f64 / frames,
++        fast_wide as f64 / frames,
++        fast_wide_cap_miss as f64 / frames,
+         indexed as f64 / frames,
+         prep_skipped as f64 / frames,
+         scoped as f64 / frames,
+@@ -192,7 +198,10 @@ impl Buffers {
+     }
+ 
+     pub(crate) fn fast_group_cap(&self, info: &larp_shader::emit::MeshEmu) -> u32 {
+-        fast_index_capacity(self.compact_bytes, info.max_primitives, self.group_cap(info.fast_group_bytes()))
++        // Keep ordinary fast-path dispatch sizing unchanged when the wide
++        // experiment has a larger backing allocation.
++        fast_index_capacity(self.compact_bytes.min(COMPACT_FALLBACK_SIZES[0]),
++            info.max_primitives, self.group_cap(info.fast_group_bytes()))
+     }
+ 
+ }
+@@ -658,6 +667,29 @@ pub(crate) fn wide_fast_cap(
+         .then_some(paired_groups)
+ }
+ 
++// The original fast cap models one narrow chunk. A wide draw is already
++// restricted by paired_chunks to the exact baseline range and one X dispatch;
++// use the actual slot bounds instead of also imposing that narrow cap.
++pub(crate) fn wide_fast_storage_cap(
++    output_bytes: u64,
++    index_bytes: u64,
++    group_bytes: u32,
++    max_primitives: u32,
++) -> u32 {
++    let Some(output_groups) = output_bytes.checked_div(u64::from(group_bytes)) else {
++        return 0;
++    };
++    fast_index_capacity(index_bytes, max_primitives, output_groups.min(65_535) as u32)
++}
++
++fn wide_fast_index_pool_size(wide_fast: bool, output_bytes: u64, baseline: u64) -> u64 {
++    if wide_fast && output_bytes == 32 << 20 {
++        baseline.max(8 << 20)
++    } else {
++        baseline
++    }
++}
++
+ pub(crate) fn fast_index_capacity(bytes: u64, max_primitives: u32, cap: u32) -> u32 {
+     let stride = u64::from(max_primitives) * 12;
+     if stride == 0 {
+@@ -1795,9 +1827,10 @@ fn create_buffers(h: &Host) -> Option<Buffers> {
+     }
+ 
+     let fast = fast_enabled();
+-    let mut compact_size = COMPACT_FALLBACK_SIZES[0];
++    let wide_fast = fast && fast_wide_enabled() && wide_mb() == 32
++        && !compact_enabled() && !indexed_unpack_enabled();
+     'sizes: for size in candidates {
+-        compact_size = if !compact_enabled() && !fast && !indexed_unpack_enabled() {
++        let base_index_size = if !compact_enabled() && !fast && !indexed_unpack_enabled() {
+             64 << 10
+         } else if size >= (8 << 20) {
+             COMPACT_FALLBACK_SIZES[0]
+@@ -1808,58 +1841,66 @@ fn create_buffers(h: &Host) -> Option<Buffers> {
+         };
+         let ring = if wide_pool() && size >= 16 << 20 { (256 / (size >> 20)) as usize } else { preferred_ring };
+         for count in mesh_ring_candidates(ring) {
+-            if !mesh_pool_allowed(size, compact_size, count, memory) {
+-                tracing::warn!(output_mb = size >> 20, ring = count, "mesh emulation scratch exceeds memory allowance; trying a smaller pool");
+-                continue;
+-            }
+-            let mut made = Vec::with_capacity(count);
+-            let mut ok = true;
+-            for idx in 0..count {
+-                let Some(output) = h.uav_buffer_now(size) else {
+-                    ok = false;
+-                    break;
+-                };
+-                let Some(indirect) = h.uav_buffer_now(64) else {
+-                    ok = false;
+-                    break;
+-                };
+-                let Some(slot_map) = h.uav_buffer_now(u64::from(MAX_GROUP_CAP) * 4) else {
+-                    ok = false;
+-                    break;
+-                };
+-                let Some(compact) = h.uav_buffer_now(compact_size) else {
+-                    ok = false;
+-                    break;
+-                };
+-                // SAFETY: valid GPU buffers.
+-                let (output_va, indirect_va, slot_map_va, compact_va) = unsafe {
+-                    (
+-                        output.GetGPUVirtualAddress(),
+-                        indirect.GetGPUVirtualAddress(),
+-                        slot_map.GetGPUVirtualAddress(),
+-                        compact.GetGPUVirtualAddress(),
+-                    )
+-                };
+-                made.push(Slot {
+-                    index: idx,
+-                    output,
+-                    output_va,
+-                    indirect,
+-                    indirect_va,
+-                    slot_map,
+-                    slot_map_va,
+-                    compact,
+-                    compact_va,
+-                });
+-            }
+-            if ok && made.len() == count {
+-                chosen = Some((size, made));
+-                break 'sizes;
++            // Prefer a larger index buffer without reducing the default ring
++            // or sacrificing geometry coverage when memory is tight.
++            let preferred = wide_fast_index_pool_size(wide_fast, size, base_index_size);
++            for (index, compact_size) in [preferred, base_index_size].into_iter().enumerate() {
++                if index == 1 && preferred == base_index_size {
++                    continue;
++                }
++                if !mesh_pool_allowed(size, compact_size, count, memory) {
++                    tracing::warn!(output_mb = size >> 20, ring = count, "mesh emulation scratch exceeds memory allowance; trying a smaller pool");
++                    continue;
++                }
++                let mut made = Vec::with_capacity(count);
++                let mut ok = true;
++                for idx in 0..count {
++                    let Some(output) = h.uav_buffer_now(size) else {
++                        ok = false;
++                        break;
++                    };
++                    let Some(indirect) = h.uav_buffer_now(64) else {
++                        ok = false;
++                        break;
++                    };
++                    let Some(slot_map) = h.uav_buffer_now(u64::from(MAX_GROUP_CAP) * 4) else {
++                        ok = false;
++                        break;
++                    };
++                    let Some(compact) = h.uav_buffer_now(compact_size) else {
++                        ok = false;
++                        break;
++                    };
++                    // SAFETY: valid GPU buffers.
++                    let (output_va, indirect_va, slot_map_va, compact_va) = unsafe {
++                        (
++                            output.GetGPUVirtualAddress(),
++                            indirect.GetGPUVirtualAddress(),
++                            slot_map.GetGPUVirtualAddress(),
++                            compact.GetGPUVirtualAddress(),
++                        )
++                    };
++                    made.push(Slot {
++                        index: idx,
++                        output,
++                        output_va,
++                        indirect,
++                        indirect_va,
++                        slot_map,
++                        slot_map_va,
++                        compact,
++                        compact_va,
++                    });
++                }
++                if ok && made.len() == count {
++                    chosen = Some((size, compact_size, made));
++                    break 'sizes;
++                }
+             }
+         }
+     }
+ 
+-    let (output_bytes, slots) = chosen?;
++    let (output_bytes, compact_size, slots) = chosen?;
+     if output_bytes < custom_bytes.unwrap_or(8 << 20) {
+         tracing::warn!(output_mb = output_bytes >> 20, "mesh emulation scratch capacity reduced; large draws may be clipped");
+     }
+@@ -1907,6 +1948,7 @@ fn create_buffers(h: &Host) -> Option<Buffers> {
+         compact = compact_enabled(),
+         root_delta = root_delta_enabled(),
+         fast,
++        wide_fast,
+         out_va_range = format_args!("{out_va_min:#x}..{out_va_max:#x}"),
+         "mesh emulation runtime buffers ready"
+     );
+diff --git a/crates/larp-gpu/src/mesh_emu/record.rs b/crates/larp-gpu/src/mesh_emu/record.rs
+index c7a0339..d5ee61f 100644
+--- a/crates/larp-gpu/src/mesh_emu/record.rs
++++ b/crates/larp-gpu/src/mesh_emu/record.rs
+@@ -42,6 +42,28 @@ mod tests {
+         assert_eq!(super::super::wide_fast_cap(true, 0, 1, 4096), None);
+     }
+ 
++    #[test]
++    fn wide_fast_allocation_preserves_coverage_at_capacity_boundaries() {
++        use super::super::{wide_fast_cap, wide_fast_index_pool_size, wide_fast_storage_cap};
++
++        let output = 32 << 20;
++        assert_eq!(wide_fast_index_pool_size(true, output, 2 << 20), 8 << 20);
++        assert_eq!(wide_fast_index_pool_size(false, output, 2 << 20), 2 << 20);
++        assert_eq!(wide_fast_index_pool_size(true, 16 << 20, 2 << 20), 2 << 20);
++
++        let cap = wide_fast_storage_cap(output, 8 << 20, 512, 128);
++        assert_eq!(cap, 5461);
++        assert_eq!(wide_fast_cap(true, 5460, 1, cap), Some(5460));
++        assert_eq!(wide_fast_cap(true, 5462, 1, cap), None);
++        assert_eq!(wide_fast_cap(true, 5460, 2, cap), None);
++
++        assert_eq!(wide_fast_storage_cap(output, 8 << 20, 8192, 8), 4096);
++        assert_eq!(wide_fast_storage_cap(output, 8 << 20, 0, 8), 0);
++        assert_eq!(wide_fast_storage_cap(output, 8 << 20, 32, 0), 0);
++        assert_eq!(wide_fast_storage_cap(output, 8 << 20, 1, 1), 65_535);
++        assert_eq!(wide_fast_storage_cap(output, 5460 * 128 * 12 - 1, 512, 128), 5459);
++    }
++
+     #[test]
+     fn prep_root_replay_across_pipeline_switches() {
+         let mut cache = PrepBindings::<4>::new();

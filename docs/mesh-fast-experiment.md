@@ -50,3 +50,36 @@ for `mesh fast indirect prep ... wide=true`. The first-use log
 same-scene native frame times and compare silhouettes, shadow boundaries
 and moving objects. The experiment is off by default and there is no
 Polaris frame-rate result yet.
+
+### Wide dispatch capacity and flicker regression check
+
+The previous wide experiment fed the narrow 8 MiB / 4096-group cap to an
+already merged draw. This rejected legal calls before testing the real
+scratch allocation; the 2 MiB index slot could reject additional calls.
+With `LARP_MESH_FAST=1` and `LARP_MESH_FAST_WIDE=1`, a 32 MiB output slot
+can now use its full bounds, and requests an 8 MiB index slot instead of
+2 MiB (48 MiB additional at eight slots). If memory is tight, it retries
+the normal index allocation before changing the ring. No geometry cap is
+increased: an eligible fast draw must match the baseline's entire range.
+The ordinary fast path's capacity, small dispatch modes, and validators
+are unchanged. Paired/four/eight/unsafe or too-large calls stay on the
+ordinary path.
+
+Compare both runs on this same dev build, using the ordinary launcher,
+`LARP_MESH_FAST=1`, `LARP_MESH_INDIRECT_SPLIT=4`,
+`LARP_MESH_WIDE=2`, `LARP_MESH_HALF_CHUNKS=0`,
+`LARP_AMBIENT_STABLE=1`, and `LARP_AMBIENT_TINTED_FILL=1`.
+Run A with `LARP_MESH_FAST_WIDE` unset, B with it set to `1`.
+Leave custom scratch size/group cap/compact overrides unset. Keep FG
+off and use the same warmed save and cache workflow. In B, verify
+`mesh wide fast path active` and track `fast_wide` and
+`fast_wide_cap_miss` in `mesh_emu/frame` output. No hits means the fast
+path was not measured. Check output, index and ring sizes in the launch
+log; physical GPU performance and flicker are not validated by CI.
+
+Separately, with fast-wide off, compare `LARP_MESH_WIDE=2` versus
+`LARP_MESH_WIDE=0` (otherwise identical). This checks the one-wide vs
+four-chunk profiles, including their scratch layout changes; confirm
+coverage before attributing differences to dispatch overhead. Compare
+the exact flicker-prone objects as well as native frame times. Do not use
+a one-chunk rollback as a production optimization.
