@@ -1,0 +1,1803 @@
+diff --git a/apps/larp/src/evidence.rs b/apps/larp/src/evidence.rs
+index 63d2688623aa9bb3be4725a52d67079ff34bb187..93c8422131caa2c74fc69b6dca0af7c67d5692f2 100644
+--- a/apps/larp/src/evidence.rs
++++ b/apps/larp/src/evidence.rs
+@@ -402,6 +402,27 @@ mod tests {
+         );
+     }
+ 
++    #[test]
++    fn numeric_mvfg_and_six_x_overrides_are_recorded() {
++        for (rate, generator) in [("5", "mvfg"), ("6", "mvfg"), ("6", "4")] {
++            let s = options(
++                "",
++                &[
++                    ("LARP_FRAME_GENERATION", rate),
++                    ("LARP_FRAME_GENERATOR", generator),
++                ],
++                Console::SeriesX,
++            )
++            .unwrap();
++            let text = s.canonical(device(), Some((1920, 1080))).unwrap();
++            assert!(text.contains(r#""fg":true"#), "{text}");
++            assert!(
++                text.contains(r#""frame_generator=mvfg""#),
++                "{rate}/{generator}: {text}"
++            );
++        }
++    }
++
+     #[test]
+     fn ini_only_resolution_is_ignored() {
+         let resolve = || options("resolution=1280x720", &[], Console::SeriesX).unwrap();
+diff --git a/apps/larp/src/evidence/settings.rs b/apps/larp/src/evidence/settings.rs
+index 1e160ccee955356cf5e929f563f7b6104d4cc196..397fa206c80a1caf995d46767af9febdea40af43 100644
+--- a/apps/larp/src/evidence/settings.rs
++++ b/apps/larp/src/evidence/settings.rs
+@@ -38,6 +38,8 @@ fn override_value(s: &Setting, text: &str) -> Option<f64> {
+         Target::Upscaler | Target::FrameGenerator => match t {
+             "0" | "3" if s.target == Target::Upscaler => num(),
+             "1" | "2" => num(),
++            "4" if s.target == Target::Upscaler => Some(3.0),
++            "4" | "5" if s.target == Target::FrameGenerator => num(),
+             _ => choice(s, t),
+         },
+         Target::Sharpening if t.eq_ignore_ascii_case("off") => Some(0.0),
+@@ -49,6 +51,8 @@ fn override_value(s: &Setting, text: &str) -> Option<f64> {
+             "1" | "2" => Some(1.0),
+             "3" => Some(2.0),
+             "4" => Some(3.0),
++            "5" => Some(4.0),
++            "6" => Some(5.0),
+             _ => choice(s, t),
+         },
+         Target::TextureDetail | Target::FirstPerson
+diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
+index 0cfbbd93cd02eb1e925e84197ae71c011c862b5a..9aa73ad094767804f6cef8d480431c929b9d2ac8 100644
+--- a/crates/larp-game/src/settings.rs
++++ b/crates/larp-game/src/settings.rs
+@@ -715,9 +715,9 @@ pub const SETTINGS: &[Setting] = &[
+         key: "frame_generation",
+         page: Page::Picture,
+         label: "Frame generation",
+-        about: "Pictures generated between the title's frames: one, two or three to each (2x to 4x; FSR is 2x; XeSS is 2x on NVIDIA/AMD and up to 4x on Intel Arc). Needs DLSS, FSR, XeSS or DittoSR upscaling.",
++        about: "Pictures generated between the title's frames: one to five to each (2x to 6x; MVFG is up to 6x, DLSS and XeSS up to 4x, XeSS is 2x on NVIDIA/AMD and up to 4x on Intel Arc; FSR and DittoSR are 2x). Needs DLSS, FSR, XeSS or DittoSR upscaling.",
+         target: Target::FrameGeneration,
+-        choices: &[c("off", 0.0), c("2x", 1.0), c("3x", 2.0), c("4x", 3.0)],
++        choices: &[c("off", 0.0), c("2x", 1.0), c("3x", 2.0), c("4x", 3.0), c("5x", 4.0), c("6x", 5.0)],
+         when: When::Now,
+         env: Some("LARP_FRAME_GENERATION"),
+     },
+@@ -725,7 +725,7 @@ pub const SETTINGS: &[Setting] = &[
+         key: "frame_generator",
+         page: Page::Picture,
+         label: "Frame generator",
+-        about: "What generates the pictures between the title's frames: NVIDIA DLSS frame generation (Streamline; RTX 40/50 or MFG-Unlocker), AMD FSR (2x on any card), MVFG (2x in this build), DittoSR (2x; frame_gen=1), or Intel XeSS (2x on NVIDIA/AMD, 2x-4x on Intel Arc; libxess_fg.dll + libxell.dll in xess\\ beside vodka.exe; takes effect on restart).",
++        about: "What generates the pictures between the title's frames: NVIDIA DLSS frame generation (Streamline; RTX 40/50 or MFG-Unlocker; up to 4x), AMD FSR (2x on any card), MVFG (up to 6x on any GPU), DittoSR (2x; frame_gen=1), or Intel XeSS (2x on NVIDIA/AMD, 2x-4x on Intel Arc; libxess_fg.dll + libxell.dll in xess\\ beside vodka.exe; takes effect on restart).",
+         target: Target::FrameGenerator,
+         choices: &[c("dlss", 1.0), c("fsr", 2.0), c("xess", 3.0), c("mvfg", 4.0), c("ditto", 5.0)],
+         when: When::Now,
+diff --git a/crates/larp-gpu/src/dlssfg.rs b/crates/larp-gpu/src/dlssfg.rs
+index 84560fbea9625aefebe14151ea91366e2d75d91b..c080c822eef5f38cd7d8e3be2786a94df89b06a1 100644
+--- a/crates/larp-gpu/src/dlssfg.rs
++++ b/crates/larp-gpu/src/dlssfg.rs
+@@ -1,11 +1,13 @@
+ //! Frame generation between the title's presented frames, by one of two
+ //! generators: NVIDIA's DLSS frame generation, through NVIDIA Streamline
+ //! ([`crate::streamline`]), or AMD's FSR frame generation
+-//! ([`crate::fsrfg`]). How many frames are generated to each of
+-//! the title's (none, or one, two or three: 2x to 4x) and by which
++//! ([`crate::fsrfg`]), MVFG ([`crate::mvfg`]) or DittoSR. How many frames
++//! are generated to each of the title's (none, or up to five: MVFG up to 6x,
++//! DLSS and XeSS up to 4x, FSR and DittoSR 2x) and by which
+ //! generator are asked for at any time ([`ask`], [`ask_generator`], from the
+ //! layer's settings: at the start and from its menu), within what the
+-//! generator offers ([`offered`]: DLSS up to three, FSR one); off until
++//! generator offers ([`offered`]: DLSS up to three, FSR and DittoSR one,
++//! MVFG up to five); off until
+ //! asked. Unless one is named, DLSS generates where Streamline is loaded
+ //! and offers it, else FSR where AMD's runtime does. Either generator works
+ //! with either of the layer's upscalers: both answer the title's upscaler
+@@ -73,6 +75,7 @@
+ //! asked of it again for the same picture, render size and flags; FSR
+ //! steps aside meanwhile, and DLSS does not take over.
+ 
++use std::collections::VecDeque;
+ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::{Acquire, Relaxed, Release}};
+ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
+ use std::time::{Duration, Instant};
+@@ -232,11 +235,13 @@ fn most_now(generator: Generator, offered: u32) -> u32 {
+ 
+ /// For DLSS the more of `offered` and `said` (what Streamline has said,
+ /// 0 not yet), held to [`MOST_GENERATED`]: a later lower report never takes
+-/// back an offered multiplier. For FSR `offered`.
++/// back an offered multiplier. MVFG holds to its own five generated frames
++/// (`crate::mvfg::MOST`), FSR and DittoSR to [`FSR_MOST`].
+ fn most_for(generator: Generator, offered: u32, said: u32) -> u32 {
+     match generator {
+         Generator::Dlss => offered.max(said).min(MOST_GENERATED),
+-        _ => offered,
++        Generator::Mvfg => offered.min(crate::mvfg::MOST),
++        Generator::Fsr | Generator::Ditto => offered.min(FSR_MOST),
+     }
+ }
+ 
+@@ -258,7 +263,8 @@ pub fn default_generator() -> Generator {
+ }
+ 
+ /// The generator that generates when frames are asked for, and the most
+-/// frames it can generate to one of the title's (DLSS 1 to 3, FSR 1); or
++/// frames it can generate to one of the title's (DLSS 1 to 3, FSR and
++/// DittoSR 1, MVFG 1 to 5); or
+ /// why there is no frame generation in this run (no upscaler of the
+ /// layer's, no camera hook, no Streamline, no AMD runtime, given up after
+ /// failures, ...).
+@@ -275,16 +281,19 @@ pub fn offered() -> Result<(Generator, u32), String> {
+ }
+ 
+ /// Asks for `count` frames generated to each of the title's (0: off), from
+-/// any thread at any time; taken at the title's next present. What will be
++/// any thread at any time; taken at the title's next present. Stored up to
++/// the largest any generator offers (MVFG's five); each generator's own
++/// offer clamps it when [`wanted`] takes it. What will be
+ /// generated: `count` within what [`offered`] says, 0 where it offers none.
+ pub fn ask(count: u32) -> u32 {
+-    ASKED.store(count.min(MOST_GENERATED), Relaxed);
++    ASKED.store(count.min(crate::mvfg::MOST), Relaxed);
+     wanted().1
+ }
+ 
+-/// Asks for a generator (1 DLSS, 2 FSR, 3 XeSS; `None`: the default, DLSS
+-/// where it can generate, else FSR), from any thread at any time; taken at the
+-/// title's next present (XeSS is picked up at startup by [`crate::xefg`]).
++/// Asks for a generator (1 DLSS, 2 FSR, 3 XeSS, 4 MVFG, 5 DittoSR; `None`:
++/// the default, DLSS where it can generate, else FSR), from any thread at any
++/// time; taken at the title's next present (XeSS is picked up at startup by
++/// [`crate::xefg`]).
+ pub fn ask_generator(which: Option<u32>) {
+     ASKED_GENERATOR.store(
+         match which {
+@@ -296,13 +305,14 @@ pub fn ask_generator(which: Option<u32>) {
+ }
+ 
+ /// Multiplier (`2..=4`) requested via `settings.ini` when `frame_generator = xess`
+-/// (`3`) and `frame_generation` is non-zero (`1..=3` generated frames), else `0`.
++/// (`3`) and `frame_generation` is non-zero (`1` to `5` generated frames,
++/// held to 4x as XeSS FG never exceeds four), else `0`.
+ pub(crate) fn asked_xess_multiplier() -> u32 {
+     if ASKED_GENERATOR.load(Relaxed) != 3 {
+         return 0;
+     }
+-    let generated = ASKED.load(Relaxed);
+-    if (1..=3).contains(&generated) { generated + 1 } else { 0 }
++    let generated = ASKED.load(Relaxed).min(MOST_GENERATED);
++    if generated == 0 { 0 } else { generated + 1 }
+ }
+ 
+ /// XeSS presents in this run. The swap chain settles that when it is made.
+@@ -362,14 +372,9 @@ pub fn status() -> String {
+     if generator == Generator::Dlss {
+         return dlss_status(asked, most, active.then(|| SL_PRESENTS.load(Relaxed)));
+     }
+-    let mut said = if active {
+-        format!("FSR generates {count} to each frame ({}x), by {}.", count + 1, fsr_version())
+-    } else {
+-        match generator {
+-            Generator::Dlss => format!("DLSS generates {count} to each frame ({}x); Streamline shows and paces them.", count + 1),
+-            Generator::Fsr => format!("FSR generates {count} to each frame ({}x), by {}.", count + 1, fsr_version()),
+-            _ => format!("{} generates {count} to each frame ({}x).", generator.name(), count + 1),
+-        }
++    let mut said = match generator {
++        Generator::Fsr => format!("FSR generates {count} to each frame ({}x), by {}.", count + 1, fsr_version()),
++        _ => format!("{} generates {count} to each frame ({}x).", generator.name(), count + 1),
+     };
+     if asked > most {
+         said.push_str(&format!(" Its most is {}x.", most + 1));
+@@ -494,8 +499,8 @@ pub fn prepare() -> Vec<String> {
+             .get_or_init(|| match generator {
+                 Generator::Dlss => available_dlss(),
+                 Generator::Fsr => available_fsr(),
+-                // The ordered local presenter currently pairs one generated picture with one kept frame.
+-                Generator::Mvfg => if CAMERA_SOURCE.get().is_some() { Ok(crate::mvfg::MOST.min(FSR_MOST)) } else { Err(Refusal { blocked: Blocked::GameBuild, why: NO_CAMERA_HOOK.to_owned() }) },
++                // The layer's pacer shows all generated pictures and the title's own at even steps.
++                Generator::Mvfg => if CAMERA_SOURCE.get().is_some() { Ok(crate::mvfg::MOST) } else { Err(Refusal { blocked: Blocked::GameBuild, why: NO_CAMERA_HOOK.to_owned() }) },
+                 Generator::Ditto => available_ditto(),
+             })
+             .clone();
+@@ -1434,17 +1439,21 @@ struct Cadence {
+     interval: Option<Duration>,
+     kept: Option<Instant>,
+     paired: bool,
++    /// Generated pictures to each title frame that the schedule paces (0: one).
++    each: u32,
+ }
+ 
+ impl Cadence {
+     fn arrive(&mut self, now: Instant, focused: bool) -> Option<Duration> {
+         if !focused {
+-            *self = Self::default();
++            let each = self.each;
++            *self = Self { each, ..Self::default() };
+             return None;
+         }
+         let step = now.saturating_duration_since(self.arrival.replace(now)?);
+         if step > Duration::from_millis(100) {
+-            *self = Self { arrival: Some(now), ..Self::default() };
++            let each = self.each;
++            *self = Self { arrival: Some(now), each, ..Self::default() };
+             return None;
+         }
+         let sample = step.max(Duration::from_millis(4));
+@@ -1452,19 +1461,26 @@ impl Cadence {
+         Some(step)
+     }
+ 
++    /// The title's own picture follows the last generated one by this much.
++    fn step(&self, interval: Duration) -> Duration {
++        interval / (self.each.max(1) + 1)
++    }
++
+     fn permit(&self, now: Instant, caught_up: bool) -> bool {
+         let Some(interval) = self.interval else { return false };
+         if caught_up { return false; }
+         let Some(kept) = self.kept else { return true };
++        let step = self.step(interval);
++        let tolerance = step / 2;
+         let elapsed = now.saturating_duration_since(kept);
+-        let tolerance = interval / 4;
+         // A real-only recovery breaks the pair. Its next arrival may be a
+         // full interval later, so only enforce the lower bound in that case.
+-        elapsed >= tolerance && (!self.paired || elapsed <= interval - tolerance)
++        elapsed >= tolerance && (!self.paired || elapsed <= step + tolerance)
+     }
+ 
+     fn earliest_real(&self) -> Option<Instant> {
+-        self.kept?.checked_add(self.interval? / 4)
++        let interval = self.interval?;
++        self.kept?.checked_add(self.step(interval) / 2)
+     }
+ }
+ 
+@@ -1475,9 +1491,11 @@ enum Show {
+ }
+ 
+ impl Show {
+-    fn due(self, interval: Duration) -> Option<Instant> {
++    /// Where the pictures after the first start and the step between them,
++    /// from the actual entry into Present even when Present blocks.
++    fn schedule(self, interval: Duration, each: u32) -> Option<(Instant, Duration)> {
+         match self {
+-            Self::Called { entered, hr: 0, .. } => entered.checked_add(interval / 2),
++            Self::Called { entered, hr: 0, .. } => Some((entered, interval / (each + 1))),
+             _ => None,
+         }
+     }
+@@ -1493,6 +1511,21 @@ fn focused_window(swap_chain: &IDXGISwapChain3) -> bool {
+     }
+ }
+ 
++/// A late pacer cannot display pictures at deadlines already passed.
++/// Keep the newest one due, but never skip the title's own picture.
++fn take_due(waiting: &mut VecDeque<(Instant, Shown)>, now: Instant) -> Option<(Shown, u64)> {
++    let mut skipped = 0;
++    while let Some(&(at, shown)) = waiting.front() {
++        if at > now { break; }
++        waiting.pop_front();
++        if shown == Shown::Kept || waiting.front().is_none_or(|&(next, _)| next > now) {
++            return Some((shown, skipped));
++        }
++        skipped += 1;
++    }
++    None
++}
++
+ /// Everything the presenting side has, under one lock: the thread that
+ /// presents the title's frames and [`pacer`] take turns.
+ struct Presenting {
+@@ -1514,8 +1547,8 @@ struct Presenting {
+     stretched: Option<(ID3D12Resource, [u32; 2], i32)>,
+     /// Things lists of ours name, each until our fence passes its value.
+     retiring: Vec<(u64, Box<dyn std::any::Any + Send>)>,
+-    /// FSR 2x queues exactly one real picture per successful generated call.
+-    waiting: Option<Instant>,
++    /// The generated pictures and the title's own waiting to be shown, in order.
++    waiting: VecDeque<(Instant, Shown)>,
+     cadence: Cadence,
+     /// The last frame's camera, if the frame before this one was generated to.
+     earlier: Option<View>,
+@@ -1642,7 +1675,7 @@ impl Presenting {
+             field_refused: false,
+             stretched: None,
+             retiring: Vec::new(),
+-            waiting: None,
++            waiting: VecDeque::new(),
+             cadence: Cadence::default(),
+             earlier: None,
+             anew: true,
+@@ -1685,8 +1718,10 @@ impl Presenting {
+ 
+     fn resize_ready(&mut self, done: Finished) {
+         retire_completed(&mut self.retiring, done);
+-        if self.waiting.take().is_some() {
+-            CANCELED.fetch_add(1, Relaxed);
++        let canceled = self.waiting.len() as u64;
++        if canceled != 0 {
++            self.waiting.clear();
++            CANCELED.fetch_add(canceled, Relaxed);
+         }
+         self.reset_cadence();
+         self.release_images();
+@@ -1778,6 +1813,17 @@ impl Presenting {
+     /// Shows one of our pictures: put into the swap chain's buffer on a
+     /// list of ours, with the planes over it, then presented.
+     fn show(&mut self, host: &Host, shown: Shown, mark_reflex: bool) -> Show {
++        self.show_with(host, shown, mark_reflex, false)
++    }
++
++    /// Shows a generated picture that was scheduled between two of the
++    /// title's presents: its time has already been checked, so the cadence
++    /// permit does not gate it again.
++    fn show_scheduled(&mut self, host: &Host, shown: Shown) -> Show {
++        self.show_with(host, shown, false, true)
++    }
++
++    fn show_with(&mut self, host: &Host, shown: Shown, mark_reflex: bool, scheduled: bool) -> Show {
+         let Some(pictures) = self.pictures.clone() else { return Show::NotSubmitted };
+         let source = match shown {
+             Shown::Kept => &pictures.kept,
+@@ -1826,7 +1872,7 @@ impl Presenting {
+                 }
+                 to(&mut state, D3D12_RESOURCE_STATE_PRESENT);
+             }
+-        }, |cadence| shown == Shown::Kept || cadence.permit(Instant::now(), false));
++        }, |cadence| scheduled || shown == Shown::Kept || cadence.permit(Instant::now(), false));
+         if !ran {
+             return Show::NotSubmitted;
+         }
+@@ -1910,9 +1956,21 @@ impl Presenting {
+ 
+     // Both claimants hold PRESENTING through the deadline and DXGI call.
+     fn catch_up(&mut self, host: &Host) -> bool {
+-        let Some(due) = self.waiting else { return false };
++        if self.waiting.is_empty() {
++            return false;
++        }
+         self.reap();
+-        self.waiting = None;
++        let waiting = std::mem::take(&mut self.waiting);
++        let mut due = None;
++        for (at, shown) in waiting {
++            match shown {
++                Shown::Generated(_) => {
++                    DROPPED.fetch_add(1, Relaxed);
++                }
++                Shown::Kept => due = Some(at),
++            }
++        }
++        let Some(due) = due else { return false };
+         wait_for_picture(due);
+         LATE.fetch_add(1, Relaxed);
+         tracing::trace!(?due, wake = ?Instant::now(), "FSR kept picture claimed by title");
+@@ -2284,6 +2342,7 @@ pub(crate) fn present(
+     }
+     p.window = (window, format);
+     TITLE_FRAMES.fetch_add(1, Relaxed);
++    p.cadence.each = each;
+     let step = p.cadence.arrive(arrival, focused_window(swap_chain));
+     let inputs = take_current_inputs();
+     // Why this frame is presented as it is, if it is.
+@@ -2533,13 +2592,12 @@ pub(crate) fn present(
+     p.earlier = Some(view);
+     RESETS.fetch_add(u64::from(reset), Relaxed);
+     GENERATED[generator.index()].fetch_add(u64::from(each), Relaxed);
+-    debug_assert_eq!(each, 1);
+     if !p.cadence.permit(Instant::now(), caught_up) {
+         DROPPED.fetch_add(1, Relaxed);
+         return p.real_only(host, if caught_up { "catch-up" } else { "spacing" });
+     }
+     let first = p.show(host, Shown::Generated(0), true);
+-    let Some(due) = p.cadence.interval.and_then(|interval| first.due(interval)) else {
++    let Some((base, step)) = p.cadence.interval.and_then(|interval| first.schedule(interval, each)) else {
+         DROPPED.fetch_add(1, Relaxed);
+         p.cut();
+         return match first {
+@@ -2551,10 +2609,16 @@ pub(crate) fn present(
+             _ => p.real_only(host, "generated picture rejected or unavailable"),
+         };
+     };
++    // The first generated picture is shown now; the others, then the title's
++    // own, follow at even steps of its frame time.
++    for k in 1..each {
++        p.waiting.push_back((base + step * k, Shown::Generated(k as usize)));
++    }
++    let kept_due = base + step * each;
++    p.waiting.push_back((kept_due, Shown::Kept));
+     if let Show::Called { returned, .. } = first {
+-        tracing::trace!(?due, ?returned, already_due = returned >= due, "FSR kept deadline");
++        tracing::trace!(?kept_due, ?returned, already_due = returned >= kept_due, "FSR kept deadline");
+     }
+-    p.waiting = Some(due);
+     // Before the pacer can take the kept picture and find its present failed.
+     let backend = match generator {
+         Generator::Fsr => Backend::Fsr,
+@@ -3156,7 +3220,7 @@ fn pacer(host: &'static Host) {
+     crate::host::frame_thread();
+     let mut presenting = held(&PRESENTING);
+     loop {
+-        let due = presenting.as_ref().and_then(|p| p.waiting);
++        let due = presenting.as_ref().and_then(|p| p.waiting.front().map(|(at, _)| *at));
+         presenting = match due {
+             None => WAITING.wait(presenting).unwrap_or_else(|e| e.into_inner()),
+             Some(at) => {
+@@ -3167,13 +3231,35 @@ fn pacer(host: &'static Host) {
+                     guard
+                 } else {
+                     if let Some(p) = presenting.as_mut()
+-                        && p.waiting.is_some()
++                        && let Some((shown, skipped)) = take_due(&mut p.waiting, now)
+                     {
+-                        let _zone = larp_tracy::zone!("frame generation: show a waiting picture");
+-                        p.reap();
+-                        p.waiting = None;
+-                        tracing::trace!(due = ?at, late_us = (now - at).as_micros() as u64, "FSR worker kept picture");
+-                        p.kept(host, true);
++                        if skipped != 0 {
++                            DROPPED.fetch_add(skipped, Relaxed);
++                        }
++                        let late_us = (now - at).as_micros() as u64;
++                        match shown {
++                            Shown::Kept => {
++                                let _zone = larp_tracy::zone!("frame generation: show a waiting picture");
++                                p.reap();
++                                tracing::trace!(due = ?at, late_us, "FSR worker kept picture");
++                                p.kept(host, true);
++                            }
++                            Shown::Generated(index) => {
++                                let _zone = larp_tracy::zone!("frame generation: show a generated picture");
++                                tracing::trace!(due = ?at, late_us, index, "frame generation worker generated picture");
++                                match p.show_scheduled(host, Shown::Generated(index)) {
++                                    Show::Called { hr: 0, .. } => {}
++                                    Show::Called { hr, .. } => {
++                                        UNDELIVERED.fetch_add(1, Relaxed);
++                                        tracing::warn!(hr, index, "frame generation: generated picture Present failed");
++                                    }
++                                    Show::NotSubmitted => {
++                                        DROPPED.fetch_add(1, Relaxed);
++                                        tracing::warn!(index, "frame generation: generated picture not submitted");
++                                    }
++                                }
++                            }
++                        }
+                     }
+                     presenting
+                 }
+@@ -3422,10 +3508,21 @@ mod tests {
+                 assert!(cadence.permit(entry, false));
+                 for block in [0, period / 2, period / 2 + 2000] {
+                     let show = Show::Called { entered: entry, returned: entry + us(block), hr: 0 };
+-                    let due = show.due(us(period)).unwrap();
++                    let (base, step) = show.schedule(us(period), 1).unwrap();
++                    assert_eq!(base, entry);
++                    assert_eq!(step, us(period / 2));
++                    let due = base + step;
+                     assert_eq!(due - entry, us(period / 2));
+                     if period == 16668 && prep == 9000 { assert_eq!(due - (t + us(period)), us(17334)); }
+                     assert_eq!(due.saturating_duration_since(entry + us(block)), us((period / 2).saturating_sub(block)));
++                    for each in 1..=5 {
++                        let (base, step) = show.schedule(us(period), each).unwrap();
++                        let due = base + step * each;
++                        assert_eq!(base, entry);
++                        assert_eq!(step, us(period / (each + 1)));
++                        assert_eq!(due - entry, step * each);
++                        assert_eq!(due.saturating_duration_since(entry + us(block)), (step * each).saturating_sub(us(block)));
++                    }
+                     cadence.kept = Some(due);
+                     cadence.paired = true;
+                     assert!(!cadence.permit(due, false));
+@@ -3468,16 +3565,82 @@ mod tests {
+                 Show::Called { entered: t, returned: t, hr }
+             });
+             assert_eq!(calls, 1);
+-            assert_eq!(show.due(Duration::from_millis(20)).is_some(), hr == 0);
++            assert_eq!(show.schedule(Duration::from_millis(20), 1).is_some(), hr == 0);
+         }
+         for paired in [true, false] {
+             let mut calls = 0;
+             let show = deliver_kept(paired, || { calls += 1; Show::NotSubmitted });
+             assert_eq!(calls, if paired { 2 } else { 1 });
+-            assert!(show.due(Duration::from_millis(20)).is_none());
++            assert!(show.schedule(Duration::from_millis(20), 1).is_none());
++        }
++    }
++
++    #[test]
++    fn multi_frame_cadence_keeps_spacing_for_mvfg_rates() {
++        use super::{Cadence, Duration, Instant};
++        let us = Duration::from_micros;
++        let t = Instant::now();
++        let period = us(16667);
++        for each in 1..=5 {
++            let mut cadence = Cadence::default();
++            cadence.each = each;
++            assert_eq!(cadence.arrive(t, true), None);
++            assert_eq!(cadence.arrive(t + period, true), Some(period));
++            let interval = cadence.interval.unwrap();
++            let step = interval / (each + 1);
++            let tolerance = step / 2;
++            let kept = t + period;
++            cadence.kept = Some(kept);
++            cadence.paired = true;
++            assert!(!cadence.permit(kept + tolerance - us(1), false), "each={each}");
++            assert!(cadence.permit(kept + tolerance, false), "each={each}");
++            assert!(cadence.permit(kept + step, false), "each={each}");
++            assert!(cadence.permit(kept + step + tolerance, false), "each={each}");
++            assert!(!cadence.permit(kept + step + tolerance + us(1), false), "each={each}");
++            assert!(!cadence.permit(kept + step, true), "each={each}");
++            assert_eq!(cadence.earliest_real(), Some(kept + tolerance), "each={each}");
+         }
+     }
+ 
++    #[test]
++    fn late_pacer_skips_only_superseded_generated_pictures() {
++        use super::{Duration, Instant, Shown, VecDeque, take_due};
++        let t = Instant::now();
++        let at = |ms| t + Duration::from_millis(ms);
++        let batch = || VecDeque::from([
++            (at(8), Shown::Generated(1)),
++            (at(16), Shown::Generated(2)),
++            (at(24), Shown::Kept),
++        ]);
++        let mut q = batch();
++        assert!(take_due(&mut q, at(7)).is_none());
++        for (ms, want) in [(8, Shown::Generated(1)), (16, Shown::Generated(2)), (24, Shown::Kept)] {
++            assert!(take_due(&mut q, at(ms)) == Some((want, 0)));
++        }
++        let mut q = batch();
++        assert!(take_due(&mut q, at(17)) == Some((Shown::Generated(2), 1)));
++        assert!(take_due(&mut q, at(24)) == Some((Shown::Kept, 0)));
++        let mut q = batch();
++        assert!(take_due(&mut q, at(40)) == Some((Shown::Kept, 2)));
++        assert!(q.is_empty());
++    }
++
++    #[test]
++    fn most_generated_is_generator_aware() {
++        use super::{FSR_MOST, Generator, MOST_GENERATED, most_for};
++        assert_eq!(most_for(Generator::Dlss, 1, 0), 1);
++        assert_eq!(most_for(Generator::Dlss, 3, 0), MOST_GENERATED);
++        assert_eq!(most_for(Generator::Dlss, 5, 0), MOST_GENERATED);
++        assert_eq!(most_for(Generator::Dlss, 1, 3), MOST_GENERATED);
++        assert_eq!(most_for(Generator::Mvfg, crate::mvfg::MOST, 0), crate::mvfg::MOST);
++        assert_eq!(most_for(Generator::Mvfg, 9, 0), crate::mvfg::MOST);
++        assert_eq!(most_for(Generator::Fsr, FSR_MOST, 0), FSR_MOST);
++        assert_eq!(most_for(Generator::Fsr, 5, 0), FSR_MOST);
++        assert_eq!(most_for(Generator::Ditto, 1, 0), FSR_MOST);
++        assert_eq!(most_for(Generator::Ditto, 5, 0), FSR_MOST);
++        assert_eq!(crate::mvfg::MOST, 5);
++    }
++
+     #[test]
+     fn guide_copy_brackets_queue_specific_srvs_on_the_recording_list() {
+         use crate::barriers::{ACCESS_SHADER_RESOURCE, holds, resolve_subresource_layout};
+diff --git a/crates/larp-gpu/src/dlssfg/live.rs b/crates/larp-gpu/src/dlssfg/live.rs
+index d49350002089a005d84c336e37aab3e0c6749b1d..c112d3f0ab864e8a50b8cb1e4c22ae90e5998856 100644
+--- a/crates/larp-gpu/src/dlssfg/live.rs
++++ b/crates/larp-gpu/src/dlssfg/live.rs
+@@ -4,7 +4,7 @@
+ 
+ use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+ 
+-use super::{DLSS_MOST_SETTLED, GAVE_UP, Generator, MOST_GENERATED, OFFERED, most_now};
++use super::{DLSS_MOST_SETTLED, FSR_MOST, GAVE_UP, Generator, MOST_GENERATED, OFFERED, most_now};
+ use crate::streamline::{self, Cause};
+ 
+ /// The generators F10 offers. XeSS is not a [`Generator`]: its swap chain
+@@ -57,7 +57,12 @@ impl Observed {
+     /// Generated frames were shown, `rate` pictures to each of the title's.
+     /// A rate of one is none.
+     pub(crate) fn shown(&self, backend: Backend, rate: u32) {
+-        let rate = rate.min(MOST_GENERATED + 1);
++        let cap = match backend {
++            Backend::Dlss | Backend::Xess => MOST_GENERATED + 1,
++            Backend::Fsr | Backend::Ditto => FSR_MOST + 1,
++            Backend::Mvfg => crate::mvfg::MOST + 1,
++        };
++        let rate = rate.min(cap);
+         self.0.store(if rate < 2 { 0 } else { (backend as u32) << 8 | rate }, Relaxed);
+     }
+ 
+@@ -106,7 +111,7 @@ pub(super) struct Refusal {
+     pub why: String,
+ }
+ 
+-/// The highest rate a generator runs at (2 to 4).
++/// The highest rate a generator runs at (2 to 4; MVFG 2 to 6).
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub struct Cap {
+     pub most: u32,
+@@ -362,11 +367,16 @@ mod tests {
+     fn an_observation_keeps_the_generator_and_its_rate_together() {
+         let seen = Observed::new();
+         assert_eq!(seen.get(), None);
+-        for backend in Backend::ALL {
+-            for rate in 2..=4 {
++        for (backend, cap) in [
++            (Backend::Dlss, 4), (Backend::Fsr, 2), (Backend::Xess, 4), (Backend::Mvfg, 6), (Backend::Ditto, 2),
++        ] {
++            for rate in 2..=cap {
+                 seen.shown(backend, rate);
+                 assert_eq!(seen.get(), Some((backend, rate)));
+             }
++            // The newest counts never exceed each generator's cap (MVFG up to 6x).
++            seen.shown(backend, cap + 1);
++            assert_eq!(seen.get(), Some((backend, cap)), "{backend:?}");
+             // One picture to each of the title's is no generation.
+             seen.shown(backend, 1);
+             assert_eq!(seen.get(), None);
+diff --git a/crates/larp-gpu/src/overlay/advisor.rs b/crates/larp-gpu/src/overlay/advisor.rs
+index 02adeee6640c02635f222547dd3987b64baab344..6c28b2e8bdf89fda455cf5866cd28bb86db5637f 100644
+--- a/crates/larp-gpu/src/overlay/advisor.rs
++++ b/crates/larp-gpu/src/overlay/advisor.rs
+@@ -505,6 +505,7 @@ impl Config {
+             },
+             nvidia: !uncompacted,
+             amd: uncompacted,
++            intel: arch == "arc",
+             nvidia_wine: crate::vendor::policy().limit_pager_budget,
+         };
+         model.costs(&s, budget, adapter).total()
+diff --git a/crates/larp-gpu/src/vram.rs b/crates/larp-gpu/src/vram.rs
+index 4a7bc34a08c3543362dcedca67b1b8d9e3d1b215..74a886a9b30cd8781f72675f24a96bd13f069a5a 100644
+--- a/crates/larp-gpu/src/vram.rs
++++ b/crates/larp-gpu/src/vram.rs
+@@ -27,7 +27,7 @@ pub(crate) struct Model {
+     rr: [i64; 2],
+     int8_discount: i64,
+     feature_rate: f64,
+-    fg: [i64; 3],
++    fg: [i64; 5],
+     alternate_generator: i64,
+     neural_base: i64,
+     neural_rate: f64,
+@@ -129,6 +129,7 @@ pub(crate) struct Adapter {
+     pub dedicated_bytes: u64,
+     pub nvidia: bool,
+     pub amd: bool,
++    pub intel: bool,
+     pub nvidia_wine: bool,
+ }
+ 
+@@ -208,7 +209,7 @@ impl Model {
+     }
+ 
+     pub fn costs(&self, s: &Settings, budget: i64, adapter: Adapter) -> Costs {
+-        let Adapter { nvidia, amd, .. } = adapter;
++        let Adapter { nvidia, amd, intel, .. } = adapter;
+         let tier = usize::from(budget >= self.split);
+         let x = s.console == "series-x";
+         let enabled = s.upscaler != "off";
+@@ -312,12 +313,33 @@ impl Model {
+         // An imported DLSS preference resolves to Auto (FSR) at most 2x.
+         let imported_dlss = !nvidia && s.frame_generator == "dlss";
+         let alternate = imported_dlss || matches!(s.frame_generator.as_str(), "fsr" | "xess");
++        // Match the launcher's per-generator caps: MVFG 6x, DLSS 4x on
++        // NVIDIA and 2x elsewhere, XeSS 4x on Intel Arc and 2x elsewhere,
++        // FSR and DittoSR 2x.
++        let cap = match s.frame_generator.as_str() {
++            "mvfg" => 4,
++            "fsr" | "ditto" => 0,
++            "xess" => {
++                if intel {
++                    2
++                } else {
++                    0
++                }
++            }
++            _ => {
++                if nvidia {
++                    2
++                } else {
++                    0
++                }
++            }
++        };
+         if enabled
+-            && let Some(i) = ["2x", "3x", "4x"]
++            && let Some(i) = ["2x", "3x", "4x", "5x", "6x"]
+                 .iter()
+                 .position(|&mode| mode == s.frame_generation)
+         {
+-            c.fg = self.fg[if imported_dlss { 0 } else { i }]
++            c.fg = self.fg[i.min(cap)]
+                 + extra
+                 + if alternate {
+                     self.alternate_generator
+@@ -434,4 +456,49 @@ mod tests {
+         assert_eq!(cost, m.fg[0] + m.alternate_generator);
+         assert_eq!(m.costs(&settings, 8192, adapter(true)).fg, m.fg[2]);
+     }
++
++    #[test]
++    fn frame_generation_costs_follow_generator_caps() {
++        let m = model();
++        let cost = |generator: &str, generation: &str, adapter: Adapter| {
++            let settings = Settings {
++                upscaler: "fsr".into(),
++                resolution: "1920x1080".into(),
++                frame_generator: generator.into(),
++                frame_generation: generation.into(),
++                ..Settings::default()
++            };
++            m.costs(&settings, 8192, adapter).fg
++        };
++        let nvidia = adapter(true);
++        let amd = adapter(false);
++        let intel = Adapter {
++            intel: true,
++            ..Adapter::default()
++        };
++        let modes = ["2x", "3x", "4x", "5x", "6x"];
++        for (i, mode) in modes.iter().enumerate() {
++            // MVFG reaches 5 generated frames (6x) on every adapter.
++            for adapter in [nvidia, amd, intel] {
++                assert_eq!(cost("mvfg", mode, adapter), m.fg[i], "{mode}");
++            }
++            // DLSS and Auto cap at 4x on NVIDIA and 2x elsewhere. On NVIDIA
++            // DLSS is native; imported DLSS elsewhere uses the alternate cost.
++            for (adapter, cap, alternate) in [(nvidia, 2, false), (amd, 0, true), (intel, 0, true)] {
++                let alternate = if alternate { m.alternate_generator } else { 0 };
++                assert_eq!(cost("dlss", mode, adapter), m.fg[i.min(cap)] + alternate);
++                assert_eq!(cost("default", mode, adapter), m.fg[i.min(cap)]);
++            }
++            // XeSS caps at 4x on Intel Arc and 2x elsewhere.
++            assert_eq!(cost("xess", mode, intel), m.fg[i.min(2)] + m.alternate_generator);
++            assert_eq!(cost("xess", mode, amd), m.fg[0] + m.alternate_generator);
++            assert_eq!(cost("xess", mode, nvidia), m.fg[0] + m.alternate_generator);
++            // FSR and DittoSR are 2x only.
++            assert_eq!(cost("fsr", mode, nvidia), m.fg[0] + m.alternate_generator);
++            assert_eq!(cost("ditto", mode, amd), m.fg[0]);
++            assert_eq!(cost("ditto", mode, intel), m.fg[0]);
++        }
++        assert_eq!(cost("mvfg", "off", nvidia), 0);
++        assert_eq!(cost("mvfg", "default", nvidia), 0);
++    }
+ }
+diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
+index 7530c3452da5a13d5156d74f2694a364c01aa0e3..3dca9a93211e5d91f05c2fec58e63931bdddb5df 100644
+--- a/crates/larp-hle/src/settings.rs
++++ b/crates/larp-hle/src/settings.rs
+@@ -274,6 +274,8 @@ fn env(s: &Setting) -> Option<(String, f64)> {
+             "1" => Some(1.0),
+             "2" => Some(2.0),
+             "4" if s.target == Target::Upscaler => Some(3.0),
++            "4" if s.target == Target::FrameGenerator => Some(4.0),
++            "5" if s.target == Target::FrameGenerator => Some(5.0),
+             t => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(t)).map(|c| c.value),
+         },
+         // A strength from 0 to 1, or off.
+@@ -295,12 +297,14 @@ fn env(s: &Setting) -> Option<(String, f64)> {
+         // Degrees, using the exact same parse + clamp policy as `larp_gpu::framewarp`.
+         Target::FrameWarpReach => larp_gpu::framewarp::parse_reach_env(&text).map(f64::from),
+         // The same, or the variable's numbers: 0 none, 1 or 2 one picture
+-        // to each frame, 3 two, 4 three.
++        // to each frame, 3 two, 4 three, 5 four, 6 five.
+         Target::FrameGeneration => match text.trim() {
+             "0" => Some(0.0),
+             "1" | "2" => Some(1.0),
+             "3" => Some(2.0),
+             "4" => Some(3.0),
++            "5" => Some(4.0),
++            "6" => Some(5.0),
+             t => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(t)).map(|c| c.value),
+         },
+         // One of the title's sizes, by its text (`2560x1440`).
+diff --git a/crates/larp-hle/src/settings/menu/catalog.rs b/crates/larp-hle/src/settings/menu/catalog.rs
+index e8a66a12bc3bfd0bf4ce44ad7c8f5f75ffa2a3c4..c4fa4455c627965f7bfad5bb0cba79bfd36a5f25 100644
+--- a/crates/larp-hle/src/settings/menu/catalog.rs
++++ b/crates/larp-hle/src/settings/menu/catalog.rs
+@@ -194,11 +194,12 @@ options! {
+     }
+     SMOOTHNESS("Smoothness and response") {
+         "frame_generation" => row("Frame generation",
+-            "Adds frames for smoother motion. Needs DLSS, FSR or XeSS upscaling. It adds input delay, so turn it on \
+-             when the game already runs at 40 FPS or more."),
++            "Adds frames for smoother motion: up to 6x with MVFG, 4x with DLSS/XeSS, 2x with FSR and DittoSR. Needs the \
++             layer's upscaler. It adds input delay, so turn it on when the game already runs at 40 FPS or more."),
+         "frame_generator" => row("Frame generation type",
+             "DLSS works on RTX 40 and 50. On RTX 20 and 30 it needs Unlock frame generation or DLSS INT8 in the \
+-             launcher. FSR and XeSS give 2x on NVIDIA and AMD GPUs. XeSS applies after a restart.")
++             launcher. MVFG works at up to 6x on any GPU. FSR and DittoSR give 2x. XeSS gives 2x on NVIDIA and AMD \
++             and up to 4x on Intel Arc; it applies after a restart.")
+             .when(|v| v("frame_generation") > 0.0),
+         "reflex" => row("NVIDIA Reflex",
+             "Makes the game react faster to your input. Boost also keeps the GPU clock high, which uses more power."),
+diff --git a/crates/larp-hle/src/settings/menu/framegen.rs b/crates/larp-hle/src/settings/menu/framegen.rs
+index 850467a95cf4bb42357146262cfd08e9102bf4e7..add7c262a7483666967c8bf2905c23855249e5e9 100644
+--- a/crates/larp-hle/src/settings/menu/framegen.rs
++++ b/crates/larp-hle/src/settings/menu/framegen.rs
+@@ -223,14 +223,25 @@ mod tests {
+ 
+     const TWO: Cap = Cap { most: 2, known: true };
+     const FOUR: Cap = Cap { most: 4, known: true };
+-
+-    fn session(dlss: Result<Cap, Blocked>, fsr: Result<Cap, Blocked>, xess: Result<Cap, Blocked>) -> Live {
+-        let generators = [dlss, fsr, xess, Err(Blocked::NoUpscaler), Err(Blocked::NoUpscaler)];
++    const SIX: Cap = Cap { most: 6, known: true };
++
++    fn full(
++        dlss: Result<Cap, Blocked>,
++        fsr: Result<Cap, Blocked>,
++        xess: Result<Cap, Blocked>,
++        mvfg: Result<Cap, Blocked>,
++        ditto: Result<Cap, Blocked>,
++    ) -> Live {
++        let generators = [dlss, fsr, xess, mvfg, ditto];
+         let auto = [Backend::Xess, Backend::Dlss, Backend::Fsr].into_iter()
+             .find(|&b| generators[b as usize].is_ok());
+         Live { generators, auto, upscaling: true, ..Live::default() }
+     }
+ 
++    fn session(dlss: Result<Cap, Blocked>, fsr: Result<Cap, Blocked>, xess: Result<Cap, Blocked>) -> Live {
++        full(dlss, fsr, xess, Err(Blocked::NoUpscaler), Err(Blocked::NoUpscaler))
++    }
++
+     fn pick(rate: u32, saved: Option<Backend>) -> Choice {
+         Choice { rate, saved, run: saved }
+     }
+@@ -310,7 +321,7 @@ mod tests {
+             (&native, DlssStack::Int8, Backend::Dlss, "DLSS INT8 supports up to 2x"),
+             (&native, DlssStack::Unlocker, Backend::Dlss, "GPU and driver"),
+         ] {
+-            for rate in 2..=4 {
++            for rate in 2..=6 {
+                 for (running, says) in [(None, "Runs at 2x."), (Some((backend, 2)), "Active at 2x.")] {
+                     let live = Live { dlss_stack: stack, running, ..live.clone() };
+                     let report = multiplier(&live, pick(rate, Some(backend)));
+@@ -326,6 +337,43 @@ mod tests {
+         // RTX 50 says 4x only after its first generated frame.
+         let early = session(Ok(Cap { most: 2, known: false }), Ok(TWO), Err(Blocked::Startup));
+         assert_eq!(multiplier(&early, pick(4, None)), Report::default());
++        // DLSS and XeSS stay capped at 4x, even when 5x or 6x is saved.
++        for rate in 5..=6 {
++            let dlss = Live { dlss_stack: DlssStack::Unlocker, ..unlocked.clone() };
++            let report = multiplier(&dlss, pick(rate, Some(Backend::Dlss)));
++            assert_eq!(report.tag.as_deref(), Some("4x maximum"));
++            assert_eq!(
++                report.notice.as_deref(),
++                Some("Runs at 4x. DLSS supports up to 4x on this GPU and driver."),
++                "{rate}x"
++            );
++        }
++    }
++
++    #[test]
++    fn mvfg_reaches_6x_and_ditto_stays_at_2x() {
++        let live = full(Ok(FOUR), Ok(TWO), Err(Blocked::Startup), Ok(SIX), Ok(TWO));
++        for rate in 2..=6 {
++            assert_eq!(multiplier(&live, pick(rate, Some(Backend::Mvfg))), Report::default(), "{rate}x");
++            assert_eq!(generator(&live, pick(rate, Some(Backend::Mvfg))), Report::default(), "{rate}x");
++        }
++        let over = multiplier(&live, pick(7, Some(Backend::Mvfg)));
++        assert_eq!(over.tag.as_deref(), Some("6x maximum"));
++        assert_eq!(over.notice.as_deref(), Some("Runs at 6x. MVFG supports up to 6x in this build."));
++        assert_eq!(generator(&live, pick(7, Some(Backend::Mvfg))), over);
++
++        for rate in 2..=6 {
++            let report = multiplier(&live, pick(rate, Some(Backend::Ditto)));
++            assert_eq!(report.tag.as_deref(), (rate > 2).then_some("2x maximum"), "{rate}x");
++            if rate > 2 {
++                assert_eq!(
++                    report.notice.as_deref(),
++                    Some("Runs at 2x. DittoSR supports up to 2x in this build."),
++                    "{rate}x"
++                );
++            }
++        }
++        assert_eq!(auto_label(&live), "Auto (DLSS)");
+     }
+ 
+     #[test]
+@@ -374,9 +422,34 @@ mod tests {
+     #[test]
+     fn xess_started_at_2x_shows_its_maximum_when_a_higher_rate_is_picked() {
+         let live = session(Err(Blocked::XessChosen), Err(Blocked::XessChosen), Ok(TWO));
+-        for rate in 2..=4 {
++        for rate in 2..=6 {
+             let report = multiplier(&live, pick(rate, Some(Backend::Xess)));
+             assert_eq!(report.tag.as_deref(), (rate > 2).then_some("2x maximum"));
++            if rate > 2 {
++                assert_eq!(
++                    report.notice.as_deref(),
++                    Some("Runs at 2x. XeSS supports up to 2x on this GPU."),
++                    "{rate}x"
++                );
++            }
++        }
++    }
++
++    #[test]
++    fn xess_never_exceeds_4x_even_when_5x_or_6x_is_saved() {
++        let live = full(Ok(FOUR), Ok(TWO), Ok(FOUR), Ok(SIX), Ok(TWO));
++        for rate in 2..=4 {
++            assert_eq!(multiplier(&live, pick(rate, Some(Backend::Xess))), Report::default(), "{rate}x");
++        }
++        for rate in 5..=6 {
++            let report = multiplier(&live, pick(rate, Some(Backend::Xess)));
++            assert_eq!(report.tag.as_deref(), Some("4x maximum"), "{rate}x");
++            assert_eq!(
++                report.notice.as_deref(),
++                Some("Runs at 4x. XeSS supports up to 4x on this GPU."),
++                "{rate}x"
++            );
++            assert_eq!(generator(&live, pick(rate, Some(Backend::Xess))), report);
+         }
+     }
+ 
+diff --git a/docs/visual-regression.md b/docs/visual-regression.md
+index 4180226226c672cd1d2561a343bf9b3afde27b0b..f59e54a929ba0c0422f94d9807ddf1db146cf16a 100644
+--- a/docs/visual-regression.md
++++ b/docs/visual-regression.md
+@@ -218,7 +218,7 @@ data. Do not sample the world clock, weather simulation or changing render size.
+ | profile | Use the console selected by run --console ("series-x" or "series-s"). The current collector omits --console and uses the "series-x" default for both Full and Play. A nondefault launcher plan must carry its launch.console through to Full as well. |
+ | upscaler | LARP_UPSCALER or upscaler in settings.ini. Emit the resolved backend's lowercase choice, including "off" for the title upscaler. Resolve auto on the selected device. |
+ | rr | LARP_RR or ray_reconstruction in settings.ini, resolved boolean. |
+-| fg | LARP_FRAME_GENERATION or frame_generation in settings.ini. Emit true for an enabled multiplier (2x, 3x or 4x). |
++| fg | LARP_FRAME_GENERATION or frame_generation in settings.ini. Emit true for an enabled multiplier (2x through 6x; MVFG reaches 6x, DLSS and XeSS cap at 4x). |
+ | frameCap | `LARP_FRAME_RATE` accepts integers from 1 to 1000 FPS (e.g. `120` to raise the cap above 60). Missing or invalid values, including `0`, fall back to `frame_rate` in `settings.ini`. A recorded `0` means no override was resolved. The game may still cap FPS. |
+ | sync | Host vsync_requested() from LARP_VSYNC, false by default. |
+ | hdr | LARP_HDR or hdr in settings.ini, resolved boolean. |
+diff --git a/launcher/src-tauri/src/budget.rs b/launcher/src-tauri/src/budget.rs
+index 8b18a546f8271e1804f948f280b84bfcb51ddbcb..db65f39ce6cc84370f2e9de2238501a7f06c650b 100644
+--- a/launcher/src-tauri/src/budget.rs
++++ b/launcher/src-tauri/src/budget.rs
+@@ -68,10 +68,12 @@ fn measure(hw: &Hardware, config: &Config, values: &Values, observed: i64) -> Co
+     let nvidia = hw.vendor_id == Some(0x10de)
+         || matches!(hw.arch.as_str(), "turing" | "ampere" | "ada" | "blackwell");
+     let amd = hw.vendor_id == Some(0x1002) || hw.arch.starts_with("rdna");
++    let intel = hw.vendor_id == Some(0x8086) || hw.arch == "arc";
+     let adapter = vram::Adapter {
+         dedicated_bytes: hw.vram_bytes.unwrap_or_default() as u64,
+         nvidia,
+         amd,
++        intel,
+         nvidia_wine: nvidia && cfg!(target_os = "linux"),
+     };
+     let c = model.costs(&s, budget, adapter);
+diff --git a/launcher/src-tauri/src/platform/linux/legacy_config.rs b/launcher/src-tauri/src/platform/linux/legacy_config.rs
+index 56167b1fc0689ab1b493d48b3265cb44d8294df5..c575f3266ed5dbce7cde1379ac40752b00587270 100644
+--- a/launcher/src-tauri/src/platform/linux/legacy_config.rs
++++ b/launcher/src-tauri/src/platform/linux/legacy_config.rs
+@@ -64,7 +64,7 @@ fn parse_legacy_settings(bytes: &[u8], mut config: Config) -> Result<Config> {
+                 "Ultra performance",
+             ],
+         ),
+-        ("frame_generation", &["Off", "Inherit", "2x", "3x", "4x"]),
++        ("frame_generation", &["Off", "Inherit", "2x", "3x", "4x", "5x", "6x"]),
+     ] {
+         if let Some(v) = choice(key, allowed)? {
+             let id = if key == "upscaler_scale" {
+diff --git a/launcher/src-tauri/src/process/runtimes.rs b/launcher/src-tauri/src/process/runtimes.rs
+index 7721348a5aca16788b526cba39fc8a0f545e47ec..2e506d6ab15dbf59189460ffc0ce3e60021f7aaf 100644
+--- a/launcher/src-tauri/src/process/runtimes.rs
++++ b/launcher/src-tauri/src/process/runtimes.rs
+@@ -55,6 +55,8 @@ impl<'a> FrameGenChoice<'a> {
+             Some("1" | "dlss") => Some("dlss"),
+             Some("2" | "fsr") => Some("fsr"),
+             Some("xess") => Some("xess"),
++            Some("4" | "mvfg") => Some("mvfg"),
++            Some("5" | "ditto") => Some("ditto"),
+             _ => None,
+         }
+         .or_else(|| saved("frame_generator"))
+@@ -64,6 +66,8 @@ impl<'a> FrameGenChoice<'a> {
+             Some("1" | "2" | "2x") => Some("2x"),
+             Some("3" | "3x") => Some("3x"),
+             Some("4" | "4x") => Some("4x"),
++            Some("5" | "5x") => Some("5x"),
++            Some("6" | "6x") => Some("6x"),
+             _ => None,
+         }
+         .or_else(|| saved("frame_generation"))
+@@ -72,10 +76,16 @@ impl<'a> FrameGenChoice<'a> {
+             let rate = text.trim_end_matches('x').parse().ok();
+             rate.filter(|n| (2..=4).contains(n))
+         };
++        // XeSS Frame Generation tops out at 4×. Higher saved multipliers
++        // clamp to that limit instead of turning the feature off.
++        let saved_rate = |text: &str| {
++            let rate: Option<u32> = text.trim_end_matches('x').parse().ok();
++            rate.filter(|n| (2..=6).contains(n)).map(|n| n.min(4))
++        };
+         // Once set, the variable decides alone, also when it says off.
+         let xess = match env("LARP_XESS_FG") {
+             Some(text) => rate(&text),
+-            None if generator == "xess" => rate(multiplier),
++            None if generator == "xess" => saved_rate(multiplier),
+             None => None,
+         };
+         Self {
+@@ -89,7 +99,7 @@ impl<'a> FrameGenChoice<'a> {
+     /// DLSS generates from the first frame. Auto tries DLSS on RTX.
+     pub(super) fn starts_dlss(&self) -> bool {
+         self.xess.is_none()
+-            && matches!(self.multiplier, "2x" | "3x" | "4x")
++            && matches!(self.multiplier, "2x" | "3x" | "4x" | "5x" | "6x")
+             && matches!(self.generator, DEFAULT | "dlss")
+     }
+ }
+diff --git a/launcher/src-tauri/src/process/tests_launch.rs b/launcher/src-tauri/src/process/tests_launch.rs
+index 1fa3aed7e349790407550d60622a0868133a2e9f..e2e59aad531d7358b9d05849a71d525ade34eb4c 100644
+--- a/launcher/src-tauri/src/process/tests_launch.rs
++++ b/launcher/src-tauri/src/process/tests_launch.rs
+@@ -578,12 +578,19 @@ fn int8_frame_generation_is_independent_of_the_unlocker_toggle() {
+     fs::write(root.join("streamline/sl.interposer.dll"), b"marker").unwrap();
+     for (generator, mult, active) in [
+         ("dlss", "2x", true),
++        ("dlss", "5x", true),
++        ("dlss", "6x", true),
+         ("default", "3x", true),
+         // Ready for a live switch in F10. Only XeSS rules Streamline out.
+         ("dlss", "off", true),
+         ("fsr", "2x", true),
++        ("ditto", "2x", true),
++        ("mvfg", "6x", true),
+         ("xess", "off", true),
+         ("xess", "2x", false),
++        ("xess", "4x", false),
++        ("xess", "5x", false),
++        ("xess", "6x", false),
+     ] {
+         set_frame_generation(&cfg, generator, mult);
+         for enabled in [false, true] {
+@@ -597,9 +604,10 @@ fn int8_frame_generation_is_independent_of_the_unlocker_toggle() {
+                 );
+                 assert!(child_env(&child, "LARP_DLSS_INT8").is_some());
+                 assert!(child_env(&child, "LARP_MFG_UNLOCKER").is_none());
++                let xess = generator == "xess" && ["2x", "3x", "4x", "5x", "6x"].contains(&mult);
+                 assert_eq!(
+                     child_env(&child, "LARP_XESS_FG").is_some(),
+-                    (generator, mult) == ("xess", "2x") && kind == Kind::Play
++                    xess && kind == Kind::Play
+                 );
+             }
+         }
+@@ -680,7 +688,12 @@ fn an_inherited_xess_rate_keeps_every_dlss_hook_out() {
+     const KIND: &str = "LARP_FRAME_GENERATOR";
+     let cases: &[(Env, &str, &str, Option<u32>)] = &[
+         (&[], "dlss", "2x", None),
++        (&[], "dlss", "5x", None),
++        (&[], "dlss", "6x", None),
+         (&[], "xess", "3x", Some(3)),
++        (&[], "xess", "4x", Some(4)),
++        (&[], "xess", "5x", Some(4)),
++        (&[], "xess", "6x", Some(4)),
+         (&[], "xess", "off", None),
+         // The variable alone, over any saved generator and the Linux pin.
+         (&[(XESS, "2")], "dlss", "4x", Some(2)),
+@@ -689,11 +702,15 @@ fn an_inherited_xess_rate_keeps_every_dlss_hook_out() {
+         // Set to anything else it is off, also over saved XeSS.
+         (&[(XESS, "0")], "xess", "2x", None),
+         (&[(XESS, "1")], "xess", "2x", None),
++        (&[(XESS, "5")], "xess", "2x", None),
++        (&[(XESS, "6")], "xess", "2x", None),
+         (&[(XESS, "on")], "xess", "2x", None),
+         (&[(XESS, "")], "xess", "2x", Some(2)),
+         // The general variables, by name or number as the game reads them.
+         (&[(RATE, "3")], "xess", "off", Some(3)),
+         (&[(RATE, "1")], "xess", "off", Some(2)),
++        (&[(RATE, "5")], "xess", "off", Some(4)),
++        (&[(RATE, "6")], "xess", "off", Some(4)),
+         (&[(RATE, "0")], "xess", "4x", None),
+         (&[(RATE, "fast")], "xess", "4x", Some(4)),
+         (&[(KIND, "XeSS"), (RATE, "4X")], "dlss", "off", Some(4)),
+@@ -737,6 +754,63 @@ fn an_inherited_xess_rate_keeps_every_dlss_hook_out() {
+         &saved,
+     );
+     assert!(choice.starts_dlss() && choice.multiplier == "3x");
++    for (rate, multiplier) in [("5", "5x"), ("6", "6x")] {
++        let choice = FrameGenChoice::resolve(
++            |key| (key == RATE).then_some(std::ffi::OsStr::new(rate)),
++            &saved,
++        );
++        assert!(choice.starts_dlss() && choice.multiplier == multiplier);
++    }
++}
++
++#[test]
++fn five_and_six_x_choices_resolve_for_mvfg_and_ditto() {
++    const RATE: &str = "LARP_FRAME_GENERATION";
++    const KIND: &str = "LARP_FRAME_GENERATOR";
++    fn with_choice(
++        env: &[(&str, &str)],
++        saved: &[(&str, &str)],
++        check: impl FnOnce(FrameGenChoice<'_>),
++    ) {
++        let mut values = Values::new();
++        for (key, value) in saved {
++            values.insert((*key).into(), (*value).into());
++        }
++        let inherited = |key: &str| {
++            env.iter()
++                .find(|(name, _)| *name == key)
++                .map(|(_, value)| std::ffi::OsStr::new(*value))
++        };
++        check(FrameGenChoice::resolve(inherited, &values));
++    }
++    for (value, expected) in [
++        ("5", "5x"),
++        ("5x", "5x"),
++        ("6", "6x"),
++        ("6x", "6x"),
++        ("off", "off"),
++    ] {
++        with_choice(&[(RATE, value)], &[], |c| assert_eq!(c.multiplier, expected));
++    }
++    for (value, expected) in [
++        ("4", "mvfg"),
++        ("mvfg", "mvfg"),
++        ("5", "ditto"),
++        ("ditto", "ditto"),
++    ] {
++        with_choice(&[(KIND, value)], &[], |c| assert_eq!(c.generator, expected));
++    }
++    for multiplier in ["5x", "6x"] {
++        with_choice(&[], &[("frame_generator", "dlss"), ("frame_generation", multiplier)], |c| {
++            assert!(c.starts_dlss() && c.multiplier == multiplier);
++        });
++        with_choice(&[], &[("frame_generator", "mvfg"), ("frame_generation", multiplier)], |c| {
++            assert!(!c.starts_dlss());
++        });
++        with_choice(&[], &[("frame_generator", "ditto"), ("frame_generation", multiplier)], |c| {
++            assert!(!c.starts_dlss());
++        });
++    }
+ }
+ 
+ #[test]
+diff --git a/launcher/src/budget.ts b/launcher/src/budget.ts
+index 21adfe11d43884248003b8f13f2e646ecb654ff7..822dec664ad2470aa698f20091aa913d4fcb723e 100644
+--- a/launcher/src/budget.ts
++++ b/launcher/src/budget.ts
+@@ -87,6 +87,7 @@ function measure(hw: Hardware | undefined, launch: LaunchOptions, values: Values
+   const x = s.console === 'series-x'
+   const nvidia = hw?.vendorId === 0x10de || ['turing', 'ampere', 'ada', 'blackwell'].includes(arch)
+   const amd = hw?.vendorId === 0x1002 || arch.startsWith('rdna')
++  const intel = hw?.vendorId === 0x8086 || arch === 'arc'
+   const enabled = s.upscaler !== 'off'
+   const dlss = nvidia && ['dlss', 'default'].includes(s.upscaler)
+   const rr = dlss && s.rayReconstruction === 'on'
+@@ -138,8 +139,12 @@ function measure(hw: Hardware | undefined, launch: LaunchOptions, values: Values
+   }
+   // An imported DLSS preference falls back to FSR without changing the saved signature.
+   const fallback = !nvidia && s.frameGenerator === 'dlss'
+-  const multiplier = fallback && ['3x', '4x'].includes(s.frameGeneration) ? '2x' : s.frameGeneration
+-  const fg = enabled ? m.fg[['2x', '3x', '4x'].indexOf(multiplier)] : 0
++  const requested = ['2x', '3x', '4x', '5x', '6x'].indexOf(s.frameGeneration)
++  const cap = s.frameGenerator === 'mvfg' ? 4
++    : s.frameGenerator === 'fsr' || s.frameGenerator === 'ditto' ? 0
++    : s.frameGenerator === 'xess' ? (intel ? 2 : 0)
++    : nvidia ? 2 : 0
++  const fg = enabled && requested >= 0 ? m.fg[Math.min(requested, cap)] : 0
+   const alternate = fallback || ['fsr', 'xess'].includes(s.frameGenerator)
+   if (fg) add('frame_generation', 'Frame generation', fg + (alternate ? m.alternate_generator : 0) + extra, 'feature')
+   if (nvidia && enabled && s.frameWarp === 'on' && (!fg || !alternate)) {
+diff --git a/launcher/src/controls.ts b/launcher/src/controls.ts
+index 1bc0ecaca6d86c18fe44aa6afabecbb477104907..e859c214c19198f5e879f6fe3f7c75f49be5b8b4 100644
+--- a/launcher/src/controls.ts
++++ b/launcher/src/controls.ts
+@@ -593,8 +593,8 @@ export const friendlyDescriptions: Record<string, string> = {
+   neural_rendering_scale: 'Lower values boost FPS with softer AI lighting.',
+   upscaler_sharpening: '',
+   upscaler_sharpener: 'RCAS looks natural, CAS (DLSS) boosts detail, NIS sharpens edges.',
+-  frame_generation: 'Adds extra frames for smoother motion.',
+-  frame_generator: 'DLSS needs an RTX card. FSR works on most GPUs.',
++  frame_generation: 'Adds extra frames for smoother motion. MVFG supports up to 6×; DLSS and XeSS cap at 4× (XeSS 2× on NVIDIA/AMD).',
++  frame_generator: 'DLSS needs an RTX card. FSR and DittoSR run at 2× on most GPUs. MVFG runs up to 6×; XeSS reaches 4× on Intel Arc (2× elsewhere).',
+   reflex: 'Lowers input lag. Boost keeps GPU clocks high.',
+   frame_warp: 'Experimental RTX camera warp for snappier aim. Needs an upscaler.',
+   frame_warp_reach: 'Max camera shift per frame. Above 1.9 deg may blur screen edges.',
+@@ -705,6 +705,8 @@ export const segmentedTitleControls: Record<string, SegmentedOption[]> = {
+     { value: '2x', label: '2×' },
+     { value: '3x', label: '3×' },
+     { value: '4x', label: '4×' },
++    { value: '5x', label: '5×' },
++    { value: '6x', label: '6×' },
+   ],
+   frame_generator: [
+     { value: 'default', label: 'Auto' },
+diff --git a/launcher/src/locales/ar.ts b/launcher/src/locales/ar.ts
+index 2cd6a4a7cb20f341243296cea26bf88617a3894e..aa6526f881e7e14776f9107dc3d68f28e26d8f88 100644
+--- a/launcher/src/locales/ar.ts
++++ b/launcher/src/locales/ar.ts
+@@ -1845,4 +1845,11 @@ export default {
+   "Mods are off": "التعديلات متوقفة",
+   "Add a mod": "إضافة تعديل",
+   "Open mods folder": "فتح مجلد التعديلات",
++  "DittoSR Frame Generation supports 2× only.": "تدعم تقنية DittoSR لتوليد الإطارات معدل 2× فقط.",
++  "Intel XeSS Frame Generation supports up to 4×.": "تدعم تقنية Intel XeSS لتوليد الإطارات حتى 4×.",
++  "MVFG Frame Generation supports up to 6×.": "تدعم تقنية MVFG لتوليد الإطارات حتى 6×.",
++  "Adds extra frames for smoother motion. MVFG supports up to 6×; DLSS and XeSS cap at 4× (XeSS 2× on NVIDIA/AMD).": "يضيف إطارات إضافية لحركة أكثر سلاسة. تدعم MVFG حتى 6×؛ وتقتصر DLSS وXeSS على 4× (XeSS بمعدل 2× على NVIDIA/AMD).",
++  "DLSS needs an RTX card. FSR and DittoSR run at 2× on most GPUs. MVFG runs up to 6×; XeSS reaches 4× on Intel Arc (2× elsewhere).": "يتطلب DLSS بطاقة RTX. تعمل FSR وDittoSR بمعدل 2× على معظم بطاقات الرسومات. تعمل MVFG حتى 6×؛ وتصل XeSS إلى 4× على Intel Arc (2× في غيرها).",
++  "Inserts generated frames between rendered ones for smoother motion. It adds some input latency, so turn it on only when the game already runs at 40 FPS or more. MVFG supports up to 6×; DLSS and XeSS are capped at 4× (XeSS at 2× on NVIDIA/AMD).": "يضيف إطارات مولّدة بين الإطارات المعروضة لحركة أكثر سلاسة. يزيد ذلك بعض تأخير الإدخال، لذا فعّله فقط عندما تعمل اللعبة بالفعل بمعدل 40 إطارًا في الثانية أو أكثر. تدعم MVFG حتى 6×؛ وتقتصر DLSS وXeSS على 4× (XeSS بمعدل 2× على NVIDIA/AMD).",
++  "Which technology generates the frames. DLSS needs an RTX GPU. FSR and DittoSR run at 2×, XeSS reaches up to 4× on Intel Arc (2× elsewhere), and MVFG supports up to 6×.": "التقنية التي تولّد الإطارات. يتطلب DLSS بطاقة رسومات RTX. تعمل FSR وDittoSR بمعدل 2×، وتصل XeSS إلى 4× على Intel Arc (2× في غيرها)، وتدعم MVFG حتى 6×.",
+ } satisfies Record<string, string>
+diff --git a/launcher/src/locales/de.ts b/launcher/src/locales/de.ts
+index d2a24fe728e86df854fd0fc4a4ab33eab1f033fb..a65e15876fa1a4f909a52c34be62cc220db91123 100644
+--- a/launcher/src/locales/de.ts
++++ b/launcher/src/locales/de.ts
+@@ -1845,4 +1845,11 @@ export default {
+   "Mods are off": "Mods sind aus",
+   "Add a mod": "Mod hinzufügen",
+   "Open mods folder": "Mod-Ordner öffnen",
++  "DittoSR Frame Generation supports 2× only.": "DittoSR Frame Generation unterstützt nur 2×.",
++  "Intel XeSS Frame Generation supports up to 4×.": "Intel XeSS Frame Generation unterstützt bis zu 4×.",
++  "MVFG Frame Generation supports up to 6×.": "MVFG Frame Generation unterstützt bis zu 6×.",
++  "Adds extra frames for smoother motion. MVFG supports up to 6×; DLSS and XeSS cap at 4× (XeSS 2× on NVIDIA/AMD).": "Fügt zusätzliche Frames für flüssigere Bewegungen ein. MVFG unterstützt bis zu 6×; DLSS und XeSS sind auf 4× begrenzt (XeSS 2× auf NVIDIA/AMD).",
++  "DLSS needs an RTX card. FSR and DittoSR run at 2× on most GPUs. MVFG runs up to 6×; XeSS reaches 4× on Intel Arc (2× elsewhere).": "DLSS erfordert eine RTX-Karte. FSR und DittoSR laufen auf den meisten GPUs mit 2×. MVFG läuft mit bis zu 6×; XeSS erreicht 4× auf Intel Arc (2× anderswo).",
++  "Inserts generated frames between rendered ones for smoother motion. It adds some input latency, so turn it on only when the game already runs at 40 FPS or more. MVFG supports up to 6×; DLSS and XeSS are capped at 4× (XeSS at 2× on NVIDIA/AMD).": "Fügt generierte Frames zwischen gerenderten Frames für flüssigere Bewegungen ein. Dadurch entsteht etwas Eingabelatenz. Aktiviere es daher nur, wenn das Spiel bereits mit mindestens 40 FPS läuft. MVFG unterstützt bis zu 6×; DLSS und XeSS sind auf 4× begrenzt (XeSS 2× auf NVIDIA/AMD).",
++  "Which technology generates the frames. DLSS needs an RTX GPU. FSR and DittoSR run at 2×, XeSS reaches up to 4× on Intel Arc (2× elsewhere), and MVFG supports up to 6×.": "Welche Technologie die Frames generiert. DLSS erfordert eine RTX-GPU. FSR und DittoSR laufen mit 2×, XeSS erreicht bis zu 4× auf Intel Arc (2× anderswo) und MVFG unterstützt bis zu 6×.",
+ } satisfies Record<string, string>
+diff --git a/launcher/src/locales/es.ts b/launcher/src/locales/es.ts
+index f3ab130bed10d570b6645773ed9080c0fc0448b4..18143d3c02ceb1769556bfd3f1932f22662120fd 100644
+--- a/launcher/src/locales/es.ts
++++ b/launcher/src/locales/es.ts
+@@ -1845,4 +1845,11 @@ export default {
+   "Mods are off": "Los mods están desactivados",
+   "Add a mod": "Añadir un mod",
+   "Open mods folder": "Abrir carpeta de mods",
++  "DittoSR Frame Generation supports 2× only.": "La generación de fotogramas de DittoSR solo admite el modo 2×.",
++  "Intel XeSS Frame Generation supports up to 4×.": "La generación de fotogramas de Intel XeSS admite hasta 4×.",
++  "MVFG Frame Generation supports up to 6×.": "La generación de fotogramas MVFG admite hasta 6×.",
++  "Adds extra frames for smoother motion. MVFG supports up to 6×; DLSS and XeSS cap at 4× (XeSS 2× on NVIDIA/AMD).": "Añade fotogramas extra para que el movimiento sea más fluido. MVFG admite hasta 6×; DLSS y XeSS se limitan a 4× (XeSS 2× en NVIDIA/AMD).",
++  "DLSS needs an RTX card. FSR and DittoSR run at 2× on most GPUs. MVFG runs up to 6×; XeSS reaches 4× on Intel Arc (2× elsewhere).": "DLSS requiere una tarjeta RTX. FSR y DittoSR funcionan a 2× en la mayoría de las GPU. MVFG funciona hasta 6×; XeSS alcanza 4× en Intel Arc (2× en el resto).",
++  "Inserts generated frames between rendered ones for smoother motion. It adds some input latency, so turn it on only when the game already runs at 40 FPS or more. MVFG supports up to 6×; DLSS and XeSS are capped at 4× (XeSS at 2× on NVIDIA/AMD).": "Inserta fotogramas generados entre los renderizados para que el movimiento sea más fluido. Añade algo de latencia de entrada, así que actívalo solo si el juego ya se ejecuta a 40 FPS o más. MVFG admite hasta 6×; DLSS y XeSS se limitan a 4× (XeSS 2× en NVIDIA/AMD).",
++  "Which technology generates the frames. DLSS needs an RTX GPU. FSR and DittoSR run at 2×, XeSS reaches up to 4× on Intel Arc (2× elsewhere), and MVFG supports up to 6×.": "Tecnología que genera los fotogramas. DLSS requiere una GPU RTX. FSR y DittoSR funcionan a 2×, XeSS alcanza hasta 4× en Intel Arc (2× en el resto) y MVFG admite hasta 6×.",
+ } satisfies Record<string, string>
+diff --git a/launcher/src/locales/fr.ts b/launcher/src/locales/fr.ts
+index 8bed6014ba6e818687658900018e59bc6fbc0b1b..304edcfc86e9a786848f1225deafff7b8d1440b6 100644
+--- a/launcher/src/locales/fr.ts
++++ b/launcher/src/locales/fr.ts
+@@ -2075,4 +2075,11 @@ export default {
+   "Mods are off": "Les mods sont désactivés",
+   "Add a mod": "Ajouter un mod",
+   "Open mods folder": "Ouvrir le dossier des mods",
++  "DittoSR Frame Generation supports 2× only.": "La génération d’images DittoSR prend uniquement en charge le mode 2×.",
++  "Intel XeSS Frame Generation supports up to 4×.": "La génération d’images Intel XeSS prend en charge jusqu’à 4×.",
++  "MVFG Frame Generation supports up to 6×.": "La génération d’images MVFG prend en charge jusqu’à 6×.",
++  "Adds extra frames for smoother motion. MVFG supports up to 6×; DLSS and XeSS cap at 4× (XeSS 2× on NVIDIA/AMD).": "Ajoute des images supplémentaires pour fluidifier les mouvements. MVFG prend en charge jusqu’à 6× ; DLSS et XeSS sont limités à 4× (XeSS 2× sur NVIDIA/AMD).",
++  "DLSS needs an RTX card. FSR and DittoSR run at 2× on most GPUs. MVFG runs up to 6×; XeSS reaches 4× on Intel Arc (2× elsewhere).": "Le DLSS nécessite une carte RTX. FSR et DittoSR fonctionnent en 2× sur la plupart des cartes graphiques. MVFG fonctionne jusqu’à 6× ; XeSS atteint 4× sur Intel Arc (2× ailleurs).",
++  "Inserts generated frames between rendered ones for smoother motion. It adds some input latency, so turn it on only when the game already runs at 40 FPS or more. MVFG supports up to 6×; DLSS and XeSS are capped at 4× (XeSS at 2× on NVIDIA/AMD).": "Insère des images générées entre les images rendues pour fluidifier les mouvements. Cela ajoute de la latence d’entrée ; activez l’option uniquement si le jeu tourne déjà à 40 FPS ou plus. MVFG prend en charge jusqu’à 6× ; DLSS et XeSS sont limités à 4× (XeSS 2× sur NVIDIA/AMD).",
++  "Which technology generates the frames. DLSS needs an RTX GPU. FSR and DittoSR run at 2×, XeSS reaches up to 4× on Intel Arc (2× elsewhere), and MVFG supports up to 6×.": "Technologie qui génère les images. Le DLSS nécessite un GPU RTX. FSR et DittoSR fonctionnent en 2×, XeSS atteint jusqu’à 4× sur Intel Arc (2× ailleurs) et MVFG prend en charge jusqu’à 6×.",
+ } satisfies Record<string, string>
+diff --git a/launcher/src/locales/it.ts b/launcher/src/locales/it.ts
+index 3f633e7d555c58a37954dd9bedddf3560b46898e..a28484e33fc1d4650f1c7de32c2a86ccac4e2cca 100644
+--- a/launcher/src/locales/it.ts
++++ b/launcher/src/locales/it.ts
+@@ -1845,4 +1845,11 @@ export default {
+   "Mods are off": "Le mod sono disattivate",
+   "Add a mod": "Aggiungi una mod",
+   "Open mods folder": "Apri cartella delle mod",
++  "DittoSR Frame Generation supports 2× only.": "DittoSR Frame Generation supporta solo la modalità 2×.",
++  "Intel XeSS Frame Generation supports up to 4×.": "Intel XeSS Frame Generation supporta fino a 4×.",
++  "MVFG Frame Generation supports up to 6×.": "MVFG Frame Generation supporta fino a 6×.",
++  "Adds extra frames for smoother motion. MVFG supports up to 6×; DLSS and XeSS cap at 4× (XeSS 2× on NVIDIA/AMD).": "Aggiunge fotogrammi extra per rendere il movimento più fluido. MVFG supporta fino a 6×; DLSS e XeSS sono limitati a 4× (XeSS 2× su NVIDIA/AMD).",
++  "DLSS needs an RTX card. FSR and DittoSR run at 2× on most GPUs. MVFG runs up to 6×; XeSS reaches 4× on Intel Arc (2× elsewhere).": "DLSS richiede una scheda RTX. FSR e DittoSR funzionano a 2× sulla maggior parte delle GPU. MVFG funziona fino a 6×; XeSS raggiunge 4× su Intel Arc (2× altrove).",
++  "Inserts generated frames between rendered ones for smoother motion. It adds some input latency, so turn it on only when the game already runs at 40 FPS or more. MVFG supports up to 6×; DLSS and XeSS are capped at 4× (XeSS at 2× on NVIDIA/AMD).": "Inserisce fotogrammi generati tra quelli renderizzati per rendere il movimento più fluido. Aggiunge un po’ di latenza in ingresso, quindi attivalo solo se il gioco gira già ad almeno 40 FPS. MVFG supporta fino a 6×; DLSS e XeSS sono limitati a 4× (XeSS 2× su NVIDIA/AMD).",
++  "Which technology generates the frames. DLSS needs an RTX GPU. FSR and DittoSR run at 2×, XeSS reaches up to 4× on Intel Arc (2× elsewhere), and MVFG supports up to 6×.": "Tecnologia che genera i fotogrammi. DLSS richiede una GPU RTX. FSR e DittoSR funzionano a 2×, XeSS raggiunge fino a 4× su Intel Arc (2× altrove) e MVFG supporta fino a 6×.",
+ } satisfies Record<string, string>
+diff --git a/launcher/src/locales/ja.ts b/launcher/src/locales/ja.ts
+index 56bec53dfc73afe555da3b954259897835d1c8a3..a30aeebbbee7ffbd3bee6f7e07d82bfe74426364 100644
+--- a/launcher/src/locales/ja.ts
++++ b/launcher/src/locales/ja.ts
+@@ -2002,4 +2002,11 @@ export default {
+   "Mods are off": "MOD はオフです",
+   "Add a mod": "MOD を追加",
+   "Open mods folder": "MOD フォルダーを開く",
++  "DittoSR Frame Generation supports 2× only.": "DittoSR フレーム生成は 2× のみに対応しています。",
++  "Intel XeSS Frame Generation supports up to 4×.": "Intel XeSS フレーム生成は最大 4× に対応しています。",
++  "MVFG Frame Generation supports up to 6×.": "MVFG フレーム生成は最大 6× に対応しています。",
++  "Adds extra frames for smoother motion. MVFG supports up to 6×; DLSS and XeSS cap at 4× (XeSS 2× on NVIDIA/AMD).": "フレームを追加して動きを滑らかにします。MVFG は最大 6× に対応し、DLSS と XeSS は 4× までです（NVIDIA/AMD では XeSS 2×）。",
++  "DLSS needs an RTX card. FSR and DittoSR run at 2× on most GPUs. MVFG runs up to 6×; XeSS reaches 4× on Intel Arc (2× elsewhere).": "DLSS には RTX カードが必要です。FSR と DittoSR はほとんどの GPU で 2× 動作します。MVFG は最大 6×、XeSS は Intel Arc で 4×（その他では 2×）です。",
++  "Inserts generated frames between rendered ones for smoother motion. It adds some input latency, so turn it on only when the game already runs at 40 FPS or more. MVFG supports up to 6×; DLSS and XeSS are capped at 4× (XeSS at 2× on NVIDIA/AMD).": "レンダリングされたフレームの間に生成フレームを挿入して、動きを滑らかにします。入力遅延が少し増えるため、ゲームが既に 40 FPS 以上で動作している場合にのみ有効にしてください。MVFG は最大 6× に対応し、DLSS と XeSS は 4× までです（NVIDIA/AMD では XeSS 2×）。",
++  "Which technology generates the frames. DLSS needs an RTX GPU. FSR and DittoSR run at 2×, XeSS reaches up to 4× on Intel Arc (2× elsewhere), and MVFG supports up to 6×.": "フレームを生成する技術。DLSS には RTX GPU が必要です。FSR と DittoSR は 2× で動作し、XeSS は Intel Arc で最大 4×（その他では 2×）、MVFG は最大 6× に対応します。",
+ } satisfies Record<string, string>
+diff --git a/launcher/src/locales/ko.ts b/launcher/src/locales/ko.ts
+index 910179a4c564f85d1e1873058b2d9912dbb1811d..c8fe22920299ee529378b2b88342c36a852e7ba3 100644
+--- a/launcher/src/locales/ko.ts
++++ b/launcher/src/locales/ko.ts
+@@ -2049,4 +2049,11 @@ export default {
+   "Mods are off": "모드가 꺼져 있습니다",
+   "Add a mod": "모드 추가",
+   "Open mods folder": "모드 폴더 열기",
++  "DittoSR Frame Generation supports 2× only.": "DittoSR 프레임 생성은 2×만 지원합니다.",
++  "Intel XeSS Frame Generation supports up to 4×.": "Intel XeSS 프레임 생성은 최대 4×를 지원합니다.",
++  "MVFG Frame Generation supports up to 6×.": "MVFG 프레임 생성은 최대 6×를 지원합니다.",
++  "Adds extra frames for smoother motion. MVFG supports up to 6×; DLSS and XeSS cap at 4× (XeSS 2× on NVIDIA/AMD).": "추가 프레임을 생성해 움직임을 더 부드럽게 만듭니다. MVFG는 최대 6×, DLSS와 XeSS는 4×까지 지원합니다(NVIDIA/AMD에서 XeSS는 2×).",
++  "DLSS needs an RTX card. FSR and DittoSR run at 2× on most GPUs. MVFG runs up to 6×; XeSS reaches 4× on Intel Arc (2× elsewhere).": "DLSS에는 RTX 그래픽 카드가 필요합니다. FSR과 DittoSR은 대부분의 GPU에서 2×로 작동합니다. MVFG는 최대 6×, XeSS는 Intel Arc에서 4×(그 외 2×)로 작동합니다.",
++  "Inserts generated frames between rendered ones for smoother motion. It adds some input latency, so turn it on only when the game already runs at 40 FPS or more. MVFG supports up to 6×; DLSS and XeSS are capped at 4× (XeSS at 2× on NVIDIA/AMD).": "렌더링된 프레임 사이에 생성 프레임을 삽입해 움직임을 더 부드럽게 만듭니다. 입력 지연이 약간 늘어나므로 게임이 이미 40 FPS 이상으로 실행될 때만 켜세요. MVFG는 최대 6×, DLSS와 XeSS는 4×까지 지원합니다(NVIDIA/AMD에서 XeSS는 2×).",
++  "Which technology generates the frames. DLSS needs an RTX GPU. FSR and DittoSR run at 2×, XeSS reaches up to 4× on Intel Arc (2× elsewhere), and MVFG supports up to 6×.": "프레임을 생성하는 기술입니다. DLSS에는 RTX GPU가 필요합니다. FSR과 DittoSR은 2×로, XeSS는 Intel Arc에서 최대 4×(그 외 2×)로 작동하며, MVFG는 최대 6×를 지원합니다.",
+ } satisfies Record<string, string>
+diff --git a/launcher/src/locales/pl.ts b/launcher/src/locales/pl.ts
+index de0bfefe5fb181455a2661b02f9fc1b239639bf3..97b776b527c5e346176c059261dad390c6b91f62 100644
+--- a/launcher/src/locales/pl.ts
++++ b/launcher/src/locales/pl.ts
+@@ -1845,4 +1845,11 @@ export default {
+   "Mods are off": "Mody są wyłączone",
+   "Add a mod": "Dodaj mod",
+   "Open mods folder": "Otwórz folder z modami",
++  "DittoSR Frame Generation supports 2× only.": "DittoSR Frame Generation obsługuje tylko tryb 2×.",
++  "Intel XeSS Frame Generation supports up to 4×.": "Intel XeSS Frame Generation obsługuje do 4×.",
++  "MVFG Frame Generation supports up to 6×.": "MVFG Frame Generation obsługuje do 6×.",
++  "Adds extra frames for smoother motion. MVFG supports up to 6×; DLSS and XeSS cap at 4× (XeSS 2× on NVIDIA/AMD).": "Dodaje dodatkowe klatki, aby ruch był płynniejszy. MVFG obsługuje do 6×; DLSS i XeSS są ograniczone do 4× (XeSS 2× na NVIDIA/AMD).",
++  "DLSS needs an RTX card. FSR and DittoSR run at 2× on most GPUs. MVFG runs up to 6×; XeSS reaches 4× on Intel Arc (2× elsewhere).": "DLSS wymaga karty RTX. FSR i DittoSR działają w trybie 2× na większości kart graficznych. MVFG działa do 6×; XeSS osiąga 4× na Intel Arc (2× w pozostałych przypadkach).",
++  "Inserts generated frames between rendered ones for smoother motion. It adds some input latency, so turn it on only when the game already runs at 40 FPS or more. MVFG supports up to 6×; DLSS and XeSS are capped at 4× (XeSS at 2× on NVIDIA/AMD).": "Wstawia generowane klatki między renderowanymi, aby ruch był płynniejszy. Zwiększa to nieco opóźnienie wejścia, więc włączaj je tylko wtedy, gdy gra działa już przy co najmniej 40 FPS. MVFG obsługuje do 6×; DLSS i XeSS są ograniczone do 4× (XeSS 2× na NVIDIA/AMD).",
++  "Which technology generates the frames. DLSS needs an RTX GPU. FSR and DittoSR run at 2×, XeSS reaches up to 4× on Intel Arc (2× elsewhere), and MVFG supports up to 6×.": "Technologia generująca klatki. DLSS wymaga karty RTX. FSR i DittoSR działają w trybie 2×, XeSS osiąga do 4× na Intel Arc (2× w pozostałych przypadkach), a MVFG obsługuje do 6×.",
+ } satisfies Record<string, string>
+diff --git a/launcher/src/locales/pt-BR.ts b/launcher/src/locales/pt-BR.ts
+index c2e3eea17324fb893f95acc332640b885bbfbb3b..f3a3a1dd38be01d3bcd0391834142be9ee8c02bb 100644
+--- a/launcher/src/locales/pt-BR.ts
++++ b/launcher/src/locales/pt-BR.ts
+@@ -1845,4 +1845,11 @@ export default {
+   "Mods are off": "Os mods estão desativados",
+   "Add a mod": "Adicionar um mod",
+   "Open mods folder": "Abrir pasta de mods",
++  "DittoSR Frame Generation supports 2× only.": "A geração de quadros do DittoSR só aceita o modo 2×.",
++  "Intel XeSS Frame Generation supports up to 4×.": "A geração de quadros do Intel XeSS suporta até 4×.",
++  "MVFG Frame Generation supports up to 6×.": "A geração de quadros MVFG suporta até 6×.",
++  "Adds extra frames for smoother motion. MVFG supports up to 6×; DLSS and XeSS cap at 4× (XeSS 2× on NVIDIA/AMD).": "Adiciona quadros extras para deixar os movimentos mais fluidos. MVFG suporta até 6×; DLSS e XeSS ficam limitados a 4× (XeSS 2× em NVIDIA/AMD).",
++  "DLSS needs an RTX card. FSR and DittoSR run at 2× on most GPUs. MVFG runs up to 6×; XeSS reaches 4× on Intel Arc (2× elsewhere).": "O DLSS exige uma placa RTX. FSR e DittoSR funcionam em 2× na maioria das GPUs. MVFG funciona até 6×; XeSS chega a 4× no Intel Arc (2× em outros).",
++  "Inserts generated frames between rendered ones for smoother motion. It adds some input latency, so turn it on only when the game already runs at 40 FPS or more. MVFG supports up to 6×; DLSS and XeSS are capped at 4× (XeSS at 2× on NVIDIA/AMD).": "Insere quadros gerados entre os quadros renderizados para deixar os movimentos mais fluidos. Isso adiciona um pouco de latência de entrada, então ative apenas quando o jogo já estiver rodando a 40 FPS ou mais. MVFG suporta até 6×; DLSS e XeSS ficam limitados a 4× (XeSS 2× em NVIDIA/AMD).",
++  "Which technology generates the frames. DLSS needs an RTX GPU. FSR and DittoSR run at 2×, XeSS reaches up to 4× on Intel Arc (2× elsewhere), and MVFG supports up to 6×.": "Tecnologia que gera os quadros. O DLSS exige uma GPU RTX. FSR e DittoSR funcionam em 2×, XeSS chega a até 4× no Intel Arc (2× em outros) e MVFG suporta até 6×.",
+ } satisfies Record<string, string>
+diff --git a/launcher/src/locales/ru.ts b/launcher/src/locales/ru.ts
+index f234009e0661d6e208a6b61e125f4686bebeae7e..3eb2907caae2523690b09aaded9c5d3572d59654 100644
+--- a/launcher/src/locales/ru.ts
++++ b/launcher/src/locales/ru.ts
+@@ -2087,4 +2087,11 @@ export default {
+   "Mods are off": "Моды выключены",
+   "Add a mod": "Добавить мод",
+   "Open mods folder": "Открыть папку модов",
++  "DittoSR Frame Generation supports 2× only.": "Генерация кадров DittoSR поддерживает только режим 2×.",
++  "Intel XeSS Frame Generation supports up to 4×.": "Генерация кадров Intel XeSS поддерживает режимы до 4×.",
++  "MVFG Frame Generation supports up to 6×.": "Генерация кадров MVFG поддерживает режимы до 6×.",
++  "Adds extra frames for smoother motion. MVFG supports up to 6×; DLSS and XeSS cap at 4× (XeSS 2× on NVIDIA/AMD).": "Добавляет дополнительные кадры для более плавного движения. MVFG поддерживает до 6×; DLSS и XeSS ограничены 4× (XeSS — 2× на NVIDIA/AMD).",
++  "DLSS needs an RTX card. FSR and DittoSR run at 2× on most GPUs. MVFG runs up to 6×; XeSS reaches 4× on Intel Arc (2× elsewhere).": "Для DLSS нужна видеокарта RTX. FSR и DittoSR работают в режиме 2× на большинстве видеокарт. MVFG работает до 6×; XeSS достигает 4× на Intel Arc (2× на остальных).",
++  "Inserts generated frames between rendered ones for smoother motion. It adds some input latency, so turn it on only when the game already runs at 40 FPS or more. MVFG supports up to 6×; DLSS and XeSS are capped at 4× (XeSS at 2× on NVIDIA/AMD).": "Вставляет сгенерированные кадры между отрисованными для более плавного движения. Это немного увеличивает задержку ввода, поэтому включайте, только если игра уже работает при 40 FPS или выше. MVFG поддерживает до 6×; DLSS и XeSS ограничены 4× (XeSS — 2× на NVIDIA/AMD).",
++  "Which technology generates the frames. DLSS needs an RTX GPU. FSR and DittoSR run at 2×, XeSS reaches up to 4× on Intel Arc (2× elsewhere), and MVFG supports up to 6×.": "Технология, которая генерирует кадры. Для DLSS нужна видеокарта RTX. FSR и DittoSR работают в режиме 2×, XeSS достигает 4× на Intel Arc (2× на остальных), а MVFG поддерживает до 6×.",
+ } satisfies Record<string, string>
+diff --git a/launcher/src/locales/tr.ts b/launcher/src/locales/tr.ts
+index 2ae6b953485a17d38bc910d5d8555b12b8503ca4..846db5035b693404094e21b638157c65c8a92714 100644
+--- a/launcher/src/locales/tr.ts
++++ b/launcher/src/locales/tr.ts
+@@ -1845,4 +1845,11 @@ export default {
+   "Mods are off": "Modlar kapalı",
+   "Add a mod": "Mod ekle",
+   "Open mods folder": "Mod klasörünü aç",
++  "DittoSR Frame Generation supports 2× only.": "DittoSR kare oluşturma yalnızca 2× modunu destekler.",
++  "Intel XeSS Frame Generation supports up to 4×.": "Intel XeSS kare oluşturma en fazla 4× destekler.",
++  "MVFG Frame Generation supports up to 6×.": "MVFG kare oluşturma en fazla 6× destekler.",
++  "Adds extra frames for smoother motion. MVFG supports up to 6×; DLSS and XeSS cap at 4× (XeSS 2× on NVIDIA/AMD).": "Daha akıcı hareket için ek kareler ekler. MVFG en fazla 6× destekler; DLSS ve XeSS 4× ile sınırlıdır (NVIDIA/AMD'de XeSS 2×).",
++  "DLSS needs an RTX card. FSR and DittoSR run at 2× on most GPUs. MVFG runs up to 6×; XeSS reaches 4× on Intel Arc (2× elsewhere).": "DLSS için RTX kart gerekir. FSR ve DittoSR çoğu ekran kartında 2× çalışır. MVFG en fazla 6× çalışır; XeSS, Intel Arc'da 4× değerine ulaşır (diğerlerinde 2×).",
++  "Inserts generated frames between rendered ones for smoother motion. It adds some input latency, so turn it on only when the game already runs at 40 FPS or more. MVFG supports up to 6×; DLSS and XeSS are capped at 4× (XeSS at 2× on NVIDIA/AMD).": "Daha akıcı hareket için oluşturulan kareleri işlenen kareler arasına ekler. Bir miktar giriş gecikmesi ekler; bu yüzden yalnızca oyun zaten 40 FPS veya daha yüksek hızda çalışıyorsa açın. MVFG en fazla 6× destekler; DLSS ve XeSS 4× ile sınırlıdır (NVIDIA/AMD'de XeSS 2×).",
++  "Which technology generates the frames. DLSS needs an RTX GPU. FSR and DittoSR run at 2×, XeSS reaches up to 4× on Intel Arc (2× elsewhere), and MVFG supports up to 6×.": "Kareleri oluşturan teknoloji. DLSS için RTX GPU gerekir. FSR ve DittoSR 2× çalışır, XeSS Intel Arc'da en fazla 4× (diğerlerinde 2×) değerine ulaşır ve MVFG en fazla 6× destekler.",
+ } satisfies Record<string, string>
+diff --git a/launcher/src/locales/zh-CN.ts b/launcher/src/locales/zh-CN.ts
+index fe09696c8123ad6b0d7ab4ee736ea767ede53a13..56079a1e59dab4e9caeb940d1bab9c204198b4fd 100644
+--- a/launcher/src/locales/zh-CN.ts
++++ b/launcher/src/locales/zh-CN.ts
+@@ -2034,4 +2034,11 @@ export default {
+   "Mods are off": "模组已关闭",
+   "Add a mod": "添加模组",
+   "Open mods folder": "打开模组文件夹",
++  "DittoSR Frame Generation supports 2× only.": "DittoSR 帧生成仅支持 2×。",
++  "Intel XeSS Frame Generation supports up to 4×.": "Intel XeSS 帧生成最多支持 4×。",
++  "MVFG Frame Generation supports up to 6×.": "MVFG 帧生成最多支持 6×。",
++  "Adds extra frames for smoother motion. MVFG supports up to 6×; DLSS and XeSS cap at 4× (XeSS 2× on NVIDIA/AMD).": "插入额外帧，让画面更流畅。MVFG 最多支持 6×；DLSS 和 XeSS 上限为 4×（NVIDIA/AMD 上 XeSS 为 2×）。",
++  "DLSS needs an RTX card. FSR and DittoSR run at 2× on most GPUs. MVFG runs up to 6×; XeSS reaches 4× on Intel Arc (2× elsewhere).": "DLSS 需要 RTX 显卡。FSR 和 DittoSR 在大多数显卡上以 2× 运行。MVFG 最高 6×；XeSS 在 Intel Arc 上可达 4×（其他显卡为 2×）。",
++  "Inserts generated frames between rendered ones for smoother motion. It adds some input latency, so turn it on only when the game already runs at 40 FPS or more. MVFG supports up to 6×; DLSS and XeSS are capped at 4× (XeSS at 2× on NVIDIA/AMD).": "在渲染帧之间插入生成的帧，让画面更流畅。这会增加少量输入延迟，因此仅当游戏已经达到 40 FPS 或更高时再开启。MVFG 最多支持 6×；DLSS 和 XeSS 上限为 4×（NVIDIA/AMD 上 XeSS 为 2×）。",
++  "Which technology generates the frames. DLSS needs an RTX GPU. FSR and DittoSR run at 2×, XeSS reaches up to 4× on Intel Arc (2× elsewhere), and MVFG supports up to 6×.": "生成帧所使用的技术。DLSS 需要 RTX GPU。FSR 和 DittoSR 以 2× 运行，XeSS 在 Intel Arc 上最高可达 4×（其他显卡为 2×），MVFG 最多支持 6×。",
+ } satisfies Record<string, string>
+diff --git a/launcher/src/locales/zh-TW.ts b/launcher/src/locales/zh-TW.ts
+index 457eb2d6066735234e912ccf90b003d46e978afb..45253fe2dfe2a2e158c29a7011f10eb6191ac424 100644
+--- a/launcher/src/locales/zh-TW.ts
++++ b/launcher/src/locales/zh-TW.ts
+@@ -2074,4 +2074,11 @@ export default {
+   "Mods are off": "模組已關閉",
+   "Add a mod": "新增模組",
+   "Open mods folder": "開啟模組資料夾",
++  "DittoSR Frame Generation supports 2× only.": "DittoSR 影格生成僅支援 2×。",
++  "Intel XeSS Frame Generation supports up to 4×.": "Intel XeSS 影格生成最多支援 4×。",
++  "MVFG Frame Generation supports up to 6×.": "MVFG 影格生成最多支援 6×。",
++  "Adds extra frames for smoother motion. MVFG supports up to 6×; DLSS and XeSS cap at 4× (XeSS 2× on NVIDIA/AMD).": "插入額外影格，讓畫面更流暢。MVFG 最多支援 6×；DLSS 和 XeSS 上限為 4×（NVIDIA/AMD 上 XeSS 為 2×）。",
++  "DLSS needs an RTX card. FSR and DittoSR run at 2× on most GPUs. MVFG runs up to 6×; XeSS reaches 4× on Intel Arc (2× elsewhere).": "DLSS 需要 RTX 顯示卡。FSR 和 DittoSR 在大多數顯示卡上以 2× 運作。MVFG 最高 6×；XeSS 在 Intel Arc 上可達 4×（其他顯示卡為 2×）。",
++  "Inserts generated frames between rendered ones for smoother motion. It adds some input latency, so turn it on only when the game already runs at 40 FPS or more. MVFG supports up to 6×; DLSS and XeSS are capped at 4× (XeSS at 2× on NVIDIA/AMD).": "在渲染影格之間插入生成的影格，讓畫面更流暢。這會增加少量輸入延遲，因此僅在遊戲已達到 40 FPS 或更高時再開啟。MVFG 最多支援 6×；DLSS 和 XeSS 上限為 4×（NVIDIA/AMD 上 XeSS 為 2×）。",
++  "Which technology generates the frames. DLSS needs an RTX GPU. FSR and DittoSR run at 2×, XeSS reaches up to 4× on Intel Arc (2× elsewhere), and MVFG supports up to 6×.": "生成影格所使用的技術。DLSS 需要 RTX GPU。FSR 和 DittoSR 以 2× 運作，XeSS 在 Intel Arc 上最高可達 4×（其他顯示卡為 2×），MVFG 最多支援 6×。",
+ } satisfies Record<string, string>
+diff --git a/launcher/src/pages/settings/copy.ts b/launcher/src/pages/settings/copy.ts
+index 43bd4324276e0e2d68a95a0ac5267165d5b0e729..02b1bd3ce65b30214e8544a498b8311145cad6f0 100644
+--- a/launcher/src/pages/settings/copy.ts
++++ b/launcher/src/pages/settings/copy.ts
+@@ -44,13 +44,13 @@ export const settingCopy: Record<string, SettingCopy> = {
+   frame_generation: {
+     label: 'Frame generation',
+     description:
+-      'Inserts generated frames between rendered ones for smoother motion. It adds some input latency, so turn it on only when the game already runs at 40 FPS or more.',
++      'Inserts generated frames between rendered ones for smoother motion. It adds some input latency, so turn it on only when the game already runs at 40 FPS or more. MVFG supports up to 6×; DLSS and XeSS are capped at 4× (XeSS at 2× on NVIDIA/AMD).',
+     impact: { GPU: 1, VRAM: 2, Latency: 2 },
+   },
+   frame_generator: {
+     label: 'Frame generation type',
+     description:
+-      'Which technology generates the frames. DLSS needs an RTX GPU. FSR and XeSS run on most GPUs.',
++      'Which technology generates the frames. DLSS needs an RTX GPU. FSR and DittoSR run at 2×, XeSS reaches up to 4× on Intel Arc (2× elsewhere), and MVFG supports up to 6×.',
+   },
+   useMfgUnlocker: {
+     label: 'Unlock frame generation',
+diff --git a/launcher/src/pages/settings/selector.ts b/launcher/src/pages/settings/selector.ts
+index 67fad5f43671f3ea6802e200fb2802b453abd7f6..802cbcb68c3c21a7f774b6b79e9790684778a269 100644
+--- a/launcher/src/pages/settings/selector.ts
++++ b/launcher/src/pages/settings/selector.ts
+@@ -235,11 +235,15 @@ function frameGeneratorNotes(key: string): { info: string[]; warn: string[] } {
+   const fg = settingValue('frame_generation')
+   if (fg === 'default' || fg === 'off') return { info, warn }
+   const gen = settingValue('frame_generator')
+-  const nonDlss = gen === 'fsr' || gen === 'xess' || (!isNvidiaGpu() && gen === 'default')
+-  if (gen === 'fsr' || (!isNvidiaGpu() && gen === 'default')) {
+-    info.push(t('FSR Frame Generation supports 2× only.'))
++  const nonDlss = gen === 'fsr' || gen === 'ditto' || gen === 'xess' || gen === 'mvfg' || (!isNvidiaGpu() && gen === 'default')
++  if (gen === 'fsr' || gen === 'ditto' || (!isNvidiaGpu() && gen === 'default')) {
++    info.push(t(gen === 'ditto' ? 'DittoSR Frame Generation supports 2× only.' : 'FSR Frame Generation supports 2× only.'))
+   } else if (gen === 'xess' && !isIntelGpu()) {
+     info.push(t('Intel XeSS Frame Generation runs at 2× on NVIDIA/AMD GPUs (3×/4× require Intel Arc).'))
++  } else if (gen === 'xess') {
++    info.push(t('Intel XeSS Frame Generation supports up to 4×.'))
++  } else if (gen === 'mvfg') {
++    info.push(t('MVFG Frame Generation supports up to 6×.'))
+   } else {
+     const provider = selectedFrameGenProvider()
+     if (provider === 'unlocker' && settingCopy.useMfgUnlocker?.description) {
+diff --git a/launcher/src/persistence.ts b/launcher/src/persistence.ts
+index 3ae59f14e5713bbf1adade0cfb1545299a30efb9..8f1526fc8b26a91284b86b7dcb661a7b641bc148 100644
+--- a/launcher/src/persistence.ts
++++ b/launcher/src/persistence.ts
+@@ -162,9 +162,12 @@ function saveTitleSetting(key: string, nextValue: string, label?: string, deboun
+   // An unidentified GPU may still support DLSS. Preserve its multiplier on Auto.
+   if (key === 'frame_generator' && !state.config?.linux?.pins.frame_generation && (nextValue !== 'default' || vendor(state.hardware) !== 'unknown')) {
+     const fg = settingValue('frame_generation')
+-    if (frameGenerationOptions().some(opt => opt.value === fg && opt.disabled)) {
+-      state.values.frame_generation = '2x'
+-      state.pendingSettingWrites.frame_generation = '2x'
++    const options = frameGenerationOptions()
++    if (options.some(opt => opt.value === fg && opt.disabled)) {
++      const fallback = options.filter(opt => !opt.disabled && /^\d+x$/.test(opt.value))
++        .sort((a, b) => parseInt(b.value, 10) - parseInt(a.value, 10))[0]?.value ?? '2x'
++      state.values.frame_generation = fallback
++      state.pendingSettingWrites.frame_generation = fallback
+     }
+   }
+ 
+diff --git a/launcher/src/render.ts b/launcher/src/render.ts
+index 6f359868c5c8985d2df2dd30e337a52994b7bffc..5280fe5f7fb0a6f7ff556d8befdd1d95194693f1 100644
+--- a/launcher/src/render.ts
++++ b/launcher/src/render.ts
+@@ -50,6 +50,8 @@ const TITLE_CASE: Values = {
+   '2x': '2×',
+   '3x': '3×',
+   '4x': '4×',
++  '5x': '5×',
++  '6x': '6×',
+   low: 'Low',
+   medium: 'Medium',
+   high: 'High',
+@@ -140,15 +142,19 @@ function selectedRuntimes() {
+ 
+ function frameGenerationOptions(): SegmentedOption[] {
+   const gen = settingValue('frame_generator')
+-  const xessNonIntel = gen === 'xess' && !isIntelGpu()
+   const fsrOnly2x = gen === 'fsr' || gen === 'ditto' || (gen === 'default' && vendor(state.hardware) !== 'unknown' && !isNvidiaGpu())
+-  if (!xessNonIntel && !fsrOnly2x) return segmentedTitleControls.frame_generation
++  const xessMax = gen === 'xess' ? (isIntelGpu() ? 4 : 2) : 6
++  if (!fsrOnly2x && xessMax === 6) return segmentedTitleControls.frame_generation
++  const max = fsrOnly2x ? 2 : xessMax
+   const reason = fsrOnly2x
+-    ? 'FSR Frame Generation supports 2× only.'
+-    : 'Intel XeSS Frame Generation runs at 2× on NVIDIA/AMD GPUs (3×/4× require Intel Arc).'
+-  return segmentedTitleControls.frame_generation.map(opt =>
+-    opt.value === '3x' || opt.value === '4x' ? { ...opt, disabled: true, title: reason } : opt,
+-  )
++    ? (gen === 'ditto' ? 'DittoSR Frame Generation supports 2× only.' : 'FSR Frame Generation supports 2× only.')
++    : max === 2
++      ? 'Intel XeSS Frame Generation runs at 2× on NVIDIA/AMD GPUs (3×/4× require Intel Arc).'
++      : 'Intel XeSS Frame Generation supports up to 4×.'
++  return segmentedTitleControls.frame_generation.map(opt => {
++    const match = /^(\d+)x$/.exec(opt.value)
++    return match && Number(match[1]) > max ? { ...opt, disabled: true, title: reason } : opt
++  })
+ }
+ 
+ function larpRootDir(): string {
+@@ -376,7 +382,10 @@ function renderSegmentedHtml(
+     options = options.filter(option => option.value !== 'dlss')
+     if (key === 'upscaler' && current === 'dlss') current = 'default'
+   }
+-  if (key === 'frame_generation' && options.some(opt => opt.value === current && opt.disabled)) current = '2x'
++  if (key === 'frame_generation' && options.some(opt => opt.value === current && opt.disabled)) {
++    current = options.filter(opt => !opt.disabled && /^\d+x$/.test(opt.value))
++      .sort((a, b) => parseInt(b.value, 10) - parseInt(a.value, 10))[0]?.value ?? '2x'
++  }
+   if (key === 'upscaler_sharpener' && (settingValue('upscaler') === 'fsr' || !isNvidiaGpu())) {
+     // FSR uses its built-in RCAS for saved DLSS CAS profiles.
+     options = options.filter(option => option.value !== 'cas')
+diff --git a/launcher/src/runtimePlan.ts b/launcher/src/runtimePlan.ts
+index 5eec30ad20112428a65de1bd08fbda3f49909f9c..ee9a65e8e175f73961f16d99cef92021272fb3c7 100644
+--- a/launcher/src/runtimePlan.ts
++++ b/launcher/src/runtimePlan.ts
+@@ -16,7 +16,7 @@ export function vendor(gpu?: Hardware): 'nvidia' | 'amd' | 'intel' | 'unknown' {
+ // The provider describes which DLSS stack the selection needs, even before installation.
+ export function frameGenProvider(arch: string | undefined, int8: boolean, multiplier: string,
+   generator = 'dlss'): 'native' | 'unlocker' | 'int8' | 'none' {
+-  if (!['default', 'dlss'].includes(generator) || !['2x', '3x', '4x'].includes(multiplier)) return 'none'
++  if (!['default', 'dlss'].includes(generator) || !['2x', '3x', '4x', '5x', '6x'].includes(multiplier)) return 'none'
+   switch (arch) {
+     case 'blackwell': case 'rtx50': return 'native'
+     case 'ada': case 'rtx40': return multiplier === '2x' ? 'native' : 'unlocker'
+@@ -34,7 +34,7 @@ export function launchHook(arch: string | undefined, int8: boolean, multiplier:
+   neuralRendering = false): 'unlocker' | 'int8' | 'none' {
+   const provider = frameGenProvider(arch, int8, multiplier, generator)
+   if (provider === 'unlocker' || provider === 'int8') return provider
+-  const xess = generator === 'xess' && ['2x', '3x', '4x'].includes(multiplier)
++  const xess = generator === 'xess' && ['2x', '3x', '4x', '5x', '6x'].includes(multiplier)
+   if (xess || !['ampere', 'rtx30', 'turing', 'rtx20'].includes(arch ?? '')) return 'none'
+   if (int8) return 'int8'
+   return neuralRendering ? 'none' : 'unlocker'
+@@ -43,7 +43,7 @@ export function launchHook(arch: string | undefined, int8: boolean, multiplier:
+ export function warnNeuralRendering(neuralRendering: boolean, provider: ReturnType<typeof frameGenProvider>,
+   multiplier: string, unlocker: boolean): boolean {
+   if (!neuralRendering || provider !== 'unlocker') return false
+-  return unlocker || multiplier === '3x' || multiplier === '4x'
++  return unlocker || ['3x', '4x', '5x', '6x'].includes(multiplier)
+ }
+ 
+ interface Selection {
+diff --git a/launcher/src/vram-model.json b/launcher/src/vram-model.json
+index c6b4245b96a2c8e9c87b80d4207c4df40073b338..ce870ebf742a92f3e0ff8ca7c8a239dd6b26d2dc 100644
+--- a/launcher/src/vram-model.json
++++ b/launcher/src/vram-model.json
+@@ -12,7 +12,7 @@
+     "quality": [2, 3], "ultra quality": [77, 100], "native": [1, 1]
+   },
+   "rr": [310, 490], "int8_discount": 30, "feature_rate": 45,
+-  "fg": [290, 340, 390], "alternate_generator": 45,
++  "fg": [290, 340, 390, 440, 490], "alternate_generator": 45,
+   "neural_base": 260, "neural_rate": 160,
+   "warp": 310, "warp_with_fg": 90, "warp_rate": 25,
+   "stream_divisor": 2, "stream_cap_mib": 3600,
+diff --git a/launcher/tests/budget-cases.json b/launcher/tests/budget-cases.json
+index 7ea3ef3fa7164bbc69a509ffe29e3148453b74f8..0aa655b561717c88d45c1c36c3de06a4e4fb7180 100644
+--- a/launcher/tests/budget-cases.json
++++ b/launcher/tests/budget-cases.json
+@@ -225,7 +225,7 @@
+     "gpu": "Unknown adapter", "arch": "unknown", "gb": 0,
+     "launch": {"console":"series-x"},
+     "settings": {"frame_generation":"4x"},
+-    "estimate": 7723, "budget": 0, "verdict": "fits",
++    "estimate": 7623, "budget": 0, "verdict": "fits",
+     "flagged": [], "trim": []
+   },
+   {
+diff --git a/launcher/tests/budget.test.mjs b/launcher/tests/budget.test.mjs
+index 5dc021d3f26fe472d1ca14bf3d25cb844c40dc93..c33c0b731a789ba3a4d680d9641cd2a98182e4fa 100644
+--- a/launcher/tests/budget.test.mjs
++++ b/launcher/tests/budget.test.mjs
+@@ -85,7 +85,7 @@ test('Radeon estimates imported DLSS multi-frame settings as FSR 2x and preserve
+   for (const [gpu, arch, gb] of [['RX 6600', 'rdna2', 8], ['RX 9070 XT', 'rdna4', 16]]) {
+     const hw = { gpu, arch, vendorId: 0x1002, vramBytes: gb * 2 ** 30, driverVersion: '1.0' }
+     const fsr = evaluateConfigFit(hw, cfg, { frame_generator: 'fsr', frame_generation: '2x' })
+-    for (const multiplier of ['3x', '4x']) {
++    for (const multiplier of ['3x', '4x', '5x', '6x']) {
+       const saved = Object.freeze({ frame_generator: 'dlss', frame_generation: multiplier })
+       const fields = JSON.parse(fitSignature(hw, cfg, saved)).at(-1)
+       assert.equal(fields.frameGenerator, 'dlss')
+@@ -99,6 +99,33 @@ test('Radeon estimates imported DLSS multi-frame settings as FSR 2x and preserve
+   }
+ })
+ 
++test('frame generation VRAM estimates cap each generator at its supported multiplier', () => {
++  const ampere12 = { ...ampere, vramBytes: 12 * 2 ** 30 }
++  const intelArc = { arch: 'arc', vendorId: 0x8086, vramBytes: 12 * 2 ** 30 }
++  const radeon = { arch: 'rdna3', vendorId: 0x1002, vramBytes: 12 * 2 ** 30 }
++  const fg = (hw, frame_generator, frame_generation) =>
++    evaluateConfigFit(hw, config(), { frame_generator, frame_generation }).segments.find(s => s.id === 'frame_generation')?.gb * 1024
++  assert.equal(fg(ampere12, 'mvfg', '2x'), 290)
++  assert.equal(fg(ampere12, 'mvfg', '6x'), 490)
++  assert.equal(fg(radeon, 'mvfg', '6x'), 490)
++  for (const generator of ['default', 'dlss']) {
++    assert.equal(fg(ampere12, generator, '2x'), 290)
++    assert.equal(fg(ampere12, generator, '3x'), 340)
++    assert.equal(fg(ampere12, generator, '4x'), 390)
++    assert.equal(fg(ampere12, generator, '5x'), 390, 'DLSS and Auto cap at 4×')
++    assert.equal(fg(ampere12, generator, '6x'), 390, 'DLSS and Auto cap at 4×')
++  }
++  assert.equal(fg(ampere12, 'xess', '2x'), 335)
++  assert.equal(fg(ampere12, 'xess', '6x'), 335)
++  assert.equal(fg(intelArc, 'xess', '2x'), 335)
++  assert.equal(fg(intelArc, 'xess', '4x'), 435)
++  assert.equal(fg(intelArc, 'xess', '6x'), 435)
++  for (const generator of ['fsr', 'ditto']) {
++    assert.equal(fg(ampere12, generator, '2x'), 335)
++    assert.equal(fg(ampere12, generator, '6x'), 335)
++  }
++})
++
+ test('manual streaming estimates use pager Auto by physical size, available budget and Wine policy', () => {
+   for (const [gb, budget, linux, streamBudget, delta] of [
+     [8, 7200, false, 3600, 0], [8, 7600, false, 3600, 0], [8, 6800, false, 3400, 0],
+diff --git a/launcher/tests/graphics-presets.test.mjs b/launcher/tests/graphics-presets.test.mjs
+index e1335de484e50e0678744dd5c2361f84a3562f34..6152ac5c315c50524f47dcde011a4de69fefa0cc 100644
+--- a/launcher/tests/graphics-presets.test.mjs
++++ b/launcher/tests/graphics-presets.test.mjs
+@@ -31,7 +31,8 @@ function fixture(arch = 'ampere') {
+     hdrSliderFields: [], writes: [], pendingSettingWrites: {}, packages: [], runtimesChecked: true,
+     t, tx: t, listSeparator: () => ', ', esc: String, icons: {}, launchFields, consoleField: launchFields.find(f => f.key === 'console'),
+     isLaunchModified: () => false, defaultUpscalerMode, outputSize, segmentedTitleControls,
+-    isNvidiaGpu: () => arch !== 'rdna3', isBusyProcess: () => false, getFieldDimState: () => ({ disabled: false }),
++    isNvidiaGpu: () => arch !== 'rdna3', isIntelGpu: () => app.hardware.vendorId === 0x8086 || arch === 'arc',
++    isBusyProcess: () => false, getFieldDimState: () => ({ disabled: false }),
+     renderFitHint: () => '', renderResolutionSelectHtml: () => app.defaultResolutionLabel(),
+     renderProfileSelect: () => '<select>',
+     forkDefaultProfile() { app.config.activeProfile = 'Mine' },
+@@ -162,7 +163,7 @@ test('Radeon treats imported DLSS generation as Auto, limits it to 2× and keeps
+   assert.equal(app.settingValue('frame_generator'), 'default')
+   assert.equal(app.isTitleModified('frame_generator'), true)
+   const options = app.frameGenerationOptions()
+-  assert.deepEqual(options.filter(o => o.disabled).map(o => o.value), ['3x', '4x'])
++  assert.deepEqual(options.filter(o => o.disabled).map(o => o.value), ['3x', '4x', '5x', '6x'])
+   const render = (key, choices) => app.renderSegmentedHtml('setting', key, app.settingValue(key), choices)
+   assert.match(render('frame_generation', options), /data-seg-value="2x"\s+aria-checked="true"/)
+   assert.match(render('frame_generator', segmentedTitleControls.frame_generator), /data-seg-value="default"\s+aria-checked="true"/)
+@@ -175,6 +176,27 @@ test('Radeon treats imported DLSS generation as Auto, limits it to 2× and keeps
+   assert.equal(app.values.frame_generation, '4x')
+ })
+ 
++test('frame generation options cap per generator while MVFG reaches 6× on any GPU', () => {
++  const app = fixture('ada')
++  Object.assign(app.values, { frame_generator: 'mvfg', frame_generation: '6x' })
++  app.hardware.vendorId = 0x10de
++  assert.equal(app.frameGenerationOptions().some(o => o.disabled), false, 'MVFG offers 6×')
++  assert.equal(app.frameGeneratorNotes('frame_generator').info[0], 'MVFG Frame Generation supports up to 6×.')
++
++  app.values.frame_generator = 'ditto'
++  assert.deepEqual(app.frameGenerationOptions().filter(o => o.disabled).map(o => o.value), ['3x', '4x', '5x', '6x'])
++  assert.equal(app.frameGeneratorNotes('frame_generator').info[0], 'DittoSR Frame Generation supports 2× only.')
++
++  app.values.frame_generator = 'xess'
++  assert.deepEqual(app.frameGenerationOptions().filter(o => o.disabled).map(o => o.value), ['3x', '4x', '5x', '6x'])
++  assert.equal(app.frameGeneratorNotes('frame_generator').info[0], 'Intel XeSS Frame Generation runs at 2× on NVIDIA/AMD GPUs (3×/4× require Intel Arc).')
++
++  app.hardware.vendorId = 0x8086
++  app.hardware.arch = 'arc'
++  assert.deepEqual(app.frameGenerationOptions().filter(o => o.disabled).map(o => o.value), ['5x', '6x'])
++  assert.equal(app.frameGeneratorNotes('frame_generator').info[0], 'Intel XeSS Frame Generation supports up to 4×.')
++})
++
+ test('Recommended settings clear Pro when switching to Series S and preserve ordinary Series X tweaks', async () => {
+   for (const pro of [true, false]) {
+     const app = fixture()
+@@ -269,7 +291,7 @@ test('Graphics shows the active preset, gated Pro and a profile-scoped one-step
+   Object.assign(app.hardware, { displayWidth, displayHeight })
+   const choices = [...html.matchAll(/data-seg-key="console" data-seg-value="([^"]+)"/g)].map(m => m[1])
+   assert.deepEqual(choices, ['series-s', 'series-x', 'ps5-pro'])
+-  assert.deepEqual(segmentedTitleControls.frame_generation.map(o => o.value), ['default', '2x', '3x', '4x'])
++  assert.deepEqual(segmentedTitleControls.frame_generation.map(o => o.value), ['default', '2x', '3x', '4x', '5x', '6x'])
+   assert.deepEqual(segmentedTitleControls.frame_rate.map(o => o.value), ['default', '20', '30', '40', '60', '120'])
+   app.hardware.vramBytes = 11.49 * 2 ** 30
+   assert.doesNotMatch(app.renderConsoleProfileControl(), /data-seg-value="ps5-pro"[^>]*disabled/)
+diff --git a/launcher/tests/mods.test.mjs b/launcher/tests/mods.test.mjs
+index c8f36f3010ee514181a15c8b2ab4f912affc5038..a4bc0bce9d6c07cd707fc74d54bb44bca678bb61 100644
+--- a/launcher/tests/mods.test.mjs
++++ b/launcher/tests/mods.test.mjs
+@@ -90,7 +90,7 @@ test('DLSS providers and openNR warnings track the selected generation path, inc
+     ['rdna3', true, 'none', 'none'], ['unknown', false, 'none', 'none'], [undefined, true, 'none', 'none'],
+   ]) {
+     for (const generator of ['default', 'dlss', 'fsr', 'xess']) {
+-      for (const multiplier of ['off', 'default', '2x', '3x', '4x']) {
++      for (const multiplier of ['off', 'default', '2x', '3x', '4x', '5x', '6x']) {
+         const dlss = ['default', 'dlss'].includes(generator)
+         const expected = !dlss || ['off', 'default'].includes(multiplier) ? 'none' : multiplier === '2x' ? two : multi
+         const provider = frameGenProvider(arch, int8, multiplier, generator)
+@@ -98,7 +98,7 @@ test('DLSS providers and openNR warnings track the selected generation path, inc
+         assert.equal(provider, expected, label)
+         for (const unlocker of [true, false]) {
+           assert.equal(warnNeuralRendering(false, provider, multiplier, unlocker), false, label)
+-          const warning = expected === 'unlocker' && (unlocker || multiplier === '3x' || multiplier === '4x')
++          const warning = expected === 'unlocker' && (unlocker || ['3x', '4x', '5x', '6x'].includes(multiplier))
+           assert.equal(warnNeuralRendering(true, provider, multiplier, unlocker), warning, label)
+         }
+       }
+@@ -121,6 +121,7 @@ test('a launch loads the RTX 20/30 hook while frame generation is off or FSR gen
+       // openNR keeps it out until DLSS frame generation is saved. Auto is DLSS here.
+       ['off', 'default', true, 'none'], ['off', 'dlss', true, 'none'], ['2x', 'fsr', true, 'none'],
+       ['2x', 'dlss', true, 'unlocker'], ['3x', 'default', true, 'unlocker'],
++      ['5x', 'default', false, 'unlocker'], ['6x', 'dlss', false, 'unlocker'], ['6x', 'xess', false, 'none'],
+     ])
+     for (const neural of [true, false]) {
+       for (const multiplier of ['off', '2x']) {
+@@ -138,7 +139,7 @@ test('a launch loads the RTX 20/30 hook while frame generation is off or FSR gen
+     ])
+   }
+   for (const arch of ['blackwell', 'rtx50', 'rdna3', undefined]) {
+-    for (const multiplier of ['off', '2x', '4x']) assert.equal(launchHook(arch, false, multiplier), 'none')
++    for (const multiplier of ['off', '2x', '4x', '5x', '6x']) assert.equal(launchHook(arch, false, multiplier), 'none')
+   }
+ })
+ 
+@@ -157,9 +158,12 @@ test('the plan installs what a standby hook needs for the live switch in F10', (
+       }
+     }
+     assert.deepEqual(plan(arch, { generation: '2x', generator: 'fsr' }), ['streamline', 'mfg'])
++    assert.deepEqual(plan(arch, { generation: '6x', generator: 'fsr' }), ['streamline', 'mfg'])
+     assert.deepEqual(plan(arch, { generation: '2x', neuralRendering: true }), ['streamline', 'mfg'])
++    assert.deepEqual(plan(arch, { generation: '6x', neuralRendering: true }), ['streamline', 'mfg'])
+     // Streamline stays out of an XeSS run.
+     assert.deepEqual(plan(arch, { generation: '2x', generator: 'xess' }), ['xess'])
++    assert.deepEqual(plan(arch, { generation: '6x', generator: 'xess' }), ['xess'])
+   }
+   for (const arch of ['ada', 'blackwell', 'unknown', undefined]) {
+     assert.deepEqual(plan(arch, {}), [], arch)
+@@ -170,7 +174,7 @@ test('the plan installs what a standby hook needs for the live switch in F10', (
+ 
+ test('FG package recommendations ignore stale unlocker flags and include INT8 even with FSR upscaling', () => {
+   for (const [arch, generation, int8, extra] of [
+-    ['ada', '2x', false, []], ['ada', '3x', false, ['mfg']], ['blackwell', '4x', false, []],
++    ['ada', '2x', false, []], ['ada', '3x', false, ['mfg']], ['ada', '5x', false, ['mfg']], ['ada', '6x', false, ['mfg']], ['blackwell', '4x', false, []], ['blackwell', '6x', false, []],
+     ['ampere', '2x', true, ['dlss-int8']], ['turing', '2x', false, ['mfg']],
+   ]) {
+     const gpu = { arch, vendorId: 0x10de }
+diff --git a/launcher/tests/setting-save.test.mjs b/launcher/tests/setting-save.test.mjs
+index 7637f0582b69a5519d9df3ab17072a19985453ca..0ed9634e2425b756bb92ee90717281c076c96939 100644
+--- a/launcher/tests/setting-save.test.mjs
++++ b/launcher/tests/setting-save.test.mjs
+@@ -164,6 +164,19 @@ test('Auto on AMD, explicit FSR, Ditto and XeSS off Intel clamp high multipliers
+   }
+ })
+ 
++test('selecting XeSS clamps unsupported high multipliers while MVFG keeps 6×', () => {
++  for (const [gpu, value, expected] of [[nvidia, '6x', '2x'], [intel, '5x', '4x'], [intel, '6x', '4x']]) {
++    const app = launcher(gpu, { frame_generator: 'dlss', frame_generation: value })
++    app.saveTitleSetting('frame_generator', 'xess')
++    assert.equal(app.settingValue('frame_generation'), expected)
++    assert.deepEqual(app.batch, { frame_generator: 'xess', frame_generation: expected })
++  }
++  const app = launcher(intel, { frame_generator: 'xess', frame_generation: '6x' })
++  app.saveTitleSetting('frame_generator', 'mvfg')
++  assert.equal(app.settingValue('frame_generation'), '6x')
++  assert.deepEqual(app.batch, { frame_generator: 'mvfg' })
++})
++
+ test('Auto preserves the multiplier on NVIDIA and unknown GPUs, and valid choices stay untouched', () => {
+   for (const [gpu, generator, amount] of [
+     [nvidia, 'default', '4x'], [undefined, 'default', '4x'], [{ gpu: 'Unknown' }, 'default', '4x'],
+diff --git a/launcher/tests/settings-sections.test.mjs b/launcher/tests/settings-sections.test.mjs
+index fd0aaee6943ddd631350535e389650b41261ec9b..3b37e47a8779aecabc2562b19acacecabb5cbb90 100644
+--- a/launcher/tests/settings-sections.test.mjs
++++ b/launcher/tests/settings-sections.test.mjs
+@@ -615,6 +615,19 @@ test('frame generation disclaimers render in the right inspector instead of inli
+   values.frame_generator = 'xess'
+   s.showRow(makeRow())
+   assert.match(info.innerHTML, /Intel XeSS Frame Generation runs at 2× on NVIDIA\/AMD GPUs/)
++  s.isIntelGpu = () => true
++  s.showRow(makeRow())
++  assert.match(info.innerHTML, /Intel XeSS Frame Generation supports up to 4×\./)
++  assert.doesNotMatch(info.innerHTML, /runs at 2× on NVIDIA\/AMD/)
++  s.isIntelGpu = () => false
++
++  values.frame_generator = 'ditto'
++  s.showRow(makeRow())
++  assert.match(info.innerHTML, /DittoSR Frame Generation supports 2× only\./)
++
++  values.frame_generator = 'mvfg'
++  s.showRow(makeRow())
++  assert.match(info.innerHTML, /MVFG Frame Generation supports up to 6×\./)
+ 
+   values.frame_generator = 'dlss'
+   s.selectedFrameGenProvider = () => 'unlocker'
