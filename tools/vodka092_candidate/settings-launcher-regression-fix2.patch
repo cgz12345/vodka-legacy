@@ -1,0 +1,470 @@
+diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
+index 56e02eb3ff1f7e17afcd454e09fed1a9382822b6..a0516296db18d80ff23065908693f75abaa6414e 100644
+--- a/crates/larp-hle/src/settings.rs
++++ b/crates/larp-hle/src/settings.rs
+@@ -347,19 +347,12 @@ fn parse_upscaler_scale_env(s: &Setting, text: &str) -> Option<f64> {
+         .or_else(|| t.parse::<f64>().ok().filter(|v| (0.33..=1.0).contains(v)))
+ }
+ 
+-/// The upscaler's or frame generator's value `text` names: one of the
+-/// option's own values, by its text, or its number; off also leaves the
+-/// title's upscaler unhooked (`larp_gpu::dlss::wanted`). Both number XeSS 3
+-/// (the generator's `ask_generator`: 1 DLSS, 2 FSR, 3 XeSS); only the
+-/// upscaler has 0.
++/// Resolve the selected vendor from the setting's declared text or numeric ID.
++/// Only choices actually supported by this setting are accepted.
+ fn parse_vendor_choice_env(s: &Setting, text: &str) -> Option<f64> {
+-    match text.trim() {
+-        "0" if s.target == Target::Upscaler => Some(0.0),
+-        "1" => Some(1.0),
+-        "2" => Some(2.0),
+-        "3" => Some(3.0),
+-        t => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(t)).map(|c| c.value),
+-    }
++    let t = text.trim();
++    let number = t.parse::<u32>().ok().map(f64::from);
++    s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(t) || number == Some(c.value)).map(|c| c.value)
+ }
+ 
+ /// The environment's value for `s`, if a variable fixes it.
+@@ -2616,8 +2609,11 @@ mod tests {
+                 let number = format!("{}", c.value as u32);
+                 assert_eq!(parse_vendor_choice_env(def, &number), Some(c.value), "{} {number}", def.key);
+             }
+-            assert_eq!(parse_vendor_choice_env(def, "4"), None, "{}", def.key);
++            assert_eq!(parse_vendor_choice_env(def, "6"), None, "{}", def.key);
++            assert_eq!(parse_vendor_choice_env(def, "-1"), None, "{}", def.key);
+         }
++        let upscaler = SETTINGS.iter().find(|d| d.target == Target::Upscaler).unwrap();
++        assert_eq!(parse_vendor_choice_env(upscaler, "5"), None);
+         let generator = SETTINGS.iter().find(|d| d.target == Target::FrameGenerator).unwrap();
+         assert_eq!(parse_vendor_choice_env(generator, "0"), None);
+         assert_eq!(parse_vendor_choice_env(generator, " 3 "), Some(3.0));
+@@ -2948,12 +2944,24 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn the_effect_rows_and_motion_blur_have_no_variable() {
+-        for key in ["vignette", "film_grain", "lens_flares", "motion_blur"] {
++    fn the_effect_rows_keep_the_upstream_switches_and_motion_blur_has_no_variable() {
++        for (key, variable) in [
++            ("depth_of_field", "LARP_DEPTH_OF_FIELD"),
++            ("vignette", "LARP_VIGNETTE"),
++            ("aim_vignette", "LARP_AIM_VIGNETTE"),
++            ("dark_edges", "LARP_DARK_EDGES"),
++            ("heat_haze", "LARP_HEAT_HAZE"),
++        ] {
+             let def = SETTINGS.iter().find(|s| s.key == key).unwrap();
+-            assert_eq!(def.env, None, "{key}");
+-            assert!(env(def).is_none(), "{key}");
++            assert_eq!(def.env, Some(variable), "{key}");
++            const VAR: &str = "LARP_TEST_CAMERA_EFFECT";
++            assert_eq!(from_env(key, VAR, "off"), Some(0.0), "{key}");
++            assert_eq!(from_env(key, VAR, "on"), Some(1.0), "{key}");
++            assert_eq!(from_env(key, VAR, "junk"), None, "{key}");
+         }
++        let def = SETTINGS.iter().find(|s| s.key == "motion_blur").unwrap();
++        assert_eq!(def.env, None);
++        assert!(env(def).is_none());
+     }
+ 
+     #[test]
+@@ -3000,7 +3008,7 @@ mod tests {
+     fn the_effect_and_hdr_rows_are_at_default_in_a_new_settings_file() {
+         // Nothing is asked of the title or the layer until a player says so.
+         let file = file::File::parse(&file::default_text());
+-        for key in ["vignette", "film_grain", "lens_flares", "motion_blur", "hdr", "hdr_paper_white", "hdr_peak_nits"] {
++        for key in ["depth_of_field", "vignette", "aim_vignette", "dark_edges", "heat_haze", "motion_blur", "hdr", "hdr_paper_white", "hdr_peak_nits"] {
+             let def = SETTINGS.iter().find(|s| s.key == key).unwrap();
+             let entry = file.entries().find(|e| e.key == key).unwrap_or_else(|| panic!("{key} is not in the file"));
+             assert_eq!(parse(def, entry.value), Some(None), "{key} = {}", entry.value);
+diff --git a/crates/larp-hle/src/settings/menu/catalog.rs b/crates/larp-hle/src/settings/menu/catalog.rs
+index 7d792c9f6aea989837780b017eb8707af63a9122..6e563880a10ab86b793e30dc8851f9cd6e1b1f87 100644
+--- a/crates/larp-hle/src/settings/menu/catalog.rs
++++ b/crates/larp-hle/src/settings/menu/catalog.rs
+@@ -513,6 +513,9 @@ options! {
+             .slider().when(|v| v("hdr") > 0.0),
+         "hdr_paper_white" => row("HUD brightness", "Brightness of the HUD, the menus and these overlays.")
+             .slider().when(|v| v("hdr") > 0.0),
++        "hdr_peak_nits" => row("Display peak luminance",
++            "The display's peak brightness reported to HDR tone mapping. Default uses the display's own value.")
++            .slider().when(|v| v("hdr") > 0.0),
+     }
+     CAMERA("Camera") {
+         "first_person" => row("First-person view",
+@@ -521,6 +524,14 @@ options! {
+         "first_person_fov" => row("First-person field of view",
+             "How wide the view is, measured horizontally at 16:9. Zoom still works.")
+             .slider().when(|v| v("first_person") > 0.0),
++        "fov_third_on_foot" => row("Third-person on-foot FOV",
++            "Horizontal view width at 16:9 when on foot. Game version 1.0.2.1 only.").slider(),
++        "fov_third_vehicle" => row("Third-person vehicle FOV",
++            "Horizontal view width at 16:9 behind a vehicle. Game version 1.0.2.1 only.").slider(),
++        "fov_first_on_foot" => row("First-person on-foot FOV",
++            "Horizontal view width at 16:9 in first person on foot. Game version 1.0.2.1 only.").slider(),
++        "fov_first_vehicle" => row("First-person vehicle FOV",
++            "Horizontal view width at 16:9 in first person in a vehicle. Game version 1.0.2.1 only.").slider(),
+     }
+     OVERLAYS("Overlays") {
+         "menu_key" => row("Settings menu key", "Open or close settings. Reset to restore F10."),
+@@ -740,11 +751,13 @@ pub(super) fn choice(key: &str, text: &'static str) -> Cow<'static, str> {
+         ("controller_speaker", "on") => "Controller only",
+         ("controller_speaker", "both") => "Controller and main output",
+         ("resolution", _) => return text.replace('x', "×").into(),
+-        ("hdr_peak_brightness" | "hdr_paper_white", _) => return format!("{text} nits").into(),
+-        ("first_person_fov" | "frame_warp_reach", _) => return format!("{text}°").into(),
++        ("hdr_peak_brightness" | "hdr_paper_white" | "hdr_peak_nits", _) => return format!("{text} nits").into(),
++        ("first_person_fov" | "frame_warp_reach" | "fov_third_on_foot" | "fov_third_vehicle" | "fov_first_on_foot" | "fov_first_vehicle", _) => return format!("{text}°").into(),
+         (_, "dlss") => "DLSS",
+         (_, "fsr") => "FSR",
+         (_, "xess") => "XeSS",
++        (_, "dittosr" | "ditto") => "DittoSR",
++        (_, "mvfg") => "MVFG",
+         (_, "rcas") => "RCAS",
+         (_, "cas") => "CAS",
+         (_, "nis") => "NIS",
+diff --git a/launcher/src-tauri/src/pcsetup.rs b/launcher/src-tauri/src/pcsetup.rs
+index d838af371bd636ce240a1ed80824d7bf3e189104..fae0cfbcb824be9c6bc0a15eb4750b26aac4b9f0 100644
+--- a/launcher/src-tauri/src/pcsetup.rs
++++ b/launcher/src-tauri/src/pcsetup.rs
+@@ -380,7 +380,16 @@ fn shader_pack_issue(
+ }
+ 
+ fn bundled_shader_issue(config: &Config, dir: &Path, launcher_build: &str) -> Option<Check> {
+-    shader_pack_issue(bundled_fingerprint(dir), launcher_build, bundled_expected_sha256()?, || {
++    let Some(expected) = bundled_expected_sha256() else {
++        if launcher_build == "dev" {
++            return None;
++        }
++        return Some(Check::new(
++            "shaders", "Shader replacements", Status::Bad,
++            "Cannot verify the bundled shader pack (launcher has no packaged shader digest). Restore both launcher and shader-replace from the matching release.",
++        ));
++    };
++    shader_pack_issue(bundled_fingerprint(dir), launcher_build, expected, || {
+         // Like core_mismatch, leave wrapped installation validation to the
+         // platform. A missing selection belongs to the core path check.
+         let exe = &config.paths.larp_exe;
+diff --git a/launcher/src-tauri/src/platform/windows/shortcut.rs b/launcher/src-tauri/src/platform/windows/shortcut.rs
+index f6b8678d52833b75420fccd71c71e9359ddcdaf1..b9864a78c05b36276022b0db400fbfc24af78750 100644
+--- a/launcher/src-tauri/src/platform/windows/shortcut.rs
++++ b/launcher/src-tauri/src/platform/windows/shortcut.rs
+@@ -14,7 +14,7 @@ use ::windows::{
+         Foundation::HANDLE,
+         Storage::FileSystem::{
+             DELETE, FILE_DISPOSITION_INFO, FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ,
+-            FILE_SHARE_READ, FileDispositionInfo, SetFileInformationByHandle,
++            FILE_SHARE_READ, FileDispositionInfo, GetLongPathNameW, SetFileInformationByHandle,
+         },
+         System::Com::{
+             CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+@@ -56,6 +56,26 @@ fn string(buf: &[u16]) -> OsString {
+     OsString::from_wide(&buf[..len])
+ }
+ 
++// Explorer may expand an 8.3 component when loading a ShellLink from its
++// stream (for example RUNNER~1 in a Windows temp directory). Compare long
++// spellings, not file identity: a symlink or hard link named differently is
++// still a customized shortcut and should not become eligible for deletion.
++fn same_link_path(actual: &Path, expected: &Path) -> bool {
++    if actual == expected {
++        return actual.is_absolute();
++    }
++    if !actual.is_absolute() || !expected.is_absolute() {
++        return false;
++    }
++    fn long(path: &Path) -> Option<OsString> {
++        let mut buf = [0; 32768];
++        // SAFETY: input and output buffers remain live throughout the call.
++        let n = unsafe { GetLongPathNameW(&HSTRING::from(path), Some(&mut buf)) } as usize;
++        (n != 0 && n < buf.len()).then(|| OsString::from_wide(&buf[..n]))
++    }
++    matches!((long(actual), long(expected)), (Some(a), Some(b)) if a == b)
++}
++
+ pub(crate) fn inspect(path: &Path, exe: &Path) -> Result<Option<Entry>> {
+     inspect_file(&File::open(path)?, exe)
+ }
+@@ -76,14 +96,18 @@ fn inspect_file(file: &File, exe: &Path) -> Result<Option<Entry>> {
+         // SAFETY: the buffers live through each call. Do not resolve or execute the target.
+         unsafe {
+             let stream = SHCreateMemStream(Some(&data)).context("Reading the desktop shortcut")?;
+-            if link.cast::<IPersistStream>()?.Load(&stream).is_err() {
++            if let Err(_error) = link.cast::<IPersistStream>()?.Load(&stream) {
++                #[cfg(test)]
++                eprintln!("ShellLink stream load failed: {_error}");
+                 return Ok(None);
+             }
+             link.GetPath(&mut target, std::ptr::null_mut(), 0)?;
+             link.GetArguments(&mut args)?;
+             link.GetDescription(&mut description)?;
+         }
+-        if Path::new(&string(&target)) != exe {
++        if !same_link_path(Path::new(&string(&target)), exe) {
++            #[cfg(test)]
++            eprintln!("ShellLink target differs: {:?} vs {:?}", string(&target), exe);
+             return Ok(None);
+         }
+         let args = string(&args);
+@@ -92,6 +116,8 @@ fn inspect_file(file: &File, exe: &Path) -> Result<Option<Entry>> {
+             return Ok(Some(Entry::Launcher));
+         }
+         if args != ARG || description != PLAY {
++            #[cfg(test)]
++            eprintln!("ShellLink arguments or description differ: {args:?}, {description:?}");
+             return Ok(None);
+         }
+         let mut folder = [0; 32768];
+@@ -102,13 +128,23 @@ fn inspect_file(file: &File, exe: &Path) -> Result<Option<Entry>> {
+             link.GetWorkingDirectory(&mut folder)?;
+             link.GetIconLocation(&mut icon, &mut index)?;
+             let flags = link.cast::<IShellLinkDataList>()?.GetFlags()?;
+-            Ok((Path::new(&string(&icon)) == exe
++            let icon_matches = same_link_path(Path::new(&string(&icon)), exe);
++            let folder_matches = exe
++                .parent()
++                .is_some_and(|dir| same_link_path(Path::new(&string(&folder)), dir));
++            let hotkey = link.GetHotkey()?;
++            let show = link.GetShowCmd()?;
++            let matches = icon_matches
+                 && index == 0
+-                && Some(Path::new(&string(&folder))) == exe.parent()
+-                && link.GetHotkey()? == 0
+-                && link.GetShowCmd()? == SW_SHOWNORMAL
+-                && flags & SLDF_RUNAS_USER.0 as u32 == 0)
+-                .then_some(Entry::QuickPlay))
++                && folder_matches
++                && hotkey == 0
++                && show == SW_SHOWNORMAL
++                && flags & SLDF_RUNAS_USER.0 as u32 == 0;
++            #[cfg(test)]
++            if !matches {
++                eprintln!("ShellLink properties differ: icon={:?} index={index}, folder={:?}, hotkey={hotkey}, show={}, flags={flags:#x}", string(&icon), string(&folder), show.0);
++            }
++            Ok(matches.then_some(Entry::QuickPlay))
+         }
+     })
+ }
+@@ -184,6 +220,18 @@ pub(crate) fn customize(path: &Path) -> Result<()> {
+     })
+ }
+ 
++#[test]
++fn shortcut_path_comparison_does_not_accept_a_differently_named_hard_link() {
++    let dir = tempfile::tempdir().unwrap();
++    let exe = dir.path().join("vodka-launcher.exe");
++    let alias = dir.path().join("other.exe");
++    std::fs::write(&exe, b"fixture").unwrap();
++    std::fs::hard_link(&exe, &alias).unwrap();
++    assert!(same_link_path(&exe, &exe));
++    assert!(!same_link_path(&alias, &exe));
++    assert!(!same_link_path(Path::new("vodka-launcher.exe"), &exe));
++}
++
+ #[test]
+ fn shell_link_has_the_launcher_icon_and_working_directory() {
+     let dir = tempfile::tempdir().unwrap();
+diff --git a/launcher/src-tauri/src/process/tests_contract.rs b/launcher/src-tauri/src/process/tests_contract.rs
+index 9db66b89eab353798911ca4862e6526f87ea57da..43e2cd450a81ca20723e92dc6e752ce4a18557cc 100644
+--- a/launcher/src-tauri/src/process/tests_contract.rs
++++ b/launcher/src-tauri/src/process/tests_contract.rs
+@@ -549,7 +549,7 @@ const MANAGED: &str = "
+     HIDE_PIPELINE_BANNER GAME_LANGUAGE ULTRAWIDE MODS_DIR NO_LETTERBOX NO_TEARING VSYNC ASYNC_COMPUTE
+     WEATHER_FIX RAIN_FIX DS_TRIGGERS DS_HAPTICS DS_TRIGGER_STRENGTH DS_LIGHTBAR MIP_BIAS
+     SECONDARY_MIP_BIAS ANISO_16 FULL_REFLECTIONS
+-    KEPT_MIPS_MB DSTORAGE_CACHE_GB DISPLAY RESOLUTION DISPLAY_MODE HDR HDR_PAPER_WHITE FRAME_RATE FRAME_PACING UPSCALER
++    KEPT_MIPS_MB DSTORAGE_CACHE_GB DISPLAY RESOLUTION DISPLAY_MODE HDR HDR_PAPER_WHITE HDR_MAX_NITS FRAME_RATE FRAME_PACING UPSCALER
+     UPSCALER_SCALE SHARPENING SHARPENER RR RR_RAW FRAME_GENERATION FRAME_GENERATOR REFLEX
+     FRAME_WARP_MAX_DEG TEXTURE_DETAIL DEPTH_OF_FIELD FIRST_PERSON VIGNETTE AIM_VIGNETTE DARK_EDGES
+     HEAT_HAZE DRAW_SCALE CROWD_DENSITY TRAFFIC_DENSITY PANEL_SCALE PANEL_KEY COLOR_FILTER";
+@@ -576,6 +576,8 @@ fn every_action_removes_stale_managed_values_and_inherits_user_overrides() {
+                 "DUALSENSE",
+                 "DS_SDL",
+                 "MOUSE_RAW_THREAD",
++                "AMBIENT_STABLE",
++                "AMBIENT_TINTED_FILL",
+                 "FUTURE_OVERRIDE",
+             ] {
+                 child.env(format!("LARP_{key}"), "override");
+diff --git a/launcher/src-tauri/src/process/tests_launch.rs b/launcher/src-tauri/src/process/tests_launch.rs
+index ec05441054c476b942dcd644723223555497f6d0..bacc9a6b1b0f475c4022d47ff4560a866da39b18 100644
+--- a/launcher/src-tauri/src/process/tests_launch.rs
++++ b/launcher/src-tauri/src/process/tests_launch.rs
+@@ -870,6 +870,10 @@ const OPTIONAL_OVERRIDES: &[&str] = &[
+     "LARP_D3D12_DRED",
+     "LARP_DUALSENSE",
+     "LARP_DS_SDL",
++    // The Legacy graphics fixes default to on in Windows, but are
++    // deliberately not managed: explicit user opt-outs must survive.
++    "LARP_AMBIENT_STABLE",
++    "LARP_AMBIENT_TINTED_FILL",
+ ];
+ 
+ /// Every `"LARP_*"` key literal in `prepare_command`'s source, so a key added there later
+diff --git a/launcher/src-tauri/src/profiles.rs b/launcher/src-tauri/src/profiles.rs
+index ab666aa11c353055c712f51c7535d951cda95821..85f87e0c943ed2a9cee7eac1336a0834be362c98 100644
+--- a/launcher/src-tauri/src/profiles.rs
++++ b/launcher/src-tauri/src/profiles.rs
+@@ -1516,9 +1516,9 @@ mod tests {
+         assert!(text.contains(controller.trim_end()) && !text.contains("frame_rate = 60"), "{text}");
+     }
+ 
+-    /// 0.9.1 refuses a profile with a key that is not on this list. A setting
+-    /// added since must stay out of profiles, or out of them at its default
+-    /// (`SettingsProfile::store_defaults`), before it is added here.
++    /// Keep the historical 0.9.1 schema pinned: older launchers refuse unknown keys.
++    /// Legacy adds camera FOV and HDR peak nits; omit them at their defaults,
++    /// but preserve explicitly configured values when using the new launcher.
+     #[test]
+     fn profiles_carry_only_what_the_last_release_reads() {
+         let mut keys: Vec<_> = settings::SETTINGS
+@@ -1527,7 +1527,41 @@ mod tests {
+             .map(|def| def.key)
+             .collect();
+         keys.sort_unstable();
+-        assert_eq!(keys, include_str!("profile_keys_0.9.1.txt").lines().collect::<Vec<_>>());
++        let legacy_additions = [
++            ("fov_first_on_foot", "90"),
++            ("fov_first_vehicle", "90"),
++            ("fov_third_on_foot", "90"),
++            ("fov_third_vehicle", "90"),
++            ("hdr_peak_nits", "1000"),
++        ];
++        let previous: Vec<_> = include_str!("profile_keys_0.9.1.txt").lines().collect();
++        let mut expected = previous.clone();
++        expected.extend(legacy_additions.iter().map(|(key, _)| *key));
++        expected.sort_unstable();
++        assert_eq!(keys, expected);
++
++        let root = tempfile::tempdir().unwrap();
++        let mut config = Config::default();
++        config.paths.data_dir = root.path().join("data");
++        let ini = settings::path(&config.paths.data_dir);
++        let path = root.path().join("Legacy.json");
++        let mut defaults_ini = String::from("[picture]\nframe_rate = 60\n");
++        let mut selected_ini = defaults_ini.clone();
++        for (key, value) in legacy_additions {
++            defaults_ini.push_str(&format!("{key} = default\n"));
++            selected_ini.push_str(&format!("{key} = {value}\n"));
++        }
++        settings::atomic_write(&ini, defaults_ini.as_bytes()).unwrap();
++        export(config.clone(), &path).unwrap();
++        assert_eq!(read_profile(&path).unwrap().settings,
++            Values::from([("frame_rate".into(), "60".into())]));
++        settings::atomic_write(&ini, selected_ini.as_bytes()).unwrap();
++        export(config, &path).unwrap();
++        let selected = read_profile(&path).unwrap().settings;
++        assert_eq!(selected["frame_rate"], "60");
++        for (key, value) in legacy_additions {
++            assert_eq!(selected[key], value);
++        }
+     }
+ 
+     #[test]
+diff --git a/launcher/src-tauri/src/tests_contract.rs b/launcher/src-tauri/src/tests_contract.rs
+index 0946dbc0de46ead3ca1cbe1474e878b7c0c80aa9..e42dd8da2aa3aa9e923a2c8de0a2b30e30752257 100644
+--- a/launcher/src-tauri/src/tests_contract.rs
++++ b/launcher/src-tauri/src/tests_contract.rs
+@@ -109,7 +109,7 @@ fn empty_config_has_the_windows_wire_defaults() {
+ 
+ #[cfg(windows)]
+ #[test]
+-fn initial_paths_distinguish_working_directory_portable_and_base() {
++fn initial_paths_keep_legacy_data_local_to_the_launcher_base() {
+     isolated(
+         |_, _| {},
+         |root| {
+@@ -126,6 +126,15 @@ fn initial_paths_distinguish_working_directory_portable_and_base() {
+                 }
+             );
+ 
++            // Legacy versions keep their profiles/saves local even before a
++            // portable marker exists. A shared game directory must not silently
++            // transfer them between different installations.
++            assert_eq!(
++                platform::base_dir(&install.join("launcher.exe"), || {
++                    panic!("Legacy should not fall back to shared app config")
++                }).unwrap(),
++                install
++            );
+             fs::write(install.join("vodka-portable.txt"), "").unwrap();
+             assert!(portable_directory(&install));
+             assert!(!use_legacy_directory(&install, false));
+@@ -134,7 +143,11 @@ fn initial_paths_distinguish_working_directory_portable_and_base() {
+             fs::write(install.join("vodka.exe"), "").unwrap();
+             fs::write(install.join(GAME_EXE), "").unwrap();
+             assert_eq!(initial().game_dir, install);
+-            assert_eq!(initial().data_dir, install.join("data"));
++            assert_eq!(initial().data_dir, base.join("data"));
++            assert_eq!(
++                Config::load(&install).unwrap().paths.data_dir,
++                install.join("data")
++            );
+ 
+             fs::write(game.join(GAME_EXE), "").unwrap();
+             fs::write(game.join("bindings.ini"), "").unwrap();
+@@ -147,7 +160,7 @@ fn initial_paths_distinguish_working_directory_portable_and_base() {
+                     game_dir: game.clone(),
+                     larp_exe: install.join("vodka.exe"),
+                     bindings: game.join("bindings.ini"),
+-                    data_dir: game.join("data"),
++                    data_dir: base.join("data"),
+                     cache_dir: install.join("cache"),
+                     ..Paths::default()
+                 }
+diff --git a/scripts/check.ps1 b/scripts/check.ps1
+index a3603a522edcca931c56af6f1f53bf441a1d93f2..4f42b0c44526adadfa86af396e89d46821c895e6 100644
+--- a/scripts/check.ps1
++++ b/scripts/check.ps1
+@@ -43,26 +43,41 @@ Push-Location -LiteralPath $repo
+ try {
+     if ($Scope -ne 'Launcher') {
+         $coreTests = @(
+-            'test', '--locked', '--lib',
++            'test', '--locked', '--lib', '--no-fail-fast',
+             '-p', 'larp-core', '-p', 'larp-loader', '-p', 'larp-pipeline', '-p', 'larp-formats',
+             '-p', 'larp-deflate', '-p', 'larp-opus',
+             '-p', 'larp-shader', '-p', 'larp-hle', '-p', 'larp-game', '-p', 'larp-ultrawide'
+         )
+         if (-not $GpuBatches) { $coreTests += @('-p', 'larp-gpu') }
+-        Invoke-Check $cargo $coreTests
+-        $gpuFailure = $null
++        # A failing integration test must not prevent independent regression
++        # suites from running; report every failure before returning nonzero.
++        $runtimeFailures = [System.Collections.Generic.List[string]]::new()
++        function Invoke-RuntimeCheck([string]$Program, [string[]]$Arguments) {
++            try { Invoke-Check $Program $Arguments }
++            catch {
++                [void]$runtimeFailures.Add($_.Exception.Message)
++                Write-Warning $_.Exception.Message
++            }
++        }
++        Invoke-RuntimeCheck $cargo $coreTests
+         if ($GpuBatches) {
+-            $python = (Get-Command python -CommandType Application | Select-Object -First 1).Source
+-            try { Invoke-Check $python @('tools/run-gpu-regression.py') }
+-            catch { $gpuFailure = $_; Write-Warning "GPU regression failed; remaining CLI checks will still run: $_" }
++            try {
++                $python = (Get-Command python -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
++                Invoke-RuntimeCheck $python @('tools/run-gpu-regression.py')
++            } catch {
++                [void]$runtimeFailures.Add($_.Exception.Message)
++                Write-Warning $_.Exception.Message
++            }
+         }
+-        Invoke-Check $cargo @('test', '--locked', '-p', 'larp')
++        Invoke-RuntimeCheck $cargo @('test', '--locked', '-p', 'larp', '--no-fail-fast')
+ 
+         # Legacy changed the translation inputs and shader pack. Test the
+         # stable disk format and Legacy contract rather than 0.7.2 shader hashes.
+-        Invoke-Check $cargo @('test', '--locked', '-p', 'larp-gpu', '--test', 'v072_cache_compat')
+-        Invoke-Check $cargo @('test', '--locked', '-p', 'larp-gpu', '--test', 'legacy_cache_compat')
+-        if ($gpuFailure) { throw $gpuFailure }
++        Invoke-RuntimeCheck $cargo @('test', '--locked', '-p', 'larp-gpu', '--test', 'v072_cache_compat')
++        Invoke-RuntimeCheck $cargo @('test', '--locked', '-p', 'larp-gpu', '--test', 'legacy_cache_compat')
++        if ($runtimeFailures.Count -gt 0) {
++            throw ("Runtime checks failed ({0} suites): {1}" -f $runtimeFailures.Count, ($runtimeFailures -join '; '))
++        }
+ 
+     }
+ 
