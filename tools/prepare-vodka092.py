@@ -3,6 +3,7 @@ import argparse
 import gzip
 import hashlib
 import json
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -60,6 +61,22 @@ def prepare(repo, output, ledger):
             git(output, "apply", "--index", "--check", path)
             git(output, "apply", "--index", path)
         tree = git(output, "write-tree")
+        if tree != manifest.get("base_source_tree", manifest["source_tree"]):
+            raise ValueError(f"base candidate tree mismatch: {tree}")
+        seen = set()
+        for entry in manifest.get("post_patches", []):
+            name = entry["name"]
+            if not re.fullmatch(r"[a-z0-9][a-z0-9-]*\.patch", name) or name in seen:
+                raise ValueError(f"invalid or duplicate follow-up patch: {name}")
+            seen.add(name)
+            followup = OVERLAY / name
+            if hashlib.sha256(followup.read_bytes()).hexdigest() != entry["sha256"]:
+                raise ValueError(f"follow-up patch mismatch: {name}")
+            git(output, "apply", "--index", "--check", followup)
+            git(output, "apply", "--index", followup)
+            tree = git(output, "write-tree")
+            if tree != entry["source_tree"]:
+                raise ValueError(f"follow-up tree mismatch: {name}: {tree}")
         if tree != manifest["source_tree"]:
             raise ValueError(f"candidate tree mismatch: {tree}")
         # The package script requires a clean source checkout. A deterministic

@@ -45,17 +45,20 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Package guard and shader SDK
+      - name: Fetch pinned shader SDK
         working-directory: vodka-candidate
-        run: |
-          ./scripts/tests/build-release.ps1
-          ./tools/fetch-ffx.ps1
+        shell: powershell
+        run: ./tools/fetch-ffx.ps1
       - name: Typecheck runtime and diagnostics
         working-directory: vodka-candidate
         run: |
           cargo check --locked -p larp -p larp-gpu -p larp-hle -p larp-game --tests
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo check --locked -p larp -p larp-gpu -p larp-hle -p larp-game --tests --features larp/diagnostics,larp/replay
+      - name: Windows PowerShell package guard
+        working-directory: vodka-candidate
+        shell: powershell
+        run: ./scripts/tests/build-release.ps1
       - name: Runtime and launcher regression checks
         working-directory: vodka-candidate
         env:
