@@ -66,8 +66,8 @@ jobs:
         run: |
           cargo test --locked -p larp-gpu --lib nomesh_ -- --test-threads=1 2>&1 | Tee-Object -FilePath nomesh-tests.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (-not (Select-String -LiteralPath nomesh-tests.log -Pattern 'test result: ok\. 7 passed; 0 failed; 0 ignored' -Quiet)) {
-            throw 'Expected all seven actual NoMesh root/bank/indirect/window tests'
+          if (-not (Select-String -LiteralPath nomesh-tests.log -Pattern 'test result: ok\. 8 passed; 0 failed; 0 ignored' -Quiet)) {
+            throw 'Expected all eight actual NoMesh root/bank/indirect/window tests'
           }
           if (-not (Select-String -LiteralPath nomesh-tests.log -Pattern 'nomesh_single_indirect_packets_warp_exact_readback.*ok' -Quiet)) {
             throw 'NoMesh actual WARP indirect dispatch/readback was not executed'
