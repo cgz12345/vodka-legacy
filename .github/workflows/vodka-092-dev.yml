@@ -1,0 +1,93 @@
+name: Vodka 0.9.2 Legacy development validation
+on:
+  workflow_dispatch:
+  push:
+    branches: [vodka-dev]
+    paths:
+      - 'tools/prepare-vodka092.py'
+      - 'tools/vodka092_candidate/**'
+      - 'tools/verify-vodka-package-coherence.py'
+      - 'tools/test-verify-vodka-package-coherence.py'
+      - '.github/workflows/vodka-092-dev.yml'
+
+permissions:
+  contents: read
+concurrency:
+  group: vodka092-dev-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reconstruct pinned source
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+          git init vodka-base
+          git -C vodka-base fetch --depth=1 https://git.gtahub.st/github/git.vodka.build--skuza--vodka.git refs/tags/v0.9.2:refs/tags/v0.9.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git -C vodka-base fetch --depth=1 https://git.gtahub.st/github/git.vodka.build--skuza--vodka.git refs/tags/v0.8.1:refs/tags/v0.8.1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/prepare-vodka092.py --vodka vodka-base --out vodka-candidate --ledger candidate092.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/test-verify-vodka-package-coherence.py
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.21.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Package guard and shader SDK
+        working-directory: vodka-candidate
+        run: |
+          ./scripts/tests/build-release.ps1
+          ./tools/fetch-ffx.ps1
+      - name: Typecheck runtime and diagnostics
+        working-directory: vodka-candidate
+        run: |
+          cargo check --locked -p larp -p larp-gpu -p larp-hle -p larp-game --tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo check --locked -p larp -p larp-gpu -p larp-hle -p larp-game --tests --features larp/diagnostics,larp/replay
+      - name: Runtime and launcher regression checks
+        working-directory: vodka-candidate
+        env:
+          LARP_D3D12_DEBUG: '1'
+        run: ./scripts/check.ps1
+      - name: Compile paired portable development package
+        working-directory: vodka-candidate
+        run: ./scripts/build-release.ps1 -SkipInstaller -CpuBaseline x86-64
+      - name: Verify packaged identities and shader bytes
+        run: |
+          $stage = 'vodka-candidate/dist/vodka-win64'
+          $build = (Get-Content "$stage/BUILD-ID.txt" -Raw).Trim()
+          $zip = 'vodka-candidate/dist/vodka-win64.zip'
+          Expand-Archive -LiteralPath $zip -DestinationPath unpacked
+          # Use the exact fresh selected output list already independently verified
+          # by build-release.ps1; do not compare against unrelated retired outputs.
+          $fresh = 'fresh-shaders'
+          New-Item -ItemType Directory -Path $fresh | Out-Null
+          Get-ChildItem "$stage/shader-replace" -File -Recurse | ForEach-Object {
+            $relative = [IO.Path]::GetRelativePath((Resolve-Path "$stage/shader-replace"), $_.FullName)
+            $dest = Join-Path $fresh $relative
+            New-Item -ItemType Directory -Path (Split-Path -Parent $dest) -Force | Out-Null
+            Copy-Item -LiteralPath (Join-Path 'vodka-candidate/target/shader-replace' $relative) -Destination $dest
+          }
+          python tools/verify-vodka-package-coherence.py --stage unpacked --fresh-shaders $fresh --build-id $build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-FileHash $zip -Algorithm SHA256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vodka-legacy-092-candidate-${{ github.sha }}
+          path: |
+            vodka-candidate/dist/vodka-win64.zip
+            vodka-candidate/dist/SHA256SUMS.txt
+            candidate092.json
+          if-no-files-found: error
