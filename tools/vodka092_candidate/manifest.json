@@ -3,7 +3,7 @@
   "upstream_tree": "f298391192a514a1f11ae6a69754fc774bd2d2e1",
   "previous_legacy_tree": "3ec96f22c9cd5a36cf7ef46d810ba8e80e87e78f",
   "composite_tree": "c2771b415c2caa37f93eb91fd61f1e9cae3211e6",
-  "source_tree": "8841dada881d7f853a244511b846bf30e15b56b3",
+  "source_tree": "b5e5dc4dfc414f0c020b0891d6f88e45355bf1dc",
   "overlay_sha256": "12544aea7f655f6275cbeb43bd6f0dc24921d2be5f392efe9a0864956c21181c",
   "uncompressed_sha256": "8c42606e4a0e7fd97db903914c4a2d73bed21c91eb654d3b8866f75d8fbeb1e8",
   "parts": 13,
@@ -165,6 +165,16 @@
       "name": "root-srv-upload-padding.patch",
       "sha256": "694c9b9167296f90802178662d1ff5abc15e68e6bb8a98bab8248531042b3d96",
       "source_tree": "8841dada881d7f853a244511b846bf30e15b56b3"
+    },
+    {
+      "name": "per-heap-buffer-pass.patch",
+      "sha256": "513b976fa6eb23f957296db42afe67f41af7322097a013eb4fa94c3d7b279e2a",
+      "source_tree": "0251126165228753141751a6e15225f95628509c"
+    },
+    {
+      "name": "legacy-order-preserving-barrier-batch.patch",
+      "sha256": "95d0ed5a09142c976435437c35747a52eabc0f6fd63312f5ca0ecfd435f38d5b",
+      "source_tree": "b5e5dc4dfc414f0c020b0891d6f88e45355bf1dc"
     }
   ],
   "compact_experiment": true

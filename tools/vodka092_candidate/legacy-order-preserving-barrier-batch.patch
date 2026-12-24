@@ -1,0 +1,344 @@
+diff --git a/crates/larp-gpu/src/barriers/legacy.rs b/crates/larp-gpu/src/barriers/legacy.rs
+index b45003d..c7f6e68 100644
+--- a/crates/larp-gpu/src/barriers/legacy.rs
++++ b/crates/larp-gpu/src/barriers/legacy.rs
+@@ -100,9 +100,96 @@ fn transition(resource: &ID3D12Resource, from: D3D12_RESOURCE_STATES, to: D3D12_
+     }
+ }
+ 
++// A ResourceBarrier array is specified to behave exactly like individual
++// calls in the supplied order. Batch adjacent ordinary barriers only; keep
++// each alias activation in its own call (#167). Do not change scope, states,
++// subresources, or remove any UAV barrier. The original path remains an
++// escape hatch for old drivers. Idea adapted from meoxjdn (#303).
++const LEGACY_BATCH_LIMIT: usize = 128;
++struct OrderedBatch<T> {
++    enabled: bool,
++    pending: smallvec::SmallVec<[T; 32]>,
++}
++
++impl<T> OrderedBatch<T> {
++    fn new(enabled: bool) -> Self {
++        Self { enabled, pending: smallvec::SmallVec::new() }
++    }
++
++    fn flush(&mut self, emit: &mut impl FnMut(&[T])) {
++        if !self.pending.is_empty() {
++            emit(&self.pending);
++            self.pending.clear();
++        }
++    }
++
++    fn add(&mut self, entries: impl IntoIterator<Item = T>, isolated: bool, emit: &mut impl FnMut(&[T])) {
++        if isolated || !self.enabled {
++            self.flush(emit);
++            let entries: smallvec::SmallVec<[T; 4]> = entries.into_iter().collect();
++            if !entries.is_empty() { emit(&entries); }
++            return;
++        }
++        for entry in entries {
++            self.pending.push(entry);
++            if self.pending.len() == LEGACY_BATCH_LIMIT { self.flush(emit); }
++        }
++    }
++}
++
++fn batch_enabled_for(value: Option<&str>) -> bool {
++    !value.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"))
++}
++
++fn batch_enabled() -> bool {
++    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ENABLED.get_or_init(|| batch_enabled_for(std::env::var("LARP_LEGACY_BARRIER_BATCH").ok().as_deref()))
++}
++
++// Metrics count actual emitted API calls and barrier descriptions, not
++// estimated GPU waits; LARP_CARD_TIMES opts into the extra statistics.
++static API_CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++static ENTRIES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++
++pub(crate) fn report(frames: f64) {
++    if !crate::cardzones::times() || frames <= 0.0 { return; }
++    let calls = API_CALLS.swap(0, Relaxed);
++    let entries = ENTRIES.swap(0, Relaxed);
++    if calls != 0 {
++        tracing::info!(batch = batch_enabled(), calls_per_frame = calls as f64 / frames,
++            entries_per_frame = entries as f64 / frames,
++            entries_per_call = entries as f64 / calls as f64, "legacy ResourceBarrier recording");
++    }
++}
++
+ pub(super) fn record(list: &ID3D12GraphicsCommandList, globals: &[Global], textures: &[Texture]) {
++    let measured = crate::cardzones::times();
++    let (mut calls, mut entries) = (0u64, 0u64);
++    record_ordered(globals, textures, !textures.is_empty() && batch_enabled(), |barriers| {
++        // SAFETY: each Texture borrows its resource from the caller, which
++        // holds it throughout record(); no COM reference is cloned here.
++        unsafe { list.ResourceBarrier(barriers); }
++        if measured {
++            calls += 1;
++            entries += barriers.len() as u64;
++        }
++    });
++    if measured && calls > 0 {
++        API_CALLS.fetch_add(calls, Relaxed);
++        ENTRIES.fetch_add(entries, Relaxed);
++    }
++}
++
++fn record_ordered(globals: &[Global], textures: &[Texture], enabled: bool, mut emit: impl FnMut(&[D3D12_RESOURCE_BARRIER])) {
++    // The many global-only waits already issue exactly one barrier call.
++    // Keep that path free of the inline batch storage and per-entry work.
++    if textures.is_empty() {
++        if !globals.is_empty() { emit(&[uav()]); }
++        return;
++    }
++    let mut batch = OrderedBatch::new(enabled);
+     if !globals.is_empty() {
+-        unsafe { list.ResourceBarrier(&[uav()]); }
++        batch.add([uav()], false, &mut emit);
+     }
+     for t in textures {
+         let Some(resource) = (unsafe { ID3D12Resource::from_raw_borrowed(&t.resource) }) else { continue };
+@@ -112,25 +199,23 @@ pub(super) fn record(list: &ID3D12GraphicsCommandList, globals: &[Global], textu
+         if (t.layout[0] == LAYOUT_UNDEFINED || t.flags & 1 != 0)
+             && let Some(activation) = alias(resource)
+         {
+-            unsafe { list.ResourceBarrier(&[activation]); }
++            // Drain prior work, keep activation by itself; transition follows.
++            batch.add([activation], true, &mut emit);
+         }
+         if from != to {
+             // The common all-subresources transition needs neither a shape
+             // lookup nor heap storage. Keep activation before transition (#167).
+             if t.sub[0] == u32::MAX && t.sub[1] == 0 {
+-                unsafe { list.ResourceBarrier(&[transition(resource, from, to, u32::MAX)]); }
++                batch.add([transition(resource, from, to, u32::MAX)], false, &mut emit);
+                 continue;
+             }
+             let indices = subresources(t.sub, crate::resource::shape_of(resource, &desc));
+-            let barriers: smallvec::SmallVec<[D3D12_RESOURCE_BARRIER; 4]> =
+-                indices.into_iter().map(|sub| transition(resource, from, to, sub)).collect();
+-            if !barriers.is_empty() {
+-                unsafe { list.ResourceBarrier(&barriers); }
+-            }
++            batch.add(indices.into_iter().map(|sub| transition(resource, from, to, sub)), false, &mut emit);
+         } else if from == D3D12_RESOURCE_STATE_UNORDERED_ACCESS {
+-            unsafe { list.ResourceBarrier(&[uav()]); }
++            batch.add([uav()], false, &mut emit);
+         }
+     }
++    batch.flush(&mut emit);
+ }
+ 
+ #[derive(Default)]
+@@ -310,6 +395,39 @@ mod tests {
+                 sync: [1, 1], access: [0, 0], layout: [from, to],
+                 resource: resource.as_raw(), sub: super::super::WHOLE, flags: 0,
+             };
++            // Initialize the source texture and return it to COMMON. The
++            // batched record below will then copy genuine, known texels.
++            const ROW_PITCH: usize = 256;
++            const ROW_BYTES: usize = 32 * 4;
++            const ROWS: usize = 32;
++            let tex_buffer_desc = D3D12_RESOURCE_DESC { Width: (ROW_PITCH * ROWS) as u64, ..buffer_desc };
++            let tex_upload = make(&tex_buffer_desc, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
++            let tex_back = make(&tex_buffer_desc, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST);
++            tex_upload.Map(0, None, Some(&mut ptr)).unwrap();
++            for y in 0..ROWS {
++                std::ptr::write_bytes(ptr.cast::<u8>().add(y * ROW_PITCH), (0x72+y) as u8, ROW_BYTES);
++            }
++            tex_upload.Unmap(0, None);
++            let tex_part = |resource: &ID3D12Resource| D3D12_TEXTURE_COPY_LOCATION {
++                pResource: std::mem::transmute_copy(resource),
++                Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
++                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 },
++            };
++            let tex_rows = |resource: &ID3D12Resource| D3D12_TEXTURE_COPY_LOCATION {
++                pResource: std::mem::transmute_copy(resource),
++                Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
++                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
++                    PlacedFootprint: D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
++                        Offset: 0, Footprint: D3D12_SUBRESOURCE_FOOTPRINT {
++                            Format: DXGI_FORMAT_R8G8B8A8_UNORM, Width: 32, Height: 32, Depth: 1,
++                            RowPitch: ROW_PITCH as u32,
++                        },
++                    },
++                },
++            };
++            record(&list, &[], &[barrier(&src, 0, 8)]);
++            list.CopyTextureRegion(&tex_part(&src), 0, 0, 0, &tex_rows(&tex_upload), None);
++            record(&list, &[], &[barrier(&src, 8, 0)]);
+             assert!(!crate::poolheap::holds_alias_heap(&src));
+             assert!(!crate::poolheap::holds_alias_heap(&dst));
+             let heap_properties = D3D12_HEAP_PROPERTIES {
+@@ -335,16 +453,39 @@ mod tests {
+             // All three declarations look like alias activations at the
+             // title boundary. Only the resource in the shared host heap
+             // should get an aliasing barrier; all still get transitions.
+-            record(&list, &[super::super::FULL], &[
++            let fixture = [
+                 barrier(&src, LAYOUT_UNDEFINED, 7),
+                 Texture { flags: 1, ..barrier(&dst, 0, 8) },
+                 barrier(&placed, LAYOUT_UNDEFINED, 8),
+-            ]);
++            ];
++            // Inspect the emitted grouping without changing the GPU work.
++            let mut old = Vec::new();
++            record_ordered(&[super::super::FULL], &fixture, false, |b| {
++                old.push(b.iter().map(|x| x.Type.0).collect::<Vec<_>>());
++            });
++            let mut grouped = Vec::new();
++            record_ordered(&[super::super::FULL], &fixture, true, |b| {
++                grouped.push(b.iter().map(|x| x.Type.0).collect::<Vec<_>>());
++                list.ResourceBarrier(b);
++            });
++            assert_eq!(old.iter().flatten().collect::<Vec<_>>(), grouped.iter().flatten().collect::<Vec<_>>());
++            assert_eq!(old.len(), 5);
++            assert_eq!(grouped.len(), 3);
++            assert_eq!(grouped[0], [D3D12_RESOURCE_BARRIER_TYPE_UAV.0, D3D12_RESOURCE_BARRIER_TYPE_TRANSITION.0, D3D12_RESOURCE_BARRIER_TYPE_TRANSITION.0]);
++            assert_eq!(grouped[1], [D3D12_RESOURCE_BARRIER_TYPE_ALIASING.0]);
++            assert_eq!(grouped[2], [D3D12_RESOURCE_BARRIER_TYPE_TRANSITION.0]);
+             list.CopyResource(&placed, &src);
+             record(&list, &[], &[barrier(&placed, 8, 0)]);
+             list.CopyResource(&dst, &src);
+             record(&list, &[], &[barrier(&src, 7, 0), barrier(&dst, 8, 1)]);
++            list.CopyTextureRegion(&tex_rows(&tex_back), 0, 0, 0, &tex_part(&dst), None);
+             record(&list, &[], &[barrier(&dst, 1, 0)]);
++            // Two transitions of the same resource in one array must be
++            // consumed in supplied order, not combined or re-ordered.
++            record_ordered(&[], &[barrier(&dst, 0, 8), barrier(&dst, 8, 0)], true, |b| {
++                assert_eq!(b.len(), 2);
++                list.ResourceBarrier(b);
++            });
+             list.Close().unwrap();
+             let fence: ID3D12Fence = device.CreateFence(0, D3D12_FENCE_FLAG_NONE).unwrap();
+             let cmd: ID3D12CommandList = list.cast().unwrap();
+@@ -361,6 +502,13 @@ mod tests {
+             back.Map(0, None, Some(&mut ptr)).unwrap();
+             assert_eq!(std::slice::from_raw_parts(ptr.cast::<u8>(), 256), &[0x5a; 256]);
+             back.Unmap(0, None);
++            ptr = std::ptr::null_mut();
++            tex_back.Map(0, None, Some(&mut ptr)).unwrap();
++            for y in 0..ROWS {
++                let bytes = std::slice::from_raw_parts(ptr.cast::<u8>().add(y * ROW_PITCH), ROW_BYTES);
++                assert_eq!(bytes, &[(0x72+y) as u8; ROW_BYTES], "row {y} after batched texture transition and copy");
++            }
++            tex_back.Unmap(0, None);
+             if let Ok(info) = device.cast::<ID3D12InfoQueue>() {
+                 for i in 0..info.GetNumStoredMessages() {
+                     let mut size = 0;
+@@ -376,6 +524,81 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn ordered_batches_preserve_every_entry_and_isolate_alias_boundaries() {
++        let run = |enabled| {
++            let mut out = Vec::<Vec<u32>>::new();
++            let mut batch = OrderedBatch::new(enabled);
++            let mut emit = |v: &[u32]| out.push(v.to_vec());
++            batch.add([1, 2], false, &mut emit);
++            batch.add([3], false, &mut emit);
++            batch.add([4], true, &mut emit);
++            batch.add([], false, &mut emit);
++            batch.add(5..5 + LEGACY_BATCH_LIMIT as u32 + 3, false, &mut emit);
++            batch.add([999], true, &mut emit);
++            batch.add([1000, 1001], false, &mut emit);
++            batch.flush(&mut emit);
++            out
++        };
++        let old = run(false);
++        let new = run(true);
++        assert_eq!(old.iter().flatten().collect::<Vec<_>>(), new.iter().flatten().collect::<Vec<_>>());
++        assert_eq!(new[0], [1, 2, 3]);
++        assert_eq!(new[1], [4]);
++        assert_eq!(new[2].len(), LEGACY_BATCH_LIMIT);
++        assert_eq!(new[3].len(), 3);
++        assert_eq!(new[4], [999]);
++        assert_eq!(new[5], [1000, 1001]);
++        assert_eq!(old[0], [1, 2]);
++        assert_eq!(old[1], [3]);
++        assert_eq!(old[2], [4]);
++        assert!(batch_enabled_for(None));
++        assert!(!batch_enabled_for(Some(" off ")));
++    }
++
++    #[test]
++    fn legacy_global_only_fast_path_still_records_one_uav_barrier() {
++        for enabled in [false, true] {
++            let mut calls = 0;
++            record_ordered(&[], &[], enabled, |_| panic!("empty record must not emit"));
++            record_ordered(&[super::super::FULL, super::super::FULL], &[], enabled, |barriers| {
++                calls += 1;
++                assert_eq!(barriers.len(), 1);
++                assert_eq!(barriers[0].Type, D3D12_RESOURCE_BARRIER_TYPE_UAV);
++            });
++            assert_eq!(calls, 1);
++        }
++    }
++
++    #[test]
++    fn ordered_batches_deterministic_mixed_sequence_parity() {
++        let mut seed = 0x5311_075au32;
++        let mut next = || { seed = seed.wrapping_mul(1664525).wrapping_add(1013904223); seed };
++        for _ in 0..500 {
++            let mut input = Vec::new();
++            let mut next_entry = 0u32;
++            let mut isolated_entries = std::collections::BTreeSet::new();
++            for _ in 0..(next() % 90 + 1) {
++                let alone = next() % 7 == 0;
++                let len = if alone { 1 } else { next() % 10 };
++                let entries: Vec<_> = (next_entry..next_entry+len).collect();
++                if alone { isolated_entries.insert(next_entry); }
++                next_entry += len;
++                input.push((alone, entries));
++            }
++            let mut batch = OrderedBatch::new(true);
++            let mut out = Vec::<Vec<u32>>::new();
++            let mut emit = |b: &[u32]| out.push(b.to_vec());
++            for (alone, entries) in input { batch.add(entries, alone, &mut emit); }
++            batch.flush(&mut emit);
++            assert!(out.iter().all(|chunk| !chunk.is_empty() && chunk.len() <= LEGACY_BATCH_LIMIT));
++            for chunk in &out {
++                if chunk.iter().any(|x| isolated_entries.contains(x)) { assert_eq!(chunk.len(), 1); }
++            }
++            assert!(out.into_iter().flatten().eq(0..next_entry));
++        }
++    }
++
+     #[test]
+     fn legacy_layouts_and_ranges() {
+         assert_eq!(state(0, 0), D3D12_RESOURCE_STATE_COMMON);
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 4528320..0b23cd2 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -24414,6 +24414,7 @@ impl Meter {
+             crate::cardzones::report();
+             crate::descriptor::demand::report(frames);
+             crate::mesh_emu::report(frames);
++            crate::barriers::legacy::report(frames);
+             if let Some(report) = ON_EVERY_REPORT.get() {
+                 report();
+             }
+diff --git a/crates/larp-gpu/src/pipeline/manifest.rs b/crates/larp-gpu/src/pipeline/manifest.rs
+index d55de2c..a0d47e5 100644
+--- a/crates/larp-gpu/src/pipeline/manifest.rs
++++ b/crates/larp-gpu/src/pipeline/manifest.rs
+@@ -349,6 +349,7 @@ const RUNTIME_ONLY: &[&str] = &[
+     "LARP_DESC_STATS",
+     "LARP_CARD_MESH_PIPELINES",
+     "LARP_MESH_SCOPED_BARRIERS",
++    "LARP_LEGACY_BARRIER_BATCH",
+     "LARP_MESH_ROOT_DELTA",
+     "LARP_INPUT_SCRIPT",
+     "LARP_PROMPTS",
+@@ -1586,6 +1587,7 @@ mod tests {
+             "LARP_THIN_TAIL_BOOST",
+             "LARP_THIN_PRIORITY_HOLD", "LARP_THIN_SPIN_US", "LARP_THIN_BACKGROUND_MAX",
+             "LARP_THIN_BACKGROUND_PHASE", "LARP_THIN_EARLY_LARGE", "LARP_SUBMIT_AHEAD_TRANSLATE",
++            "LARP_LEGACY_BARRIER_BATCH",
+         ] {
+             assert!(RUNTIME_ONLY.contains(&key));
+             assert!(!affects_blobs(OsStr::new(key)));
