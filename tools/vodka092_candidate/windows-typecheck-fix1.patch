@@ -1,0 +1,854 @@
+diff --git a/crates/larp-gpu/src/barriers.rs b/crates/larp-gpu/src/barriers.rs
+index 9a554b1fb93ab60712276d5de8378666b5b6b91c..5ca3fb0da5c9fd8a15edcb7be7a761dd5b3de1f0 100644
+--- a/crates/larp-gpu/src/barriers.rs
++++ b/crates/larp-gpu/src/barriers.rs
+@@ -115,7 +115,6 @@ pub(crate) const SYNC_ALL_SHADING: u32 = 0x1000;
+ const SYNC_BUILD_RTAS: u32 = 0x80_0000;
+ const SYNC_COPY_RTAS: u32 = 0x100_0000;
+ // D3D12_BARRIER_ACCESS bits.
+-pub(crate) const ACCESS_COMMON: u32 = 0;
+ pub(crate) const ACCESS_CONSTANT_BUFFER: u32 = 0x2;
+ const ACCESS_RENDER_TARGET: u32 = 0x8;
+ pub(crate) const ACCESS_UNORDERED_ACCESS: u32 = 0x10;
+diff --git a/crates/larp-gpu/src/benchmark.rs b/crates/larp-gpu/src/benchmark.rs
+index e7d9583cdb746e0a227dc5fe9af8d23a4666d812..1e96b5a7ecd19e6ec39c99db119fe73cd528366e 100644
+--- a/crates/larp-gpu/src/benchmark.rs
++++ b/crates/larp-gpu/src/benchmark.rs
+@@ -239,7 +239,7 @@ pub(crate) fn record(
+     window: usize,
+     now: Instant,
+     interval: Duration,
+-    hitch: [u64; crate::host::HITCH_RESIDENCY + 1],
++    hitch: [u64; crate::host::HITCH_FG_PRESENT + 1],
+ ) {
+     let Some(capture) = capture() else { return };
+     let mut c = capture.lock().unwrap_or_else(|e| e.into_inner());
+diff --git a/crates/larp-gpu/src/descriptor.rs b/crates/larp-gpu/src/descriptor.rs
+index 2e99393c2001d58bff4e421d80a28c7ff6e5ad4c..0767ebc28a022edd89cd0adf7c79379da5d109a0 100644
+--- a/crates/larp-gpu/src/descriptor.rs
++++ b/crates/larp-gpu/src/descriptor.rs
+@@ -404,8 +404,8 @@ pub(crate) fn host_gpu_handle(
+     bound: &host::HostHeap,
+ ) -> Option<windows::Win32::Graphics::Direct3D12::D3D12_GPU_DESCRIPTOR_HANDLE> {
+     let (heap, index) = shader_slot(handle)?;
+-    let host = heap.host.get()?.as_ref()?;
+-    if !std::ptr::eq(host.as_ref(), bound) || index >= bound.count() || index == bound.title_null()
++    let host = heap.host.get()?.as_ref();
++    if !std::ptr::eq(host, bound) || index >= bound.count() || index == bound.title_null()
+         || heap.handle(index) != Some(handle)
+     {
+         return None;
+diff --git a/crates/larp-gpu/src/dlss.rs b/crates/larp-gpu/src/dlss.rs
+index 03575a48d3099382bd2552a2dec0ac6d74b1728d..78f4ecbf79425eb5bb65ec3c0005cd753b05c9aa 100644
+--- a/crates/larp-gpu/src/dlss.rs
++++ b/crates/larp-gpu/src/dlss.rs
+@@ -1849,19 +1849,6 @@ impl<T> Default for FeatureSlot<T> {
+     }
+ }
+ 
+-fn standby_request(rr: FeatureRequest, resident: bool, refused: Option<FeatureRequest>) -> Option<FeatureRequest> {
+-    let sr = FeatureRequest { packed: None, ..rr };
+-    (!resident && refused != Some(sr)).then_some(sr)
+-}
+-
+-
+-impl<T> FeatureSlot<T> {
+-    fn install_standby(&mut self, standby: &Option<Arc<T>>) {
+-        debug_assert!(self.feature.is_none());
+-        self.feature.clone_from(standby);
+-    }
+-}
+-
+ // Adapted from vaststudios #672 (e52c97c1). Return the reset NGX actually
+ // used only on success. A failed RR attempt leaves SR's history independent.
+ 
+@@ -2838,9 +2825,8 @@ fn dispatch_recorded(ctx: &Context, desc: *const u8, title_list: This, epoch: u6
+         // The colour's host copy once, for the upscaler and Ray Reconstruction both.
+         let color_res = input_resource(list, title_color).cloned();
+         let depth_res = input_resource(list, depth).cloned();
+-        let raw_of = |r: &Option<ID3D12Resource>| r.as_ref().map(Interface::as_raw);
+         let vector_res = input_resource(list, vectors);
+-        let found = (raw_of(&color_res), raw_of(&depth_res), vector_res.map(Interface::as_raw), output(list, out));
++        let found = (color_res.as_ref(), depth_res.as_ref(), vector_res, output_resource(list, out));
+         let (Some(color), Some(depth), Some(vectors), Some(out)) = found else {
+             SKIPPED.fetch_add(1, Relaxed);
+             static SAID: AtomicBool = AtomicBool::new(false);
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index d282020a950450ad51922022f825510d5bf2b86e..1fa6892f7d1821f5e31cd22b2e69318c39c4954b 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -7619,6 +7619,7 @@ impl State {
+             targets_set,
+             target_views,
+             depth_view,
++            depth_shadow_meta,
+             viewports,
+             scissors,
+             blend,
+@@ -7664,6 +7665,8 @@ impl State {
+             own_cache_list: _,
+             own_table_cache: _,
+             last_list_view: _,
++            // The null list view belongs to this host list and heap, not the title recording.
++            null_list: _,
+             place_slab: _,
+             last_staged_heap: _,
+             last_sig: _,
+@@ -7754,6 +7757,7 @@ impl State {
+         *targets_set = false;
+         target_views.reuse();
+         *depth_view = None;
++        *depth_shadow_meta = (0, 0, 0);
+         viewports.reuse();
+         scissors.reuse();
+         *blend = None;
+@@ -11963,6 +11967,20 @@ impl State {
+         out
+     }
+ 
++    /// Apply the upstream quad-visibility decision to emulated mesh rasterization.
++    /// Mesh batches retain OM changes until their next queued draw; perform
++    /// graphics replay first so it cannot replace the hidden rectangles.
++    fn mesh_quad_scissors(&mut self, list: &HostList, hidden: bool) {
++        if hidden || self.quad_hidden {
++            self.ensure_mesh_emu_heaps(list);
++            if let Some(rects) = self.quad_scissors(hidden) {
++                if !list.mesh_emu_defer_om(crate::mesh_emu::OmChange::Scissors(rects.to_vec())) {
++                    crate::draw::scissors(list, rects);
++                }
++            }
++        }
++    }
++
+     /// Runs a mesh dispatch of `x` groups on the host (the title's mesh
+     /// programs are one-dimensional).
+     pub(crate) fn dispatch_mesh(&mut self, list: &HostList, x: u32) {
+@@ -11987,12 +12005,13 @@ impl State {
+                 DROPPED.fetch_add(1, Ordering::Relaxed);
+                 return;
+             };
+-            let p = self.quad_pipeline(p);
++            let (p, hidden) = self.quad_pipeline(p);
+             if p.mesh_emu.is_some() {
+                 if self.is_shadow_mesh_pass() {
+                     crate::mesh_emu::STAT_SHADOW_SKIP.fetch_add(1, Ordering::Relaxed);
+                     return;
+                 }
++                self.mesh_quad_scissors(list, hidden);
+                 list.note_gpu_work();
+                 list.bump_indirect_epoch();
+                 let ran = self.dispatch_mesh_emulated(list, p, x);
+@@ -15849,10 +15868,10 @@ impl State {
+                 }
+             }
+         };
+-        if !lone {
+-            for p in starts.iter() {
+-                self.scratch.made.insert(p.slot, p.offset);
+-            }
++        // The cached null-list branch already returned above: all remaining
++        // placements are actual table inputs, not a synthetic null dword.
++        for p in starts.iter() {
++            self.scratch.made.insert(p.slot, p.offset);
+         }
+         Some(host.gpu_handle(view))
+     }
+@@ -17840,12 +17859,13 @@ impl State {
+         };
+         let (arguments, len, count) = (records.address, records.bytes, records.counter);
+         if kind == MESH && p.mesh_emu.is_some() {
+-            let p = self.quad_pipeline(p);
++            let (p, hidden) = self.quad_pipeline(p);
+             if p.mesh_emu.is_some() {
+                 if self.is_shadow_mesh_pass() {
+                     crate::mesh_emu::STAT_SHADOW_SKIP.fetch_add(1, Ordering::Relaxed);
+                     return true;
+                 }
++                self.mesh_quad_scissors(list, hidden);
+                 list.note_gpu_work();
+                 list.bump_indirect_epoch();
+                 return self.execute_indirect_mesh_emulated(
+@@ -22453,8 +22473,13 @@ mod tests {
+         // A draw with one pixel of the quad hidden left an empty scissor
+         // rectangle on the list in place of the title's (none).
+         s.quad_hidden = true;
++        s.depth_shadow_meta = (1024, 1024, 3);
++        s.null_list = Some((7, 5, 9));
+         s.pending_replay = false;
+         s.begin_segment_state(std::ptr::null());
++        assert_eq!(s.depth_shadow_meta, (0, 0, 0));
++        assert_eq!(s.null_list_view(7, 5), Some(9));
++        assert_eq!(s.null_list_view(8, 5), None);
+         assert_eq!(s.inherited, INHERITED_VIEWPORTS | INHERITED_SCISSORS | INHERITED_BLEND | INHERITED_STENCIL);
+         assert!(!s.quad_hidden);
+         // A recording that draws nothing takes none of it off: the one
+diff --git a/crates/larp-gpu/src/heaps.rs b/crates/larp-gpu/src/heaps.rs
+index b51b4cb2da724702cfd457ee47281c5471ec4031..1a632a421d528ce32fad281b2179cf48c46f5ab9 100644
+--- a/crates/larp-gpu/src/heaps.rs
++++ b/crates/larp-gpu/src/heaps.rs
+@@ -1840,7 +1840,7 @@ pub(crate) fn trim_idle(card_pressure: bool, commit_pressure: bool, now: u64) {
+             let growth = pool.growth;
+             let index = if kind.on_card() {
+                 card_idle.and_then(|idle| pool.heaps.iter().position(|slot| {
+-                    slot.as_ref().is_some_and(|h| trim_card_spare(growth, h.empty(), h.empty_since, now, idle))
++                    slot.as_ref().is_some_and(|h| trim_idle_spare(growth, h.empty(), h.empty_since, now, idle))
+                 }))
+             } else if commit_pressure && growth.allowed(now) {
+                 pool.heaps.iter().position(|slot| slot.as_ref().is_some_and(Heap::empty))
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index df9da5ae6b7d9fd711daae3e584e0f023f55e86f..2038d8d0bbeb8d954a13d0c5d79d76f9081b3b11 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -15,7 +15,7 @@ use windows::Win32::Graphics::Direct3D12::*;
+ use windows::Win32::Graphics::Dxgi::Common::*;
+ use windows::Win32::Graphics::Dxgi::*;
+ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+-use windows::Win32::System::Threading::CreateEventW;
++use windows::Win32::System::Threading::{CreateEventW, INFINITE};
+ 
+ use windows::Win32::UI::WindowsAndMessaging::*;
+ use windows::core::{Interface, PCWSTR, w};
+@@ -18920,13 +18920,13 @@ impl Host {
+                             cardwait::wait(self.event, awaited, held, on_slow);
+                         } else {
+                             #[cfg(feature = "diagnostics")]
+-                            if WaitForSingleObject(self.event, 5000) == windows::Win32::Foundation::WAIT_TIMEOUT {
++                            if !cardwait::signalled(self.event, 5000, "a synchronous submission") {
+                                 on_slow();
+                                 wait_long(self.event, "a host submission");
+                                 tracing::warn!(ms = started.elapsed().as_millis(), submission = this_submission, "host submission: finished after all");
+                             }
+                             #[cfg(not(feature = "diagnostics"))]
+-                            WaitForSingleObject(self.event, INFINITE);
++                            let _ = cardwait::signalled(self.event, INFINITE, "a synchronous submission");
+                         }
+                         stood(started);
+                         working(true);
+@@ -19124,7 +19124,7 @@ impl Host {
+             raw: usize,
+             label: String,
+             notes: Vec<Note>,
+-            pipelines: Vec<String>,
++            pipelines: Option<Names>,
+         }
+         let mut snapshots: Vec<ListSnapshot> = Vec::new();
+         let mut append = |r: &HostList, label: String| {
+@@ -19137,8 +19137,7 @@ impl Host {
+                 label,
+                 notes: r.notes.try_lock().ok().filter(|n| n.len() <= DRED_MAX_HISTORY)
+                     .map(|n| n.clone()).unwrap_or_default(),
+-                pipelines: r.record.try_pipelines()
+-                    .map(|p| p.iter().map(|n| n.to_string()).collect()).unwrap_or_default(),
++                pipelines: r.record.try_pipelines(),
+             });
+         };
+         for (i, r) in runs.iter().enumerate() {
+@@ -19263,7 +19262,7 @@ impl Host {
+                     let run = snapshots.iter().find(|r| Some(r.raw) == list);
+                     let mut markers = Vec::new();
+                     if let Some(r) = run {
+-                        text.push_str(&format!(", {}, pipelines {:?}", r.label, r.pipelines));
++                        text.push_str(&format!(", {}, pipelines {}", r.label, describe_pipelines(r.pipelines.as_ref())));
+                         match pair_dred_markers(&history, &r.notes, fault_va) {
+                             Ok(paired) => markers = paired,
+                             Err(count) => text.push_str(&format!(", marker count mismatch ({count} runtime, {} recorded)", r.notes.len())),
+@@ -23085,8 +23084,7 @@ fn unfinished_flights() {
+ #[cfg(feature = "diagnostics")]
+ fn wait_long(event: HANDLE, what: &str) {
+     loop {
+-        // SAFETY: an event of ours.
+-        if unsafe { WaitForSingleObject(event, 1000) } != windows::Win32::Foundation::WAIT_TIMEOUT {
++        if cardwait::signalled(event, 1000, what) {
+             return;
+         }
+         // SAFETY: a plain query.
+@@ -23119,8 +23117,7 @@ fn wait_card(event: HANDLE, awaited: cardwait::Awaited) {
+     {
+         let what = awaited.what;
+         let started = std::time::Instant::now();
+-        // SAFETY: an event of ours.
+-        if unsafe { WaitForSingleObject(event, 10_000) } != windows::Win32::Foundation::WAIT_TIMEOUT {
++        if cardwait::signalled(event, 10_000, what) {
+             return;
+         }
+         tracing::warn!(what, "card wait: not ended after 10 s");
+@@ -23130,8 +23127,7 @@ fn wait_card(event: HANDLE, awaited: cardwait::Awaited) {
+     }
+     #[cfg(not(feature = "diagnostics"))]
+     {
+-        // SAFETY: an event of ours.
+-        unsafe { WaitForSingleObject(event, INFINITE) };
++        let _ = cardwait::signalled(event, INFINITE, awaited.what);
+     }
+ }
+ 
+diff --git a/crates/larp-gpu/src/host/cardwait.rs b/crates/larp-gpu/src/host/cardwait.rs
+index d347db55c23a987c26e6e0f0e203c8f5b4532cf3..cc9f81952a42394ddc02f99f73974a29bf216dcb 100644
+--- a/crates/larp-gpu/src/host/cardwait.rs
++++ b/crates/larp-gpu/src/host/cardwait.rs
+@@ -3,7 +3,7 @@ use std::sync::OnceLock;
+ use std::time::{Duration, Instant};
+ 
+ use windows::Win32::Foundation::{HANDLE, WAIT_EVENT, WAIT_OBJECT_0, WAIT_TIMEOUT};
+-use windows::Win32::System::Threading::WaitForSingleObject;
++use windows::Win32::System::Threading::{INFINITE, WaitForSingleObject};
+ 
+ use super::{FlightReport, Host, HostList, Names};
+ 
+@@ -304,7 +304,7 @@ pub(super) fn standing_now() -> Option<u64> {
+ }
+ 
+ /// Whether `event` is set, or is within `ms`.
+-fn signalled(event: HANDLE, ms: u32, what: &str) -> bool {
++pub(super) fn signalled(event: HANDLE, ms: u32, what: &str) -> bool {
+     // SAFETY: the caller of [`wait`] owns this event for the duration of it.
+     match unsafe { WaitForSingleObject(event, ms) } {
+         WAIT_OBJECT_0 => true,
+diff --git a/crates/larp-gpu/src/list.rs b/crates/larp-gpu/src/list.rs
+index 8f6e85bbc6adade53c7ca9e082a5dabbfeefa843..28b236fe66f8867c61c3e226d4c8ebe2aaf6b765 100644
+--- a/crates/larp-gpu/src/list.rs
++++ b/crates/larp-gpu/src/list.rs
+@@ -270,14 +270,21 @@ impl std::ops::Deref for Borrowed {
+ }
+ 
+ /// A recording method borrows only until its next call on this list.
++/// CPU-only bookkeeping may retain a deferred mesh batch.
+ #[inline]
+-fn recording_host<'a>(this: This) -> Option<&'a crate::host::HostList> {
++fn recording_host_no_flush<'a>(this: This) -> Option<&'a crate::host::HostList> {
+     let this = thin::for_external(this);
+     if this.is_null() {
+         return None;
+     }
+     // SAFETY: the sole recorder owns the back after for_external drains it.
+-    let host = unsafe { recording(this) }.host.as_deref().map(std::ops::Deref::deref)?;
++    unsafe { recording(this) }.host.as_deref().map(std::ops::Deref::deref)
++}
++
++/// GPU commands must first flush any deferred emulated mesh batch.
++#[inline]
++fn recording_host<'a>(this: This) -> Option<&'a crate::host::HostList> {
++    let host = recording_host_no_flush(this)?;
+     host.flush_mesh_emu();
+     Some(host)
+ }
+@@ -2677,20 +2684,28 @@ extern "system" fn dispatch_x(this: This, x: u32, y: u32, z: u32, flags: u32) {
+ /// `BeginQuery(heap, type, index)`: an occlusion query runs on the host
+ /// (`crate::query`).
+ extern "system" fn begin_query(this: This, heap: This, kind: u32, index: u32) {
+-    if let Some(host) = recording_host(this) {
+-        if kind == crate::query::OCCLUSION {
++    // Non-occlusion query::begin only counts the call and returns. Keep
++    // occlusion ordering unchanged. Adapted from meoxjdn (#303).
++    if kind == crate::query::OCCLUSION {
++        if let Some(host) = recording_host(this) {
+             host.note_gpu_work();
++            crate::query::begin(host, heap, kind, index);
+         }
++    } else if let Some(host) = recording_host_no_flush(this) {
+         crate::query::begin(host, heap, kind, index);
+     }
+ }
+ 
+ /// `EndQuery(heap, type, index)`, likewise.
+ extern "system" fn end_query(this: This, heap: This, kind: u32, index: u32) {
+-    if let Some(host) = recording_host(this) {
+-        if kind == crate::query::OCCLUSION {
++    // Non-occlusion query::end only counts the call and returns. Keep
++    // occlusion ordering unchanged. Adapted from meoxjdn (#303).
++    if kind == crate::query::OCCLUSION {
++        if let Some(host) = recording_host(this) {
+             host.note_gpu_work();
++            crate::query::end(host, heap, kind, index);
+         }
++    } else if let Some(host) = recording_host_no_flush(this) {
+         crate::query::end(host, heap, kind, index);
+     }
+ }
+diff --git a/crates/larp-gpu/src/pager.rs b/crates/larp-gpu/src/pager.rs
+index a640d325bef6ab6e656ecf735fa66fb2af7fad5e..5739bc335257e53b7afc92f2c44d1ebe496ec739 100644
+--- a/crates/larp-gpu/src/pager.rs
++++ b/crates/larp-gpu/src/pager.rs
+@@ -3687,6 +3687,7 @@ mod tests {
+         fn open_keeping(keep: bool, pages: usize, budget: u64) -> Self {
+             use windows_sys::Win32::System::Memory::{MEM_RESERVE, PAGE_NOACCESS, VirtualAlloc};
+             TEST_KEEP.store(keep, Relaxed);
++            TEST_PAUSE.store(0, Relaxed);
+             TEST_HEADROOM.set_both(8 << 30);
+             TEST_TITLE_LOCK.store(false, Ordering::Release);
+             TEST_USED.store(0, Relaxed);
+@@ -3703,6 +3704,7 @@ mod tests {
+                     starved: TEST_STARVED.as_ptr() as usize,
+                     peak: TEST_PEAK.as_ptr() as usize,
+                     categories: TEST_CATEGORIES[0].as_ptr() as usize,
++                    pause: TEST_PAUSE.as_ptr() as usize,
+                 },
+                 |at, len| {
+                     (at..at + len).contains(&TEST_WRITING.load(Relaxed))
+diff --git a/crates/larp-gpu/src/pipeline/host.rs b/crates/larp-gpu/src/pipeline/host.rs
+index bf9ae49e4810523bce2d06ae8f24e318a8f406ae..bcea83b3f6435fe2217d81bfd2132cd24c5cd554 100644
+--- a/crates/larp-gpu/src/pipeline/host.rs
++++ b/crates/larp-gpu/src/pipeline/host.rs
+@@ -1832,7 +1832,7 @@ fn mesh_compute_extras(params: &mut Vec<D3D12_ROOT_PARAMETER1>, emu: &larp_shade
+ }
+ 
+ pub(super) fn warm_mesh_compute(shader: &larp_shader::emit::HostShader) -> Result<(), String> {
+-    let host = host().ok_or("no runtime D3D12 device")?;
++    let host = crate::host::host().ok_or("no runtime D3D12 device")?;
+     warm_mesh_compute_on(&host.device, shader, !host.is_amd() || amd_aniso_point_mip_supported(&host.device))
+ }
+ 
+diff --git a/crates/larp-gpu/src/pipeline/inline_v2.rs b/crates/larp-gpu/src/pipeline/inline_v2.rs
+index 484d55c6ec3d390456a7e74fe7e8c19382df701d..24319c33499a141f51fc8ecad0049060b02978e2 100644
+--- a/crates/larp-gpu/src/pipeline/inline_v2.rs
++++ b/crates/larp-gpu/src/pipeline/inline_v2.rs
+@@ -637,6 +637,7 @@ fn owned(shader: &Shader, t: &Translated, mut host: HostShader) -> Arc<Shader> {
+         cull: shader.cull,
+         container: shader.container.clone(),
+         builder_spilled: OnceLock::new(),
++        ambient_role: OnceLock::new(),
+         compile_started: Default::default(),
+         translated: OnceLock::from(Some(selected)),
+         unreplaced: OnceLock::new(),
+diff --git a/crates/larp-gpu/src/pipeline/make.rs b/crates/larp-gpu/src/pipeline/make.rs
+index 89e659dbbcace816d33a093eb9ed724aad5290a7..a30ea29545e11f41337e1368addf56b432f52258 100644
+--- a/crates/larp-gpu/src/pipeline/make.rs
++++ b/crates/larp-gpu/src/pipeline/make.rs
+@@ -5364,6 +5364,7 @@ mod tests {
+                         cull: false,
+                         container: bytes.clone(),
+                         builder_spilled: Default::default(),
++                        ambient_role: Default::default(),
+                         translated: Default::default(),
+                         compile_started: Default::default(),
+                         unreplaced: Default::default(),
+diff --git a/crates/larp-gpu/src/poolheap.rs b/crates/larp-gpu/src/poolheap.rs
+index fc6a8ddc30dec4c4ec32e410765ed2436745e27a..f0c0aa8f811cbd873d8bd92b39b7a1890b714870 100644
+--- a/crates/larp-gpu/src/poolheap.rs
++++ b/crates/larp-gpu/src/poolheap.rs
+@@ -1410,23 +1410,15 @@ fn try_layout(
+             return Err(Why::NoHeap);
+         };
+         crate::hostmem::heap(crate::hostmem::Pool::AliasPool, &heap);
+-        // The pool's members are the title's render targets and depth
+-        // buffers; with a host copy each they are committed and tagged by
+-        // `crate::resource` (`residency::for_texture_flags`), placed here
+-        // they take their heap's priority, which is theirs (high) unless
+-        // turned off (`residency::alias_pool`, LARP_RESIDENCY_ALIAS_POOL=0).
++        // Active heaps carry frame targets and are the first things WDDM
++        // otherwise evicts on a small card (larpcity #3789 / #4650).
++        // Keep the existing Legacy HIGH priority call and tier accounting.
++        // A second upstream HIGH call is redundant; retirement separately
++        // demotes the heap after STATE has been released (Layout::drop).
+         if crate::residency::alias_pool() {
+             crate::residency::set_heap(&host.device, &heap, crate::residency::Priority::Critical);
+         }
+         crate::host::name(&heap, || format!("the alias pool {:#x}+{:#x}, heap {n}", range.0, range.1 - range.0));
+-        // larpcity #3789 / #4650: the pool's members are the title's render targets and
+-        // depth buffers. Left at WDDM's default priority on cards under 10 GiB, this heap
+-        // (about 0.5 GiB) is the first thing the system moves to PC memory when a new heap
+-        // needs room, and the wait for the card then stays at ~100 ms a frame (#4650:
+-        // 25.9 -> 7.7 fps without it, 26.5 -> 18-20 fps with it). Keep it at HIGH, as
+-        // LarpCity does since v1.3.1-rc.2 (`LARP_RESIDENCY_ALIAS_POOL`, default on, `0`
+-        // turns it off).
+-        crate::residency::heap_priority(&host.device, &heap, true);
+         held += desc.SizeInBytes;
+         heaps.push(heap);
+     }
+diff --git a/crates/larp-gpu/src/residency.rs b/crates/larp-gpu/src/residency.rs
+index f3cc29d8834d7f13a22d986b92718cad3d8605fa..704381f24ef386694607a64c2a433e45f714c013 100644
+--- a/crates/larp-gpu/src/residency.rs
++++ b/crates/larp-gpu/src/residency.rs
+@@ -34,6 +34,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+ use windows::Win32::Foundation::{E_NOINTERFACE, E_NOTIMPL};
+ use windows::Win32::Graphics::Direct3D12::{
+     D3D12_RESIDENCY_PRIORITY, D3D12_RESIDENCY_PRIORITY_HIGH, D3D12_RESIDENCY_PRIORITY_LOW,
++    D3D12_RESIDENCY_PRIORITY_NORMAL,
+     ID3D12Device, ID3D12Device1, ID3D12Heap, ID3D12Pageable, ID3D12Resource,
+ };
+ use windows::core::Interface;
+diff --git a/launcher/src-tauri/src/config.rs b/launcher/src-tauri/src/config.rs
+index 17a6a61ed4e95e02b95426f1712d4b09de8ed838..81a7ee3445370c6bd09a363fc129c6d3c6f1ea74 100644
+--- a/launcher/src-tauri/src/config.rs
++++ b/launcher/src-tauri/src/config.rs
+@@ -149,6 +149,7 @@ impl LaunchOptions {
+         let defaults = Self::default();
+         Self {
+             mfg_unlocker: defaults.mfg_unlocker,
++            nv_shader_heap_mib: defaults.nv_shader_heap_mib,
+             ultimate_edition: defaults.ultimate_edition,
+             vice_city_pack: defaults.vice_city_pack,
+             game_language: defaults.game_language,
+@@ -170,6 +171,7 @@ impl LaunchOptions {
+     pub(crate) fn with_local_from(&self, local: &Self) -> Self {
+         Self {
+             mfg_unlocker: local.mfg_unlocker.clone(),
++            nv_shader_heap_mib: local.nv_shader_heap_mib.clone(),
+             ultimate_edition: local.ultimate_edition,
+             vice_city_pack: local.vice_city_pack,
+             game_language: local.game_language.clone(),
+@@ -538,6 +540,14 @@ impl Config {
+             launch.prepare_mode = defaults.prepare_mode;
+             dirty = true;
+         }
++        if !matches!(launch.nv_shader_heap_mib.as_str(), "1024" | "2048") {
++            eprintln!(
++                "Repaired invalid launcher config ({scope}): nv_shader_heap_mib {:?} -> {:?}",
++                launch.nv_shader_heap_mib, defaults.nv_shader_heap_mib
++            );
++            launch.nv_shader_heap_mib = defaults.nv_shader_heap_mib;
++            dirty = true;
++        }
+         if launch.mip_bias.is_some_and(|value| !value.is_finite()) {
+             eprintln!("Repaired invalid launcher config ({scope}): non-finite mip_bias -> None");
+             launch.mip_bias = None;
+@@ -1138,7 +1148,7 @@ mod tests {
+     #[test]
+     fn old_configs_keep_full_preparation_and_modes_round_trip() {
+         let mut config: Config = serde_json::from_str(r#"{"launch": {"lazyPipelines": true}}"#).unwrap();
+-        assert_eq!(config.launch.prepare_mode, "fast");
++        assert_eq!(config.launch.prepare_mode, "full");
+         for mode in ["fast", "balanced", "full"] {
+             config.launch.prepare_mode = mode.into();
+             config.validate().unwrap();
+@@ -1331,7 +1341,7 @@ mod tests {
+         let path = dir.path().join("launcher-config.json");
+         fs::write(
+             &path,
+-            r##"{"language":"obsolete","launch":{"console":"series-z","resolution":"9999x9999","prepareMode":"weird","dlssPreset":"Q","dlssInt8":"m-int4","mipBias":1e39,"streamBudget":511,"cardBudget":18446744073709551615,"dstorageCacheGb":18446744073709551615},"theme":{"preset":"neon","colors":{"accent":"#xyzxyz","bg":"#123abc","obsolete":"#abcdef"}}}"##,
++            r##"{"language":"obsolete","launch":{"console":"series-z","resolution":"9999x9999","prepareMode":"weird","nvShaderHeapMib":"1536","dlssPreset":"Q","dlssInt8":"m-int4","mipBias":1e39,"streamBudget":511,"cardBudget":18446744073709551615,"dstorageCacheGb":18446744073709551615},"theme":{"preset":"neon","colors":{"accent":"#xyzxyz","bg":"#123abc","obsolete":"#abcdef"}}}"##,
+         )
+         .unwrap();
+         let loaded = Config::load(dir.path()).unwrap();
+@@ -1340,6 +1350,7 @@ mod tests {
+         assert_eq!(loaded.launch.console, "series-s");
+         assert_eq!(loaded.launch.resolution, DEFAULT);
+         assert_eq!(loaded.launch.prepare_mode, "full");
++        assert_eq!(loaded.launch.nv_shader_heap_mib, "1024");
+         assert_eq!(loaded.launch.dlss_preset, DEFAULT);
+         assert_eq!(loaded.launch.stream_budget, None);
+         assert_eq!(loaded.launch.dlss_int8, "off");
+diff --git a/launcher/src-tauri/src/instance.rs b/launcher/src-tauri/src/instance.rs
+index 4d055e6bb74f7d89dac1a328058c435db06d3d55..82159e94c9be021ebbb1f8b237272d89fa33082e 100644
+--- a/launcher/src-tauri/src/instance.rs
++++ b/launcher/src-tauri/src/instance.rs
+@@ -315,8 +315,9 @@ mod tests {
+         assert!(error.to_string().contains("already in use"), "{error:#}");
+         assert_eq!(fs::read(&marker).unwrap(), b"keep");
+         drop(other_update);
+-        crate::pcsetup::apply("shaders", &config, root).unwrap();
+-        assert!(!marker.exists());
++        let error = crate::pcsetup::apply("shaders", &config, root).unwrap_err();
++        assert!(error.to_string().contains("unverified"), "{error:#}");
++        assert_eq!(fs::read(&marker).unwrap(), b"keep");
+     }
+ 
+     #[test]
+diff --git a/launcher/src-tauri/src/pcsetup/shaders.rs b/launcher/src-tauri/src/pcsetup/shaders.rs
+index 62ed4b03175febd390819415e76a94c01344e597..d44435647dbe504db49d3dc5c3fe3093323aa9ca 100644
+--- a/launcher/src-tauri/src/pcsetup/shaders.rs
++++ b/launcher/src-tauri/src/pcsetup/shaders.rs
+@@ -5,6 +5,8 @@ pub struct ShaderPackAudit {
+     pub vodka_files: usize,
+     pub release_files: usize,
+     pub missing_variants: usize,
++    /// Exact missing package members, even on a case-insensitive filesystem.
++    pub missing_files: Vec<&'static str>,
+     /// Shader files and pack markers that are not VODKA's (see [`release_shader_name`]).
+     pub foreign_files: Vec<PathBuf>,
+     pub foreign_dxil: usize,
+@@ -214,6 +216,11 @@ pub fn audit_shader_replace(dir: &Path) -> ShaderPackAudit {
+         audit.vodka_files = files.len();
+         return audit;
+     }
++    let exact_names: std::collections::HashSet<&str> = files.iter()
++        .filter_map(|p| p.file_name().and_then(|n| n.to_str())).collect();
++    audit.missing_files = RELEASE_SHADERS.iter().copied()
++        .filter(|name| !exact_names.contains(name)).collect();
++    drop(exact_names);
+     for path in files {
+         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+             continue;
+@@ -236,7 +243,9 @@ pub fn audit_shader_replace(dir: &Path) -> ShaderPackAudit {
+             audit.foreign_files.push(path);
+         }
+     }
+-    audit.missing_variants = RELEASE_VARIANTS.iter().filter(|name| !dir.join(name).is_file()).count();
++    let variants: Vec<_> = RELEASE_VARIANTS.iter().copied().filter(|name| !dir.join(name).is_file()).collect();
++    audit.missing_variants = variants.len();
++    audit.missing_files.extend(variants);
+     audit.foreign_files.sort();
+     audit
+ }
+@@ -298,10 +307,8 @@ pub(crate) fn check_shader_replace(config: &Config, root: &Path) -> Check {
+         && !audit.is_source_tree
+         && (audit.release_files < RELEASE_SHADERS.len() || audit.missing_variants != 0)
+     {
+-        let missing_files = RELEASE_SHADERS.iter().chain(RELEASE_VARIANTS.iter())
+-            .filter(|name| !dir.join(name).is_file()).copied().collect::<Vec<_>>();
+-        let missing = missing_files.len();
+-        let names = missing_files.join(", ");
++        let missing = audit.missing_files.len();
++        let names = audit.missing_files.join(", ");
+         return Check::new(
+             "shaders",
+             title,
+@@ -568,8 +575,10 @@ mod tests {
+         let mut config = Config::default();
+         config.paths.shader_replace.clear();
+         let missing = RELEASE_SHADERS[0];
+-        for name in &RELEASE_SHADERS[1..] {
+-            fs::write(dir.join(name), b"fixture").unwrap();
++        for name in RELEASE_SHADERS[1..].iter().chain(RELEASE_VARIANTS) {
++            let path = dir.join(name);
++            fs::create_dir_all(path.parent().unwrap()).unwrap();
++            fs::write(path, b"fixture").unwrap();
+         }
+         // This retired mesh no longer has a source in shaders/replace.
+         let retired = ["dxil", "views", "interface", "cbvs", "srvs", "tsrvs", "tuavs"]
+@@ -595,7 +604,7 @@ mod tests {
+         assert_eq!(audit.vodka_files, RELEASE_SHADERS.len() - 1);
+ 
+         assert!(clean_shaders(&config, temp.path()).is_err());
+-            clean_verified_dir(&dir).unwrap();
++        clean_verified_dir(&dir).unwrap();
+         assert!(foreign.iter().all(|file| !file.exists()));
+         assert_eq!(fs::read(unrelated).unwrap(), b"keep");
+         for file in retired {
+@@ -674,9 +683,10 @@ mod tests {
+         assert!(dirty.detail.contains("Victory"), "{}", dirty.detail);
+ 
+         #[cfg(windows)]
+-        let msg = apply("shaders", &cfg, temp.path()).unwrap();
+-        #[cfg(target_os = "linux")]
++        assert!(apply("shaders", &cfg, temp.path()).is_err());
+         assert!(clean_shaders(&cfg, temp.path()).is_err());
++        assert!(dir.join(".shader-pack-version").exists());
++        assert!(dir.join("a53a7977fe762268.compute.dxil").exists());
+         let msg = clean_verified_dir(&dir).unwrap();
+         assert!(msg.contains("Removed 2"), "{msg}");
+         assert!(
+diff --git a/launcher/src-tauri/src/pcsetup/tests_contract.rs b/launcher/src-tauri/src/pcsetup/tests_contract.rs
+index 9b06e3441fc71c54021e17e4641de3e627eeb3dc..25b2855de96a9c6976ed43051b01977dea630f30 100644
+--- a/launcher/src-tauri/src/pcsetup/tests_contract.rs
++++ b/launcher/src-tauri/src/pcsetup/tests_contract.rs
+@@ -58,7 +58,7 @@ fn windows_check_ids_and_fix_metadata() {
+             ),
+             ("hags", Warn, Some("Turn on"), true, true),
+             ("gamefiles", Bad, None, false, false),
+-            ("shaders", Bad, Some("Remove foreign shaders"), false, false),
++            ("shaders", Bad, None, false, false),
+             ("remappers", Warn, None, false, false),
+             ("overlays", Warn, None, false, false),
+             ("memory", Warn, None, false, false),
+diff --git a/launcher/src-tauri/src/process/tests_contract.rs b/launcher/src-tauri/src/process/tests_contract.rs
+index 101e789376c994fb79f68b6333fef475bf49d1f1..9db66b89eab353798911ca4862e6526f87ea57da 100644
+--- a/launcher/src-tauri/src/process/tests_contract.rs
++++ b/launcher/src-tauri/src/process/tests_contract.rs
+@@ -37,7 +37,8 @@ fn expand(root: &Path, value: &str) -> String {
+ type Env = BTreeMap<&'static str, &'static str>;
+ 
+ fn basic() -> Env {
+-    Env::from([
++    #[allow(unused_mut)]
++    let mut env = Env::from([
+         ("LARP_LOG", "info"),
+         ("NO_COLOR", "1"),
+         ("LARP_CACHE_DIR", "@/warm cache"),
+@@ -45,7 +46,14 @@ fn basic() -> Env {
+         ("LARP_GAME_DIR", "@/game $ 雪"),
+         ("LARP_SHADER_REPLACE", "@/shader-replace"),
+         ("LARP_DITTOSR_PATH", "@/dittosr"),
+-    ])
++    ]);
++    #[cfg(windows)]
++    for key in ["LARP_AMBIENT_STABLE", "LARP_AMBIENT_TINTED_FILL"] {
++        if std::env::var_os(key).is_none() {
++            env.insert(key, "1");
++        }
++    }
++    env
+ }
+ 
+ fn shared() -> Env {
+diff --git a/launcher/src-tauri/src/process/tests_launch.rs b/launcher/src-tauri/src/process/tests_launch.rs
+index 796b5fe4c0aebfd4a4baf39d49c21462ae58f4f5..ec05441054c476b942dcd644723223555497f6d0 100644
+--- a/launcher/src-tauri/src/process/tests_launch.rs
++++ b/launcher/src-tauri/src/process/tests_launch.rs
+@@ -328,6 +328,7 @@ fn balanced_matches_play_manifest_inputs_without_play_side_effects() {
+     let temp = tempfile::tempdir().unwrap();
+     let root = temp.path();
+     let mut cfg = shader_config(root);
++    cfg.launch.use_mfg_unlocker = true;
+     cfg.launch.prepare_mode = "balanced".into();
+     let check = |cfg: &Config, keys: &[&str]| {
+         let prep = prepare_command_for_adapter(cfg, root, Kind::Shaders, None).unwrap();
+@@ -397,6 +398,7 @@ fn balanced_respects_xess_and_tolerates_missing_play_only_files() {
+     let temp = tempfile::tempdir().unwrap();
+     let root = temp.path();
+     let mut cfg = shader_config(root);
++    cfg.launch.use_mfg_unlocker = true;
+     cfg.launch.prepare_mode = "balanced".into();
+     cfg.launch.disable_native_mods = true;
+     cfg.launch.mfg_unlocker = root.join("missing.dll");
+@@ -568,6 +570,7 @@ fn ada_uses_only_one_ngx_hook_when_int8_upscaling_is_selected() {
+     let temp = tempfile::tempdir().unwrap();
+     let root = temp.path();
+     let mut cfg = shader_config(root);
++    cfg.launch.use_mfg_unlocker = true;
+     cfg.launch.dlss_int8 = "m-int8".into();
+     cfg.launch.mfg_unlocker = root.join("custom.dll");
+     fs::write(&cfg.launch.mfg_unlocker, b"marker").unwrap();
+@@ -636,6 +639,7 @@ fn play_and_preparation_load_the_unlocker_only_for_active_dlss() {
+     let temp = tempfile::tempdir().unwrap();
+     let root = temp.path();
+     let mut cfg = shader_config(root);
++    cfg.launch.use_mfg_unlocker = true;
+     cfg.launch.prepare_mode = "balanced".into();
+     for (dir, file) in [
+         ("mfg", "MFGUnlocker.dll"),
+@@ -745,6 +749,7 @@ fn an_inherited_xess_rate_keeps_every_dlss_hook_out() {
+             for int8 in ["off", "m-int8"] {
+                 let launch = config::LaunchOptions {
+                     dlss_int8: int8.into(),
++                    use_mfg_unlocker: true,
+                     ..Default::default()
+                 };
+                 assert!(launch.use_mfg_unlocker);
+@@ -807,7 +812,8 @@ fn mfg_unlocker_auto_resolves_and_requires_streamline() {
+     fs::write(&mfg, b"dll").unwrap();
+ 
+     let mut launch = config::LaunchOptions::default();
+-    assert!(launch.use_mfg_unlocker);
++    assert!(!launch.use_mfg_unlocker);
++    launch.use_mfg_unlocker = true;
+     let resolve =
+         |launch: &config::LaunchOptions, streamline, arch: Option<&str>, generator: &str, mult: &str| {
+             let saved = Values::from([
+@@ -1107,6 +1113,7 @@ fn unreadable_mfg_settings_are_left_alone() {
+             cache_dir: temp.path().join("cache"),
+             ..Default::default()
+         },
++        launch: config::LaunchOptions { use_mfg_unlocker: true, ..Default::default() },
+         ..Default::default()
+     };
+     let ini = root.join(MFG_UI_INI);
+diff --git a/launcher/src-tauri/src/process/tests_linux.rs b/launcher/src-tauri/src/process/tests_linux.rs
+index 01fe49e6c95599f853a278e9356c32de743b859c..379e2c99def7db10518fb1541b118ddc00b5bb15 100644
+--- a/launcher/src-tauri/src/process/tests_linux.rs
++++ b/launcher/src-tauri/src/process/tests_linux.rs
+@@ -307,9 +307,8 @@ fn setup_guards_both_installations_and_rejects_untrusted_fixes() {
+             assert!(clean().unwrap_err().to_string().contains("already in use"));
+             assert_eq!(fs::read(&marker).unwrap(), b"keep");
+         }
+-        clean().unwrap();
+-        assert!(!marker.exists());
+-        fs::write(&marker, b"keep").unwrap();
++        assert!(clean().is_err());
++        assert_eq!(fs::read(&marker).unwrap(), b"keep");
+         fs::remove_file(&c.paths.larp_exe).unwrap();
+         assert!(clean().is_err());
+         assert_eq!(fs::read(&marker).unwrap(), b"keep");
+diff --git a/launcher/src-tauri/src/profiles.rs b/launcher/src-tauri/src/profiles.rs
+index 080780523b7cbf77b834f5f7c274353a315574b6..ab666aa11c353055c712f51c7535d951cda95821 100644
+--- a/launcher/src-tauri/src/profiles.rs
++++ b/launcher/src-tauri/src/profiles.rs
+@@ -144,6 +144,7 @@ fn portable_launch(json: &str) -> Result<LaunchOptions> {
+     let mut fields = fields(json, "launch")?;
+     for local_key in [
+         "mfgUnlocker",
++        "nvShaderHeapMib",
+         "ultimateEdition",
+         "viceCityPack",
+         "gameLanguage",
+@@ -499,7 +500,7 @@ pub(crate) fn export(config: Config, path: &Path) -> Result<()> {
+     })?;
+     // Older launchers reject unknown keys even when set to local defaults.
+     if let Some(launch) = file["launch"].as_object_mut() {
+-        for key in ["steadierSound", "gpuCrashAuto", "gameDisplay", "gameDisplayName"] {
++        for key in ["steadierSound", "gpuCrashAuto", "gameDisplay", "gameDisplayName", "nvShaderHeapMib"] {
+             launch.remove(key);
+         }
+         if launch.get("rrPreset").and_then(Value::as_str) == Some("auto") {
+@@ -846,11 +847,11 @@ mod tests {
+         let file: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+         assert_eq!(file["name"], "Default");
+         let mut launch = serde_json::to_value(crate::config::LaunchOptions::default()).unwrap();
+-        for key in ["steadierSound", "gpuCrashAuto", "gameDisplay", "gameDisplayName"] {
++        for key in ["steadierSound", "gpuCrashAuto", "gameDisplay", "gameDisplayName", "nvShaderHeapMib"] {
+             assert!(launch.as_object_mut().unwrap().remove(key).is_some());
+         }
+         assert_eq!(launch.as_object_mut().unwrap().remove("rrPreset").unwrap(), "auto");
+-        for key in ["rrPreset", "fgPreset"] {
++        for key in ["rrPreset", "fgPreset", "nvShaderHeapMib"] {
+             assert!(file["launch"].get(key).is_none(), "older launchers reject {key}");
+         }
+         assert_eq!(file["launch"], launch);
+@@ -931,6 +932,7 @@ mod tests {
+         let mut config = Config::default();
+         let local = base.join("private.dll");
+         config.launch.mfg_unlocker = local.clone();
++        config.launch.nv_shader_heap_mib = "2048".into();
+         config.launch.ultimate_edition = true;
+         config.launch.vice_city_pack = true;
+         config.launch.game_language = "fr-FR".into();
+@@ -955,6 +957,8 @@ mod tests {
+         assert!(!text.contains("PRIVATE") && !text.contains("Private monitor"));
+         let mut shared: serde_json::Value = serde_json::from_str(&text).unwrap();
+         assert_eq!(shared["launch"]["mfgUnlocker"], "");
++        assert_eq!(shared["launch"].get("nvShaderHeapMib"), None);
++        shared["launch"]["nvShaderHeapMib"] = "1024".into();
+         assert_eq!(shared["launch"]["ultimateEdition"], false);
+         assert_eq!(shared["launch"]["viceCityPack"], false);
+         assert_eq!(shared["launch"]["gameLanguage"], "auto");
+@@ -982,6 +986,7 @@ mod tests {
+         assert!(config.launch.vsync);
+         assert!(on_display(&config));
+         assert_eq!(config.launch.mfg_unlocker, local);
++        assert_eq!(config.launch.nv_shader_heap_mib, "2048");
+         assert!(config.launch.ultimate_edition && config.launch.vice_city_pack);
+         assert_eq!(config.launch.game_language, "fr-FR");
+         assert!(config.launch.steadier_sound);
+@@ -1001,11 +1006,13 @@ mod tests {
+         assert_eq!(config.launch.mip_bias, Some(-0.5));
+         assert!(on_display(&config));
+         assert_eq!(config.launch.mfg_unlocker, local);
++        assert_eq!(config.launch.nv_shader_heap_mib, "2048");
+         assert!(config.launch.ultimate_edition && config.launch.vice_city_pack);
+         assert_eq!(config.launch.game_language, "fr-FR");
+         let (config, _) = edit(base, config, Action::Delete).unwrap();
+         assert!(on_display(&config));
+         assert_eq!(config.launch.mfg_unlocker, local);
++        assert_eq!(config.launch.nv_shader_heap_mib, "2048");
+         assert!(config.launch.ultimate_edition && config.launch.vice_city_pack);
+         assert_eq!(config.launch.game_language, "fr-FR");
+         assert!(config.launch.steadier_sound);
+@@ -1015,6 +1022,7 @@ mod tests {
+         let (config, _) = edit(base, config, Action::Select("Mine (2)".into())).unwrap();
+         let (config, _) = edit(base, config, Action::Select("Default".into())).unwrap();
+         assert_eq!(config.launch.mfg_unlocker, local);
++        assert_eq!(config.launch.nv_shader_heap_mib, "2048");
+         assert!(config.launch.ultimate_edition && config.launch.vice_city_pack);
+         assert_eq!(config.launch.game_language, "fr-FR");
+     }
+diff --git a/launcher/src-tauri/src/tests_contract.rs b/launcher/src-tauri/src/tests_contract.rs
+index 196e76c228105432962e4b68d293ad21401e366e..0946dbc0de46ead3ca1cbe1474e878b7c0c80aa9 100644
+--- a/launcher/src-tauri/src/tests_contract.rs
++++ b/launcher/src-tauri/src/tests_contract.rs
+@@ -85,14 +85,14 @@ fn empty_config_has_the_windows_wire_defaults() {
+             "ultimateEdition": false, "viceCityPack": false,
+             "dlssPreset": "default", "rrPreset": "auto", "dlssInt8": "off", "rt": "hardware", "mipBias": null,
+             "subrenderWorkers": 0, "lazyPipelines": false, "prepareMode": "full",
+-            "hidePipelineBanner": false, "autoMinimize": true, "autoRuntimes": true,
++            "nvShaderHeapMib": "1024", "hidePipelineBanner": false, "autoMinimize": true, "autoRuntimes": true,
+             "gameLanguage": "auto", "ultrawide": false, "noLetterbox": false, "disableNativeMods": false,
+             "allowTearing": true, "vsync": false, "asyncCompute": true,
+             "steadierSound": false, "weatherFix": false, "rainFix": true, "gpuCrashDiagnostics": false,
+             "gpuCrashAuto": true,
+             "dsInput": "auto", "dsTriggers": true, "dsTriggerStrength": "strong",
+             "dsLightbar": "dynamic", "dsHaptics": true, "dstorageCacheGb": null,
+-            "useMfgUnlocker": true, "mfgUnlocker": "",
++            "useMfgUnlocker": false, "mfgUnlocker": "",
+             "gameDisplay": "last", "gameDisplayName": ""
+         }
+     }"#,
