@@ -1,0 +1,245 @@
+diff --git a/crates/larp-shader/src/emit/shader.rs b/crates/larp-shader/src/emit/shader.rs
+index 302b0221c8722d6cfb088fa08dbbfbd497059bad..bea88fa6f75554e1a378f4a865a88d08b2d4f83b 100644
+--- a/crates/larp-shader/src/emit/shader.rs
++++ b/crates/larp-shader/src/emit/shader.rs
+@@ -4,6 +4,7 @@
+ 
+ use super::bitcode::{Attr, Md, Module, Ty, V};
+ use super::container::{self, Binding, Psv, SigElement};
++use super::mesh_layout::MESH_EMU_SPACE;
+ 
+ #[cfg(test)]
+ thread_local! {
+@@ -474,6 +475,10 @@ pub(crate) struct Shader {
+     pub root_cbvs: Vec<(u8, V)>,
+     layer_cbv: Option<V>,
+     rect_draw_cbv: Option<V>,
++    // Private mesh scratch handles. Never reuse LMB flat-table or static-view slots.
++    emu_cbv: Option<V>,
++    emu_srv: [Option<V>; 2],
++    emu_uav: [Option<V>; 2],
+     /// Promoted flat descriptor-table Root CBVs in [`FLAT_TABLE_SPACE`]:
+     /// `(table_root_slot, max_entries, handle)`.
+     pub flat_tables: Vec<(u8, u32, V)>,
+@@ -598,6 +603,9 @@ impl Shader {
+             root_cbvs: Vec::new(),
+             layer_cbv: None,
+             rect_draw_cbv: None,
++            emu_cbv: None,
++            emu_srv: [None; 2],
++            emu_uav: [None; 2],
+             flat_tables: Vec::new(),
+             promo_cbvs: Vec::new(),
+             static_views: Vec::new(),
+@@ -1022,6 +1030,39 @@ impl Shader {
+         h
+     }
+ 
++    /// Root constants for the LMB-private NoMesh path (b0 space52, 16 bytes).
++    #[allow(dead_code)]
++    pub(crate) fn emu_cbv_handle(&mut self) -> V {
++        if let Some(h) = self.emu_cbv { return h; }
++        let r = self.m.i32(0);
++        let binding = [r, r, self.m.i32(MESH_EMU_SPACE), self.m.i8(2)];
++        let binding = self.m.aggregate(self.t.bind, &binding);
++        let f = self.m.bool(false);
++        let block = self.entry;
++        let h = self.op(block, "createHandleFromBinding", Attr::ReadNone, self.t.handle, 217, &[binding, r, f]);
++        let h = self.annotate(block, h, 13, 16);
++        self.emu_cbv = Some(h);
++        h
++    }
++
++    /// Raw scratch views for the compute emitter and unpack VS.
++    /// Only t/u0 and t/u1 are reserved; reject any other register.
++    #[allow(dead_code)]
++    pub(crate) fn emu_raw_handle(&mut self, reg: usize, uav: bool) -> Option<V> {
++        let prior = if uav { self.emu_uav.get(reg)? } else { self.emu_srv.get(reg)? };
++        if let Some(h) = *prior { return Some(h); }
++        let r = self.m.i32(reg as u32);
++        let binding = [r, r, self.m.i32(MESH_EMU_SPACE), self.m.i8(uav as u8)];
++        let binding = self.m.aggregate(self.t.bind, &binding);
++        let f = self.m.bool(false);
++        let block = self.entry;
++        let h = self.op(block, "createHandleFromBinding", Attr::ReadNone, self.t.handle, 217, &[binding, r, f]);
++        let h = self.annotate(block, h, if uav { 11 | 0x1000 } else { 11 }, 0);
++        self.flags |= flags::RAW_BUFFERS;
++        if uav { self.emu_uav[reg] = Some(h); } else { self.emu_srv[reg] = Some(h); }
++        Some(h)
++    }
++
+     /// The handle of the root SRV (a raw buffer) of root parameter `slot`.
+     pub fn root_srv_handle(&mut self, slot: u8) -> V {
+         if let Some(&(_, h)) = self.root_srvs.iter().find(|r| r.0 == slot) {
+@@ -1559,6 +1600,8 @@ impl Shader {
+             || !self.static_views.is_empty()
+             || !self.root_srvs.is_empty()
+             || !self.root_uavs.is_empty() || self.nvapi_handles.is_some()
++            || self.emu_cbv.is_some() || self.emu_srv.iter().any(Option::is_some)
++            || self.emu_uav.iter().any(Option::is_some)
+         {
+             let empty = self.m.md_str("");
+             let mut cbvs = None;
+@@ -1695,6 +1738,17 @@ impl Shader {
+                     dxil_kind: 13,
+                 });
+             }
++            if self.emu_cbv.is_some() {
++                let blob = self.m.array(4, self.t.i32);
++                let ty = self.m.named_struct("MeshEmuCbv", vec![blob]);
++                let p = self.m.ptr(ty);
++                let u = self.m.undef(p);
++                let ops = vec![Some(i32c(&mut self, cbv_list.len() as u32)),
++                    Some(self.m.md_value(u)), Some(empty), Some(i32c(&mut self, MESH_EMU_SPACE)),
++                    Some(i32c(&mut self, 0)), Some(i32c(&mut self, 1)), Some(i32c(&mut self, 16)), None];
++                cbv_list.push(Some(self.m.md_node(ops)));
++                bindings.push(Binding { kind: 2, space: MESH_EMU_SPACE, register: 0, dxil_kind: 13 });
++            }
+             if !cbv_list.is_empty() {
+                 cbvs = Some(self.m.md_node(cbv_list));
+             }
+@@ -1711,7 +1765,7 @@ impl Shader {
+                 .collect();
+             static_uavs.sort_unstable_by_key(|sv| sv.reg);
+             let mut srvs = None;
+-            if !self.root_srvs.is_empty() || !static_srvs.is_empty() {
++            if !self.root_srvs.is_empty() || !static_srvs.is_empty() || self.emu_srv.iter().any(Option::is_some) {
+                 let mut list = Vec::new();
+                 if !self.root_srvs.is_empty() {
+                     let ty = self
+@@ -1780,10 +1834,22 @@ impl Shader {
+                         dxil_kind: u32::from(sv.shape),
+                     });
+                 }
++                for reg in 0..self.emu_srv.len() {
++                    if self.emu_srv[reg].is_none() { continue; }
++                    let ty = self.m.named_struct("struct.ByteAddressBuffer", vec![self.t.i32]);
++                    let p = self.m.ptr(ty);
++                    let u = self.m.undef(p);
++                    let reg = reg as u32;
++                    let ops = vec![Some(i32c(&mut self, list.len() as u32)),
++                        Some(self.m.md_value(u)), Some(empty), Some(i32c(&mut self, MESH_EMU_SPACE)),
++                        Some(i32c(&mut self, reg)), Some(i32c(&mut self, 1)), Some(i32c(&mut self, 11)), Some(i32c(&mut self, 0)), None];
++                    list.push(Some(self.m.md_node(ops)));
++                    bindings.push(Binding { kind: 4, space: MESH_EMU_SPACE, register: reg, dxil_kind: 11 });
++                }
+                 srvs = Some(self.m.md_node(list));
+             }
+             let mut uavs = None;
+-            if !self.root_uavs.is_empty() || self.nvapi_handles.is_some() || !static_uavs.is_empty() {
++            if !self.root_uavs.is_empty() || self.nvapi_handles.is_some() || !static_uavs.is_empty() || self.emu_uav.iter().any(Option::is_some) {
+                 let no = self.m.bool(false);
+                 let no = self.m.md_value(no);
+                 let mut list = Vec::new();
+@@ -1871,6 +1937,18 @@ impl Shader {
+                     list.push(Some(self.m.md_node(ops)));
+                     bindings.push(Binding { kind: 9, space: super::sites::NVAPI_SPACE, register: super::sites::NVAPI_REGISTER, dxil_kind: 12 });
+                 }
++                for reg in 0..self.emu_uav.len() {
++                    if self.emu_uav[reg].is_none() { continue; }
++                    let ty = self.m.named_struct("struct.RWByteAddressBuffer", vec![self.t.i32]);
++                    let p = self.m.ptr(ty);
++                    let u = self.m.undef(p);
++                    let reg = reg as u32;
++                    let ops = vec![Some(i32c(&mut self, list.len() as u32)),
++                        Some(self.m.md_value(u)), Some(empty), Some(i32c(&mut self, MESH_EMU_SPACE)),
++                        Some(i32c(&mut self, reg)), Some(i32c(&mut self, 1)), Some(i32c(&mut self, 11)), Some(no), Some(no), Some(no), None];
++                    list.push(Some(self.m.md_node(ops)));
++                    bindings.push(Binding { kind: 7, space: MESH_EMU_SPACE, register: reg, dxil_kind: 11 });
++                }
+                 uavs = Some(self.m.md_node(list));
+             }
+             let mut samplers = None;
+@@ -2001,7 +2079,8 @@ impl Shader {
+         // raw/structured SRV/UAV bindings (NOT createHandleFromHeap dynamic resources).
+         let declares_raw_view = self.nvapi_handles.is_some() || !self.root_uavs.is_empty()
+             || self.root_srvs.iter().any(|&(slot, _)| !super::sites::is_rtas_slot(slot))
+-            || self.static_views.iter().any(|&(sv, _)| sv.shape == 11);
++            || self.static_views.iter().any(|&(sv, _)| sv.shape == 11)
++            || self.emu_srv.iter().any(Option::is_some) || self.emu_uav.iter().any(Option::is_some);
+         if declares_raw_view {
+             self.flags |= flags::RAW_BUFFERS;
+         } else {
+@@ -2009,7 +2088,8 @@ impl Shader {
+         }
+         let total_uavs = self.root_uavs.len()
+             + self.static_views.iter().filter(|&&(sv, _)| sv.uav).count()
+-            + usize::from(self.nvapi_handles.is_some());
++            + usize::from(self.nvapi_handles.is_some())
++            + self.emu_uav.iter().filter(|h| h.is_some()).count();
+         if total_uavs > 8 {
+             self.flags |= flags::UAVS_64;
+         } else {
+@@ -2310,6 +2390,72 @@ mod tests {
+     use super::*;
+     use crate::emit::bitcode::{Bin, Term};
+ 
++    #[test]
++    fn private_mesh_bindings_coexist_with_flat_table_root_cbv() {
++        let mut s = Shader::new(false);
++        s.threads = Some([64, 1, 1]);
++        let b = s.entry;
++        let flat = s.flat_table_handle(0, 16);
++        let cbv = s.emu_cbv_handle();
++        assert!(flat != cbv);
++        assert!(cbv == s.emu_cbv_handle());
++        assert!(s.emu_raw_handle(2, false).is_none());
++        assert!(s.emu_raw_handle(2, true).is_none());
++        let srv0 = s.emu_raw_handle(0, false).unwrap();
++        let srv1 = s.emu_raw_handle(1, false).unwrap();
++        let uav0 = s.emu_raw_handle(0, true).unwrap();
++        let uav1 = s.emu_raw_handle(1, true).unwrap();
++        assert!(srv0 == s.emu_raw_handle(0, false).unwrap());
++        let zero = s.m.i32(0);
++        let undef = s.m.undef(s.t.i32);
++        let four = s.m.i32(4);
++        let mask = s.m.i8(1);
++        let i32t = s.t.i32;
++        let result_ty = s.m.named_struct("dx.types.ResRet.i32", vec![i32t; 5]);
++        let a = s.op(b, "cbufferLoadLegacy.i32", Attr::ReadOnly, s.t.cbuf_ret, 59, &[flat, zero]);
++        let c = s.op(b, "cbufferLoadLegacy.i32", Attr::ReadOnly, s.t.cbuf_ret, 59, &[cbv, zero]);
++        let d = s.op(b, "rawBufferLoad.i32", Attr::ReadOnly, result_ty, 139, &[srv0, zero, undef, mask, four]);
++        let e = s.op(b, "rawBufferLoad.i32", Attr::ReadOnly, result_ty, 139, &[srv1, zero, undef, mask, four]);
++        let av = s.m.extract(b, a, 0);
++        let cv = s.m.extract(b, c, 0);
++        let dv = s.m.extract(b, d, 0);
++        let ev = s.m.extract(b, e, 0);
++        let v0 = s.m.bin(b, Bin::Add, av, dv);
++        let v1 = s.m.bin(b, Bin::Add, cv, ev);
++        s.op(b, "rawBufferStore.i32", Attr::NoUnwind, s.t.void, 140, &[uav0, zero, undef, v0, zero, zero, zero, mask, four]);
++        s.op(b, "rawBufferStore.i32", Attr::NoUnwind, s.t.void, 140, &[uav1, zero, undef, v1, zero, zero, zero, mask, four]);
++        s.m.terminate(b, Term::Ret);
++        let bytes = s.finish();
++        let c = crate::Container::parse(&bytes).unwrap();
++        let psv = c.part(crate::FourCC::PSV0).unwrap().data;
++        let word = |at| crate::dxbc::u32_at(psv, at).unwrap();
++        let start = 4 + word(0) as usize;
++        let count = word(start) as usize;
++        let stride = word(start + 4) as usize;
++        assert!(stride >= 24);
++        let mut records: Vec<[u32; 5]> = (0..count).map(|n| {
++            let p = start + 8 + n * stride;
++            [word(p), word(p + 4), word(p + 8), word(p + 12), word(p + 16)]
++        }).collect();
++        records.sort();
++        let mut expected = vec![[2, FLAT_TABLE_SPACE, 0, 0, 13], [2, MESH_EMU_SPACE, 0, 0, 13],
++            [4, MESH_EMU_SPACE, 0, 0, 11], [4, MESH_EMU_SPACE, 1, 1, 11],
++            [7, MESH_EMU_SPACE, 0, 0, 11], [7, MESH_EMU_SPACE, 1, 1, 11]];
++        expected.sort();
++        assert_eq!(records, expected);
++        let declared = DECLARED_FLAGS.with(|f| f.get()).expect("final shader flags");
++        assert_ne!(declared & flags::RAW_BUFFERS, 0);
++        #[cfg(windows)]
++        {
++            use super::super::validator::Validator;
++            match Validator::load(Validator::default_path().as_deref()) {
++                Ok(mut validator) => validator.validate(&mut bytes.clone()).expect("NoMesh scratch DXIL failed validation"),
++                Err(error) if std::env::var_os("LMB_REQUIRE_DXIL_VALIDATOR").is_some() => panic!("{error}"),
++                Err(_) => {}
++            }
++        }
++    }
++
+     fn slow_op(
+         s: &mut Shader,
+         block: usize,

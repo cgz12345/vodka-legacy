@@ -22,3 +22,11 @@ The latest unchanged LMB plus Opus path repair has passed the complete Windows w
 The first shader port introduces a checked geometry-record layout, conversion of real translation signature metadata to packed vertex/per-primitive records, and validation of the packed primitive-index optimization. Real mesh lowering and GPU submission still require integration; this stage does not claim NoMesh gameplay support.
 
 **Important:** LMB already uses register space 3 for `FLAT_TABLE_SPACE` root CBVs. Vodka Legacy's old NoMesh space 3 would collide. The new LMB-specific scratch ABI reserves **space 52**, independent of LMB spaces 0–4, existing layer constants 50, native rect draw constants 51 and NVAPI space 99. Every future shader and runtime binding must use the same exported constant. Added unit tests check non-collision, record bounds/overflow, native signature conversion and packing. The fresh source replay passed, but the new Rust fixtures require native CI before claims. No change to actual native mesh routing or feature detection.
+
+## 2026-12-24 — verified baseline and private shader-binding stage
+
+[CI 51647064467](https://github.com/cgz12345/vodka-legacy/actions/runs/51647064467) is wholly successful: shader tests 778 passed/9 ignored; HLE tests 863 passed/7 ignored; native launcher policy 57+11 passed. Full runtime typecheck and optimized engine and native launcher build both succeeded. This confirms the Opus path fix without changing its decoder sources or optimization flags.
+
+The geometry ABI follow-up [CI 51648079267](https://github.com/cgz12345/vodka-legacy/actions/runs/51648079267) has passed its full runtime typecheck and CPU shader suite; remaining baseline checks were still running at this checkpoint.
+
+The next source patch implements private raw scratch t0/t1, u0/u1, and b0 root constants, all in space 52, and emits matching DXIL resource metadata and PSV binding records. It includes scratch views in finalized shader raw-buffer and UAV-count flags. A dedicated synthetic compute shader uses both LMB's unchanged flat table b0 space3 and NoMesh scratch b0 space52 simultaneously, consumes both SRVs and writes both UAVs; tests require the six exact PSV bindings and real native DXIL validation in Windows CI. Native mesh/fallback selection is not switched on yet.

@@ -48,6 +48,8 @@ jobs:
         working-directory: lmb-candidate
         env:
           RUST_TEST_THREADS: '1'
+          # Do not silently skip native DXIL validation on CI for NoMesh scratch.
+          LMB_REQUIRE_DXIL_VALIDATOR: '1'
         run: cargo test --locked -p larp-shader --lib
       - name: Runtime HLE fixtures
         if: ${{ !cancelled() && steps.runtime.outcome == 'success' }}
