@@ -1,0 +1,88 @@
+diff --git a/crates/larp-gpu/src/ambient.rs b/crates/larp-gpu/src/ambient.rs
+index 512ce4d8ac966b3d14a56bbaf09e832d180e308c..b33fd0d372c740d37a89495ac7420c343b1003d6 100644
+--- a/crates/larp-gpu/src/ambient.rs
++++ b/crates/larp-gpu/src/ambient.rs
+@@ -94,13 +94,13 @@ pub(crate) enum Role {
+     Miss,
+ }
+ 
+-pub(crate) fn output_view_valid(role: Role, dimension: u32, format: u32, width: u64, height: u32, slices: u16, samples: u32, view: Option<[u32; 10]>) -> bool {
++pub(crate) fn output_view_problem(role: Role, dimension: u32, format: u32, width: u64, height: u32, slices: u16, samples: u32, view: Option<[u32; 10]>) -> Option<&'static str> {
+     if width == 0 || width > u64::from(u32::MAX) || height == 0 || slices == 0 || samples != 1 {
+-        return false;
++        return Some("invalid extent or sample count");
+     }
+     let volume = matches!(role, Role::Air | Role::Alpha);
+     if dimension != (if volume { 4 } else { 3 }) || (!volume && slices != 1) {
+-        return false;
++        return Some("incompatible resource dimension or array size");
+     }
+     let compatible = match role {
+         Role::Resolve => format == 42,
+@@ -108,12 +108,20 @@ pub(crate) fn output_view_valid(role: Role, dimension: u32, format: u32, width:
+         Role::Miss | Role::Air | Role::Alpha => matches!(format, 2 | 10 | 26),
+     };
+     if !compatible {
+-        return false;
++        return Some("incompatible typed UAV resource format");
+     }
+-    view.is_none_or(|v| {
+-        crate::resource::pc_format(v[0]) == format && v[1] == (if volume { 8 } else { 4 }) && v[2] == 0 && v[3] == 0
+-            && (!volume || v[4] == u32::MAX || v[4] == u32::from(slices))
+-    })
++    if let Some(v) = view {
++        if crate::resource::pc_format(v[0]) != format { return Some("UAV view format differs"); }
++        if v[1] != (if volume { 8 } else { 4 }) { return Some("UAV view dimension differs"); }
++        if v[2] != 0 || v[3] != 0 { return Some("nonzero mip or first slice"); }
++        if volume && v[4] != u32::MAX && v[4] != u32::from(slices) { return Some("partial volume UAV"); }
++    }
++    None
++}
++
++#[cfg(test)]
++fn output_view_valid(role: Role, dimension: u32, format: u32, width: u64, height: u32, slices: u16, samples: u32, view: Option<[u32; 10]>) -> bool {
++    output_view_problem(role, dimension, format, width, height, slices, samples, view).is_none()
+ }
+ 
+ #[cfg(test)]
+@@ -144,6 +152,11 @@ fn output_views_match_native_ambient_shader_types() {
+     }
+     assert!(!output_view_valid(Role::Miss, 3, 26, 0, 1080, 1, 1, None));
+     assert!(!output_view_valid(Role::Miss, 3, 26, 1920, 1080, 1, 4, None));
++    assert_eq!(output_view_problem(Role::Resolve, 3, 67, 1920, 1080, 1, 1, None),
++        Some("incompatible typed UAV resource format"));
++    let wrong = [26, 4, 1, 0, 0, 0, 0, 0, 0, 0];
++    assert_eq!(output_view_problem(Role::Radiance, 3, 26, 1920, 1080, 1, 1, Some(wrong)),
++        Some("nonzero mip or first slice"));
+ }
+ 
+ /// The program's part in this, by its name in the container.
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 6c9ff9207358ea4461ca334dd9741791aecb69b8..83c61e04b2ea67203e4f6eef77bb60033c15ddba 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -11109,8 +11109,23 @@ impl State {
+             // SAFETY: a live resource.
+             let desc = unsafe { host.GetDesc() };
+             if let View::Unordered(_, _, words) = &view {
+-                if !crate::ambient::output_view_valid(role, desc.Dimension.0 as u32, desc.Format.0 as u32,
++                if let Some(reason) = crate::ambient::output_view_problem(role, desc.Dimension.0 as u32, desc.Format.0 as u32,
+                     desc.Width, desc.Height, desc.DepthOrArraySize, desc.SampleDesc.Count, *words) {
++                    // Keep the proven-safe typed UAV guard exactly as it
++                    // was; explain a skipped diffuse/radiance fallback in
++                    // the player's existing log instead of asking for
++                    // additional captures or silently guessing the format.
++                    static REPORTED: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<(String, &'static str)>>> = std::sync::OnceLock::new();
++                    let mut seen = REPORTED.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
++                    if !seen.iter().any(|(name, why)| name.as_str() == &*p.name && *why == reason) {
++                        seen.insert((p.name.to_string(), reason));
++                        drop(seen);
++                        tracing::warn!(pipeline = %p.name, ?role, reason, slot, offset,
++                            format = desc.Format.0, dimension = desc.Dimension.0,
++                            width=desc.Width, height=desc.Height, slices=desc.DepthOrArraySize,
++                            samples=desc.SampleDesc.Count, view= ?words.map(|v| [v[0],v[1],v[2],v[3],v[4]]),
++                            "ambient fallback rejected output view");
++                    }
+                     return None;
+                 }
+             }

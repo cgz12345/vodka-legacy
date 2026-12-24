@@ -1,0 +1,78 @@
+diff --git a/crates/larp-gpu/src/cardmem.rs b/crates/larp-gpu/src/cardmem.rs
+index 1c4cf6cf0f8e725956cb9d2aba438cd395b62f08..de416c4b0980f0cd42e764a54ba273c26e289741 100644
+--- a/crates/larp-gpu/src/cardmem.rs
++++ b/crates/larp-gpu/src/cardmem.rs
+@@ -105,18 +105,10 @@ static ASKED: AtomicU64 = AtomicU64::new(0);
+ /// other adapters and explicit --card-budget keep their existing policy.
+ static VEGA_AUTO_CAP: AtomicU64 = AtomicU64::new(0);
+ 
+-fn vega_auto_cap(vendor: u32, device: u32, dedicated: u64, legacy: bool, wine: bool, setting: Option<&str>) -> u64 {
+-    let mib = dedicated >> 20;
+-    if vendor != 0x1002 || device != 0x687f || !(7680..=8448).contains(&mib) || !legacy || wine {
+-        return 0;
+-    }
+-    setting.and_then(|s| s.trim().parse::<u32>().ok()).unwrap_or(7000) as u64 * (1 << 20)
+-}
+-
+ /// Called at real gameplay adapter selection, not an offline WARP probe.
+ /// This avoids host() recursion in the budget's hot path.
+ pub(crate) fn select_vega_budget(vendor: u32, device: u32, dedicated: u64, legacy: bool, wine: bool) {
+-    let cap = vega_auto_cap(vendor, device, dedicated, legacy, wine,
++    let cap = crate::vendor::vega_auto_cap(vendor, device, dedicated, legacy, wine,
+         std::env::var("LARP_VRAM_AUTO_CAP_MB").ok().as_deref());
+     VEGA_AUTO_CAP.store(cap, Relaxed);
+     if cap != 0 {
+@@ -1313,15 +1305,15 @@ mod tests {
+     #[test]
+     fn vega_auto_cap_is_narrow_and_explicit_budget_wins() {
+         let mib = 1 << 20;
+-        let vega = |setting| vega_auto_cap(0x1002, 0x687f, 8120*mib, true, false, setting);
++        let vega = |setting| crate::vendor::vega_auto_cap(0x1002, 0x687f, 8120*mib, true, false, setting);
+         assert_eq!(vega(None), 7000*mib);
+         assert_eq!(vega(Some("0")), 0);
+         assert_eq!(vega(Some(" 6800 ")), 6800*mib);
+         assert_eq!(vega(Some("bad")), 7000*mib);
+-        assert_eq!(vega_auto_cap(0x1002, 0x687f, 16*1024*mib, true, false, None), 0);
+-        assert_eq!(vega_auto_cap(0x1002, 0x731f, 8192*mib, true, false, None), 0);
+-        assert_eq!(vega_auto_cap(0x1002, 0x687f, 8192*mib, false, false, None), 0);
+-        assert_eq!(vega_auto_cap(0x1002, 0x687f, 8192*mib, true, true, None), 0);
++        assert_eq!(crate::vendor::vega_auto_cap(0x1002, 0x687f, 16*1024*mib, true, false, None), 0);
++        assert_eq!(crate::vendor::vega_auto_cap(0x1002, 0x731f, 8192*mib, true, false, None), 0);
++        assert_eq!(crate::vendor::vega_auto_cap(0x1002, 0x687f, 8192*mib, false, false, None), 0);
++        assert_eq!(crate::vendor::vega_auto_cap(0x1002, 0x687f, 8192*mib, true, true, None), 0);
+         assert_eq!(capped_budget(7352*mib, selected_budget(0, vega(None))), 7000*mib);
+         assert_eq!(capped_budget(6500*mib, selected_budget(0, vega(None))), 6500*mib);
+         assert_eq!(capped_budget(0, selected_budget(0, vega(None))), 0);
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 49d9415c94dd5702b62266da256428a1da906e67..0553822cb0270127121e6b0d2efbe52e22282b17 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -4936,7 +4936,7 @@ fn create(
+         let policy = crate::vendor::init(desc.VendorId, desc.DeviceId, name, wave, || umd);
+         if usage == HostUse::Gameplay {
+             crate::cardmem::select_vega_budget(desc.VendorId, desc.DeviceId,
+-                desc.DedicatedVideoMemory as u64, crate::barriers::legacy::enabled(), on_wine());
++                desc.DedicatedVideoMemory as u64, crate::barriers::legacy::enabled(), crate::vendor::runs_under_wine());
+         }
+         // Gameplay can initialize Streamline below. Prime before any SDK
+         // has a chance to compile a pipeline, just as in offline preparation.
+diff --git a/crates/larp-gpu/src/vendor.rs b/crates/larp-gpu/src/vendor.rs
+index 4e09234a4f67d1c6f842e25031a4d50282d9b4ff..56e27b4b3834a81460fe5bbb8e27cad650400af8 100644
+--- a/crates/larp-gpu/src/vendor.rs
++++ b/crates/larp-gpu/src/vendor.rs
+@@ -584,6 +584,15 @@ pub(crate) fn policy() -> &'static HostPolicy {
+     HOST.get().unwrap_or_else(|| &UNSELECTED)
+ }
+ 
++/// #303/#237: only native legacy-barrier Vega 56/64 in the 8 GiB class.
++pub(crate) fn vega_auto_cap(vendor: u32, device: u32, dedicated: u64, legacy: bool, wine: bool, setting: Option<&str>) -> u64 {
++    let mib = dedicated >> 20;
++    if Vendor::from(vendor) != Vendor::Amd || device != 0x687f || !(7680..=8448).contains(&mib) || !legacy || wine {
++        return 0;
++    }
++    setting.and_then(|s| s.trim().parse::<u32>().ok()).unwrap_or(7000) as u64 * (1 << 20)
++}
++
+ /// For wording only: the host device is on an NVIDIA GPU.
+ pub(crate) fn nvidia() -> bool {
+     policy().vendor == Vendor::Nvidia

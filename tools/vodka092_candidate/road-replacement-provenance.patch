@@ -1,0 +1,310 @@
+diff --git a/crates/larp-gpu/src/pipeline/make.rs b/crates/larp-gpu/src/pipeline/make.rs
+index c2c6fbf2b61482652d0095991de96774b8360619..5b989a8356a57ca9b983d5a7ac30d536ea81edf4 100644
+--- a/crates/larp-gpu/src/pipeline/make.rs
++++ b/crates/larp-gpu/src/pipeline/make.rs
+@@ -5322,6 +5322,7 @@ mod tests {
+                     .args(["--exact", std::thread::current().name().unwrap(), "--nocapture", "--ignored"])
+                     .env(CHILD, sharpness)
+                     .env("LARP_TEST_ROAD_CACHE", &dir)
++                    .env("LARP_ROAD_REPLACEMENT", "1")
+                     .env_remove("LARP_MIP_BIAS")
+                     .output()
+                     .unwrap();
+@@ -5342,7 +5343,7 @@ mod tests {
+         };
+         let sharp = sharpness == "0";
+         crate::shader_cache::use_shader_cache(std::env::var_os("LARP_TEST_ROAD_CACHE").unwrap().into());
+-        crate::shader_replace::open().unwrap();
++        crate::shader_replace::open_bundled_for_test().unwrap();
+         crate::sampler::ask_texture_sharpness(sharpness.parse().unwrap());
+         let bytes = std::fs::read(std::env::var_os("VODKA_ROAD_CDXIL").unwrap()).unwrap();
+         // The first lookups of the process, while one of them probes the card.
+diff --git a/crates/larp-gpu/src/shader_replace.rs b/crates/larp-gpu/src/shader_replace.rs
+index e8f8927dc821fb9ab110f825159c80f0aa842670..5c6135e3ea3433a332d565cea9a45763461364ce 100644
+--- a/crates/larp-gpu/src/shader_replace.rs
++++ b/crates/larp-gpu/src/shader_replace.rs
+@@ -363,21 +363,41 @@ fn face_rig_supported(amd: bool, wine: bool, wave: u32, null: u32, heap_view: u3
+ }
+ 
+ /// The bundled pixel programs that read a road's normal maps without the
+-/// title's upscaler bias (#4431, #5267), by the digest in their container.
+-/// They hold the portable view heap's slots as constants (like most of the
+-/// folder, see `view_heap_layout.hlsli`) and are right only where the material
+-/// samplers carry that bias whole. A file of the player's own has another
+-/// digest and is always used. `shipped_replacements` in
+-/// `tests/v072_cache_compat.rs` fails when a built file has another digest than
+-/// the one here.
++/// title's upscaler bias (#4431, #5267). Use the known upstream digest for
++/// copies in external packs, but identify installations we load as bundled
++/// by the known key too: DXC versions and generated layout variants produce
++/// different signed container digests for the same shader source.
++/// They hold heap slots as constants and are right only with the supported
++/// heap layout and whole material bias. Explicit external custom files
++/// with a different digest remain the player's own selection.
+ const ROADS: &[(ReplacementKey, [u8; 16])] = &[
+     ((ReplacementHash(0xd4f7_cbbb_f181_e452), "pixel"), [
+         0x36, 0xd5, 0xfa, 0x16, 0x4c, 0x68, 0xb0, 0x8f, 0x98, 0x6c, 0x51, 0xf0, 0x30, 0xb8, 0x62, 0x65,
+     ]),
+ ];
+ 
+-fn packaged_road(key: ReplacementKey, bytes: &[u8]) -> bool {
+-    ROADS.iter().any(|(road, digest)| *road == key && bytes.get(4..20) == Some(digest))
++fn packaged_road(key: ReplacementKey, bytes: &[u8], bundled: bool) -> bool {
++    ROADS.iter().any(|(road, digest)| *road == key && (bundled || bytes.get(4..20) == Some(digest)))
++}
++
++/// Prefer the previous pure translation on no-DXR adapters while the
++/// 0.9.x black-ground reports on Pascal (#308/#313) are investigated.
++/// This is a conservative, single-program compatibility choice, not an
++/// assertion that the replacement causes every terrain defect.
++fn road_requested(no_ray: bool, asked: Option<&str>) -> bool {
++    match asked.map(str::trim) {
++        Some(v) if matches!(v.to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no") => false,
++        Some(v) if matches!(v.to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes") => true,
++        _ => !no_ray,
++    }
++}
++
++fn road_enabled() -> bool {
++    static ASKED: OnceLock<Option<String>> = OnceLock::new();
++    // Do not cache the effective decision before the real device profile
++    // is published; only the explicit process setting is stable.
++    road_requested(larp_shader::emit::sites::missed(),
++        ASKED.get_or_init(|| std::env::var("LARP_ROAD_REPLACEMENT").ok()).as_deref())
+ }
+ 
+ /// The slots are 0 and 1 in an offline translation told no layout: it keeps the
+@@ -438,6 +458,9 @@ const SHADOW_OD_PATH: &str = "nvidia-od/191ecaed66eea3b1.compute.dxil";
+ const RAW_MATERIAL: ReplacementKey = (ReplacementHash(0xf0c9_1b4d_2578_f5bf), "compute");
+ 
+ struct Replacements {
++    // File provenance, not the compiler-dependent DXBC signature. The
++    // independently checked compact shader pack is also read as bundled.
++    bundled: bool,
+     files: HashMap<ReplacementKey, File>,
+     // The folder opens before adapter selection. Only the affected host activates this file.
+     shadow_od: OnceLock<Option<File>>,
+@@ -565,6 +588,16 @@ pub fn open_gameplay() -> Result<(), String> {
+     open_for(true)
+ }
+ 
++/// The ignored real-container road fixture points at a freshly compiled
++/// package through an override path. Exercise actual bundled selection
++/// rather than treating those rebuilt bytes as a player's custom shader.
++#[cfg(test)]
++pub(crate) fn open_bundled_for_test() -> Result<(), String> {
++    FOLDER.get_or_init(|| folder().and_then(|dir| read(&dir, true)))
++        .as_ref().map(|_| ()).map_err(Clone::clone)
++}
++
++
+ fn open_for(gameplay: bool) -> Result<(), String> {
+     let requested = std::env::var("LARP_COMPACT_VIEWS").as_deref() == Ok("1");
+     if requested && !gameplay {
+@@ -674,6 +707,11 @@ fn compact_generated_pack_is_complete_and_loadable() {
+         assert_eq!(files.files.values().filter(|f| f.wave64_gi[0].is_some()).count(), WAVE64_GI_NAMES.len());
+     }
+     assert!(files.files.values().all(|f| f.wave64_gi[1].is_none()));
++    assert!(files.bundled);
++    for (key, _) in ROADS {
++        let road = files.files.get(key).expect("generated compact road program");
++        assert!(packaged_road(*key, &road.bytes, files.bundled));
++    }
+ 
+     assert_eq!(REFUSED.load(Relaxed), before);
+ }
+@@ -763,12 +801,23 @@ impl Replacements {
+         ) {
+             return None;
+         }
+-        if packaged_road(key, &base.bytes) && !road_supported(
+-            larp_shader::emit::view_heap_limit(),
+-            larp_shader::emit::heap_view_slot(),
+-            crate::sampler::upscaler_bias_is_whole(),
+-        ) {
+-            return None;
++        if packaged_road(key, &base.bytes, self.bundled) {
++            let enabled = road_enabled();
++            let layout_ok = road_supported(
++                larp_shader::emit::view_heap_limit(),
++                larp_shader::emit::heap_view_slot(),
++                crate::sampler::upscaler_bias_is_whole(),
++            );
++            if !enabled || !layout_ok {
++                // Retain the same policy for lookups and warm-manifest
++                // identity. Do not confuse a deliberate fallback with a
++                // PSO creation failure or an invisible skipped draw.
++                static SAID: std::sync::Once = std::sync::Once::new();
++                SAID.call_once(|| tracing::info!(hash = %key.0,
++                    no_ray = larp_shader::emit::sites::missed(), enabled, layout_ok,
++                    "bundled road shader uses title translation; LARP_ROAD_REPLACEMENT=1 opts into compatible layouts"));
++                return None;
++            }
+         }
+         if !self.needs_sidecar(key, use_od) {
+             return Some(base);
+@@ -1206,7 +1255,7 @@ fn read(dir: &Path, bundled: bool) -> Result<Replacements, String> {
+         refused,
+         "shader replacements: folder read"
+     );
+-    Ok(Replacements { files, shadow_od: OnceLock::new() })
++    Ok(Replacements { bundled, files, shadow_od: OnceLock::new() })
+ }
+ 
+ /// The (hash, stage name, stage) a file of the folder is for, by its name:
+@@ -2224,14 +2273,29 @@ mod tests {
+         }
+         for (key, digest) in super::ROADS {
+             let mut bytes = vec![0; 32];
+-            assert!(!super::packaged_road(*key, &bytes[..8]));
+-            assert!(!super::packaged_road(*key, &bytes));
++            assert!(!super::packaged_road(*key, &bytes[..8], false));
++            assert!(!super::packaged_road(*key, &bytes, false));
++            assert!(super::packaged_road(*key, &bytes, true));
++            assert!(!super::packaged_road((key.0, "compute"), &bytes, true));
+             bytes[4..20].copy_from_slice(digest);
+-            assert!(super::packaged_road(*key, &bytes));
+-            assert!(!super::packaged_road((key.0, "compute"), &bytes));
++            assert!(super::packaged_road(*key, &bytes, false));
++            assert!(!super::packaged_road((key.0, "compute"), &bytes, false));
+         }
+     }
+ 
++    #[test]
++    fn road_replacement_defaults_to_translation_on_no_ray_and_can_opt_in() {
++        assert!(super::road_requested(false, None));
++        assert!(!super::road_requested(true, None));
++        assert!(!super::road_requested(false, Some(" off ")));
++        assert!(super::road_requested(true, Some(" on ")));
++        assert!(!super::road_requested(true, Some("unknown")));
++        // The option can only select a candidate; unsupported heap/bias
++        // still fails the independent layout gate.
++        assert!(!super::road_supported(999_999, 901_695, true));
++        assert!(!super::road_supported(2_097_151, 1_703_935, true));
++    }
++
+     /// The selection and the warm manifest agree in each configuration, and a
+     /// file of the player's own is always used. The layout and the sampler
+     /// options are the process's: each case in a child of its own.
+@@ -2252,7 +2316,8 @@ mod tests {
+             for (n, case) in cases.iter().enumerate() {
+                 let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+                 child.args(["--exact", std::thread::current().name().unwrap(), "--nocapture"]);
+-                child.env(CHILD, n.to_string()).env_remove(crate::mip_bias::SWITCH);
++                child.env(CHILD, n.to_string()).env_remove(crate::mip_bias::SWITCH)
++                    .env_remove("LARP_ROAD_REPLACEMENT").env_remove("LARP_RT_MISS");
+                 if let Some(value) = case.3 {
+                     child.env(crate::mip_bias::SWITCH, value);
+                 }
+@@ -2281,16 +2346,63 @@ mod tests {
+                     }
+                     files.insert(*key, file);
+                 }
+-                Replacements { files, shadow_od: OnceLock::new() }
++                Replacements { bundled: false, files, shadow_od: OnceLock::new() }
+             };
+             let without = folder(None).identity(false);
+             assert_eq!(folder(Some(true)).active(*key, false).is_some(), used);
+             assert_eq!(folder(Some(true)).identity(false) != without, used);
+             assert!(folder(Some(false)).active(*key, false).is_some());
+             assert_ne!(folder(Some(false)).identity(false), without);
++            // A rebuilt signed file in a normal or compact bundled pack
++            // must NOT become an unrestricted custom file because its
++            // digest differs from the upstream compiler's.
++            let mut rebuilt = folder(Some(false));
++            rebuilt.bundled = true;
++            assert_eq!(rebuilt.active(*key, false).is_some(), used);
++            assert_eq!(rebuilt.identity(false) != without, used);
+         }
+     }
+ 
++    #[test]
++    fn rebuilt_road_no_ray_policy_and_manifest_agree() {
++        const CHILD: &str = "LARP_TEST_ROAD_NODXR";
++        let cases = [
++            (false, None, true),
++            (true, None, false),
++            (true, Some("1"), true),
++            (false, Some("0"), false),
++        ];
++        let Ok(case) = std::env::var(CHILD) else {
++            for (n, (_, asked, _)) in cases.iter().enumerate() {
++                let mut command = std::process::Command::new(std::env::current_exe().unwrap());
++                command.args(["--exact", std::thread::current().name().unwrap(), "--nocapture"])
++                    .env(CHILD, n.to_string()).env_remove("LARP_RT_MISS")
++                    .env_remove("LARP_ROAD_REPLACEMENT").env_remove(crate::mip_bias::SWITCH);
++                if let Some(asked) = asked { command.env("LARP_ROAD_REPLACEMENT", asked); }
++                let result = command.output().unwrap();
++                let stdout = String::from_utf8_lossy(&result.stdout);
++                assert!(result.status.success() && stdout.contains("1 passed;"), "{stdout}");
++            }
++            return;
++        };
++        let (no_ray, _, used) = cases[case.parse::<usize>().unwrap()];
++        crate::descriptor::translate_as_host(999_999);
++        crate::sampler::ask_texture_sharpness(0);
++        larp_shader::emit::sites::set_host_no_rt(no_ray);
++        let (key, _) = super::ROADS[0];
++        let other = (ReplacementHash(42), "pixel");
++        let base = Replacements { bundled: true, files: [(other, test_file(4))].into(), shadow_od: OnceLock::new() };
++        let mut rebuilt = Replacements { bundled: true, files: [(other, test_file(4)), (key, test_file(7))].into(), shadow_od: OnceLock::new() };
++        // New compiler bytes deliberately do not match the old digest.
++        assert!(super::packaged_road(key, &rebuilt.files[&key].bytes, true));
++        assert!(!super::packaged_road(key, &rebuilt.files[&key].bytes, false));
++        assert_eq!(rebuilt.active(key, false).is_some(), used);
++        assert_eq!(rebuilt.identity(false) != base.identity(false), used);
++        // Explicit custom shader packs keep their own substitution.
++        rebuilt.bundled = false;
++        assert!(rebuilt.active(key, false).is_some());
++    }
++
+     /// `larp translate` without a device or a layout: looking a replacement up
+     /// opens no device and tells the translator nothing, whatever the folder
+     /// holds. The folder, the layout and the device are the process's: each
+@@ -2312,6 +2424,8 @@ mod tests {
+                     .args(["--exact", std::thread::current().name().unwrap(), "--nocapture"])
+                     .env(CHILD, n.to_string())
+                     .env_remove(crate::mip_bias::SWITCH)
++                    .env_remove("LARP_ROAD_REPLACEMENT")
++                    .env_remove("LARP_RT_MISS")
+                     .output()
+                     .unwrap();
+                 let stdout = String::from_utf8_lossy(&output.stdout);
+@@ -2338,7 +2452,7 @@ mod tests {
+             }
+             files.insert(key, file);
+         }
+-        assert!(super::FOLDER.set(Ok(Replacements { files, shadow_od: OnceLock::new() })).is_ok());
++        assert!(super::FOLDER.set(Ok(Replacements { bundled: false, files, shadow_od: OnceLock::new() })).is_ok());
+         let told = || {
+             use larp_shader::emit;
+             (emit::view_heap_limit(), emit::view_title_limit(), emit::settings_generation())
+@@ -2655,6 +2769,7 @@ mod tests {
+         let pixel = (SHADOW.0, "pixel");
+         let other = (ReplacementHash(42), "compute");
+         let folder = |base, od: Option<u8>| Replacements {
++            bundled: false,
+             files: [(SHADOW, file(base)), (pixel, file(3)), (other, file(4))].into(),
+             shadow_od: od.map_or_else(OnceLock::new, |byte| OnceLock::from(Some(file(byte)))),
+         };
+@@ -2720,10 +2835,11 @@ mod tests {
+         let raw = case.ends_with('1');
+         let other = (ReplacementHash(42), "compute");
+         let with = Replacements {
++            bundled: false,
+             files: [(super::RAW_MATERIAL, test_file(7)), (other, test_file(4))].into(),
+             shadow_od: OnceLock::new(),
+         };
+-        let without = Replacements { files: [(other, test_file(4))].into(), shadow_od: OnceLock::new() };
++        let without = Replacements { bundled: false, files: [(other, test_file(4))].into(), shadow_od: OnceLock::new() };
+         assert_eq!(crate::rrraw::requested(), raw);
+         assert_eq!(with.active(super::RAW_MATERIAL, false).is_none(), raw);
+         assert_eq!(with.active(other, false).unwrap().bytes, [4]);
+@@ -2871,6 +2987,7 @@ mod tests {
+         assert!(tuav_file.uses_promoted_bindings());
+ 
+         let folder = Replacements {
++            bundled: false,
+             files: std::collections::HashMap::from([(promoted_key, promoted_file), (plain_key, plain_file)]),
+             shadow_od: OnceLock::new(),
+         };
