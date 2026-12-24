@@ -1,7 +1,7 @@
 {
   "upstream_commit": "82a3657af3d76bd4daaa305663344a59ff32d8b5",
   "upstream_tree": "52cc80ae81eef6891def36861bb824ea835d0864",
-  "source_tree": "902be4e4d1f489fa160c73bec45231da78600507",
+  "source_tree": "65eb263864d184c0cecb48c616a35e2af161a867",
   "candidate": true,
   "production_ready": false,
   "post_patches": [
@@ -84,6 +84,11 @@
       "name": "legacy-resource-state-adapter.patch",
       "sha256": "8cb3a74eb5776f00dd4cd5718b6c6323b5d35d0acad7208dd21bbc97ec3c6532",
       "source_tree": "902be4e4d1f489fa160c73bec45231da78600507"
+    },
+    {
+      "name": "legacy-production-api-routing.patch",
+      "sha256": "4c508e31da9230130d31a7c3c3e4b1dadefab526e87e72d14ac0e65ad30c09c8",
+      "source_tree": "65eb263864d184c0cecb48c616a35e2af161a867"
     }
   ]
 }
