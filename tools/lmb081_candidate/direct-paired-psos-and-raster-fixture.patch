@@ -1,0 +1,858 @@
+diff --git a/crates/larp-gpu/src/pipeline.rs b/crates/larp-gpu/src/pipeline.rs
+index 675cee5a194049a05d347bd7b3dfae31313c07ad..e62d3fad09d378c4be39d3e302e04e773172b63b 100644
+--- a/crates/larp-gpu/src/pipeline.rs
++++ b/crates/larp-gpu/src/pipeline.rs
+@@ -1066,6 +1066,80 @@ pub(crate) fn quad_mask_stage(first: &Shader) -> Option<Arc<Shader>> {
+     }))
+ }
+ 
++/// A resident private host variant. Never enters the title shader registry
++/// or disk translation cache, so a native mesh blob cannot be mistaken for
++/// an emulated compute blob with the same title hash.
++fn nomesh_private_shader(source: &Shader, stage: &'static str, mut translated: Translated) -> Arc<Shader> {
++    translated.seal_dxil(true);
++    let result = OnceLock::new();
++    let _ = result.set(Some(Box::new(translated)));
++    Arc::new(Shader {
++        stage, hash: source.hash.clone(), cull: source.cull, shadow: source.shadow,
++        flicker_foliage: source.flicker_foliage, flicker_transform: source.flicker_transform,
++        container: catalog::ContainerBytes::default(), translated: result,
++        unreplaced: OnceLock::new(), quad: OnceLock::new(),
++        rr_strip: OnceLock::new(), rr_raw: OnceLock::new(),
++    })
++}
++
++/// Translate the original title mesh code, keeping its original resource
++/// usage metadata while the private host PSO is a compute pipeline.
++pub(super) fn nomesh_compute_shader(source: &Shader, lean: bool)
++    -> Result<(Arc<Shader>, larp_shader::emit::MeshEmu), String> {
++    use larp_shader::{Container, FourCC, emit};
++    if source.stage != "mesh" { return Err("NoMesh source is not a mesh shader".into()); }
++    crate::descriptor::host::probe_view_limit();
++    let c = Container::parse(&source.container).map_err(|e| e.to_string())?;
++    let programs = larp_shader::native_programs(c.part(FourCC::DXIL).ok_or("missing title DXIL")?.data)
++        .map_err(|e| e.to_string())?;
++    let work = || emit::translate_mesh_emulated(&source.container);
++    let (shader, layout) = if lean {
++        emit::with_flat_table_uldc(false, || emit::with_promo_cbv_uldc(false, work))
++    } else { work() }.map_err(|e| e.to_string())?;
++    let mut translated = native_half(shader, programs);
++    translated.threads = Some([layout.threads, 1, 1]);
++    Ok((nomesh_private_shader(source, "compute", translated), layout))
++}
++
++/// Use the title PS's actual translated signature, not an independently
++/// cached replacement with a potentially different linkage. The generated
++/// unpack VS reads only private scratch, not any title resources.
++pub(super) fn nomesh_raster_shaders(source: &Shader, pixel: Option<&Shader>, layout: &larp_shader::emit::MeshEmu, lean: bool)
++    -> Result<Vec<Arc<Shader>>, String> {
++    use larp_shader::{Container, FourCC, emit};
++    let ps = if let Some(pixel) = pixel {
++        let c = Container::parse(&pixel.container).map_err(|e| e.to_string())?;
++        let programs = larp_shader::native_programs(c.part(FourCC::DXIL).ok_or("missing pixel DXIL")?.data)
++            .map_err(|e| e.to_string())?;
++        let work = || emit::translate(&pixel.container);
++        let shader = if lean {
++            emit::with_flat_table_uldc(false, || emit::with_promo_cbv_uldc(false, work))
++        } else { work() }.map_err(|e| e.to_string())?;
++        Some((pixel, native_half(shader, programs)))
++    } else { None };
++    let vs = emit::mesh_unpack_vertex_shader(layout, ps.as_ref().map(|(_, t)| t.host.dxil.as_slice()))
++        .map_err(|e| e.to_string())?;
++    let unpack = Translated {
++        host: emit::HostShader {
++            store_provenance: emit::StoreProvenance::no_stores(), stage: larp_shader::HwStage::Vs,
++            dxil: vs, user_data: vec![], samplers: vec![], static_samplers: vec![],
++            global_sampler_regs: false, root_cbvs: vec![], root_srvs: vec![], root_uavs: vec![],
++            root_indexed_views: vec![], half_views: vec![], half_accesses: 0, lds_meetings: [0;2],
++            constant_reads: vec![], slot_views: vec![], flat_tables: vec![], promo_cbvs: vec![], static_views: vec![],
++        },
++        dxil: Dxil::default(), used: vec![], stores: false, stores_by_address: false,
++        stores_images: false, threads: None, replaced: false, packed_shifts: true,
++    };
++    // Use a non-title hash for the generated VS (it has no title bindings).
++    let mut vs = nomesh_private_shader(source, "vertex", unpack);
++    Arc::get_mut(&mut vs).expect("new private shader").hash.push_str("-nomesh-unpack");
++    let mut out = vec![vs];
++    if let Some((pixel, translated)) = ps {
++        out.push(nomesh_private_shader(pixel, "pixel", translated));
++    }
++    Ok(out)
++}
++
+ /// For a program that does not translate, what its replacement binds when
+ /// the folder has one with an interface (`shader_replace::without_translation`),
+ /// and the console resources its code reads, as [`translate`] gives them.
+diff --git a/crates/larp-gpu/src/pipeline/host.rs b/crates/larp-gpu/src/pipeline/host.rs
+index 6c4ceea36d0694d3360af76729ef981591018e8a..2ead5b592fe250708ce435205de8e1ec12391eca 100644
+--- a/crates/larp-gpu/src/pipeline/host.rs
++++ b/crates/larp-gpu/src/pipeline/host.rs
+@@ -944,6 +944,92 @@ fn shadow_pipeline(
+     Ok((pso, Some(slot)))
+ }
+ 
++/// The explicit private space52 root extension. Native/canonical roots
++/// never include these parameters. The title mesh binding stages are still
++/// the ordinary LMB stage metadata.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++enum ScratchRoot { None, Compute { group_id: bool }, Raster }
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub(crate) struct ScratchBinding {
++    pub(crate) group_param: Option<u32>,
++    pub(crate) buffer_param: u32,
++}
++
++fn append_scratch_root(params: &mut Vec<D3D12_ROOT_PARAMETER1>, kind: ScratchRoot)
++    -> Option<ScratchBinding>
++{
++    let cost = match kind { ScratchRoot::None => return None,
++        ScratchRoot::Compute { group_id: true } => 6, _ => 2 };
++    if root_signature_dwords(params).checked_add(cost)? > MAX_ROOT_SIGNATURE_DWORDS { return None; }
++    let group_param = if kind == (ScratchRoot::Compute { group_id: true }) {
++        let index = params.len() as u32;
++        params.push(D3D12_ROOT_PARAMETER1 {
++            ParameterType: D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
++            Anonymous: D3D12_ROOT_PARAMETER1_0 { Constants: D3D12_ROOT_CONSTANTS {
++                ShaderRegister: 0, RegisterSpace: larp_shader::emit::MESH_EMU_SPACE, Num32BitValues: 4,
++            }},
++            ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
++        });
++        Some(index)
++    } else { None };
++    let index = params.len() as u32;
++    let (ty, visibility) = match kind {
++        ScratchRoot::Compute { .. } => (D3D12_ROOT_PARAMETER_TYPE_UAV, D3D12_SHADER_VISIBILITY_ALL),
++        ScratchRoot::Raster => (D3D12_ROOT_PARAMETER_TYPE_SRV, D3D12_SHADER_VISIBILITY_VERTEX),
++        ScratchRoot::None => unreachable!(),
++    };
++    params.push(D3D12_ROOT_PARAMETER1 {
++        ParameterType: ty,
++        Anonymous: D3D12_ROOT_PARAMETER1_0 { Descriptor: D3D12_ROOT_DESCRIPTOR1 {
++            ShaderRegister: 0, RegisterSpace: larp_shader::emit::MESH_EMU_SPACE,
++            Flags: D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE,
++        }},
++        ShaderVisibility: visibility,
++    });
++    Some(ScratchBinding { group_param, buffer_param: index })
++}
++
++#[test]
++fn nomesh_private_root_extension_counts_exact_budget_and_visibility() {
++    let base = |n| D3D12_ROOT_PARAMETER1 {
++        ParameterType: D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
++        Anonymous: D3D12_ROOT_PARAMETER1_0 { Constants: D3D12_ROOT_CONSTANTS {
++            ShaderRegister: 0, RegisterSpace: 0, Num32BitValues: n,
++        }},
++        ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
++    };
++    let mut compute = vec![base(58)];
++    let b = append_scratch_root(&mut compute, ScratchRoot::Compute { group_id: true }).unwrap();
++    assert_eq!(b, ScratchBinding { group_param: Some(1), buffer_param: 2 });
++    assert_eq!(root_signature_dwords(&compute), 64);
++    assert_eq!(unsafe { compute[1].Anonymous.Constants }.RegisterSpace, larp_shader::emit::MESH_EMU_SPACE);
++    assert_eq!(compute[2].ParameterType, D3D12_ROOT_PARAMETER_TYPE_UAV);
++    assert_eq!(compute[2].ShaderVisibility, D3D12_SHADER_VISIBILITY_ALL);
++    let mut over = vec![base(59)];
++    assert!(append_scratch_root(&mut over, ScratchRoot::Compute { group_id: true }).is_none());
++    assert_eq!(over.len(), 1);
++    let mut raster = vec![base(62)];
++    let b = append_scratch_root(&mut raster, ScratchRoot::Raster).unwrap();
++    assert_eq!(b, ScratchBinding { group_param: None, buffer_param: 1 });
++    assert_eq!(root_signature_dwords(&raster), 64);
++    assert_eq!(raster[1].ParameterType, D3D12_ROOT_PARAMETER_TYPE_SRV);
++    assert_eq!(raster[1].ShaderVisibility, D3D12_SHADER_VISIBILITY_VERTEX);
++    assert_eq!(unsafe { raster[1].Anonymous.Descriptor }.RegisterSpace, larp_shader::emit::MESH_EMU_SPACE);
++    let mut no_group = vec![base(62)];
++    assert_eq!(append_scratch_root(&mut no_group, ScratchRoot::Compute { group_id: false }).unwrap().group_param, None);
++    assert_eq!(root_signature_dwords(&no_group), 64);
++}
++
++/// A compatible pair of private host PSOs. Selection is deliberately not
++/// enabled until the draw recorder and scratch lifetime have been wired.
++#[allow(dead_code)]
++pub(crate) struct NoMeshPipelines {
++    pub(crate) layout: larp_shader::emit::MeshEmu,
++    pub(crate) compute: HostPipeline,
++    pub(crate) raster: HostPipeline,
++}
++
+ pub(crate) struct HostPipeline {
+     pub(crate) depth_bias: Option<[f32; 3]>,
+     _shared_shadow: Option<Arc<ShadowSlot>>,
+@@ -953,6 +1039,7 @@ pub(crate) struct HostPipeline {
+     pub(crate) mesh: bool,
+     pub(crate) pso: ID3D12PipelineState,
+     pub(crate) root: ID3D12RootSignature,
++    pub(crate) scratch_binding: Option<ScratchBinding>,
+     /// Vertex, then pixel stage, or the compute stage.
+     pub(crate) stages: Vec<Stage>,
+     pub(crate) uber: Option<super::dual::Twin>,
+@@ -1446,6 +1533,42 @@ impl HostPipeline {
+         fallback: bool,
+         try_gfx_canon: bool,
+         rect_policy: Option<ZeroGsRectPolicy>,
++    ) -> Option<HostPipeline> {
++        Self::build_target(shaders, g, quad, dynamic, fallback, try_gfx_canon, rect_policy, ScratchRoot::None)
++    }
++
++    /// Construct the actual paired compute/graphics PSOs on the selected
++    /// host, without requiring native mesh shader support. The direct path
++    /// starts with the title's original PS, no replacement or packed link
++    /// guesses. If promoted roots exhaust the budget retry the lean form.
++    #[allow(dead_code)]
++    pub(crate) fn nomesh_pair(shaders: &[Arc<Shader>], g: &GraphicsState) -> Option<NoMeshPipelines> {
++        let source = shaders.iter().find(|s| s.stage == "mesh")?;
++        let pixel = shaders.iter().find(|s| s.stage == "pixel").map(AsRef::as_ref);
++        for lean in [false, true] {
++            let (mesh, layout) = match super::nomesh_compute_shader(source, lean) {
++                Ok(value) => value,
++                Err(error) => { tracing::warn!(%error, hash = %source.hash, "NoMesh title translation refused"); continue; }
++            };
++            let raster_shaders = match super::nomesh_raster_shaders(source, pixel, &layout, lean) {
++                Ok(value) => value,
++                Err(error) => { tracing::warn!(%error, hash = %source.hash, "NoMesh raster link refused"); continue; }
++            };
++            let Some(compute) = Self::build_target(&[mesh], None, false, false, false, false, None,
++                ScratchRoot::Compute { group_id: layout.reads_group_id }) else { continue; };
++            let dynamic = g.host_raster(true).1.is_some() && host()?.dynamic_depth_bias;
++            let raster = Self::build_target(&raster_shaders, Some(g), false, dynamic, false, false, None, ScratchRoot::Raster)
++                .or_else(|| dynamic.then(|| Self::build_target(&raster_shaders, Some(g), false, false, false, false, None, ScratchRoot::Raster)).flatten());
++            let Some(raster) = raster else { continue; };
++            return Some(NoMeshPipelines { layout, compute, raster });
++        }
++        None
++    }
++
++    fn build_target(
++        shaders: &[Arc<Shader>], g: Option<&GraphicsState>, quad: bool, dynamic: bool,
++        fallback: bool, try_gfx_canon: bool, rect_policy: Option<ZeroGsRectPolicy>,
++        scratch: ScratchRoot,
+     ) -> Option<HostPipeline> {
+         let _zone = larp_tracy::zone!("host pipeline", "{shaders:?}");
+         // For the report when the host device is removed: what this thread
+@@ -1556,7 +1679,7 @@ impl HostPipeline {
+                         ?shaders,
+                         "host pipeline: stage signature width mismatch with shader replacement, using translation"
+                     );
+-                    return Self::build(shaders, g, quad, dynamic, true, try_gfx_canon, rect_policy);
++                    return Self::build_target(shaders, g, quad, dynamic, true, try_gfx_canon, rect_policy, scratch);
+                 }
+             }
+         }
+@@ -1648,6 +1771,7 @@ impl HostPipeline {
+             if compute.is_none() || !larp_shader::emit::sites::nvapi_op98() { return Some(false) }
+             Some(larp_shader::emit::uses_nvapi_op98(&translated.dxil_bytes(shader)?))
+         };
++        let mut scratch_binding = None;
+         let mut bound = Vec::with_capacity(stages.len());
+         let mut places = Vec::new();
+         let mut rect_draw_param: Option<u32> = None;
+@@ -1661,6 +1785,7 @@ impl HostPipeline {
+             u64::from_str_radix(&shader.hash, 16).ok().and_then(larp_shader::emit::hdr_join::cache_tag)
+         });
+         if try_gfx_canon
++            && scratch == ScratchRoot::None
+             && !has_layer_constants
+             && compute.is_none()
+             && !quad
+@@ -1716,7 +1841,7 @@ impl HostPipeline {
+             }
+         }
+ 
+-        if !has_layer_constants && cs_canon_on && compute.is_some() && stages.len() == 1 {
++        if scratch == ScratchRoot::None && !has_layer_constants && cs_canon_on && compute.is_some() && stages.len() == 1 {
+             let (shader, _, quad) = stages[0];
+             let translated = resolve_stage(&stages, &specialized_stages, 0, fallback)?;
+             let t = &translated.host;
+@@ -2049,6 +2174,17 @@ impl HostPipeline {
+                     }
+                     bound.push(stage);
+                 }
++                if scratch != ScratchRoot::None {
++                    // Retrying an ordinary native translation would silently
++                    // change the shader target. The pair builder owns the
++                    // exact explicit lean fallback instead.
++                    scratch_binding = append_scratch_root(&mut params, scratch);
++                    if scratch_binding.is_none() {
++                        tracing::warn!(?scratch, dwords = root_signature_dwords(&params), "NoMesh root signature budget exceeded");
++                        return None;
++                    }
++                    break;
++                }
+                 let preserve_ps_flat = w42_ps_uldc_preserve();
+                 let dwords = root_signature_dwords(&params);
+                 let Some(retry) = RootBudgetRetry::next(&params, dwords, previous_retry, preserve_ps_flat) else {
+@@ -2076,7 +2212,7 @@ impl HostPipeline {
+                         !t.promo_cbvs.is_empty(),
+                     ) {
+                         if i == 0 && rect_target.is_some() {
+-                            return Self::build(shaders, g, quad, dynamic, fallback, try_gfx_canon, next_rect_fallback);
++                            return Self::build_target(shaders, g, quad, dynamic, fallback, try_gfx_canon, next_rect_fallback, scratch);
+                         }
+                         if resolved.replaced {
+                             tracing::warn!(
+@@ -2100,7 +2236,7 @@ impl HostPipeline {
+                         };
+                         let Some(translated) = translated else {
+                             if can_fallback {
+-                                return Self::build(shaders, g, quad, dynamic, true, try_gfx_canon, rect_policy);
++                                return Self::build_target(shaders, g, quad, dynamic, true, try_gfx_canon, rect_policy, scratch);
+                             }
+                             return None;
+                         };
+@@ -2112,7 +2248,7 @@ impl HostPipeline {
+                 let dwords = root_signature_dwords(&params);
+                 if dwords > MAX_ROOT_SIGNATURE_DWORDS {
+                     if can_fallback {
+-                        return Self::build(shaders, g, quad, dynamic, true, try_gfx_canon, rect_policy);
++                        return Self::build_target(shaders, g, quad, dynamic, true, try_gfx_canon, rect_policy, scratch);
+                     }
+                     tracing::warn!(?shaders, dwords, "HDR root signature exceeds the DWORD limit");
+                     return None;
+@@ -2121,7 +2257,7 @@ impl HostPipeline {
+             }
+             if rect_target.is_some() && root_signature_dwords(&params) > MAX_ROOT_SIGNATURE_DWORDS {
+                 tracing::info!(?shaders, ?rect_target, "zero-GS rect root signature exceeds 64 DWORDs; falling back");
+-                return Self::build(shaders, g, quad, dynamic, fallback, try_gfx_canon, next_rect_fallback);
++                return Self::build_target(shaders, g, quad, dynamic, fallback, try_gfx_canon, next_rect_fallback, scratch);
+             }
+             let has_pixel = stages.iter().any(|&(_, vis, _)| vis == D3D12_SHADER_VISIBILITY_PIXEL);
+             let is_rect_ms = rect_target == Some(larp_shader::emit::RectTransform::MeshShader);
+@@ -2136,11 +2272,11 @@ impl HostPipeline {
+                 Ok((root, root_blob)) => (root, root_blob, static_data_params, rtas_params),
+                 Err(e) if rect_target.is_some() => {
+                     tracing::warn!(error = %e, ?shaders, ?rect_target, "zero-GS rect root signature: refused, falling back");
+-                    return Self::build(shaders, g, quad, dynamic, fallback, try_gfx_canon, next_rect_fallback);
++                    return Self::build_target(shaders, g, quad, dynamic, fallback, try_gfx_canon, next_rect_fallback, scratch);
+                 }
+                 Err(e) if can_fallback => {
+                     tracing::warn!(error = %e, ?shaders, "host root signature: refused with a shader replacement, retrying with the translation");
+-                    return Self::build(shaders, g, quad, dynamic, true, try_gfx_canon, rect_policy);
++                    return Self::build_target(shaders, g, quad, dynamic, true, try_gfx_canon, rect_policy, scratch);
+                 }
+                 Err(e) => {
+                     tracing::warn!(error = %e, ?shaders, "host root signature: refused");
+@@ -2165,7 +2301,7 @@ impl HostPipeline {
+             let Some(bytes) = stage.dxil_bytes(stages[i].0).filter(|bytes| !bytes.is_empty()) else {
+                 tracing::warn!(?shaders, stage = stages[i].0.stage, "host pipeline: translated DXIL unavailable");
+                 if can_fallback {
+-                    return Self::build(shaders, g, quad, dynamic, true, try_gfx_canon, rect_policy);
++                    return Self::build_target(shaders, g, quad, dynamic, true, try_gfx_canon, rect_policy, scratch);
+                 }
+                 return None;
+             };
+@@ -2195,7 +2331,7 @@ impl HostPipeline {
+                 Err(e) if can_fallback => {
+                     tracing::warn!(error = %e, ?shaders, "host pipeline: refused with a shader replacement, retrying with the translation");
+                     host.log_messages();
+-                    return Self::build(shaders, g, quad, dynamic, true, try_gfx_canon, rect_policy);
++                    return Self::build_target(shaders, g, quad, dynamic, true, try_gfx_canon, rect_policy, scratch);
+                 }
+                 Err(e) => {
+                     tracing::warn!(error = %e, ?shaders, "host pipeline: refused");
+@@ -2231,9 +2367,11 @@ impl HostPipeline {
+                     && s.canon_unused_cbvs.is_empty()
+                     && s.plan.tables.iter().all(|tp| tp.indexed.is_empty())
+             });
+-            let uber = bound.first().and_then(|stage| super::dual::load_compute(stage, &bytecode[0], &host.device, &root));
++            let uber = if scratch == ScratchRoot::None {
++                bound.first().and_then(|stage| super::dual::load_compute(stage, &bytecode[0], &host.device, &root))
++            } else { None };
+             let raw_program = bound.first().and_then(|stage| stage.shader.rr_raw_wanted());
+-            let sibling = match (bound.first(), raw_program) {
++            let sibling = if scratch != ScratchRoot::None { None } else { match (bound.first(), raw_program) {
+                 (Some(stage), Some(program)) => {
+                     let blob = root_blob.to_vec();
+                     let name = move |bytes: &[u8]| super::blobs::name_with_hdr_mode("compute", &blob, &[bytes], salt, hdr_layer, hdr_mode);
+@@ -2241,7 +2379,7 @@ impl HostPipeline {
+                 }
+                 (Some(stage), None) => rr_strip_sibling(stage, &host.device, &root, compute_name).map(Sibling::Strip),
+                 (None, _) => None,
+-            };
++            }};
+             return Some(HostPipeline {
+                 uber,
+                 sibling,
+@@ -2253,6 +2391,7 @@ impl HostPipeline {
+                 mesh: false,
+                 pso,
+                 root,
++                scratch_binding,
+                 stages: bound,
+                 name: std::sync::Arc::from(format!("{shaders:?}")),
+                 slots: 0,
+@@ -2265,7 +2404,7 @@ impl HostPipeline {
+                 sample_mask: u32::MAX,
+                 group_base,
+                 indirect_split,
+-                fast_bind_const_only: fast_bind_const_only && rtas_params == 0,
++                fast_bind_const_only: scratch == ScratchRoot::None && fast_bind_const_only && rtas_params == 0,
+                 quad_stage: false,
+                 exposure_wait: shaders.iter().any(|s| s.hash == "214cae4f6e1ef745"),
+                 static_data_params,
+@@ -2317,10 +2456,10 @@ impl HostPipeline {
+                 hdr_mode,
+             );
+             let Some(draw_param) = rect_draw_param else {
+-                return Self::build(shaders, Some(g), quad, dynamic, fallback, try_gfx_canon, next_rect_fallback);
++                return Self::build_target(shaders, Some(g), quad, dynamic, fallback, try_gfx_canon, next_rect_fallback, scratch);
+             };
+             let Some(sig) = create_rect_mesh_signature(&host.device, &root, draw_param) else {
+-                return Self::build(shaders, Some(g), quad, dynamic, fallback, try_gfx_canon, next_rect_fallback);
++                return Self::build_target(shaders, Some(g), quad, dynamic, fallback, try_gfx_canon, next_rect_fallback, scratch);
+             };
+             tracing::trace!(?shaders, "host rect mesh pipeline: creating");
+             let made = shadow_pipeline(&name, depth_bias.is_some(), || {
+@@ -2343,7 +2482,7 @@ impl HostPipeline {
+                 Err(e) => {
+                     tracing::warn!(error = %e, ?shaders, "host rect mesh pipeline: refused, falling back");
+                     host.log_messages();
+-                    return Self::build(shaders, Some(g), quad, dynamic, fallback, try_gfx_canon, next_rect_fallback);
++                    return Self::build_target(shaders, Some(g), quad, dynamic, fallback, try_gfx_canon, next_rect_fallback, scratch);
+                 }
+             };
+             tracing::trace!(?shaders, "host rect mesh pipeline: made");
+@@ -2373,6 +2512,7 @@ impl HostPipeline {
+                 mesh: false,
+                 pso,
+                 root,
++                scratch_binding,
+                 stages: bound,
+                 name: std::sync::Arc::from(format!("{shaders:?}")),
+                 slots: 0,
+@@ -2385,7 +2525,7 @@ impl HostPipeline {
+                 sample_mask: g.sample_mask,
+                 group_base: None,
+                 indirect_split: None,
+-                fast_bind_const_only: fast_bind_const_only && rtas_params == 0,
++                fast_bind_const_only: scratch == ScratchRoot::None && fast_bind_const_only && rtas_params == 0,
+                 quad_stage: quad_stage.is_some(),
+                 exposure_wait: false,
+                 static_data_params,
+@@ -2425,12 +2565,12 @@ impl HostPipeline {
+                 Ok(pso) => pso,
+                 // Its blob is on disk: not made now (`super::blobs::unless_on_disk`).
+                 Err(_) if super::blobs::passed_over() => return None,
+-                Err(_) if gfx_canon => return Self::build(shaders, Some(g), quad, dynamic, fallback, false, rect_policy),
++                Err(_) if gfx_canon => return Self::build_target(shaders, Some(g), quad, dynamic, fallback, false, rect_policy, scratch),
+                 Err(e) if can_fallback => {
+                     let transient = is_transient_pso_error(e.code().0);
+                     tracing::warn!(error = %e, transient, ?shaders, "host mesh pipeline: refused with a shader replacement, retrying with the translation");
+                     host.log_messages();
+-                    let retried = Self::build(shaders, Some(g), quad, dynamic, true, try_gfx_canon, rect_policy);
++                    let retried = Self::build_target(shaders, Some(g), quad, dynamic, true, try_gfx_canon, rect_policy, scratch);
+                     if retried.is_some()
+                         && !transient
+                         && let Some(key) = mesh_key.or_else(|| mesh_fallback_key(mesh, pixel, quad, dynamic))
+@@ -2476,6 +2616,7 @@ impl HostPipeline {
+                 mesh: true,
+                 pso,
+                 root,
++                scratch_binding,
+                 stages: bound,
+                 name: std::sync::Arc::from(format!("{shaders:?}")),
+                 slots: 0,
+@@ -2488,7 +2629,7 @@ impl HostPipeline {
+                 sample_mask: g.sample_mask,
+                 group_base: None,
+                 indirect_split: None,
+-                fast_bind_const_only: fast_bind_const_only && rtas_params == 0,
++                fast_bind_const_only: scratch == ScratchRoot::None && fast_bind_const_only && rtas_params == 0,
+                 quad_stage: quad_stage.is_some(),
+                 exposure_wait: false,
+                 static_data_params,
+@@ -2504,7 +2645,7 @@ impl HostPipeline {
+         // fall back on what `draw` does for rectangles.
+         let zero_gs_expand = rect_target == Some(larp_shader::emit::RectTransform::ExpandTriangles);
+         let mut rect_gs = None;
+-        if g.topology.0 == RECTANGLES && !zero_gs_expand {
++        if scratch == ScratchRoot::None && g.topology.0 == RECTANGLES && !zero_gs_expand {
+             match larp_shader::emit::rect_list_gs(&bytecode[0], bytecode.get(1).map(AsRef::as_ref)) {
+                 Ok(gs) => rect_gs = Some(gs),
+                 Err(e) => tracing::warn!(error = %e, ?shaders, "rectangle geometry stage: not made, the draws fall back"),
+@@ -2526,7 +2667,7 @@ impl HostPipeline {
+             RasterizerState: raster,
+             Flags: flags,
+             DepthStencilState: g.depth,
+-            InputLayout: if zero_gs_expand {
++            InputLayout: if zero_gs_expand || scratch == ScratchRoot::Raster {
+                 D3D12_INPUT_LAYOUT_DESC::default()
+             } else {
+                 D3D12_INPUT_LAYOUT_DESC {
+@@ -2534,12 +2675,14 @@ impl HostPipeline {
+                     NumElements: g.inputs.len() as u32,
+                 }
+             },
+-            IBStripCutValue: g.strip_cut,
++            IBStripCutValue: if scratch == ScratchRoot::Raster { D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_DISABLED } else { g.strip_cut },
+             // The console's rectangle and quad types draw as triangles on
+             // the host (see `draw`).
+-            PrimitiveTopologyType: match g.topology.0 {
+-                RECTANGLES | QUADS => D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE,
+-                _ => g.topology,
++            PrimitiveTopologyType: if scratch == ScratchRoot::Raster { D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE } else {
++                match g.topology.0 {
++                    RECTANGLES | QUADS => D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE,
++                    _ => g.topology,
++                }
+             },
+             NumRenderTargets: g.targets.NumRenderTargets,
+             RTVFormats: g.targets.RTFormats,
+@@ -2612,13 +2755,13 @@ impl HostPipeline {
+             Err(e) if zero_gs_expand => {
+                 tracing::warn!(error = %e, ?shaders, "host zero-GS expand rect pipeline: refused, falling back to GS");
+                 host.log_messages();
+-                return Self::build(shaders, Some(g), quad, dynamic, fallback, try_gfx_canon, None);
++                return Self::build_target(shaders, Some(g), quad, dynamic, fallback, try_gfx_canon, None, scratch);
+             }
+-            Err(_) if gfx_canon => return Self::build(shaders, Some(g), quad, dynamic, fallback, false, rect_policy),
++            Err(_) if gfx_canon => return Self::build_target(shaders, Some(g), quad, dynamic, fallback, false, rect_policy, scratch),
+             Err(e) if can_fallback => {
+                 tracing::warn!(error = %e, ?shaders, "host pipeline: refused with a shader replacement, retrying with the translation");
+                 host.log_messages();
+-                return Self::build(shaders, Some(g), quad, dynamic, true, try_gfx_canon, rect_policy);
++                return Self::build_target(shaders, Some(g), quad, dynamic, true, try_gfx_canon, rect_policy, scratch);
+             }
+             Err(e) => {
+                 tracing::warn!(error = %e, ?shaders, "host pipeline: refused");
+@@ -2652,7 +2795,7 @@ impl HostPipeline {
+                 && s.canon_unused_cbvs.is_empty()
+                 && s.plan.tables.iter().all(|tp| tp.indexed.is_empty())
+         });
+-        let uber = bound.iter().enumerate().rev().find_map(|(i, stage)| {
++        let uber = if scratch != ScratchRoot::None { None } else { bound.iter().enumerate().rev().find_map(|(i, stage)| {
+             super::dual::load(stage, &bytecode[i]).and_then(|candidate| {
+                 // SAFETY: every pointer in the D3D12 description borrows
+                 // state that outlives both PSO creations.
+@@ -2666,7 +2809,7 @@ impl HostPipeline {
+                 let (pso, _) = make(&twin_desc, &key).ok()?;
+                 Some(candidate.finish(pso))
+             })
+-        });
++        }) };
+         Some(HostPipeline {
+             uber,
+             sibling: None,
+@@ -2678,10 +2821,11 @@ impl HostPipeline {
+             mesh: false,
+             pso,
+             root,
++            scratch_binding,
+             stages: bound,
+             name: std::sync::Arc::from(format!("{shaders:?}")),
+-            slots: if zero_gs_expand { 0 } else { g.slots() },
+-            inputs: if zero_gs_expand { Vec::new() } else { g.elements() },
++            slots: if zero_gs_expand || scratch == ScratchRoot::Raster { 0 } else { g.slots() },
++            inputs: if zero_gs_expand || scratch == ScratchRoot::Raster { Vec::new() } else { g.elements() },
+             rects: if zero_gs_expand {
+                 RectMode::ExpandTriangles
+             } else if rect_gs.is_some() {
+@@ -2695,7 +2839,7 @@ impl HostPipeline {
+             sample_mask: g.sample_mask,
+             group_base: None,
+             indirect_split: None,
+-            fast_bind_const_only: fast_bind_const_only && rtas_params == 0,
++            fast_bind_const_only: scratch == ScratchRoot::None && fast_bind_const_only && rtas_params == 0,
+             quad_stage: quad_stage.is_some(),
+             exposure_wait: false,
+             static_data_params,
+@@ -4008,6 +4152,7 @@ impl HostPipeline {
+             mesh: false,
+             pso,
+             root,
++            scratch_binding: None,
+             stages: vec![stage],
+             name: std::sync::Arc::from(format!("test-{}", shader.hash)),
+             slots: 0,
+diff --git a/crates/larp-shader/src/emit/mesh_raster_tests.rs b/crates/larp-shader/src/emit/mesh_raster_tests.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..8c64ba43861e80c20e501cdce3a6564ffd9ba489
+--- /dev/null
++++ b/crates/larp-shader/src/emit/mesh_raster_tests.rs
+@@ -0,0 +1,272 @@
++//! End-to-end direct NoMesh scratch -> raster fixture. No retail assets.
++//! Two distinct title group bases reuse one scratch buffer; the real
++//! unpack VS and flat primitive varying reach an integer pixel readback.
++use super::bitcode::{Attr, Term, pred};
++use super::container::SigElement;
++use super::mesh_compute::MeshScratch;
++use super::{MeshDirectChunks, MeshEmu, MeshOutput, mesh_unpack_vertex_shader};
++#[cfg(windows)]
++use super::MESH_EMU_SPACE;
++use super::shader::Shader;
++
++fn layout() -> MeshEmu {
++    MeshEmu {
++        threads: 32, max_vertices: 3, max_primitives: 1,
++        vertex_dwords: 4, prim_dwords: 1, reads_group_id: true,
++        vertex_outputs: vec![MeshOutput {
++            name: "SV_Position".into(), index: 0, kind: 3, comp: 9, interp: 4,
++            row: Some(0), col: 0, cols: 4, dword_offset: 0,
++        }],
++        prim_outputs: vec![MeshOutput {
++            name: "MATERIAL".into(), index: 0, kind: 0, comp: 5, interp: 1,
++            row: Some(0), col: 0, cols: 1, dword_offset: 0,
++        }],
++    }
++}
++
++fn shaders(emu: &MeshEmu) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
++    let mut cs = Shader::new(false);
++    let mut scratch = MeshScratch::new(&mut cs, emu).unwrap();
++    let group = scratch.title_group(&mut cs);
++    let entry = cs.entry;
++    let block = scratch.initialize(&mut cs, entry);
++    let lane = scratch.lane();
++    let zero = cs.m.i32(0);
++    let one = cs.m.i32(1);
++    let two = cs.m.i32(2);
++    let l0 = cs.m.cmp(block, pred::EQ, lane, zero);
++    let l1 = cs.m.cmp(block, pred::EQ, lane, one);
++    let l2 = cs.m.cmp(block, pred::EQ, lane, two);
++    let lo = cs.m.i32((-0.8f32).to_bits());
++    let hi = cs.m.i32(0.8f32.to_bits());
++    let z = cs.m.i32(0.5f32.to_bits());
++    let w = cs.m.i32(1.0f32.to_bits());
++    let positive_or_zero = cs.m.select(block, l1, hi, zero);
++    let x = cs.m.select(block, l0, lo, positive_or_zero);
++    let y = cs.m.select(block, l2, hi, lo);
++    let block = scratch.write_bits(&mut cs, block, false, 0, &[x,y,z,w], None).unwrap();
++    let block = scratch.write_bits(&mut cs, block, true, 0, &[group], None).unwrap();
++    let tri = cs.m.i32((1<<10)|(2<<20));
++    let block = scratch.write_indices(&mut cs, block, tri, None, 0x3ff).unwrap();
++    cs.m.terminate(block, Term::Ret);
++    let cs = cs.finish();
++
++    let mut ps = Shader::new(true);
++    ps.inputs = vec![SigElement {
++        name: "MATERIAL".into(), index: 0, kind: 0, comp: 5, interp: 1,
++        row: Some(0), col: 0, cols: 1, usage: 1, half: false,
++    }];
++    ps.outputs = vec![SigElement {
++        name: "SV_Target".into(), index: 0, kind: 16, comp: 5, interp: 0,
++        row: Some(0), col: 0, cols: 4, usage: 15, half: false,
++    }];
++    let e = ps.entry;
++    let zero = ps.m.i32(0);
++    let z8 = ps.m.i8(0);
++    let undef = ps.m.undef(ps.t.i32);
++    let material = ps.op(e, "loadInput.i32", Attr::ReadNone, ps.t.i32, 4, &[zero,zero,z8,undef]);
++    let values = [material, ps.m.i32(11), ps.m.i32(22), ps.m.i32(33)];
++    for (col, value) in values.into_iter().enumerate() {
++        let col = ps.m.i8(col as u8);
++        ps.op(e, "storeOutput.i32", Attr::NoUnwind, ps.t.void, 5, &[zero,zero,col,value]);
++    }
++    ps.m.terminate(e, Term::Ret);
++    let ps = ps.finish();
++    let vs = mesh_unpack_vertex_shader(emu, Some(&ps)).expect("link material varying");
++    (cs, vs, ps)
++}
++
++#[test]
++fn direct_mesh_compute_to_raster_two_chunks() {
++    let emu = layout();
++    let chunks: Vec<_> = MeshDirectChunks::new(&emu, 42, 2, u64::from(emu.group_bytes())).unwrap().collect();
++    assert_eq!(chunks.len(), 2);
++    assert_eq!(chunks[0].title_base_group, 42);
++    assert_eq!(chunks[1].title_base_group, 43);
++    assert!(chunks.iter().all(|c| c.groups == 1 && c.draw_vertices == 3));
++    let (cs, vs, ps) = shaders(&emu);
++    if let Some(dir) = std::env::var_os("LMB_TEST_DXIL_OUT") {
++        for (name, bytes) in [("lmb-raster.cs.dxil",&cs),("lmb-raster.vs.dxil",&vs),("lmb-raster.ps.dxil",&ps)] {
++            std::fs::write(std::path::Path::new(&dir).join(name), bytes).expect("write actual DXIL");
++        }
++    }
++    #[cfg(windows)]
++    {
++        use super::validator::Validator;
++        match Validator::load(Validator::default_path().as_deref()) {
++            Ok(mut v) => {
++                let (mut cs, mut vs, mut ps) = (cs, vs, ps);
++                for shader in [&mut cs, &mut vs, &mut ps] {
++                    v.validate(shader).expect("direct raster DXIL validation");
++                }
++                warp_render(&cs,&vs,&ps,&chunks);
++            }
++            Err(error) if std::env::var_os("LMB_REQUIRE_DXIL_VALIDATOR").is_some() => panic!("{error}"),
++            Err(_) => {},
++        }
++    }
++}
++
++#[cfg(windows)]
++fn warp_render(cs: &[u8], vs: &[u8], ps: &[u8], chunks: &[super::MeshDirectChunk]) {
++    use windows::Win32::Foundation::RECT;
++    use windows::Win32::Graphics::Direct3D::*;
++    use windows::Win32::Graphics::Direct3D12::*;
++    use windows::Win32::Graphics::Dxgi::Common::*;
++    use windows::Win32::Graphics::Dxgi::*;
++    use windows::core::Interface;
++    const W: u32 = 16;
++    const H: u32 = 16;
++    const ROW: u32 = 256;
++    const FORMAT: DXGI_FORMAT = DXGI_FORMAT_R32G32B32A32_UINT;
++    let _guard = super::host::GPU_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
++    // SAFETY: every bound COM object and its heap stays live until the
++    // direct queue signals completion; copy footprints/strides are exact.
++    unsafe {
++        let factory: IDXGIFactory4 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0)).unwrap();
++        let adapter: IDXGIAdapter = factory.EnumWarpAdapter().unwrap();
++        let mut device: Option<ID3D12Device> = None;
++        if let Err(error) = D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_12_0, &mut device) {
++            if std::env::var_os("LMB_REQUIRE_DXIL_VALIDATOR").is_some() { panic!("WARP unavailable: {error}"); }
++            return;
++        }
++        let host = super::host::Host { device: device.unwrap() };
++        let device = &host.device;
++        let descriptor = |kind, visibility| D3D12_ROOT_PARAMETER1 {
++            ParameterType: kind,
++            Anonymous: D3D12_ROOT_PARAMETER1_0 { Descriptor: D3D12_ROOT_DESCRIPTOR1 {
++                ShaderRegister: 0, RegisterSpace: MESH_EMU_SPACE, Flags: D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE,
++            }},
++            ShaderVisibility: visibility,
++        };
++        let compute_params = [
++            D3D12_ROOT_PARAMETER1 {
++                ParameterType: D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
++                Anonymous: D3D12_ROOT_PARAMETER1_0 { Constants: D3D12_ROOT_CONSTANTS {
++                    ShaderRegister: 0, RegisterSpace: MESH_EMU_SPACE, Num32BitValues: 4,
++                }},
++                ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
++            },
++            descriptor(D3D12_ROOT_PARAMETER_TYPE_UAV,D3D12_SHADER_VISIBILITY_ALL),
++        ];
++        let raster_params = [descriptor(D3D12_ROOT_PARAMETER_TYPE_SRV,D3D12_SHADER_VISIBILITY_VERTEX)];
++        let root = |params: &[D3D12_ROOT_PARAMETER1]| -> ID3D12RootSignature {
++            let desc = D3D12_VERSIONED_ROOT_SIGNATURE_DESC {
++                Version: D3D_ROOT_SIGNATURE_VERSION_1_1,
++                Anonymous: D3D12_VERSIONED_ROOT_SIGNATURE_DESC_0 { Desc_1_1: D3D12_ROOT_SIGNATURE_DESC1 {
++                    NumParameters: params.len() as u32, pParameters: params.as_ptr(),
++                    NumStaticSamplers: 0, pStaticSamplers: std::ptr::null(),
++                    Flags: D3D12_ROOT_SIGNATURE_FLAG_NONE,
++                }},
++            };
++            let mut blob = None;
++            let mut error = None;
++            D3D12SerializeVersionedRootSignature(&desc,&mut blob,Some(&mut error)).expect("serialize root");
++            let blob: ID3DBlob = blob.unwrap();
++            let bytes = std::slice::from_raw_parts(blob.GetBufferPointer().cast::<u8>(),blob.GetBufferSize());
++            device.CreateRootSignature(0,bytes).expect("create root")
++        };
++        let compute_root = root(&compute_params);
++        let raster_root = root(&raster_params);
++        let compute = host.compute_pipeline_with(&compute_root,cs).expect("compute PSO");
++        let raster = host.pipeline_with(&raster_root,vs,ps).expect("graphics PSO");
++        let resource = |heap: D3D12_HEAP_TYPE, desc: D3D12_RESOURCE_DESC, state: D3D12_RESOURCE_STATES| {
++            let mut out: Option<ID3D12Resource> = None;
++            let props = D3D12_HEAP_PROPERTIES { Type: heap, ..Default::default() };
++            device.CreateCommittedResource(&props,D3D12_HEAP_FLAG_NONE,&desc,state,None,&mut out).unwrap();
++            out.unwrap()
++        };
++        let buffer = |size, flags| D3D12_RESOURCE_DESC {
++            Dimension: D3D12_RESOURCE_DIMENSION_BUFFER, Width: size, Height: 1, DepthOrArraySize: 1,
++            MipLevels: 1, SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
++            Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR, Flags: flags, ..Default::default()
++        };
++        let scratch = resource(D3D12_HEAP_TYPE_DEFAULT,buffer(u64::from(chunks[0].scratch_bytes),
++            D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS),D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
++        let target = resource(D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_DESC {
++            Dimension:D3D12_RESOURCE_DIMENSION_TEXTURE2D, Width:u64::from(W), Height:H,
++            DepthOrArraySize:1, MipLevels:1, Format:FORMAT, SampleDesc:DXGI_SAMPLE_DESC { Count:1,Quality:0 },
++            Layout:D3D12_TEXTURE_LAYOUT_UNKNOWN, Flags:D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,
++            ..Default::default()
++        },D3D12_RESOURCE_STATE_RENDER_TARGET);
++        let readback = resource(D3D12_HEAP_TYPE_READBACK,buffer(u64::from(ROW*H),D3D12_RESOURCE_FLAG_NONE),
++            D3D12_RESOURCE_STATE_COPY_DEST);
++        let rtv_heap: ID3D12DescriptorHeap = device.CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
++            Type:D3D12_DESCRIPTOR_HEAP_TYPE_RTV,NumDescriptors:1,Flags:D3D12_DESCRIPTOR_HEAP_FLAG_NONE,NodeMask:0,
++        }).unwrap();
++        let rtv = rtv_heap.GetCPUDescriptorHandleForHeapStart();
++        device.CreateRenderTargetView(&target,None,rtv);
++        let queue: ID3D12CommandQueue = device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC {
++            Type:D3D12_COMMAND_LIST_TYPE_DIRECT,..Default::default()
++        }).unwrap();
++        let alloc: ID3D12CommandAllocator = device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT).unwrap();
++        let list: ID3D12GraphicsCommandList = device.CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,&alloc,None).unwrap();
++        let transition = |r: &ID3D12Resource, before, after| {
++            list.ResourceBarrier(&[D3D12_RESOURCE_BARRIER {
++                Type:D3D12_RESOURCE_BARRIER_TYPE_TRANSITION, Flags:D3D12_RESOURCE_BARRIER_FLAG_NONE,
++                Anonymous:D3D12_RESOURCE_BARRIER_0 { Transition:std::mem::ManuallyDrop::new(D3D12_RESOURCE_TRANSITION_BARRIER {
++                    pResource:std::mem::transmute_copy(r), Subresource:D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
++                    StateBefore:before, StateAfter:after,
++                })},
++            }]);
++        };
++        list.OMSetRenderTargets(1,Some(&rtv),false,None);
++        list.ClearRenderTargetView(rtv,&[0.0;4],None);
++        list.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
++        for (i,chunk) in chunks.iter().enumerate() {
++            if i != 0 {
++                transition(&scratch,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
++            }
++            list.SetComputeRootSignature(&compute_root);
++            list.SetPipelineState(&compute);
++            let constants = [chunk.title_base_group,0,0,0];
++            list.SetComputeRoot32BitConstants(0,4,constants.as_ptr().cast(),0);
++            list.SetComputeRootUnorderedAccessView(1,scratch.GetGPUVirtualAddress());
++            list.Dispatch(chunk.groups,1,1);
++            transition(&scratch,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
++            list.SetGraphicsRootSignature(&raster_root);
++            list.SetPipelineState(&raster);
++            list.SetGraphicsRootShaderResourceView(0,scratch.GetGPUVirtualAddress());
++            let left = i as i32*8;
++            list.RSSetViewports(&[D3D12_VIEWPORT { TopLeftX:left as f32,TopLeftY:0.0,
++                Width:8.0,Height:H as f32,MinDepth:0.0,MaxDepth:1.0 }]);
++            list.RSSetScissorRects(&[RECT { left,top:0,right:left+8,bottom:H as i32 }]);
++            list.DrawInstanced(chunk.draw_vertices,1,0,0);
++        }
++        transition(&target,D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_COPY_SOURCE);
++        let dst = D3D12_TEXTURE_COPY_LOCATION {
++            pResource:std::mem::transmute_copy(&readback),Type:D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
++            Anonymous:D3D12_TEXTURE_COPY_LOCATION_0 { PlacedFootprint:D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
++                Offset:0, Footprint:D3D12_SUBRESOURCE_FOOTPRINT { Format:FORMAT, Width:W, Height:H, Depth:1, RowPitch:ROW }
++            }},
++        };
++        let src = D3D12_TEXTURE_COPY_LOCATION {
++            pResource:std::mem::transmute_copy(&target),Type:D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
++            Anonymous:D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex:0 },
++        };
++        list.CopyTextureRegion(&dst,0,0,0,&src,None);
++        std::mem::forget(dst.pResource);
++        std::mem::forget(src.pResource);
++        list.Close().expect("close draw");
++        queue.ExecuteCommandLists(&[Some(list.cast().unwrap())]);
++        let fence: ID3D12Fence = device.CreateFence(0,D3D12_FENCE_FLAG_NONE).unwrap();
++        queue.Signal(&fence,1).unwrap();
++        let start = std::time::Instant::now();
++        loop {
++            let n = fence.GetCompletedValue();
++            assert_ne!(n,u64::MAX,"device removed during scratch raster");
++            if n>=1 { break; }
++            device.GetDeviceRemovedReason().unwrap();
++            assert!(start.elapsed().as_secs()<60,"scratch raster fence timeout");
++            std::thread::yield_now();
++        }
++        device.GetDeviceRemovedReason().unwrap();
++        let mut ptr = std::ptr::null_mut();
++        readback.Map(0,None,Some(&mut ptr)).unwrap();
++        let pixels = std::slice::from_raw_parts(ptr.cast::<[u32;4]>(),(W*H) as usize);
++        assert_eq!(pixels[(8*W+4) as usize],[42,11,22,33],"first title group triangle");
++        assert_eq!(pixels[(8*W+12) as usize],[43,11,22,33],"reused scratch second title group triangle");
++        assert_eq!(pixels[0],[0;4],"outside triangle unchanged");
++        readback.Unmap(0,None);
++    }
++}
+diff --git a/crates/larp-shader/src/emit/mod.rs b/crates/larp-shader/src/emit/mod.rs
+index b32e9a055fa672b9270d5f2707161a2f538985c8..83f5c3bb782c7599b469d8b786db5d67f7cb7370 100644
+--- a/crates/larp-shader/src/emit/mod.rs
++++ b/crates/larp-shader/src/emit/mod.rs
+@@ -140,6 +140,8 @@ mod made;
+ mod meshexact;
+ mod mesh_layout;
+ mod mesh_compute;
++#[cfg(test)]
++mod mesh_raster_tests;
+ mod mesh_unpack;
+ mod own_bits;
+ mod rect;

@@ -1,7 +1,7 @@
 {
   "upstream_commit": "82a3657af3d76bd4daaa305663344a59ff32d8b5",
   "upstream_tree": "52cc80ae81eef6891def36861bb824ea835d0864",
-  "source_tree": "6cb7787ce9b9ed02b506ef3a9196fb85e68d8fc6",
+  "source_tree": "b48605b76daaff90203f1f9f9d6b0c42c66f76bf",
   "candidate": true,
   "production_ready": false,
   "post_patches": [
@@ -39,6 +39,16 @@
       "name": "direct-chunk-planner.patch",
       "sha256": "0dfb82ca316fe36fbc17ceaacdf9cda9c099ed91059fecff198e90c36ccf81ba",
       "source_tree": "6cb7787ce9b9ed02b506ef3a9196fb85e68d8fc6"
+    },
+    {
+      "name": "direct-paired-psos-and-raster-fixture.patch",
+      "sha256": "e80b4b618a94037a44431ab7d773892dc2f695428d683d70d1a21f3abd8d8f34",
+      "source_tree": "ece99f020603ab65afb5121b96b8b184250d1d4d"
+    },
+    {
+      "name": "direct-runtime-recorder.patch",
+      "sha256": "9c6614f0b0de5ba3908d9b5ec204b3e041739d612a7c772604c8d1480a397c67",
+      "source_tree": "b48605b76daaff90203f1f9f9d6b0c42c66f76bf"
     }
   ]
 }

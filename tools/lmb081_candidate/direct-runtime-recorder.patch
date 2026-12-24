@@ -1,0 +1,567 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 0699dc29dfc7058d312bcadeb7b959fb3f829c97..04ac5db0ea797442be4df635c1f2563f3570daab 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -670,6 +670,30 @@ impl<R: Clone> RectIndirectCache<R> {
+ 
+ type RawBinding = (crate::rrraw::state::Token, Option<crate::rrraw::state::BootFrame>);
+ 
++/// One bounded scratch allocation for this title command list. If the
++/// list changes or grows, its recorded commands retain the previous
++/// resource separately. Private scratch never enters title alias tracking.
++struct NoMeshScratch {
++    list_id: u64,
++    buffer: ID3D12Resource,
++    bytes: u64,
++    state: D3D12_RESOURCE_STATES,
++}
++
++#[test]
++fn nomesh_title_graphics_data_bank_is_distinct() {
++    let mut state = State::default();
++    state.set_constants(false, 0, &[42], 0);
++    state.set_constants(true, 0, &[99], 0);
++    let entries = [larp_shader::emit::UserData { index: 0, slot: 0,
++        root: RootType::Constants, dword: 0, sparse: 0 }];
++    let mut values = [0];
++    state.fill_user_data_legacy(false, &entries, &[], None, &mut values);
++    assert_eq!(values, [42], "title mesh reads graphics bank even on host compute");
++    state.fill_user_data_legacy(true, &entries, &[], None, &mut values);
++    assert_eq!(values, [99], "ordinary compute remains distinct");
++}
++
+ /// What one title list has set, and what its host list was last given.
+ #[derive(Default)]
+ pub(crate) struct State {
+@@ -683,6 +707,7 @@ pub(crate) struct State {
+     pipeline: usize,
+     // Only armed RR dispatches need the binding. Reuse its allocation until reset.
+     raw_binding: Option<Box<RawBinding>>,
++    nomesh_scratch: Option<NoMeshScratch>,
+     /// View heap, sampler heap.
+     heaps: [usize; 2],
+     graphics: Vec<Root>,
+@@ -5124,6 +5149,7 @@ impl State {
+             promo_fast_use_at: _,
+             pipeline,
+             raw_binding,
++            nomesh_scratch,
+             heaps,
+             graphics,
+             compute,
+@@ -5218,6 +5244,7 @@ impl State {
+         *promo_kept = KeepCache::default();
+         *pipeline = 0;
+         *raw_binding = None;
++        *nomesh_scratch = None;
+         *heaps = [0; 2];
+         graphics.reuse();
+         compute.reuse();
+@@ -6377,6 +6404,13 @@ impl State {
+     }
+ 
+     fn bind_with_dispatch_scope(&mut self, list: &HostList, p: &HostPipeline, compute: bool, resource_free: bool) -> bool {
++        self.bind_at(list, p, compute, compute, resource_free)
++    }
++
++    /// Host compute for an emulated title graphics mesh is not the title's
++    /// compute binding bank. Keep every title lookup on its own bank while
++    /// issuing root calls to the actual host bind point.
++    fn bind_at(&mut self, list: &HostList, p: &HostPipeline, compute: bool, title_compute: bool, resource_free: bool) -> bool {
+         let use_provenance = crate::perf_flags::store_provenance();
+         let use_bind_plan = bind_plan_enabled();
+         if crate::uber_guard::enabled() && p.stages.iter().any(|stage| {
+@@ -6407,7 +6441,7 @@ impl State {
+         if crate::t4::enabled() {
+             let &(prep, unproven) = p.t4_shader_facts.get_or_init(|| {
+                 use crate::pipeline::replaced::{Stores, classify};
+-                let prep = p.compute && p.stages.iter().any(|stage| crate::t4::preparation(&stage.shader.hash));
++                let prep = title_compute && p.compute && p.stages.iter().any(|stage| crate::t4::preparation(&stage.shader.hash));
+                 let unproven = p.stages.iter().any(|stage| {
+                     let t = stage.translated();
+                     if use_provenance {
+@@ -6427,7 +6461,7 @@ impl State {
+             });
+             list.t4_note_shader(prep, unproven);
+         }
+-        if !compute && crate::flicker::enabled() {
++        if !title_compute && crate::flicker::enabled() {
+             for (stage_index, stage) in p.stages.iter().enumerate() {
+                 for &(_, slot, dword) in &stage.const_user_data {
+                     let missing = !matches!(self.graphics.get(usize::from(slot)),
+@@ -6441,7 +6475,7 @@ impl State {
+         // Loom C51/C67B: flush pending title/RT/copy barriers right before GPU work.
+         // Compute dispatches narrow pure-shading SyncAfter to SYNC_COMPUTE_SHADING
+         // and defer graphics shading sync until the next draw/copy/close.
+-        if compute && !crate::flicker::force_barrier_flush() {
++        if title_compute && !crate::flicker::force_barrier_flush() {
+             crate::barriers::flush_for_shader_dispatch(list, resource_free);
+         } else {
+             crate::barriers::flush(list);
+@@ -6464,7 +6498,7 @@ impl State {
+         let ci = usize::from(compute);
+         let raw_token = self.raw_bind_token(p, compute);
+         #[cfg(not(feature = "diagnostics"))]
+-        let fast_bind = fast_bind_enabled() && p.fast_bind_const_only && p.stages.len() <= 2;
++        let fast_bind = compute == title_compute && p.scratch_binding.is_none() && fast_bind_enabled() && p.fast_bind_const_only && p.stages.len() <= 2;
+         #[cfg(not(feature = "diagnostics"))]
+         if fast_bind {
+             let pso = p.bound_pso(raw_token).as_raw() as usize;
+@@ -6521,7 +6555,7 @@ impl State {
+                     c.consts_gen = cur_gen;
+                 }
+                 if larp_core::phase::parity_active() {
+-                    self.record_parity_bind(p, compute);
++                    self.record_parity_bind(p, title_compute);
+                 }
+                 return true;
+             }
+@@ -6545,7 +6579,7 @@ impl State {
+         let l = &list.list;
+         CAST_USE.with_borrow_mut(CastUse::clear);
+         #[cfg(feature = "diagnostics")]
+-        self.watch_picks(p, compute);
++        self.watch_picks(p, title_compute);
+         // Heaps first: a root signature with directly indexed heaps must be
+         // set after them.
+         let heaps_reset = !self.heaps_bound();
+@@ -6565,6 +6599,8 @@ impl State {
+                         heaps[n] = Some(host_heap.heap.clone());
+                         n += 1;
+                     }
++                } else if h != 0 && p.scratch_binding.is_some() {
++                    return false;
+                 }
+             }
+             // SAFETY: an open list and shader-visible heaps.
+@@ -6618,7 +6654,7 @@ impl State {
+         }
+         #[cfg(feature = "diagnostics")]
+         let fast_bind = false;
+-        if !self.bind_stages(list, p, compute, fast_bind) {
++        if !self.bind_stages(list, p, compute, title_compute, fast_bind) {
+             return false;
+         }
+         #[cfg(feature = "diagnostics")]
+@@ -6657,14 +6693,14 @@ impl State {
+             }
+         }
+         if larp_core::phase::parity_active() {
+-            self.record_parity_bind(p, compute);
++            self.record_parity_bind(p, title_compute);
+         }
+         true
+     }
+ 
+     // Keep per-stage binding separate from list, pipeline, and cache setup.
+     #[inline(never)]
+-    fn bind_stages(&mut self, list: &HostList, p: &HostPipeline, compute: bool, fast_bind: bool) -> bool {
++    fn bind_stages(&mut self, list: &HostList, p: &HostPipeline, compute: bool, title_compute: bool, fast_bind: bool) -> bool {
+         #[cfg(not(feature = "diagnostics"))]
+         let ci = usize::from(compute);
+         #[cfg(feature = "diagnostics")]
+@@ -6731,7 +6767,7 @@ impl State {
+             table_ats.clear();
+             promo_vas.clear();
+             let list_view = if plan.lists {
+-                match self.table_lists(list, list_inputs, plan, compute, &mut made, &mut flat_vas, &mut table_ats) {
++                match self.table_lists(list, list_inputs, plan, title_compute, &mut made, &mut flat_vas, &mut table_ats) {
+                     Some(view) => view,
+                     None => {
+                         made.clear();
+@@ -6744,7 +6780,7 @@ impl State {
+                 if !plan.table_used.is_empty() {
+                     crate::descriptor::host::drawstat::add(crate::descriptor::host::drawstat::LIST_NONE, 1);
+                 }
+-                self.sampler_tables(list, plan, compute);
++                self.sampler_tables(list, plan, title_compute);
+                 None
+             };
+             #[cfg(feature = "diagnostics")]
+@@ -6769,7 +6805,7 @@ impl State {
+                 let fast_use_at = self.promo_fast_use_at.0;
+                 let mut ok = true;
+                 for &(cbv, param) in &stage.promo_cbvs {
+-                    let Some((va, delta)) = self.resolve_promo_cbv(list, compute, &table_ats, cbv, param, wide, fast_use_at) else {
++                    let Some((va, delta)) = self.resolve_promo_cbv(list, title_compute, compute, &table_ats, cbv, param, wide, fast_use_at) else {
+                         ok = false;
+                         break;
+                     };
+@@ -6794,7 +6830,11 @@ impl State {
+                 }
+             }
+             let static_views_gpu = if let Some(param) = stage.static_views_param {
+-                let Some(gpu) = self.resolve_static_views(list, compute, &table_ats, &stage.static_views) else {
++                if title_compute != compute {
++                    once!("NoMesh space4 static-view ABI not yet supported");
++                    return false;
++                }
++                let Some(gpu) = self.resolve_static_views(list, title_compute, &table_ats, &stage.static_views) else {
+                     self.scratch.made = made;
+                     self.scratch.flat_vas = flat_vas;
+                     self.scratch.table_ats = table_ats;
+@@ -6819,7 +6859,7 @@ impl State {
+                 // by address written (every one was, each list: GBs a frame compared on the
+                 // CPU).
+                 let writes = provenance.map_or(stores && stores_by_address, |p| p.stores_raw_memory());
+-                let Some(ready) = self.memory_ready(list, compute, writes) else {
++                let Some(ready) = self.memory_ready(list, title_compute, writes) else {
+                     once!("draw: dropped, its shader reads title memory by address and no view heap holds its views");
+                     return false;
+                 };
+@@ -6843,10 +6883,10 @@ impl State {
+                 };
+                 match user_data {
+                     StageUserData::Plan(steps) => {
+-                        self.fill_user_data_plan(compute, steps, &made, memory.as_ref(), values);
++                        self.fill_user_data_plan(title_compute, steps, &made, memory.as_ref(), values);
+                     }
+                     StageUserData::Legacy(entries) => {
+-                        self.fill_user_data_legacy(compute, entries, &made, memory.as_ref(), values);
++                        self.fill_user_data_legacy(title_compute, entries, &made, memory.as_ref(), values);
+                     }
+                 }
+                 // SAFETY: an open list; `values` covers the parameter.
+@@ -6944,7 +6984,7 @@ impl State {
+                     unsafe { self.sent.set(list, compute, param, Arg::Cbv, zero_va) };
+                 }
+             }
+-            if !self.bind_stage_root_views(list, stage, compute, memory.as_ref(), list_view, writes) {
++            if !self.bind_stage_root_views(list, stage, compute, title_compute, memory.as_ref(), list_view, writes) {
+                 return false;
+             }
+         }
+@@ -7051,6 +7091,7 @@ impl State {
+         list: &HostList,
+         stage: &crate::pipeline::host::Stage,
+         compute: bool,
++        title_compute: bool,
+         memory: Option<&crate::memory::Ready>,
+         list_view: Option<D3D12_GPU_DESCRIPTOR_HANDLE>,
+         writes: bool,
+@@ -7075,7 +7116,7 @@ impl State {
+                     // query traces (`crate::rt`).
+                     let k = u32::from(slot - larp_shader::emit::sites::SLOT_RTAS);
+                     let title = plan.structure_user[k as usize]
+-                        .and_then(|(slot, dword)| self.structure_view_address(compute, slot, dword));
++                        .and_then(|(slot, dword)| self.structure_view_address(title_compute, slot, dword));
+                     let Some((gpu, array)) = crate::rt::structure(list, title, &stage.shader.hash, k) else {
+                         return false;
+                     };
+@@ -7119,9 +7160,9 @@ impl State {
+                     }
+                     continue;
+                 }
+-                let Some(&Root::View(address, size)) = self.roots_ref(compute).get(usize::from(slot))
++                let Some(&Root::View(address, size)) = self.roots_ref(title_compute).get(usize::from(slot))
+                 else {
+-                    if !srv && !compute && crate::flicker::enabled() {
++                    if !srv && !title_compute && crate::flicker::enabled() {
+                         crate::flicker::slot("root_cbv_nullness", u64::from(param), true);
+                     }
+                     once!(slot, "root view: a shader reads one the title did not set");
+@@ -7150,7 +7191,7 @@ impl State {
+                     .map(|(_, gpu)| gpu)
+                     .filter(|gpu| gpu % 256 == 0);
+                 let gpu = block.or_else(|| root_view(list, &mut self.memo, address, size));
+-                if !compute && crate::flicker::enabled() {
++                if !title_compute && crate::flicker::enabled() {
+                     crate::flicker::slot("root_cbv_nullness", u64::from(param),
+                         address == 0 || size == 0 || gpu.is_none());
+                 }
+@@ -7192,7 +7233,7 @@ impl State {
+                 }
+                 continue;
+             }
+-            let address = match self.roots_ref(compute).get(usize::from(slot)) {
++            let address = match self.roots_ref(title_compute).get(usize::from(slot)) {
+                 Some(&Root::View(address, _)) => Some(address),
+                 _ => {
+                     once!(slot, "root view: a shader writes through one the title did not set");
+@@ -9617,6 +9658,103 @@ impl State {
+ 
+     /// Runs a mesh dispatch of `x` groups on the host (the title's mesh
+     /// programs are one-dimensional).
++    /// Direct-only developer path. A title mesh draw becomes a bounded
++    /// sequence of CS dispatches and non-indexed raster draws on this same
++    /// direct queue. Root constants keep the original title group numbering.
++    fn dispatch_nomesh_direct(&mut self, list: &HostList, p: &HostPipeline, groups: u32) -> bool {
++        let Some(emu) = p.nomesh_direct.as_ref() else { return false; };
++        if unsafe { list.list.GetType() } != D3D12_COMMAND_LIST_TYPE_DIRECT {
++            once!("NoMesh direct experiment requires a direct graphics command list");
++            return false;
++        }
++        if self.quad_mask.is_some() {
++            once!("NoMesh direct experiment does not support quad masks");
++            return false;
++        }
++        let Some(cs_binding) = emu.compute.scratch_binding else { return false; };
++        let Some(vs_binding) = p.scratch_binding else { return false; };
++        if emu.layout.reads_group_id != cs_binding.group_param.is_some() || vs_binding.group_param.is_some() {
++            return false;
++        }
++        let Some(group_bytes) = emu.layout.checked_group_bytes() else { return false; };
++        const SCRATCH_MAX: u64 = 8 << 20;
++        let needed = (u64::from(group_bytes) * u64::from(groups)).min(SCRATCH_MAX)
++            .max(u64::from(group_bytes)).next_multiple_of(64 << 10);
++        if needed > SCRATCH_MAX { return false; }
++        if self.nomesh_scratch.as_ref().is_none_or(|s| s.list_id != list.id() || s.bytes < needed) {
++            let Some(buffer) = crate::host::host().and_then(|h| h.uav_buffer(crate::hostmem::Pool::Bind, needed)) else {
++                once!("NoMesh direct scratch allocation unavailable");
++                return false;
++            };
++            list.keep(&buffer);
++            self.nomesh_scratch = Some(NoMeshScratch { list_id: list.id(), buffer, bytes: needed,
++                state: D3D12_RESOURCE_STATE_COMMON });
++        }
++        let mut scratch = self.nomesh_scratch.take().expect("scratch allocated");
++        let ran = (|| {
++            let Some(chunks) = larp_shader::emit::MeshDirectChunks::new(&emu.layout, 0, groups, scratch.bytes) else { return false; };
++            // SAFETY: the allocation is held by both this recording state
++            // and the host list. Only this direct queue uses its private VA.
++            let gpu = unsafe { scratch.buffer.GetGPUVirtualAddress() };
++            if gpu == 0 || !gpu.is_multiple_of(4) { return false; }
++            for chunk in chunks {
++                if !self.bind_at(list, &emu.compute, true, false, false) { return false; }
++                let commands = &list.list;
++                // No title buffer is transitioned with the private scratch.
++                // Its last state is tracked explicitly across chunks/draws.
++                list.mark_work();
++                if scratch.state != D3D12_RESOURCE_STATE_UNORDERED_ACCESS {
++                    unsafe { commands.ResourceBarrier(&[crate::host::transition(&scratch.buffer,
++                        scratch.state, D3D12_RESOURCE_STATE_UNORDERED_ACCESS)]) };
++                    scratch.state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
++                }
++                #[cfg(feature = "diagnostics")]
++                list.note_op(|| format!("LMB NoMesh compute base={} groups={} scratch={gpu:#x} {}", chunk.title_base_group, chunk.groups, p.name));
++                #[cfg(not(feature = "diagnostics"))]
++                list.note_program(|| format!("LMB NoMesh compute base={} groups={} scratch={gpu:#x} {}", chunk.title_base_group, chunk.groups, p.name));
++                unsafe {
++                    commands.SetComputeRootUnorderedAccessView(cs_binding.buffer_param, gpu);
++                    if let Some(param) = cs_binding.group_param {
++                        let constants = [chunk.title_base_group, 0, 0, 0];
++                        commands.SetComputeRoot32BitConstants(param, 4, constants.as_ptr().cast(), 0);
++                    }
++                    commands.Dispatch(chunk.groups, 1, 1);
++                    commands.ResourceBarrier(&[crate::host::transition(&scratch.buffer,
++                        D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE)]);
++                }
++                scratch.state = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
++                if !self.bind_at(list, p, false, false, false) { return false; }
++                self.targets_used(list);
++                // Unpack VS has no vertex inputs and every chunk starts at
++                // vertex ID zero. Restore title topology below the loop.
++                emit_topology_dedup(list, &mut self.sent, 4);
++                unsafe { commands.SetGraphicsRootShaderResourceView(vs_binding.buffer_param, gpu) };
++                #[cfg(feature = "diagnostics")]
++                list.note_op(|| format!("LMB NoMesh unpack vertices={} scratch={gpu:#x} {}", chunk.draw_vertices, p.name));
++                #[cfg(not(feature = "diagnostics"))]
++                list.note_program(|| format!("LMB NoMesh unpack vertices={} scratch={gpu:#x} {}", chunk.draw_vertices, p.name));
++                self.with_half_ui(true, |rects, views| {
++                    scissors(list, rects);
++                    viewports(list, views);
++                }, || unsafe {
++                    commands.DrawInstanced(chunk.draw_vertices, 1, 0, 0);
++                });
++            }
++            true
++        })();
++        // Restore the scratch ownership even on a failed intermediate bind.
++        self.nomesh_scratch = Some(scratch);
++        if self.topology_set {
++            emit_topology_dedup(list, &mut self.sent, self.topology);
++        }
++        if ran {
++            #[cfg(feature = "diagnostics")]
++            self.note_views(list, false, None);
++            self.local_drawn += 1;
++        }
++        ran
++    }
++
+     pub(crate) fn dispatch_mesh(&mut self, list: &HostList, x: u32) {
+         if x == 0 {
+             return;
+@@ -9624,6 +9762,16 @@ impl State {
+         if self.masked_out() {
+             return;
+         }
++        // The explicit NoMesh route splits the entire range instead of
++        // silently cutting geometry to the native dispatch limit.
++        if let Some(p) = crate::pipeline::host_pipeline(self.pipeline as This)
++            && p.nomesh_direct.is_some()
++        {
++            let ran = self.dispatch_nomesh_direct(list, p, x);
++            self.queried(list, ran);
++            if !ran { note_dropped(); }
++            return;
++        }
+         // More than 65,535 groups in a dimension is undefined on the host
+         // (D3D12's limit); cut to that, said once.
+         let x = if x > 65_535 {
+@@ -10338,6 +10486,7 @@ impl State {
+         &mut self,
+         list: &HostList,
+         compute: bool,
++        compute_host: bool,
+         table_ats: &[(u8, At)],
+         cbv: larp_shader::emit::PromoCbv,
+         param: u32,
+@@ -10370,7 +10519,7 @@ impl State {
+             let offset = u64::from(units) * PROMO_ROW;
+             if heap_promotion_fits(offset, cbv.max_bytes, len, width) {
+                 let (va, delta) = if wide_window {
+-                    let current_va = self.sent.current_cbv(list, compute, param);
++                    let current_va = self.sent.current_cbv(list, compute_host, param);
+                     promoted_window_va(card_va, offset, reach, width, current_va)
+                 } else {
+                     promoted_va(card_va + offset)
+@@ -13917,6 +14066,10 @@ impl State {
+             crate::pipeline::note_drop(self.pipeline as This);
+             return dropped(reason);
+         };
++        if p.nomesh_direct.is_some() {
++            once!("NoMesh direct experiment: indirect mesh commands are not implemented");
++            return dropped(Reason::BindFailed);
++        }
+         // Indirect rectangles (the title's tiled lighting, 256
+         // indirect draws a frame, makes their corners from the vertex
+         // number) are completed by the pipeline's geometry stage: the
+diff --git a/crates/larp-gpu/src/pipeline/host.rs b/crates/larp-gpu/src/pipeline/host.rs
+index 2ead5b592fe250708ce435205de8e1ec12391eca..00a23e70166ba9e6840dbd7fb1672516edbcc935 100644
+--- a/crates/larp-gpu/src/pipeline/host.rs
++++ b/crates/larp-gpu/src/pipeline/host.rs
+@@ -1021,8 +1021,40 @@ fn nomesh_private_root_extension_counts_exact_budget_and_visibility() {
+     assert_eq!(root_signature_dwords(&no_group), 64);
+ }
+ 
+-/// A compatible pair of private host PSOs. Selection is deliberately not
+-/// enabled until the draw recorder and scratch lifetime have been wired.
++#[test]
++fn nomesh_private_roots_serialize_alongside_flat_cbv_space3() {
++    use windows::Win32::Graphics::Direct3D::*;
++    let flat = |vis| D3D12_ROOT_PARAMETER1 {
++        ParameterType: D3D12_ROOT_PARAMETER_TYPE_CBV,
++        Anonymous: D3D12_ROOT_PARAMETER1_0 { Descriptor: D3D12_ROOT_DESCRIPTOR1 {
++            ShaderRegister: 0, RegisterSpace: larp_shader::emit::FLAT_TABLE_SPACE,
++            Flags: D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE,
++        }},
++        ShaderVisibility: vis,
++    };
++    for (kind, vis) in [(ScratchRoot::Compute { group_id: true }, D3D12_SHADER_VISIBILITY_ALL),
++        (ScratchRoot::Raster, D3D12_SHADER_VISIBILITY_PIXEL)] {
++        let mut params = vec![flat(vis)];
++        append_scratch_root(&mut params, kind).unwrap();
++        let flags = root_flags(kind != ScratchRoot::Raster, false, kind == ScratchRoot::Raster, false, false);
++        let desc = D3D12_VERSIONED_ROOT_SIGNATURE_DESC {
++            Version: D3D_ROOT_SIGNATURE_VERSION_1_1,
++            Anonymous: D3D12_VERSIONED_ROOT_SIGNATURE_DESC_0 { Desc_1_1: D3D12_ROOT_SIGNATURE_DESC1 {
++                NumParameters: params.len() as u32, pParameters: params.as_ptr(),
++                NumStaticSamplers: 0, pStaticSamplers: std::ptr::null(), Flags: flags,
++            }},
++        };
++        let mut blob = None;
++        let mut error = None;
++        // SAFETY: descriptor borrows live parameter array through serialization.
++        unsafe { D3D12SerializeVersionedRootSignature(&desc, &mut blob, Some(&mut error)) }
++            .expect("space52 root alongside LMB flat table");
++        assert!(blob.is_some());
++    }
++}
++
++/// A compatible pair of private host PSOs. Only the explicit developer
++/// direct-draw experiment can select it until indirect support is ready.
+ #[allow(dead_code)]
+ pub(crate) struct NoMeshPipelines {
+     pub(crate) layout: larp_shader::emit::MeshEmu,
+@@ -1030,7 +1062,18 @@ pub(crate) struct NoMeshPipelines {
+     pub(crate) raster: HostPipeline,
+ }
+ 
++pub(crate) struct NoMeshDirect {
++    pub(crate) layout: larp_shader::emit::MeshEmu,
++    pub(crate) compute: HostPipeline,
++}
++
++fn direct_nomesh_experiment() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| std::env::var_os("LMB_NOMESH_DIRECT_EXPERIMENT").is_some_and(|v| v == "1"))
++}
++
+ pub(crate) struct HostPipeline {
++    pub(crate) nomesh_direct: Option<Box<NoMeshDirect>>,
+     pub(crate) depth_bias: Option<[f32; 3]>,
+     _shared_shadow: Option<Arc<ShadowSlot>>,
+     /// A compute pipeline (else graphics).
+@@ -1512,6 +1555,17 @@ impl HostPipeline {
+         quad: bool,
+         allow_zero_gs: bool,
+     ) -> Option<HostPipeline> {
++        if direct_nomesh_experiment() && shaders.iter().any(|shader| shader.stage == "mesh") {
++            if quad || super::blobs::is_cached_only() {
++                // No coverage-mask variant until the explicit unpack link
++                // supports it. Never accidentally create a native mesh PSO.
++                return None;
++            }
++            let NoMeshPipelines { layout, compute, mut raster } = Self::nomesh_pair(shaders, g?)?;
++            raster.mesh = true; // title pipeline kind, not the backend PSO kind
++            raster.nomesh_direct = Some(Box::new(NoMeshDirect { layout, compute }));
++            return Some(raster);
++        }
+         let policy = if allow_zero_gs {
+             Some(zero_gs_rect_policy())
+         } else {
+@@ -1554,6 +1608,13 @@ impl HostPipeline {
+                 Ok(value) => value,
+                 Err(error) => { tracing::warn!(%error, hash = %source.hash, "NoMesh raster link refused"); continue; }
+             };
++            if mesh.translated().is_none_or(|t| !t.host.static_views.is_empty()
++                || t.stores || t.stores_images || t.stores_by_address
++                || !t.host.store_provenance.is_read_only())
++            {
++                tracing::warn!(hash = %source.hash, "NoMesh direct experiment refuses title stores or incompatible static-view ABI");
++                continue;
++            }
+             let Some(compute) = Self::build_target(&[mesh], None, false, false, false, false, None,
+                 ScratchRoot::Compute { group_id: layout.reads_group_id }) else { continue; };
+             let dynamic = g.host_raster(true).1.is_some() && host()?.dynamic_depth_bias;
+@@ -2392,6 +2453,7 @@ impl HostPipeline {
+                 pso,
+                 root,
+                 scratch_binding,
++                nomesh_direct: None,
+                 stages: bound,
+                 name: std::sync::Arc::from(format!("{shaders:?}")),
+                 slots: 0,
+@@ -2513,6 +2575,7 @@ impl HostPipeline {
+                 pso,
+                 root,
+                 scratch_binding,
++                nomesh_direct: None,
+                 stages: bound,
+                 name: std::sync::Arc::from(format!("{shaders:?}")),
+                 slots: 0,
+@@ -2617,6 +2680,7 @@ impl HostPipeline {
+                 pso,
+                 root,
+                 scratch_binding,
++                nomesh_direct: None,
+                 stages: bound,
+                 name: std::sync::Arc::from(format!("{shaders:?}")),
+                 slots: 0,
+@@ -2822,6 +2886,7 @@ impl HostPipeline {
+             pso,
+             root,
+             scratch_binding,
++            nomesh_direct: None,
+             stages: bound,
+             name: std::sync::Arc::from(format!("{shaders:?}")),
+             slots: if zero_gs_expand || scratch == ScratchRoot::Raster { 0 } else { g.slots() },
+@@ -4153,6 +4218,7 @@ impl HostPipeline {
+             pso,
+             root,
+             scratch_binding: None,
++            nomesh_direct: None,
+             stages: vec![stage],
+             name: std::sync::Arc::from(format!("test-{}", shader.hash)),
+             slots: 0,

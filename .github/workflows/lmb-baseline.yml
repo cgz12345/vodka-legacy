@@ -42,7 +42,10 @@ jobs:
       - name: Runtime and test targets typecheck
         id: runtime
         working-directory: lmb-candidate
-        run: cargo check --locked --workspace --tests
+        run: |
+          cargo check --locked --workspace --tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo check --locked -p larp-gpu --tests --features diagnostics
       - name: Runtime CPU shader fixtures
         if: ${{ !cancelled() }}
         working-directory: lmb-candidate
@@ -51,6 +54,17 @@ jobs:
           # Do not silently skip native DXIL validation on CI for NoMesh scratch.
           LMB_REQUIRE_DXIL_VALIDATOR: '1'
         run: cargo test --locked -p larp-shader --lib
+      - name: Native NoMesh root and title bank fixtures
+        if: ${{ !cancelled() && steps.runtime.outcome == 'success' }}
+        working-directory: lmb-candidate
+        env:
+          RUST_TEST_THREADS: '1'
+        run: |
+          cargo test --locked -p larp-gpu --lib nomesh_ -- --test-threads=1 2>&1 | Tee-Object -FilePath nomesh-tests.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -LiteralPath nomesh-tests.log -Pattern 'test result: ok\. 3 passed; 0 failed' -Quiet)) {
+            throw 'Expected all three actual NoMesh root/bank tests'
+          }
       - name: Runtime HLE fixtures
         if: ${{ !cancelled() && steps.runtime.outcome == 'success' }}
         working-directory: lmb-candidate
