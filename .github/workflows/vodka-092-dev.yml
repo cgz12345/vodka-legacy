@@ -80,7 +80,7 @@ jobs:
             New-Item -ItemType Directory -Path (Split-Path -Parent $dest) -Force | Out-Null
             Copy-Item -LiteralPath (Join-Path 'vodka-candidate/target/shader-replace' $relative) -Destination $dest
           }
-          python tools/verify-vodka-package-coherence.py --stage unpacked --fresh-shaders $fresh --build-id $build
+          python tools/verify-vodka-package-coherence.py --stage unpacked --fresh-shaders $fresh --build-id $build --zip $zip
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-FileHash $zip -Algorithm SHA256
       - uses: actions/upload-artifact@v4

@@ -2,6 +2,7 @@ import importlib.util
 from pathlib import Path
 import tempfile
 import unittest
+import zipfile
 
 spec = importlib.util.spec_from_file_location("coherence", Path(__file__).with_name("verify-vodka-package-coherence.py"))
 coherence = importlib.util.module_from_spec(spec)
@@ -84,9 +85,16 @@ class PackageTests(unittest.TestCase):
             coherence.verify_package(self.stage, self.pack, ID)
 
     def test_case_collision(self):
-        (self.pack / "SHADER-1.DXIL").write_text("collision")
-        with self.assertRaisesRegex(ValueError,"case-insensitive"):
-            self.verify()
+        # ZIP central-directory names remain distinct on every platform.
+        # A filesystem fixture cannot create separate names on ordinary NTFS.
+        archive_path = self.stage / "collision.zip"
+        with zipfile.ZipFile(archive_path, "w") as archive:
+            archive.writestr("shader-replace/shader-1.dxil", b"first")
+            archive.writestr("shader-replace/SHADER-1.DXIL", b"second")
+        with self.assertRaisesRegex(ValueError, "case-insensitive"):
+            coherence.verify_zip_names(archive_path)
+        with self.assertRaisesRegex(ValueError, "case-insensitive"):
+            coherence.check_names(["shader-1.dxil", "SHADER-1.DXIL"])
 
 if __name__ == "__main__":
     unittest.main()

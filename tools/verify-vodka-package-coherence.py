@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import re
+import zipfile
 from pathlib import Path
 
 MARKER = re.compile(rb"VODKA-BUILD-ID:([0-9a-f]{12}-\d{14});")
@@ -14,9 +15,24 @@ def verify_identity(data, expected, label):
     if ids != {expected}:
         raise ValueError(f"{label}: build ID mismatch, expected {expected!r}, found {sorted(ids)!r}")
 
+def check_names(names):
+    folded = set()
+    for name in names:
+        key = name.casefold()
+        if key in folded:
+            raise ValueError(f"case-insensitive path collision: {name}")
+        folded.add(key)
+
+
+def verify_zip_names(path):
+    # Check the archive directory before relying on extracted filenames:
+    # Windows may silently fold names that differed only in case.
+    with zipfile.ZipFile(path) as archive:
+        check_names(entry.filename for entry in archive.infolist())
+
+
 def tree_hashes(root):
     files = {}
-    folded = set()
     if root.is_symlink() or not root.is_dir():
         raise ValueError(f"missing or invalid shader directory: {root}")
     for path in sorted(root.rglob("*")):
@@ -25,10 +41,8 @@ def tree_hashes(root):
         if not path.is_file():
             continue
         name = path.relative_to(root).as_posix()
-        if name.casefold() in folded:
-            raise ValueError(f"case-insensitive path collision: {name}")
-        folded.add(name.casefold())
         files[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    check_names(files)
     if not files or not any(name.endswith(".dxil") for name in files):
         raise ValueError(f"empty or missing compiled shader tree: {root}")
     return files
@@ -58,9 +72,12 @@ if __name__ == "__main__":
     p.add_argument("--stage", type=Path, required=True)
     p.add_argument("--fresh-shaders", type=Path, required=True)
     p.add_argument("--build-id", required=True)
+    p.add_argument("--zip", type=Path, help="also reject colliding archive entries")
     a = p.parse_args()
     try:
+        if a.zip:
+            verify_zip_names(a.zip)
         count = verify_package(a.stage, a.fresh_shaders, a.build_id)
-    except (OSError, ValueError) as err:
+    except (OSError, ValueError, zipfile.BadZipFile) as err:
         p.exit(1, f"Package coherence check failed: {err}\n")
     print(f"Verified matching launcher/runtime build {a.build_id} and {count} shader files")
