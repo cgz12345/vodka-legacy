@@ -1,0 +1,476 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 04ac5db0ea797442be4df635c1f2563f3570daab..6f887f03e7e65e51b9c26c8bc33c1fd786245634 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -9656,6 +9656,20 @@ impl State {
+         out
+     }
+ 
++    fn ensure_nomesh_scratch(&mut self, list: &HostList, needed: u64) -> bool {
++        if needed == 0 || needed > (8 << 20) { return false; }
++        if self.nomesh_scratch.as_ref().is_none_or(|s| s.list_id != list.id() || s.bytes < needed) {
++            let Some(buffer) = crate::host::host().and_then(|h| h.uav_buffer(crate::hostmem::Pool::Bind, needed)) else {
++                once!("NoMesh scratch allocation unavailable");
++                return false;
++            };
++            list.keep(&buffer);
++            self.nomesh_scratch = Some(NoMeshScratch { list_id: list.id(), buffer, bytes: needed,
++                state: D3D12_RESOURCE_STATE_COMMON });
++        }
++        true
++    }
++
+     /// Runs a mesh dispatch of `x` groups on the host (the title's mesh
+     /// programs are one-dimensional).
+     /// Direct-only developer path. A title mesh draw becomes a bounded
+@@ -9681,15 +9695,7 @@ impl State {
+         let needed = (u64::from(group_bytes) * u64::from(groups)).min(SCRATCH_MAX)
+             .max(u64::from(group_bytes)).next_multiple_of(64 << 10);
+         if needed > SCRATCH_MAX { return false; }
+-        if self.nomesh_scratch.as_ref().is_none_or(|s| s.list_id != list.id() || s.bytes < needed) {
+-            let Some(buffer) = crate::host::host().and_then(|h| h.uav_buffer(crate::hostmem::Pool::Bind, needed)) else {
+-                once!("NoMesh direct scratch allocation unavailable");
+-                return false;
+-            };
+-            list.keep(&buffer);
+-            self.nomesh_scratch = Some(NoMeshScratch { list_id: list.id(), buffer, bytes: needed,
+-                state: D3D12_RESOURCE_STATE_COMMON });
+-        }
++        if !self.ensure_nomesh_scratch(list, needed) { return false; }
+         let mut scratch = self.nomesh_scratch.take().expect("scratch allocated");
+         let ran = (|| {
+             let Some(chunks) = larp_shader::emit::MeshDirectChunks::new(&emu.layout, 0, groups, scratch.bytes) else { return false; };
+@@ -9755,6 +9761,123 @@ impl State {
+         ran
+     }
+ 
++    /// Single-record ExecuteIndirect, including a GPU count buffer. We
++    /// prepare all possible bounded packets on the GPU then replay them
++    /// in order with one private geometry scratch slice. Every empty packet
++    /// has X/VertexCount and ExecuteIndirect count zero; only the original command's active groups
++    /// execute, and the base constants preserve its title GroupID.
++    fn dispatch_nomesh_indirect(
++        &mut self, list: &HostList, p: &HostPipeline, stride: u32, max: u32,
++        arguments: u64, counter: Option<u64>,
++    ) -> Result<(), crate::list::indirect_drops::Reason> {
++        use crate::list::indirect_drops::Reason;
++        let emu = p.nomesh_direct.as_ref().ok_or(Reason::PipelineMismatch)?;
++        // Multi-record support remains explicit, not a silent max=1 clamp.
++        if max != 1 { return Err(Reason::MeshIndirectUnsupported); }
++        if stride < 12 || !stride.is_multiple_of(4) || !arguments.is_multiple_of(4)
++            || counter.is_some_and(|c| !c.is_multiple_of(4)) {
++            return Err(Reason::InvalidSignature);
++        }
++        if unsafe { list.list.GetType() } != D3D12_COMMAND_LIST_TYPE_DIRECT || self.quad_mask.is_some() {
++            return Err(Reason::BindFailed);
++        }
++        let cs_binding = emu.compute.scratch_binding.ok_or(Reason::BindFailed)?;
++        let vs_binding = p.scratch_binding.ok_or(Reason::BindFailed)?;
++        if emu.layout.reads_group_id != cs_binding.group_param.is_some() || vs_binding.group_param.is_some() {
++            return Err(Reason::BindFailed);
++        }
++        let args = self.memo.find_held(arguments, 12, Asker::Indirect)
++            .filter(|a| a.left(arguments) >= 12).ok_or(Reason::ArgumentsOutsideBuffers)?;
++        let count = match counter {
++            Some(address) => Some((self.memo.find_held(address, 4, Asker::Indirect)
++                .filter(|a| a.left(address) >= 4).ok_or(Reason::CountOutsideBuffers)?, address)),
++            None => None,
++        };
++        let dispatch_sig = host_signature(2, 12).ok_or(Reason::NoHostSignature)?;
++        let draw_sig = host_signature(0, 16).ok_or(Reason::NoHostSignature)?;
++        const SCRATCH_MAX: u64 = 8 << 20;
++        if !self.ensure_nomesh_scratch(list, SCRATCH_MAX) {
++            return Err(Reason::BindFailed);
++        }
++        // Plan for the native LMB maximum; GPU prep selects the actual
++        // active subrange (possibly zero) without ever staging CPU data.
++        let bytes = self.nomesh_scratch.as_ref().ok_or(Reason::BindFailed)?.bytes;
++        let mut chunks = larp_shader::emit::MeshDirectChunks::new(&emu.layout, 0, 65535, bytes)
++            .ok_or(Reason::BindFailed)?.peekable();
++        let cap = chunks.peek().ok_or(Reason::BindFailed)?.groups;
++        let verts = emu.layout.max_primitives.checked_mul(3).ok_or(Reason::BindFailed)?;
++        args.refresh(list, arguments, 12, Ask::sized(Who::Indirect, 12));
++        list.keep(&args.buffer);
++        if let Some((count, address)) = count.as_ref() {
++            count.refresh(list, *address, 4, Ask::sized(Who::Indirect, 4));
++            list.keep(&count.buffer);
++        }
++        let (packet_buf, at, packets) = crate::indirect::nomesh_prepare(
++            list, (&args.buffer, args.offset(arguments)),
++            count.as_ref().map(|(c, addr)| (&c.buffer, c.offset(*addr))),
++            cap, verts,
++        ).ok_or(Reason::ClampFailed)?;
++        self.host_compute_lost();
++        if packets != 65535u32.div_ceil(cap) { return Err(Reason::ClampFailed); }
++        let mut scratch = self.nomesh_scratch.take().ok_or(Reason::BindFailed)?;
++        let ran = (|| {
++            let gpu = unsafe { scratch.buffer.GetGPUVirtualAddress() };
++            if gpu == 0 || !gpu.is_multiple_of(4) { return Err(Reason::BindFailed); }
++            for (part, chunk) in chunks.enumerate() {
++                let packet_at = at + (part as u64) * crate::indirect::NOMESH_PACKET_BYTES;
++                if !self.bind_at(list, &emu.compute, true, false, false) { return Err(Reason::BindFailed); }
++                let commands = &list.list;
++                list.mark_work();
++                if scratch.state != D3D12_RESOURCE_STATE_UNORDERED_ACCESS {
++                    unsafe { commands.ResourceBarrier(&[crate::host::transition(&scratch.buffer,
++                        scratch.state, D3D12_RESOURCE_STATE_UNORDERED_ACCESS)]) };
++                    scratch.state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
++                }
++                #[cfg(feature = "diagnostics")]
++                list.note_op(|| format!("LMB NoMesh indirect compute part={part} base={} packet={packet_at:#x} {}", chunk.title_base_group, p.name));
++                #[cfg(not(feature = "diagnostics"))]
++                list.note_program(|| format!("LMB NoMesh indirect compute part={part} base={} packet={packet_at:#x} {}", chunk.title_base_group, p.name));
++                unsafe {
++                    commands.SetComputeRootUnorderedAccessView(cs_binding.buffer_param, gpu);
++                    if let Some(param) = cs_binding.group_param {
++                        let constants = [chunk.title_base_group, 0, 0, 0];
++                        commands.SetComputeRoot32BitConstants(param, 4, constants.as_ptr().cast(), 0);
++                    }
++                    commands.ExecuteIndirect(&dispatch_sig, 1, &packet_buf, packet_at,
++                        Some(&packet_buf), packet_at + crate::indirect::NOMESH_COUNT_OFFSET);
++                    commands.ResourceBarrier(&[crate::host::transition(&scratch.buffer,
++                        D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE)]);
++                }
++                scratch.state = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
++                if !self.bind_at(list, p, false, false, false) { return Err(Reason::BindFailed); }
++                self.targets_used(list);
++                emit_topology_dedup(list, &mut self.sent, 4);
++                unsafe { commands.SetGraphicsRootShaderResourceView(vs_binding.buffer_param, gpu) };
++                #[cfg(feature = "diagnostics")]
++                list.note_op(|| format!("LMB NoMesh indirect raster part={part} packet={packet_at:#x} {}", p.name));
++                #[cfg(not(feature = "diagnostics"))]
++                list.note_program(|| format!("LMB NoMesh indirect raster part={part} packet={packet_at:#x} {}", p.name));
++                self.with_half_ui(true, |rects, views| {
++                    scissors(list, rects);
++                    viewports(list, views);
++                }, || unsafe {
++                    commands.ExecuteIndirect(&draw_sig, 1, &packet_buf,
++                        packet_at + crate::indirect::NOMESH_DRAW_OFFSET,
++                        Some(&packet_buf), packet_at + crate::indirect::NOMESH_COUNT_OFFSET);
++                });
++            }
++            Ok(())
++        })();
++        self.nomesh_scratch = Some(scratch);
++        if self.topology_set { emit_topology_dedup(list, &mut self.sent, self.topology); }
++        if ran.is_ok() {
++            #[cfg(feature = "diagnostics")]
++            self.note_views(list, false, Some(Some((arguments, 12))));
++            self.local_drawn += 1;
++        }
++        ran
++    }
++
+     pub(crate) fn dispatch_mesh(&mut self, list: &HostList, x: u32) {
+         if x == 0 {
+             return;
+@@ -14067,8 +14190,14 @@ impl State {
+             return dropped(reason);
+         };
+         if p.nomesh_direct.is_some() {
+-            once!("NoMesh direct experiment: indirect mesh commands are not implemented");
+-            return dropped(Reason::BindFailed);
++            if kind != MESH { return dropped(Reason::PipelineMismatch); }
++            match self.dispatch_nomesh_indirect(list, p, stride, max, arguments, count) {
++                Ok(()) => {
++                    if let Some(flicker) = flicker { flicker.finish(pipeline, true, Ok(())); }
++                    return true;
++                }
++                Err(reason) => return dropped(reason),
++            }
+         }
+         // Indirect rectangles (the title's tiled lighting, 256
+         // indirect draws a frame, makes their corners from the vertex
+diff --git a/crates/larp-gpu/src/indirect.rs b/crates/larp-gpu/src/indirect.rs
+index dc135903af8b56a1a78a3c28453c5d63298b2474..543a02e9e540025ffab57e692eb6c1c24434eee6 100644
+--- a/crates/larp-gpu/src/indirect.rs
++++ b/crates/larp-gpu/src/indirect.rs
+@@ -362,6 +362,138 @@ void main(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex) {
+ }
+ "#;
+ 
++// One title mesh command becomes a sequence of bounded compute dispatch
++// and raster packets. Each packet is 32 bytes: Dispatch(3 DW), active count,
++// DrawInstanced(4 DW). All inactive packets are explicitly zeroed so a
++// count of zero never reuses earlier argument contents. The title's own
++// argument/count buffers remain read-only and no CPU reads their values.
++const NOMESH_PREP_SOURCE: &str = r#"
++cbuffer Record : register(b0) {
++    uint cap;
++    uint vertices_per_group;
++    uint packets;
++    uint args_offset;
++    uint has_count;
++    uint count_offset;
++};
++StructuredBuffer<uint> src_args : register(t0);
++StructuredBuffer<uint> count_buf : register(t1);
++RWStructuredBuffer<uint> dst_args : register(u0);
++RWStructuredBuffer<uint> budget : register(u1);
++static const uint BUDGET = 1u << 27;
++[numthreads(1, 1, 1)]
++void main() {
++    uint total = 0;
++    if (has_count == 0u || count_buf[count_offset / 4u] != 0u) {
++        uint at = args_offset / 4u;
++        uint3 g = uint3(src_args[at], src_args[at + 1u], src_args[at + 2u]);
++        // LMB's native clamp treats unfilled >65535 X as empty, and
++        // one-dimensional mesh dispatches clamp Y/Z to one (zero stays zero).
++        if (g.x <= 65535u && g.y != 0u && g.z != 0u) total = g.x;
++        // Charge exactly once for the logical mesh command, not once per
++        // emulated chunk. Preserve LMB's saturation/whole-record policy.
++        uint cost = total * 128u;
++        if (cost != 0u) {
++            uint before;
++            InterlockedOr(budget[0], 0u, before);
++            bool fit = false;
++            while (before < BUDGET) {
++                uint next = before + min(cost, BUDGET - before);
++                uint prev;
++                InterlockedCompareExchange(budget[0], before, next, prev);
++                if (prev == before) {
++                    fit = cost <= BUDGET - before;
++                    break;
++                }
++                before = prev;
++            }
++            if (!fit) total = 0u;
++        }
++        uint old;
++        InterlockedMax(budget[1], g.x <= 65535u ? g.x : 0u, old);
++        InterlockedAdd(budget[2], g.x <= 65535u ? g.x : 0u, old);
++        InterlockedAdd(budget[6], 1u, old);
++        if (total != g.x || g.y != 1u || g.z != 1u)
++            InterlockedAdd(budget[5], 1u, old);
++    }
++    for (uint part = 0; part < packets; part++) {
++        uint base = part * cap;
++        uint n = total > base ? min(total - base, cap) : 0u;
++        uint dst = part * 8u;
++        dst_args[dst] = n;
++        dst_args[dst + 1u] = 1u;
++        dst_args[dst + 2u] = 1u;
++        dst_args[dst + 3u] = n != 0u ? 1u : 0u;
++        dst_args[dst + 4u] = n * vertices_per_group;
++        dst_args[dst + 5u] = 1u;
++        dst_args[dst + 6u] = 0u;
++        dst_args[dst + 7u] = 0u;
++    }
++}
++"#;
++
++pub(crate) const NOMESH_PACKET_BYTES: u64 = 32;
++pub(crate) const NOMESH_COUNT_OFFSET: u64 = 12;
++pub(crate) const NOMESH_DRAW_OFFSET: u64 = 16;
++
++fn nomesh_packet_count(cap: u32, vertices_per_group: u32) -> Option<u32> {
++    if cap == 0 || cap > 65535 || vertices_per_group == 0 || vertices_per_group > 768 {
++        return None;
++    }
++    cap.checked_mul(vertices_per_group)?;
++    Some(65535u32.div_ceil(cap))
++}
++
++fn nomesh_prep() -> Option<&'static Clamp> {
++    static PREP: std::sync::OnceLock<Option<Clamp>> = std::sync::OnceLock::new();
++    PREP.get_or_init(|| match host().and_then(|h| make_from(&h.device, NOMESH_PREP_SOURCE).ok()) {
++        Some(p) => Some(p),
++        None => {
++            tracing::warn!("NoMesh indirect packet preparation unavailable");
++            None
++        }
++    }).as_ref()
++}
++
++/// Build one packet per worst-case chunk of a single title record. The
++/// caller has refreshed the title buffer(s) and retains them on this list.
++/// LMB's existing implicit-promotion argument scratch and scoped clamp
++/// synchronization are reused, rather than transitioning title resources.
++pub(crate) fn nomesh_prepare(
++    list: &HostList,
++    src: (&ID3D12Resource, u64),
++    count: Option<(&ID3D12Resource, u64)>,
++    cap: u32,
++    vertices_per_group: u32,
++) -> Option<(ID3D12Resource, u64, u32)> {
++    let packets = nomesh_packet_count(cap, vertices_per_group)?;
++    let bytes = u64::from(packets).checked_mul(NOMESH_PACKET_BYTES)?;
++    // Root SRV is deliberately rebased, so offsets in the shader are zero.
++    // Verify the complete 12-byte record and optional count before binding.
++    let checked_va = |(buf, off): (&ID3D12Resource, u64), width: u64| {
++        let desc = unsafe { buf.GetDesc() };
++        if desc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER
++            || off.checked_add(width)? > desc.Width || !off.is_multiple_of(4) {
++            return None;
++        }
++        let va = unsafe { buf.GetGPUVirtualAddress() }.checked_add(off)?;
++        (va != 0 && va.is_multiple_of(4)).then_some(va)
++    };
++    let src_gpu = checked_va(src, 12)?;
++    let count_gpu = match count { Some(c) => checked_va(c, 4)?, None => src_gpu };
++    let prep = nomesh_prep()?;
++    let budget = list.budget()?;
++    let (dst, at) = list.indirect_slot(bytes)?;
++    let dst_gpu = checked_va((&dst, at), bytes)?;
++    if budget == 0 || !budget.is_multiple_of(4) { return None; }
++    let constants = [cap, vertices_per_group, packets, 0, u32::from(count.is_some()), 0];
++    crate::barriers::flush_for_dispatch(list);
++    record_passes(prep, &list.list, budget, &[(src_gpu, count_gpu, dst_gpu, constants, 1)]);
++    list.budget_charged();
++    crate::barriers::clamp_after(list, &dst);
++    Some((dst, at, packets))
++}
++
+ struct Clamp {
+     root: ID3D12RootSignature,
+     pso: ID3D12PipelineState,
+@@ -1933,6 +2065,149 @@ pub(crate) fn test_make_rect_batch(
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn nomesh_single_indirect_packet_capacity_covers_native_limit() {
++        for cap in [1, 127, 1024, 16384, 65535] {
++            let n = nomesh_packet_count(cap, 768).unwrap();
++            assert!(n * cap >= 65535);
++            assert!((n - 1) * cap < 65535);
++        }
++        for (cap, verts) in [(0, 3), (65536, 3), (1, 0), (1, 769)] {
++            assert!(nomesh_packet_count(cap, verts).is_none());
++        }
++    }
++
++    // Native WARP execution deliberately uses a device-local GPU-produced
++    // title argument record and count, an actual prep PSO, then exact
++    // packet and budget readback. No host() availability skip.
++    #[test]
++    fn nomesh_single_indirect_packets_warp_exact_readback() {
++        use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_12_0;
++        use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory4, IDXGIAdapter};
++        use windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC;
++        let cap = 16384;
++        let vertices = 12;
++        let packets = nomesh_packet_count(cap, vertices).unwrap();
++        let cases = [
++            ([32769, 1, 1], None, 0u32, 32769u32),
++            ([16386, 2, 4], Some(1), 0, 16386),
++            ([65535, 1, 1], Some(0), 0, 0),
++            ([u32::MAX, u32::MAX, u32::MAX], Some(1), 0, 0),
++            ([42, 0, 1], None, 0, 0),
++            ([42, 1, 1], None, (1 << 27) - 1, 0),
++        ];
++        unsafe {
++            let factory: IDXGIFactory4 = CreateDXGIFactory1().unwrap();
++            let adapter: IDXGIAdapter = factory.EnumWarpAdapter().unwrap();
++            let mut device: Option<ID3D12Device> = None;
++            D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_12_0, &mut device).expect("WARP device");
++            let device = device.unwrap();
++            let prep = make_from(&device, NOMESH_PREP_SOURCE).expect("NoMesh prep PSO");
++            let marker = make_from(&device, r#"
++RWStructuredBuffer<uint> budget : register(u1);
++[numthreads(1,1,1)]
++void main() { uint old; InterlockedAdd(budget[10], 1u, old); }
++"#).expect("NoMesh indirect dispatch marker PSO");
++            let argument = D3D12_INDIRECT_ARGUMENT_DESC {
++                Type: D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH, ..Default::default()
++            };
++            let mut sig: Option<ID3D12CommandSignature> = None;
++            device.CreateCommandSignature(&D3D12_COMMAND_SIGNATURE_DESC {
++                ByteStride: 12, NumArgumentDescs: 1, pArgumentDescs: &argument, NodeMask: 0,
++            }, None::<&ID3D12RootSignature>, &mut sig).unwrap();
++            let sig = sig.unwrap();
++            let queue: ID3D12CommandQueue = device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC {
++                Type: D3D12_COMMAND_LIST_TYPE_DIRECT, ..Default::default()
++            }).unwrap();
++            let make = |heap_type, width, flags, state| {
++                let heap = D3D12_HEAP_PROPERTIES { Type: heap_type, CreationNodeMask: 1, VisibleNodeMask: 1, ..Default::default() };
++                let desc = D3D12_RESOURCE_DESC {
++                    Dimension: D3D12_RESOURCE_DIMENSION_BUFFER, Width: width, Height: 1,
++                    DepthOrArraySize: 1, MipLevels: 1, SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
++                    Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR, Flags: flags, ..Default::default()
++                };
++                let mut out: Option<ID3D12Resource> = None;
++                device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, state, None, &mut out).unwrap();
++                out.unwrap()
++            };
++            for (given, count, initial_budget, expected) in cases {
++                let upload = make(D3D12_HEAP_TYPE_UPLOAD, 256, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_GENERIC_READ);
++                let mut ptr: *mut core::ffi::c_void = std::ptr::null_mut();
++                upload.Map(0, None, Some(&mut ptr)).unwrap();
++                let words = std::slice::from_raw_parts_mut(ptr.cast::<u32>(), 64);
++                words.fill(0);
++                words[..3].copy_from_slice(&given);
++                words[3] = count.unwrap_or(0);
++                words[4] = initial_budget;
++                upload.Unmap(0, None);
++                let src = make(D3D12_HEAP_TYPE_DEFAULT, 256, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST);
++                let budget = make(D3D12_HEAP_TYPE_DEFAULT, 256, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_DEST);
++                let output_bytes = u64::from(packets) * NOMESH_PACKET_BYTES;
++                let output = make(D3D12_HEAP_TYPE_DEFAULT, output_bytes, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
++                let back = make(D3D12_HEAP_TYPE_READBACK, output_bytes + 256, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST);
++                let alloc: ID3D12CommandAllocator = device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT).unwrap();
++                let list: ID3D12GraphicsCommandList = device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &alloc, None).unwrap();
++                list.CopyBufferRegion(&src, 0, &upload, 0, 16);
++                list.CopyBufferRegion(&budget, 0, &upload, 16, 44);
++                list.ResourceBarrier(&[
++                    crate::host::transition(&src, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE),
++                    crate::host::transition(&budget, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS),
++                ]);
++                record_passes(&prep, &list, budget.GetGPUVirtualAddress(), &[(
++                    src.GetGPUVirtualAddress(), src.GetGPUVirtualAddress(), output.GetGPUVirtualAddress(),
++                    [cap, vertices, packets, 0, u32::from(count.is_some()), 12], 1,
++                )]);
++                list.ResourceBarrier(&[
++                    crate::host::transition(&output, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT),
++                    D3D12_RESOURCE_BARRIER {
++                        Type: D3D12_RESOURCE_BARRIER_TYPE_UAV, Flags: D3D12_RESOURCE_BARRIER_FLAG_NONE,
++                        Anonymous: D3D12_RESOURCE_BARRIER_0 { UAV: std::mem::ManuallyDrop::new(
++                            D3D12_RESOURCE_UAV_BARRIER { pResource: std::mem::transmute_copy(&budget) }
++                        ) },
++                    },
++                ]);
++                list.SetComputeRootSignature(&marker.root);
++                list.SetPipelineState(&marker.pso);
++                list.SetComputeRootUnorderedAccessView(4, budget.GetGPUVirtualAddress());
++                // Actual ExecuteIndirect consumes its argument and count
++                // from the same GPU-generated packet allocation.
++                for part in 0..packets {
++                    let at = u64::from(part) * NOMESH_PACKET_BYTES;
++                    list.ExecuteIndirect(&sig, 1, &output, at, Some(&output), at + NOMESH_COUNT_OFFSET);
++                }
++                list.ResourceBarrier(&[
++                    crate::host::transition(&output, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, D3D12_RESOURCE_STATE_COPY_SOURCE),
++                    crate::host::transition(&budget, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE),
++                ]);
++                list.CopyBufferRegion(&back, 0, &output, 0, output_bytes);
++                list.CopyBufferRegion(&back, output_bytes, &budget, 0, 44);
++                list.Close().unwrap();
++                queue.ExecuteCommandLists(&[Some(list.cast::<ID3D12CommandList>().unwrap())]);
++                let fence: ID3D12Fence = device.CreateFence(0, D3D12_FENCE_FLAG_NONE).unwrap();
++                queue.Signal(&fence, 1).unwrap();
++                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
++                while fence.GetCompletedValue() < 1 {
++                    device.GetDeviceRemovedReason().unwrap();
++                    assert!(std::time::Instant::now() < deadline);
++                    std::thread::yield_now();
++                }
++                device.GetDeviceRemovedReason().unwrap();
++                let mut ptr: *mut core::ffi::c_void = std::ptr::null_mut();
++                back.Map(0, None, Some(&mut ptr)).unwrap();
++                let actual = std::slice::from_raw_parts(ptr.cast::<u32>(), packets as usize * 8 + 11);
++                for part in 0..packets as usize {
++                    let n = expected.saturating_sub(part as u32 * cap).min(cap);
++                    assert_eq!(&actual[part * 8..part * 8 + 8],
++                        &[n,1,1,u32::from(n != 0),n * vertices,1,0,0], "given={given:?}, count={count:?}, part={part}");
++                }
++                let charged = if initial_budget != 0 { 1 << 27 } else { expected * 128 };
++                assert_eq!(actual[packets as usize * 8], charged);
++                assert_eq!(actual[packets as usize * 8 + 10], expected, "actual indirect dispatch group count");
++                back.Unmap(0, None);
++            }
++        }
++    }
++
+     #[test]
+     fn oversized_scattering_and_trail_passes_split_in_parts() {
+         assert!(OVER.windows(2).all(|w| w[0].0 < w[1].0));

@@ -1,7 +1,7 @@
 {
   "upstream_commit": "82a3657af3d76bd4daaa305663344a59ff32d8b5",
   "upstream_tree": "52cc80ae81eef6891def36861bb824ea835d0864",
-  "source_tree": "b48605b76daaff90203f1f9f9d6b0c42c66f76bf",
+  "source_tree": "b3cb8b14338500aec927fc95358642aae43ae2b8",
   "candidate": true,
   "production_ready": false,
   "post_patches": [
@@ -49,6 +49,11 @@
       "name": "direct-runtime-recorder.patch",
       "sha256": "9c6614f0b0de5ba3908d9b5ec204b3e041739d612a7c772604c8d1480a397c67",
       "source_tree": "b48605b76daaff90203f1f9f9d6b0c42c66f76bf"
+    },
+    {
+      "name": "nomesh-single-indirect.patch",
+      "sha256": "e8a01ed38269bb5ade87629eef5acf2ada5433b2bf594d47c115f2f6e411f997",
+      "source_tree": "b3cb8b14338500aec927fc95358642aae43ae2b8"
     }
   ]
 }
