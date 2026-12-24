@@ -1,0 +1,521 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 6f887f03e7e65e51b9c26c8bc33c1fd786245634..e40eadfaf186f8ecd980baeae53c5741abd768ae 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -9687,7 +9687,8 @@ impl State {
+         }
+         let Some(cs_binding) = emu.compute.scratch_binding else { return false; };
+         let Some(vs_binding) = p.scratch_binding else { return false; };
+-        if emu.layout.reads_group_id != cs_binding.group_param.is_some() || vs_binding.group_param.is_some() {
++        if emu.layout.mapped_group_id || emu.layout.reads_group_id != cs_binding.group_param.is_some()
++            || cs_binding.map_param.is_some() || vs_binding.map_param.is_some() || vs_binding.group_param.is_some() {
+             return false;
+         }
+         let Some(group_bytes) = emu.layout.checked_group_bytes() else { return false; };
+@@ -9783,7 +9784,8 @@ impl State {
+         }
+         let cs_binding = emu.compute.scratch_binding.ok_or(Reason::BindFailed)?;
+         let vs_binding = p.scratch_binding.ok_or(Reason::BindFailed)?;
+-        if emu.layout.reads_group_id != cs_binding.group_param.is_some() || vs_binding.group_param.is_some() {
++        if emu.layout.mapped_group_id || emu.layout.reads_group_id != cs_binding.group_param.is_some()
++            || cs_binding.map_param.is_some() || vs_binding.map_param.is_some() || vs_binding.group_param.is_some() {
+             return Err(Reason::BindFailed);
+         }
+         let args = self.memo.find_held(arguments, 12, Asker::Indirect)
+diff --git a/crates/larp-gpu/src/pipeline.rs b/crates/larp-gpu/src/pipeline.rs
+index e62d3fad09d378c4be39d3e302e04e773172b63b..ed2725da2f49f31e1d1293e22182a900a955cc87 100644
+--- a/crates/larp-gpu/src/pipeline.rs
++++ b/crates/larp-gpu/src/pipeline.rs
+@@ -1084,7 +1084,7 @@ fn nomesh_private_shader(source: &Shader, stage: &'static str, mut translated: T
+ 
+ /// Translate the original title mesh code, keeping its original resource
+ /// usage metadata while the private host PSO is a compute pipeline.
+-pub(super) fn nomesh_compute_shader(source: &Shader, lean: bool)
++pub(super) fn nomesh_compute_shader(source: &Shader, lean: bool, mapped: bool)
+     -> Result<(Arc<Shader>, larp_shader::emit::MeshEmu), String> {
+     use larp_shader::{Container, FourCC, emit};
+     if source.stage != "mesh" { return Err("NoMesh source is not a mesh shader".into()); }
+@@ -1092,7 +1092,8 @@ pub(super) fn nomesh_compute_shader(source: &Shader, lean: bool)
+     let c = Container::parse(&source.container).map_err(|e| e.to_string())?;
+     let programs = larp_shader::native_programs(c.part(FourCC::DXIL).ok_or("missing title DXIL")?.data)
+         .map_err(|e| e.to_string())?;
+-    let work = || emit::translate_mesh_emulated(&source.container);
++    let work = || if mapped { emit::translate_mesh_emulated_mapped(&source.container) }
++        else { emit::translate_mesh_emulated(&source.container) };
+     let (shader, layout) = if lean {
+         emit::with_flat_table_uldc(false, || emit::with_promo_cbv_uldc(false, work))
+     } else { work() }.map_err(|e| e.to_string())?;
+diff --git a/crates/larp-gpu/src/pipeline/host.rs b/crates/larp-gpu/src/pipeline/host.rs
+index cae6c7ba8c87140db5596033fcf1b6ddf62249ed..9a9f07f183c8302c0125687ad8ef7eb673c416a4 100644
+--- a/crates/larp-gpu/src/pipeline/host.rs
++++ b/crates/larp-gpu/src/pipeline/host.rs
+@@ -948,11 +948,12 @@ fn shadow_pipeline(
+ /// never include these parameters. The title mesh binding stages are still
+ /// the ordinary LMB stage metadata.
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+-enum ScratchRoot { None, Compute { group_id: bool }, Raster }
++enum ScratchRoot { None, Compute { group_id: bool }, ComputeMapped, Raster }
+ 
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+ pub(crate) struct ScratchBinding {
+     pub(crate) group_param: Option<u32>,
++    pub(crate) map_param: Option<u32>,
+     pub(crate) buffer_param: u32,
+ }
+ 
+@@ -960,7 +961,7 @@ fn append_scratch_root(params: &mut Vec<D3D12_ROOT_PARAMETER1>, kind: ScratchRoo
+     -> Option<ScratchBinding>
+ {
+     let cost = match kind { ScratchRoot::None => return None,
+-        ScratchRoot::Compute { group_id: true } => 6, _ => 2 };
++        ScratchRoot::Compute { group_id: true } => 6, ScratchRoot::ComputeMapped => 4, _ => 2 };
+     if root_signature_dwords(params).checked_add(cost)? > MAX_ROOT_SIGNATURE_DWORDS { return None; }
+     let group_param = if kind == (ScratchRoot::Compute { group_id: true }) {
+         let index = params.len() as u32;
+@@ -973,9 +974,21 @@ fn append_scratch_root(params: &mut Vec<D3D12_ROOT_PARAMETER1>, kind: ScratchRoo
+         });
+         Some(index)
+     } else { None };
++    let map_param = if kind == ScratchRoot::ComputeMapped {
++        let index = params.len() as u32;
++        params.push(D3D12_ROOT_PARAMETER1 {
++            ParameterType: D3D12_ROOT_PARAMETER_TYPE_SRV,
++            Anonymous: D3D12_ROOT_PARAMETER1_0 { Descriptor: D3D12_ROOT_DESCRIPTOR1 {
++                ShaderRegister: 0, RegisterSpace: larp_shader::emit::MESH_EMU_SPACE,
++                Flags: D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE,
++            }},
++            ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
++        });
++        Some(index)
++    } else { None };
+     let index = params.len() as u32;
+     let (ty, visibility) = match kind {
+-        ScratchRoot::Compute { .. } => (D3D12_ROOT_PARAMETER_TYPE_UAV, D3D12_SHADER_VISIBILITY_ALL),
++        ScratchRoot::Compute { .. } | ScratchRoot::ComputeMapped => (D3D12_ROOT_PARAMETER_TYPE_UAV, D3D12_SHADER_VISIBILITY_ALL),
+         ScratchRoot::Raster => (D3D12_ROOT_PARAMETER_TYPE_SRV, D3D12_SHADER_VISIBILITY_VERTEX),
+         ScratchRoot::None => unreachable!(),
+     };
+@@ -987,7 +1000,7 @@ fn append_scratch_root(params: &mut Vec<D3D12_ROOT_PARAMETER1>, kind: ScratchRoo
+         }},
+         ShaderVisibility: visibility,
+     });
+-    Some(ScratchBinding { group_param, buffer_param: index })
++    Some(ScratchBinding { group_param, map_param, buffer_param: index })
+ }
+ 
+ #[test]
+@@ -1001,7 +1014,7 @@ fn nomesh_private_root_extension_counts_exact_budget_and_visibility() {
+     };
+     let mut compute = vec![base(58)];
+     let b = append_scratch_root(&mut compute, ScratchRoot::Compute { group_id: true }).unwrap();
+-    assert_eq!(b, ScratchBinding { group_param: Some(1), buffer_param: 2 });
++    assert_eq!(b, ScratchBinding { group_param: Some(1), map_param: None, buffer_param: 2 });
+     assert_eq!(root_signature_dwords(&compute), 64);
+     assert_eq!(unsafe { compute[1].Anonymous.Constants }.RegisterSpace, larp_shader::emit::MESH_EMU_SPACE);
+     assert_eq!(compute[2].ParameterType, D3D12_ROOT_PARAMETER_TYPE_UAV);
+@@ -1011,7 +1024,7 @@ fn nomesh_private_root_extension_counts_exact_budget_and_visibility() {
+     assert_eq!(over.len(), 1);
+     let mut raster = vec![base(62)];
+     let b = append_scratch_root(&mut raster, ScratchRoot::Raster).unwrap();
+-    assert_eq!(b, ScratchBinding { group_param: None, buffer_param: 1 });
++    assert_eq!(b, ScratchBinding { group_param: None, map_param: None, buffer_param: 1 });
+     assert_eq!(root_signature_dwords(&raster), 64);
+     assert_eq!(raster[1].ParameterType, D3D12_ROOT_PARAMETER_TYPE_SRV);
+     assert_eq!(raster[1].ShaderVisibility, D3D12_SHADER_VISIBILITY_VERTEX);
+@@ -1019,6 +1032,16 @@ fn nomesh_private_root_extension_counts_exact_budget_and_visibility() {
+     let mut no_group = vec![base(62)];
+     assert_eq!(append_scratch_root(&mut no_group, ScratchRoot::Compute { group_id: false }).unwrap().group_param, None);
+     assert_eq!(root_signature_dwords(&no_group), 64);
++    let mut mapped = vec![base(60)];
++    let binding = append_scratch_root(&mut mapped, ScratchRoot::ComputeMapped).unwrap();
++    assert_eq!(binding, ScratchBinding { group_param: None, map_param: Some(1), buffer_param: 2 });
++    assert_eq!(root_signature_dwords(&mapped), 64);
++    assert_eq!(mapped[1].ParameterType, D3D12_ROOT_PARAMETER_TYPE_SRV);
++    assert_eq!(mapped[2].ParameterType, D3D12_ROOT_PARAMETER_TYPE_UAV);
++    assert_eq!(unsafe { mapped[1].Anonymous.Descriptor }.RegisterSpace, larp_shader::emit::MESH_EMU_SPACE);
++    let mut over = vec![base(61)];
++    assert!(append_scratch_root(&mut over, ScratchRoot::ComputeMapped).is_none());
++    assert_eq!(over.len(), 1);
+ }
+ 
+ #[test]
+@@ -1033,6 +1056,7 @@ fn nomesh_private_roots_serialize_alongside_flat_cbv_space3() {
+         ShaderVisibility: vis,
+     };
+     for (kind, vis) in [(ScratchRoot::Compute { group_id: true }, D3D12_SHADER_VISIBILITY_ALL),
++        (ScratchRoot::ComputeMapped, D3D12_SHADER_VISIBILITY_ALL),
+         (ScratchRoot::Raster, D3D12_SHADER_VISIBILITY_PIXEL)] {
+         let mut params = vec![flat(vis)];
+         append_scratch_root(&mut params, kind).unwrap();
+@@ -1597,10 +1621,21 @@ impl HostPipeline {
+     /// guesses. If promoted roots exhaust the budget retry the lean form.
+     #[allow(dead_code)]
+     pub(crate) fn nomesh_pair(shaders: &[Arc<Shader>], g: &GraphicsState) -> Option<NoMeshPipelines> {
++        Self::nomesh_pair_target(shaders, g, false)
++    }
++
++    /// Prepares the mapped variant for a later packed multi-record
++    /// recorder. Not selected by the current direct/single-record route.
++    #[allow(dead_code)]
++    pub(crate) fn nomesh_pair_mapped(shaders: &[Arc<Shader>], g: &GraphicsState) -> Option<NoMeshPipelines> {
++        Self::nomesh_pair_target(shaders, g, true)
++    }
++
++    fn nomesh_pair_target(shaders: &[Arc<Shader>], g: &GraphicsState, mapped: bool) -> Option<NoMeshPipelines> {
+         let source = shaders.iter().find(|s| s.stage == "mesh")?;
+         let pixel = shaders.iter().find(|s| s.stage == "pixel").map(AsRef::as_ref);
+         for lean in [false, true] {
+-            let (mesh, layout) = match super::nomesh_compute_shader(source, lean) {
++            let (mesh, layout) = match super::nomesh_compute_shader(source, lean, mapped) {
+                 Ok(value) => value,
+                 Err(error) => { tracing::warn!(%error, hash = %source.hash, "NoMesh title translation refused"); continue; }
+             };
+@@ -1615,8 +1650,13 @@ impl HostPipeline {
+                 tracing::warn!(hash = %source.hash, "NoMesh direct experiment refuses title stores or incompatible static-view ABI");
+                 continue;
+             }
++            // A mapped variant has no b0 group base; its title ID is
++            // read from an independent raw t0 root. Both the root
++            // signature and compute DXIL enter the existing PSO identity.
++            let scratch_root = if layout.mapped_group_id { ScratchRoot::ComputeMapped }
++                else { ScratchRoot::Compute { group_id: layout.reads_group_id } };
+             let Some(compute) = Self::build_target(&[mesh], None, false, false, false, false, None,
+-                ScratchRoot::Compute { group_id: layout.reads_group_id }) else { continue; };
++                scratch_root) else { continue; };
+             let dynamic = g.host_raster(true).1.is_some() && host()?.dynamic_depth_bias;
+             let raster = Self::build_target(&raster_shaders, Some(g), false, dynamic, false, false, None, ScratchRoot::Raster)
+                 .or_else(|| dynamic.then(|| Self::build_target(&raster_shaders, Some(g), false, false, false, false, None, ScratchRoot::Raster)).flatten());
+diff --git a/crates/larp-shader/src/emit/mesh_compute.rs b/crates/larp-shader/src/emit/mesh_compute.rs
+index 9a2b02b7a378f172b92f9b20a7374accfbbc477a..c78948ab6ebfd38bd9f8110246e88d41e8c46c44 100644
+--- a/crates/larp-shader/src/emit/mesh_compute.rs
++++ b/crates/larp-shader/src/emit/mesh_compute.rs
+@@ -42,6 +42,7 @@ impl MeshScratch {
+     pub(super) fn new(s: &mut Shader, layout: &MeshEmu) -> Result<Self, ShaderError> {
+         let bytes = layout.checked_group_bytes().ok_or_else(|| unsupported("invalid mesh scratch layout"))?;
+         if s.pixel || s.mesh.is_some() || s.geometry.is_some()
++            || (layout.mapped_group_id && !layout.reads_group_id)
+             || layout.max_vertices > layout.threads || layout.max_primitives > layout.threads
+             || layout.max_vertices > 256 || layout.max_primitives > 256
+             || layout.threads % 32 != 0
+@@ -66,15 +67,30 @@ impl MeshScratch {
+     }
+ 
+     /// The title's group ID is not the scratch memory index. Direct
+-    /// chunks rebase a title draw using b0 word 0; memory stays chunk local.
++    /// chunks rebase a title draw using b0 word 0; mapped indirect groups
++    /// instead load the exact original ID at t0. Memory stays chunk local.
+     pub(super) fn title_group(&mut self, s: &mut Shader) -> V {
+         if let Some(group) = self.title_group { return group; }
+         let entry = s.entry;
+-        let cbv = s.emu_cbv_handle();
+-        let zero = s.m.i32(0);
+-        let row = s.op(entry, "cbufferLoadLegacy.i32", Attr::ReadOnly, s.t.cbuf_ret, 59, &[cbv, zero]);
+-        let first = s.m.extract(entry, row, 0);
+-        let group = s.m.bin(entry, Bin::Add, self.local_group, first);
++        let group = if self.layout.mapped_group_id {
++            // The GPU prep pass writes exactly one dword per dispatched
++            // local group. The map may reset to zero between title records
++            // while scratch addresses remain monotonically chunk-local.
++            let map = s.emu_raw_handle(0, false).expect("reserved NoMesh group map SRV");
++            let k4 = s.m.i32(4);
++            let at = s.m.bin(entry, Bin::Mul, self.local_group, k4);
++            let undef = s.m.undef(s.t.i32);
++            let mask = s.m.i8(1);
++            let ret = s.m.named_struct("dx.types.ResRet.i32", vec![s.t.i32; 5]);
++            let row = s.op(entry, "rawBufferLoad.i32", Attr::ReadOnly, ret, 139, &[map, at, undef, mask, k4]);
++            s.m.extract(entry, row, 0)
++        } else {
++            let cbv = s.emu_cbv_handle();
++            let zero = s.m.i32(0);
++            let row = s.op(entry, "cbufferLoadLegacy.i32", Attr::ReadOnly, s.t.cbuf_ret, 59, &[cbv, zero]);
++            let first = s.m.extract(entry, row, 0);
++            s.m.bin(entry, Bin::Add, self.local_group, first)
++        };
+         self.title_group = Some(group);
+         group
+     }
+@@ -218,7 +234,7 @@ mod tests {
+ 
+     fn layout() -> MeshEmu {
+         MeshEmu { threads: 32, max_vertices: 3, max_primitives: 1, vertex_dwords: 4,
+-            prim_dwords: 1, reads_group_id: true,
++            prim_dwords: 1, reads_group_id: true, mapped_group_id: false,
+             vertex_outputs: vec![MeshOutput {
+                 name: "SV_Position".into(), index: 0, kind: 3, comp: 9,
+                 interp: 4, row: Some(0), col: 0, cols: 4, dword_offset: 0,
+@@ -231,7 +247,7 @@ mod tests {
+     }
+ 
+     #[cfg(windows)]
+-    fn warp_scratch(bytes: &[u8], expected: &[u32]) {
++    fn warp_scratch(bytes: &[u8], expected: &[u32], map: Option<&[u32]>) {
+         use windows::Win32::Graphics::Direct3D::*;
+         use windows::Win32::Graphics::Direct3D12::*;
+         use windows::Win32::Graphics::Dxgi::Common::*;
+@@ -252,14 +268,26 @@ mod tests {
+             }
+             let host = super::super::host::Host { device: device.expect("WARP device") };
+             let device = &host.device;
+-            let params = [
++            let group_param = if map.is_some() {
++                D3D12_ROOT_PARAMETER1 {
++                    ParameterType: D3D12_ROOT_PARAMETER_TYPE_SRV,
++                    Anonymous: D3D12_ROOT_PARAMETER1_0 { Descriptor: D3D12_ROOT_DESCRIPTOR1 {
++                        ShaderRegister: 0, RegisterSpace: MESH_EMU_SPACE,
++                        Flags: D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE,
++                    }},
++                    ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
++                }
++            } else {
+                 D3D12_ROOT_PARAMETER1 {
+                     ParameterType: D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
+                     Anonymous: D3D12_ROOT_PARAMETER1_0 { Constants: D3D12_ROOT_CONSTANTS {
+                         ShaderRegister: 0, RegisterSpace: MESH_EMU_SPACE, Num32BitValues: 4,
+                     }},
+                     ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
+-                },
++                }
++            };
++            let params = [
++                group_param,
+                 D3D12_ROOT_PARAMETER1 {
+                     ParameterType: D3D12_ROOT_PARAMETER_TYPE_UAV,
+                     Anonymous: D3D12_ROOT_PARAMETER1_0 { Descriptor: D3D12_ROOT_DESCRIPTOR1 {
+@@ -309,10 +337,24 @@ mod tests {
+             let list: ID3D12GraphicsCommandList = device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &alloc, None).expect("list");
+             list.SetComputeRootSignature(&root);
+             list.SetPipelineState(&pso);
+-            let constants = [42u32,0,0,0];
+-            list.SetComputeRoot32BitConstants(0, 4, constants.as_ptr().cast(), 0);
++            let map_resource = map.map(|words| {
++                assert!(!words.is_empty() && words.len() * 4 <= size as usize);
++                let resource = buffer(D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ,
++                    D3D12_RESOURCE_FLAG_NONE);
++                let mut ptr = std::ptr::null_mut();
++                resource.Map(0, None, Some(&mut ptr)).expect("map group IDs");
++                std::ptr::copy_nonoverlapping(words.as_ptr(), ptr.cast::<u32>(), words.len());
++                resource.Unmap(0, None);
++                resource
++            });
++            if let Some(map_resource) = &map_resource {
++                list.SetComputeRootShaderResourceView(0, map_resource.GetGPUVirtualAddress());
++            } else {
++                let constants = [42u32,0,0,0];
++                list.SetComputeRoot32BitConstants(0, 4, constants.as_ptr().cast(), 0);
++            }
+             list.SetComputeRootUnorderedAccessView(1, output.GetGPUVirtualAddress());
+-            list.Dispatch(1,1,1);
++            list.Dispatch(map.map_or(1, |ids| ids.len() as u32),1,1);
+             list.ResourceBarrier(&[D3D12_RESOURCE_BARRIER {
+                 Type: D3D12_RESOURCE_BARRIER_TYPE_TRANSITION, Flags: D3D12_RESOURCE_BARRIER_FLAG_NONE,
+                 Anonymous: D3D12_RESOURCE_BARRIER_0 { Transition: std::mem::ManuallyDrop::new(D3D12_RESOURCE_TRANSITION_BARRIER {
+@@ -402,6 +444,30 @@ mod tests {
+         assert_ne!(original.dxil, shader.dxil);
+         assert_eq!(emu, layout());
+         assert!(shader.store_provenance.is_read_only(), "{:?}", shader.store_provenance);
++        // The same actual title instructions get a distinct compute
++        // target for packed records. Its original group number can reset
++        // between records while local scratch slices stay disjoint.
++        let (mapped, mapped_layout) = super::super::emit_mesh_emulated_target(
++            &c, &native, &p, &st, &io, &res, true).expect("mapped NoMesh compute");
++        let mut expected_layout = layout();
++        expected_layout.mapped_group_id = true;
++        assert_eq!(mapped_layout, expected_layout);
++        assert_eq!(mapped.stage, HwStage::Cs);
++        assert!(mapped.store_provenance.is_read_only());
++        assert_ne!(mapped.dxil, shader.dxil);
++        assert!(super::super::mesh_unpack_vertex_shader(&mapped_layout, None).is_ok());
++        let mapped_c = Container::parse(&mapped.dxil).unwrap();
++        let psv = mapped_c.part(FourCC::PSV0).unwrap().data;
++        let word = |at| crate::dxbc::u32_at(psv, at).unwrap();
++        let start = 4 + word(0) as usize;
++        assert_eq!(word(start), 2);
++        let stride = word(start+4) as usize;
++        let mut bindings: Vec<_> = (0..2).map(|i| {
++            let at = start+8+i*stride;
++            [word(at),word(at+4),word(at+8),word(at+12),word(at+16)]
++        }).collect();
++        bindings.sort();
++        assert_eq!(bindings, [[4,MESH_EMU_SPACE,0,0,11],[7,MESH_EMU_SPACE,0,0,11]]);
+         let dxil = Container::parse(&shader.dxil).unwrap();
+         assert!(super::super::host_signature(dxil.part(FourCC::OSG1).unwrap().data).unwrap().is_empty());
+         assert!(super::super::mesh_unpack_vertex_shader(&emu, None).is_ok());
+@@ -423,6 +489,7 @@ mod tests {
+         assert!(super::super::emit_mesh_emulated(&c, &oversized, &p, &st, &io, &res).is_err());
+         if let Some(dir) = std::env::var_os("LMB_TEST_DXIL_OUT") {
+             std::fs::write(std::path::Path::new(&dir).join("lmb-native-mesh-emu.cs.dxil"), &shader.dxil).unwrap();
++            std::fs::write(std::path::Path::new(&dir).join("lmb-native-mesh-mapped.cs.dxil"), &mapped.dxil).unwrap();
+             std::fs::write(std::path::Path::new(&dir).join("lmb-native-mesh.ms.dxil"), &original.dxil).unwrap();
+         }
+         #[cfg(windows)]
+@@ -434,7 +501,12 @@ mod tests {
+                     v.validate(&mut native).expect("native MS DXIL");
+                     let mut signed = shader.dxil;
+                     v.validate(&mut signed).expect("translated NoMesh CS DXIL");
+-                    warp_scratch(&signed, &expected_words(42*32));
++                    warp_scratch(&signed, &expected_words(42*32), None);
++                    let mut signed_map = mapped.dxil;
++                    v.validate(&mut signed_map).expect("mapped NoMesh CS DXIL");
++                    let group_map = [42u32,0,7];
++                    let expected: Vec<_> = group_map.iter().flat_map(|g| expected_words(*g*32)).collect();
++                    warp_scratch(&signed_map, &expected, Some(&group_map));
+                 },
+                 Err(error) if std::env::var_os("LMB_REQUIRE_DXIL_VALIDATOR").is_some() => panic!("{error}"),
+                 Err(_) => {}
+@@ -492,7 +564,7 @@ mod tests {
+                 Ok(mut v) => {
+                     let mut signed = bytes.clone();
+                     v.validate(&mut signed).expect("NoMesh compute writer failed validation");
+-                    warp_scratch(&signed, &expected_words(42));
++                    warp_scratch(&signed, &expected_words(42), None);
+                 },
+                 Err(error) if std::env::var_os("LMB_REQUIRE_DXIL_VALIDATOR").is_some() => panic!("{error}"),
+                 Err(_) => {}
+diff --git a/crates/larp-shader/src/emit/mesh_layout.rs b/crates/larp-shader/src/emit/mesh_layout.rs
+index f65f741f281fe9dde462d288fb6a4107b949a939..7df784ab4df2f67a0b8c2a3e371dd2db377858fc 100644
+--- a/crates/larp-shader/src/emit/mesh_layout.rs
++++ b/crates/larp-shader/src/emit/mesh_layout.rs
+@@ -44,6 +44,10 @@ pub struct MeshEmu {
+     pub vertex_dwords: u32,
+     pub prim_dwords: u32,
+     pub reads_group_id: bool,
++    /// Explicit private mapped-compute variant: original GroupID is read
++    /// from t0 space52 instead of adding a direct b0 base. No root map
++    /// is needed if the title does not use GroupID.
++    pub mapped_group_id: bool,
+     pub vertex_outputs: Vec<MeshOutput>,
+     pub prim_outputs: Vec<MeshOutput>,
+ }
+@@ -103,7 +107,7 @@ impl MeshEmu {
+     pub fn checked_group_bytes(&self) -> Option<u32> {
+         if self.threads == 0 || self.threads > 1024
+             || self.max_vertices == 0 || self.max_vertices > 512
+-            || self.max_primitives == 0
++            || self.max_primitives == 0 || (self.mapped_group_id && !self.reads_group_id)
+         { return None; }
+         let fits = |out: &MeshOutput, words: u32| {
+             (1..=4).contains(&out.cols)
+@@ -150,7 +154,7 @@ pub(super) fn from_native(
+     let (prim_outputs, prim_dwords) = pack(primitive).ok_or_else(bad)?;
+     let layout = MeshEmu {
+         threads, max_vertices: mesh.max_vertices, max_primitives: mesh.max_primitives,
+-        vertex_dwords, prim_dwords, reads_group_id, vertex_outputs, prim_outputs,
++        vertex_dwords, prim_dwords, reads_group_id, mapped_group_id: false, vertex_outputs, prim_outputs,
+     };
+     layout.checked_group_bytes().ok_or_else(bad)?;
+     Ok(layout)
+@@ -173,7 +177,7 @@ mod tests {
+     fn sample() -> MeshEmu {
+         MeshEmu {
+             threads: 64, max_vertices: 64, max_primitives: 64,
+-            vertex_dwords: 4, prim_dwords: 0, reads_group_id: false,
++            vertex_dwords: 4, prim_dwords: 0, reads_group_id: false, mapped_group_id: false,
+             vertex_outputs: vec![MeshOutput {
+                 name: "SV_Position".into(), index: 0, kind: 3, comp: 9,
+                 interp: 4, row: Some(0), col: 0, cols: 4, dword_offset: 0,
+diff --git a/crates/larp-shader/src/emit/mesh_raster_tests.rs b/crates/larp-shader/src/emit/mesh_raster_tests.rs
+index 8c64ba43861e80c20e501cdce3a6564ffd9ba489..23b7fb357f87dacd7d5d23499f82bc6575dd4879 100644
+--- a/crates/larp-shader/src/emit/mesh_raster_tests.rs
++++ b/crates/larp-shader/src/emit/mesh_raster_tests.rs
+@@ -12,7 +12,7 @@ use super::shader::Shader;
+ fn layout() -> MeshEmu {
+     MeshEmu {
+         threads: 32, max_vertices: 3, max_primitives: 1,
+-        vertex_dwords: 4, prim_dwords: 1, reads_group_id: true,
++        vertex_dwords: 4, prim_dwords: 1, reads_group_id: true, mapped_group_id: false,
+         vertex_outputs: vec![MeshOutput {
+             name: "SV_Position".into(), index: 0, kind: 3, comp: 9, interp: 4,
+             row: Some(0), col: 0, cols: 4, dword_offset: 0,
+diff --git a/crates/larp-shader/src/emit/mesh_unpack.rs b/crates/larp-shader/src/emit/mesh_unpack.rs
+index 1c2c402cca95efa0a5feddedc4573772316535f9..2d0c1165cc513bcdbe125b774f00818031f894ff 100644
+--- a/crates/larp-shader/src/emit/mesh_unpack.rs
++++ b/crates/larp-shader/src/emit/mesh_unpack.rs
+@@ -362,7 +362,7 @@ mod tests {
+     fn sample() -> MeshEmu {
+         MeshEmu {
+             threads: 64, max_vertices: 63, max_primitives: 32,
+-            vertex_dwords: 6, prim_dwords: 1, reads_group_id: true,
++            vertex_dwords: 6, prim_dwords: 1, reads_group_id: true, mapped_group_id: false,
+             vertex_outputs: vec![
+                 MeshOutput { name: "SV_Position".into(), index: 0, kind: 3, comp: 9, interp: 4,
+                     row: Some(0), col: 0, cols: 4, dword_offset: 0 },
+diff --git a/crates/larp-shader/src/emit/mod.rs b/crates/larp-shader/src/emit/mod.rs
+index 83f5c3bb782c7599b469d8b786db5d67f7cb7370..3a50529096a441d19999d39d19ceb3946e71fd9d 100644
+--- a/crates/larp-shader/src/emit/mod.rs
++++ b/crates/larp-shader/src/emit/mod.rs
+@@ -979,6 +979,17 @@ pub fn translate(container: &[u8]) -> Result<HostShader, ShaderError> {
+ /// Keep the layout beside it; never insert either into the native MS cache.
+ /// A first direct recorder will own space 52, dispatch limits and barriers.
+ pub fn translate_mesh_emulated(container: &[u8]) -> Result<(HostShader, MeshEmu), ShaderError> {
++    translate_mesh_emulated_target(container, false)
++}
++
++/// Independent uncached variant for future packed multi-record commands.
++/// The recorder must bind an actual per-group map SRV when the layout
++/// reports mapped_group_id; no native result/cache or direct PSO changes.
++pub fn translate_mesh_emulated_mapped(container: &[u8]) -> Result<(HostShader, MeshEmu), ShaderError> {
++    translate_mesh_emulated_target(container, true)
++}
++
++fn translate_mesh_emulated_target(container: &[u8], mapped: bool) -> Result<(HostShader, MeshEmu), ShaderError> {
+     let c = Container::parse(container)?;
+     let native = translated_program(&c)?;
+     if native.stage != HwStage::Ms {
+@@ -989,7 +1000,7 @@ pub fn translate_mesh_emulated(container: &[u8]) -> Result<(HostShader, MeshEmu)
+         let st = structure::structure(&p)?;
+         let res = resource::track(&p, &native.layout, native.stage, Some(&st))?;
+         let io = io::raise(&p, &native)?;
+-        emit_mesh_emulated(&c, &native, &p, &st, &io, &res)
++        emit_mesh_emulated_target(&c, &native, &p, &st, &io, &res, mapped)
+     })
+ }
+ 
+@@ -998,6 +1009,13 @@ pub fn translate_mesh_emulated(container: &[u8]) -> Result<(HostShader, MeshEmu)
+ pub fn emit_mesh_emulated(
+     c: &Container, native: &NativeProgram, p: &ir::Program, st: &structure::Structured,
+     io: &io::Io, res: &resource::Resources,
++) -> Result<(HostShader, MeshEmu), ShaderError> {
++    emit_mesh_emulated_target(c, native, p, st, io, res, false)
++}
++
++fn emit_mesh_emulated_target(
++    c: &Container, native: &NativeProgram, p: &ir::Program, st: &structure::Structured,
++    io: &io::Io, res: &resource::Resources, mapped: bool,
+ ) -> Result<(HostShader, MeshEmu), ShaderError> {
+     lower::take_needs();
+     lower::take_live_quads();
+@@ -1006,7 +1024,7 @@ pub fn emit_mesh_emulated(
+     let _lowering = by_hash::enter_lowering(by_hash::lowering(c));
+     ir::with_gone(by_hash::stripped_gone(c), || {
+         ir::with_loops_open(by_hash::loops_open(c), || {
+-            let work = || emit_program_target(c, native, p, st, io, res, true);
++            let work = || emit_program_target(c, native, p, st, io, res, true, mapped);
+             let (form, _, layout) = match work() {
+                 Err(ShaderError::Unsupported { what, .. }) if what == lower::ONLY_DATA =>
+                     lower::with_measured_descriptors(work)?,
+@@ -2482,13 +2500,13 @@ fn emit_program(
+     io: &io::Io,
+     res: &resource::Resources,
+ ) -> Result<(Form, Option<u32>), ShaderError> {
+-    let (form, wave, _) = emit_program_target(c, native, p, st, io, res, false)?;
++    let (form, wave, _) = emit_program_target(c, native, p, st, io, res, false, false)?;
+     Ok((form, wave))
+ }
+ 
+ fn emit_program_target(
+     c: &Container, native: &NativeProgram, p: &ir::Program, st: &structure::Structured,
+-    io: &io::Io, res: &resource::Resources, mesh_emulated: bool,
++    io: &io::Io, res: &resource::Resources, mesh_emulated: bool, mapped_mesh: bool,
+ ) -> Result<(Form, Option<u32>, Option<MeshEmu>), ShaderError> {
+     let sig = |fourcc, native_16bit| -> Result<Vec<container::SigElement>, ShaderError> {
+         match c.part(fourcc) {
+@@ -2580,7 +2598,8 @@ fn emit_program_target(
+         mesh.max_vertices = mesh.max_vertices.min(mesh.threads);
+         mesh.max_primitives = mesh.max_primitives.min(mesh.threads);
+         let group = io.inputs.iter().any(|(_, input)| matches!(input, io::Input::MeshGroup));
+-        let layout = mesh_layout::from_native(&mesh, native.wave64, &outputs, &prims, group)?;
++        let mut layout = mesh_layout::from_native(&mesh, native.wave64, &outputs, &prims, group)?;
++        layout.mapped_group_id = mapped_mesh && group;
+         if layout.threads != mesh.threads {
+             return Err(ShaderError::Unsupported { offset: 0, what: "NoMesh would add executable lanes" });
+         }
