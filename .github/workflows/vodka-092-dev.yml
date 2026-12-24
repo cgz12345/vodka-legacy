@@ -39,6 +39,8 @@ jobs:
           python tools/prepare-vodka092.py --vodka vodka-base --out vodka-candidate --ledger candidate092.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tools/test-verify-vodka-package-coherence.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B -m unittest discover -s vodka-candidate/scripts/evidence -p test_package_guard.py
       - uses: pnpm/action-setup@v4
         with:
           version: 11.21.0

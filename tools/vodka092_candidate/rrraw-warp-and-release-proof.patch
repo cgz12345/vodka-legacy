@@ -1,0 +1,689 @@
+diff --git a/crates/larp-gpu/src/rrraw.rs b/crates/larp-gpu/src/rrraw.rs
+index b46aa5ef4b890ee86a318e65ef62fdc52d6c402b..eaaa4a437e532abf2dc0f0a7c88f592f99d39f27 100644
+--- a/crates/larp-gpu/src/rrraw.rs
++++ b/crates/larp-gpu/src/rrraw.rs
+@@ -1690,12 +1690,25 @@ fn drop_held() {
+     EVAL_RAW.store(false, Relaxed);
+ }
+ 
++/// Raw guide integration tests use global host-backed caches. Own a fresh
++/// process and install WARP before the first production-host probe.
++#[cfg(test)]
++pub(crate) fn isolate_host_test() -> bool {
++    let thread = std::thread::current();
++    if crate::descriptor::stage::run_isolated(thread.name().expect("raw RR test name")) {
++        return true;
++    }
++    crate::host::isolated_resource_test_host();
++    false
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+ 
+     #[test]
+     fn rrraw_resolve_output_takes_what_the_program_writes_and_refuses_views_and_counters() {
++        if crate::rrraw::isolate_host_test() { return; }
+         let host = crate::host::host().unwrap();
+         let list = host.new_list().unwrap();
+         let mut fixture = energy::tests::Fixture::on_device(host.device.clone());
+@@ -1724,6 +1737,7 @@ mod tests {
+ 
+     #[test]
+     fn a_layout_comes_from_the_list_and_its_program_never_from_another_list() {
++        if crate::rrraw::isolate_host_test() { return; }
+         use crate::barriers::{ACCESS_COPY_SOURCE, ACCESS_SHADER_RESOURCE, ACCESS_UNORDERED_ACCESS, LAYOUT_COMMON,
+             LAYOUT_COPY_DEST, LAYOUT_COPY_SOURCE, LAYOUT_SHADER_RESOURCE, LAYOUT_UNORDERED_ACCESS, holds};
+         const ALL: [u32; 6] = [u32::MAX, 0, 0, 0, 0, 0];
+@@ -1755,6 +1769,7 @@ mod tests {
+ 
+     #[test]
+     fn rrraw_gpu_water_bias_uses_a_dedicated_snapshot() {
++        if crate::rrraw::isolate_host_test() { return; }
+         let host = crate::host::host().unwrap();
+         let list = host.new_list().unwrap();
+         let size = surfaces::BIAS_BYTES as u64;
+@@ -1930,6 +1945,7 @@ mod tests {
+ 
+     #[test]
+     fn a_texture_read_through_bindings_that_disagree_needs_a_barrier_of_the_list() {
++        if crate::rrraw::isolate_host_test() { return; }
+         use crate::barriers::{LAYOUT_COMMON, LAYOUT_SHADER_RESOURCE, LAYOUT_UNORDERED_ACCESS};
+         const ALL: [u32; 6] = [u32::MAX, 0, 0, 0, 0, 0];
+         let host = crate::host::host().unwrap();
+@@ -1962,6 +1978,7 @@ mod tests {
+     /// of before stay, and the count says so, which leaves the frame without rays of its own.
+     #[test]
+     fn a_copy_behind_a_count_of_zero_leaves_its_target_and_is_not_counted() {
++        if crate::rrraw::isolate_host_test() { return; }
+         use energy::tests::{Fixture, bytes_u32};
+         let host = crate::host::host().unwrap();
+         let list = host.new_list().unwrap();
+diff --git a/crates/larp-gpu/src/rrraw/energy.rs b/crates/larp-gpu/src/rrraw/energy.rs
+index abc39fcf26ec3169ea675609502fcc4e384c6cd6..762ea2156be749be4813974ff244864d93997e37 100644
+--- a/crates/larp-gpu/src/rrraw/energy.rs
++++ b/crates/larp-gpu/src/rrraw/energy.rs
+@@ -434,8 +434,12 @@ impl Pipeline {
+             ("", "#define RAW_GATE")
+         };
+         let text = format!("#define RS \"{root}{extra}\"\n{guard}\n{helpers}\n{source}");
++        #[cfg(test)]
++        eprintln!("raw RR pipeline test: FXC compile (gated={gated})");
+         let bytecode = crate::host::compile(&text, s!("main"), s!("cs_5_1"))
+             .map_err(|_| "raw reflection shader compilation failed")?;
++        #[cfg(test)]
++        eprintln!("raw RR pipeline test: creating root signature");
+         let root: ID3D12RootSignature = unsafe { device.CreateRootSignature(0, &bytecode) }
+             .map_err(|_| "raw reflection root signature creation failed")?;
+         let desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
+@@ -447,9 +451,13 @@ impl Pipeline {
+             ..Default::default()
+         };
+         let mut desc = desc;
++        #[cfg(test)]
++        eprintln!("raw RR pipeline test: creating compute PSO");
+         let pso = unsafe { device.CreateComputePipelineState(&desc) };
+         unsafe { std::mem::ManuallyDrop::drop(&mut desc.pRootSignature) };
+         let pso = pso.map_err(|_| "raw reflection PSO creation failed")?;
++        #[cfg(test)]
++        eprintln!("raw RR pipeline test: PSO ready");
+         Ok(Self { root, pso })
+     }
+ }
+@@ -1927,6 +1935,7 @@ pub(super) mod tests {
+ 
+     #[test]
+     fn rrraw_energy_blends_toward_unit_factor() {
++        if crate::rrraw::isolate_host_test() { return; }
+         let host = crate::host::host().unwrap();
+         let list = host.new_list().unwrap();
+         let mut f = Fixture::on_device(host.device.clone());
+diff --git a/crates/larp-gpu/src/rrraw/guides/glass.rs b/crates/larp-gpu/src/rrraw/guides/glass.rs
+index a536535823af97a3d3ca31821f93c3c81407c81a..b1e24c6375b119d4a7b9de2b4edccd1279985204 100644
+--- a/crates/larp-gpu/src/rrraw/guides/glass.rs
++++ b/crates/larp-gpu/src/rrraw/guides/glass.rs
+@@ -424,6 +424,7 @@ mod tests {
+ 
+     #[test]
+     fn rrraw_glass_attenuates_room_albedo_at_two_roughnesses() {
++        if crate::rrraw::isolate_host_test() { return; }
+         let panes = [
+             [0x077ff7ff, 0.8f32.to_bits()],
+             [0x1a7ff7ff, 0.8f32.to_bits()],
+@@ -438,11 +439,13 @@ mod tests {
+ 
+     #[test]
+     fn rrraw_glass_preserves_room_albedo_without_a_pane() {
++        if crate::rrraw::isolate_host_test() { return; }
+         assert_eq!(read_panes(&[[0, 0]]).0, ROOM);
+     }
+ 
+     #[test]
+     fn rrraw_glass_roughness_reads_five_bits_above_the_low_x_normal() {
++        if crate::rrraw::isolate_host_test() { return; }
+         let pane = |high: u32| [high << 24 | 0x7f_fbff, 0.8f32.to_bits()];
+         let panes = [pane(0xff), pane(0xe0), pane(0x0f), [0, 0]];
+         let (_, normals, reflector) = read_panes(&panes);
+diff --git a/crates/larp-gpu/src/rrraw/guides/mod.rs b/crates/larp-gpu/src/rrraw/guides/mod.rs
+index f2ace5753da29f61b10f34aa9bd52cc4a7678c49..9c5d07f9a849590cadf9d92c56c8b0a1e69df5a6 100644
+--- a/crates/larp-gpu/src/rrraw/guides/mod.rs
++++ b/crates/larp-gpu/src/rrraw/guides/mod.rs
+@@ -373,6 +373,7 @@ mod tests {
+ 
+     #[test]
+     fn rrraw_record_chain_refuses_each_late_plan_before_recording() {
++        if crate::rrraw::isolate_host_test() { return; }
+         use super::super::{
+             energy::{
+                 Constants,
+@@ -548,6 +549,7 @@ mod tests {
+ 
+     #[test]
+     fn rrraw_record_chain_layers_water_then_glass_and_keeps_other_pixels() {
++        if crate::rrraw::isolate_host_test() { return; }
+         let texel = |guides: &[Vec<u16>; 3], pixel: usize| {
+             [
+                 guides[0][pixel * 4..][..4].to_vec(),
+diff --git a/crates/larp-gpu/src/rrraw/guides/specular_motion.rs b/crates/larp-gpu/src/rrraw/guides/specular_motion.rs
+index c8e31fb393b0b28f443ed79c9d0531cbf217824e..2122dc93b4db3a92000315d37992fde378f44234 100644
+--- a/crates/larp-gpu/src/rrraw/guides/specular_motion.rs
++++ b/crates/larp-gpu/src/rrraw/guides/specular_motion.rs
+@@ -416,9 +416,12 @@ mod tests {
+ 
+     #[test]
+     fn rrraw_camera_motion_reprojects_reflector_and_keeps_rough_primary_motion() {
++        eprintln!("raw RR specular test: creating device and queue");
+         let mut f = Fixture::new();
++        eprintln!("raw RR specular test: creating shader pipeline");
+         let pass = f.pass(ROOT, "", SOURCE);
+         let size = [3, 1];
++        eprintln!("raw RR specular test: creating input textures");
+         let depth = f.texture(
+             size,
+             DXGI_FORMAT_R32_FLOAT,
+@@ -451,7 +454,9 @@ mod tests {
+             READ,
+             false,
+         );
++        eprintln!("raw RR specular test: creating output texture");
+         let output = f.texture(size, FORMAT, 8, &bytes_u32([0; 6]), GUIDES_READ, true);
++        eprintln!("raw RR specular test: building texture views and constants");
+         let reads = [
+             depth_view(&depth, size).unwrap(),
+             ReadView::texture(&primary, FORMAT),
+@@ -466,6 +471,7 @@ mod tests {
+         let static_words = constants(size, &current, &current, [1.0; 2]).unwrap();
+         let moved_words = constants(size, &current, &previous, [1.0; 2]).unwrap();
+         assert!(constants(size, &current, &previous, [0.0, 1.0]).is_err());
++        eprintln!("raw RR specular test: recording compute dispatch");
+         f.dispatch(
+             &pass,
+             &reads,
+@@ -474,7 +480,9 @@ mod tests {
+             [1, 1],
+             OutputState::Read,
+         );
++        eprintln!("raw RR specular test: recording first readback");
+         let still = f.read(&output, 8, GUIDES_READ);
++        eprintln!("raw RR specular test: recording compute dispatch");
+         f.dispatch(
+             &pass,
+             &reads,
+@@ -483,8 +491,11 @@ mod tests {
+             [1, 1],
+             OutputState::Read,
+         );
++        eprintln!("raw RR specular test: recording second readback");
+         let moved = f.read(&output, 8, GUIDES_READ);
++        eprintln!("raw RR specular test: submitting and waiting");
+         f.run();
++        eprintln!("raw RR specular test: reading results");
+         let still = still
+             .u32_words()
+             .into_iter()
+diff --git a/crates/larp-gpu/src/rrraw/guides/surfaces.rs b/crates/larp-gpu/src/rrraw/guides/surfaces.rs
+index 9a316b0c6663ae7b12e5091ccc02c554868afbd6..fd1e4ccfe05351c11f7a91267361bd2159ee21ce 100644
+--- a/crates/larp-gpu/src/rrraw/guides/surfaces.rs
++++ b/crates/larp-gpu/src/rrraw/guides/surfaces.rs
+@@ -1405,6 +1405,7 @@ mod tests {
+     /// another texture, and a program the card skipped leaves an empty surface, not the frame before's.
+     #[test]
+     fn rrraw_snapshots_outlive_the_title_surface_and_are_empty_behind_a_skipped_program() {
++        if crate::rrraw::isolate_host_test() { return; }
+         use super::super::super::energy::{GUIDES_READ, tests::{Fixture, bytes_u32}};
+         use super::super::super::indirect;
+         let host = crate::host::host().unwrap();
+@@ -1465,6 +1466,7 @@ mod tests {
+     /// captured comes in between. Then a program the card skips must still leave an empty surface.
+     #[test]
+     fn a_clear_that_was_never_sent_leaves_no_older_frame_behind_a_skipped_copy() {
++        if crate::rrraw::isolate_host_test() { return; }
+         use super::super::super::energy::{GUIDES_READ, tests::{Fixture, bytes_u32}};
+         use super::super::super::indirect;
+         let host = crate::host::host().unwrap();
+@@ -1498,6 +1500,7 @@ mod tests {
+     /// sun; and the picture it reads has no value a light cannot have.
+     #[test]
+     fn rrraw_only_a_lone_spark_forgets_the_frames_before_and_the_picture_is_clean() {
++        if crate::rrraw::isolate_host_test() { return; }
+         use super::super::super::energy::tests::{Fixture, bytes_u16};
+         const REST: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE;
+         let host = crate::host::host().unwrap();
+@@ -1601,6 +1604,7 @@ mod tests {
+         if !state::tests::alone("LARP_TEST_RR_RAW_DISCARDED", &[]) {
+             return;
+         }
++        if crate::rrraw::isolate_host_test() { return; }
+         let host = crate::host::host().unwrap();
+         let mut f = Fixture::on_device(host.device.clone());
+         let made = |f: &mut Fixture, texel: u8| {
+@@ -1692,6 +1696,7 @@ mod tests {
+ 
+     #[test]
+     fn what_was_written_through_an_alias_is_no_surface() {
++        if crate::rrraw::isolate_host_test() { return; }
+         let state = |source, kind, by_title, resolves| alias_state(source, kind, by_title, |()| resolves);
+         for by_title in [false, true] {
+             for resolves in [false, true] {
+@@ -1996,6 +2001,7 @@ mod tests {
+ 
+     #[test]
+     fn rrraw_surfaces_layers_bracket_only_the_title_texture_left_in_unordered_access() {
++        if crate::rrraw::isolate_host_test() { return; }
+         let host = crate::host::host().unwrap();
+         let list = host.new_list().unwrap();
+         let mut f = Fixture::on_device(host.device.clone());
+@@ -2023,6 +2029,7 @@ mod tests {
+ 
+     #[test]
+     fn rrraw_surfaces_layers_drop_a_bad_layer_and_mismatched_owners_without_failing() {
++        if crate::rrraw::isolate_host_test() { return; }
+         let host = crate::host::host().unwrap();
+         let list = host.new_list().unwrap();
+         let mut f = Fixture::on_device(host.device.clone());
+diff --git a/crates/larp-gpu/src/rrraw/guides/water.rs b/crates/larp-gpu/src/rrraw/guides/water.rs
+index 15ae4ca02cf67e86037ad786976ed58074fe21eb..4e74a733f82ab0a3a263d58f9d5f353364a84202 100644
+--- a/crates/larp-gpu/src/rrraw/guides/water.rs
++++ b/crates/larp-gpu/src/rrraw/guides/water.rs
+@@ -434,6 +434,7 @@ mod tests {
+ 
+     #[test]
+     fn rrraw_water_roughness_masks_six_bits_and_adds_the_card_bias_at_0x264() {
++        if crate::rrraw::isolate_host_test() { return; }
+         let texels = [
+             [0xff, 0xf7, 0xbf, 0x60],
+             [0xff, 0xf7, 0xbf, 0xc0],
+diff --git a/crates/larp-gpu/src/rrraw/hit.rs b/crates/larp-gpu/src/rrraw/hit.rs
+index 2032fb874b5704d80ca4de6889e552ee7f15e3a0..8eba9784ccbb1a1f3e5c03540e83301ac30c3e5f 100644
+--- a/crates/larp-gpu/src/rrraw/hit.rs
++++ b/crates/larp-gpu/src/rrraw/hit.rs
+@@ -470,6 +470,8 @@ fn timeline() -> Result<&'static Timeline, &'static str> {
+                 && options
+                     .WriteBufferImmediateSupportFlags
+                     .contains(D3D12_COMMAND_LIST_SUPPORT_FLAG_DIRECT);
++            #[cfg(test)]
++            let supported = supported || test_uses_warp(&host.device);
+             if !supported {
+                 return Err("raw reflection clock requires direct WriteBufferImmediate support");
+             }
+@@ -541,12 +543,56 @@ pub(super) fn make_buffer(
+     Ok(resource)
+ }
+ 
++// WARP can expose the list2 interface without reliably executing immediate
++// writes. Unit-test fixtures use ordered GPU copies on the software adapter;
++// production still uses the native primitive and its feature gate. Keep upload
++// resources for the lifetime of this bounded test process so no queued list
++// can outlive the source.
++#[cfg(test)]
++static STAMP_TEST_UPLOADS: Mutex<Vec<ID3D12Resource>> = Mutex::new(Vec::new());
++
++#[cfg(test)]
++fn test_uses_warp(device: &ID3D12Device) -> bool {
++    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIAdapter1, IDXGIFactory4};
++    unsafe {
++        let factory = CreateDXGIFactory1::<IDXGIFactory4>().expect("test DXGI factory");
++        let warp = factory.EnumWarpAdapter::<IDXGIAdapter1>().expect("test WARP adapter");
++        device.GetAdapterLuid() == warp.GetDesc1().expect("test WARP description").AdapterLuid
++    }
++}
++
++#[cfg(test)]
++fn write_warp_fixture<const N: usize>(
++    list: &ID3D12GraphicsCommandList2, target: &ID3D12Resource, offset: u64, words: [u32; N],
++) -> bool {
++    let mut device = None;
++    unsafe { target.GetDevice(&mut device).expect("stamp test device") };
++    let device: ID3D12Device = device.expect("stamp test device returned");
++    if !test_uses_warp(&device) { return false; }
++    let len = (N * 4) as u64;
++    let upload = make_buffer(&device, len, D3D12_HEAP_TYPE_UPLOAD,
++        D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_GENERIC_READ)
++        .expect("stamp test upload");
++    unsafe {
++        let mut ptr = std::ptr::null_mut();
++        upload.Map(0, None, Some(&mut ptr)).expect("map stamp test upload");
++        assert!(!ptr.is_null(), "stamp test mapped null");
++        std::ptr::copy_nonoverlapping(words.as_ptr().cast::<u8>(), ptr.cast::<u8>(), N * 4);
++        upload.Unmap(0, None);
++        list.CopyBufferRegion(target, offset, &upload, 0, len);
++    }
++    STAMP_TEST_UPLOADS.lock().unwrap_or_else(|e| e.into_inner()).push(upload);
++    true
++}
++
+ fn write<const N: usize>(
+     list: &ID3D12GraphicsCommandList2,
+     target: &ID3D12Resource,
+     offset: u64,
+     words: [u32; N],
+ ) {
++    #[cfg(test)]
++    if write_warp_fixture(list, target, offset, words) { return; }
+     let address = unsafe { target.GetGPUVirtualAddress() } + offset;
+     let writes: [D3D12_WRITEBUFFERIMMEDIATE_PARAMETER; N] =
+         std::array::from_fn(|i| D3D12_WRITEBUFFERIMMEDIATE_PARAMETER {
+@@ -824,6 +870,7 @@ pub(super) mod tests {
+ 
+     #[test]
+     fn rrraw_finish_reports_serial_when_the_list_drops_after_signal_hooks() {
++        if crate::rrraw::isolate_host_test() { return; }
+         let host = crate::host::host().unwrap();
+         let ring = mismatch_ring().unwrap();
+         let before = gpu_stamp_mismatches();
+@@ -900,6 +947,7 @@ pub(super) mod tests {
+ 
+     #[test]
+     fn rrraw_present_prunes_routes_past_eight_frames() {
++        if crate::rrraw::isolate_host_test() { return; }
+         use crate::rrraw::energy::tests::{READ, bytes_u32};
+         let host = crate::host::host().unwrap();
+         let mut f = Fixture::on_device(host.device.clone());
+diff --git a/crates/larp-gpu/src/rrraw/indirect.rs b/crates/larp-gpu/src/rrraw/indirect.rs
+index 5025528e2c197b981b7c11781b06ce09247c4c8c..22f9d95af9f25ac19e142c11c1333f48a7063db2 100644
+--- a/crates/larp-gpu/src/rrraw/indirect.rs
++++ b/crates/larp-gpu/src/rrraw/indirect.rs
+@@ -340,6 +340,7 @@ pub(super) mod tests {
+ 
+     #[test]
+     fn rrraw_indirect_predicate_skips_zero_gpu_counts_and_reports_nonzero() {
++        if crate::rrraw::isolate_host_test() { return; }
+         use super::super::energy::{GUIDES_READ, OutputState, WriteView, tests::{Fixture, bytes_u32}};
+         use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R32_UINT;
+ 
+@@ -404,6 +405,7 @@ pub(super) mod tests {
+ 
+     #[test]
+     fn rrraw_indirect_counts_a_dispatch_only_with_groups_in_all_three_dimensions() {
++        if crate::rrraw::isolate_host_test() { return; }
+         use super::super::energy::tests::Fixture;
+         const NOTHING: u32 = 0;
+         let host = host().unwrap();
+@@ -453,6 +455,7 @@ pub(super) mod tests {
+         if !state::tests::alone("LARP_TEST_RR_RAW_INDIRECT_SLOTS", &[]) {
+             return;
+         }
++        if crate::rrraw::isolate_host_test() { return; }
+         let host = host().unwrap();
+         let slots = &pass().unwrap().slots;
+         let free = || slots.0.lock().unwrap().len();
+@@ -504,6 +507,7 @@ pub(super) mod tests {
+         if !state::tests::alone("LARP_TEST_RR_RAW_INDIRECT_TRACE", &[]) {
+             return;
+         }
++        if crate::rrraw::isolate_host_test() { return; }
+         state::tests::arm_beer();
+         crate::dlss::raw_render_for_test([4, 4]);
+         let host = host().unwrap();
+diff --git a/crates/larp-gpu/src/rrraw/state.rs b/crates/larp-gpu/src/rrraw/state.rs
+index 34191e39d8f6bdcdd9dd866449081e659947035a..9f8e792dce9821f6ac91874a2279b765f9f734d7 100644
+--- a/crates/larp-gpu/src/rrraw/state.rs
++++ b/crates/larp-gpu/src/rrraw/state.rs
+@@ -3835,6 +3835,7 @@ pub(crate) mod tests {
+         if !alone("LARP_TEST_RR_RAW_LAYER_OUTPUTS", &[]) {
+             return;
+         }
++        if crate::rrraw::isolate_host_test() { return; }
+         arm_beer();
+         let host = crate::host::host().unwrap();
+         let list = host.new_list().unwrap();
+diff --git a/crates/larp-gpu/src/texevents.rs b/crates/larp-gpu/src/texevents.rs
+index 948c4a5170a6f52be86c11b4cc5109df1b69ac02..1a96e2d3dfb79287bbd0d7076d0660a0225367e3 100644
+--- a/crates/larp-gpu/src/texevents.rs
++++ b/crates/larp-gpu/src/texevents.rs
+@@ -8685,6 +8685,9 @@ mod arena_tests {
+         ) {
+             return;
+         }
++        // The competing maker needs a real mapped upload buffer. CI has no
++        // eligible gameplay adapter, so install the isolated WARP test host.
++        crate::host::isolated_resource_test_host();
+         let len = PLACEMENT + 1;
+         for (shared, spare, allowed) in [
+             (true, true, true),
+diff --git a/crates/larp-shader/src/emit/rayquery.rs b/crates/larp-shader/src/emit/rayquery.rs
+index dbdb8b3291d5c5943b69a5a3b3bf6461e5f38a41..d39afe2a114f5bda2cb55d0316cf866218319717 100644
+--- a/crates/larp-shader/src/emit/rayquery.rs
++++ b/crates/larp-shader/src/emit/rayquery.rs
+@@ -745,7 +745,9 @@ mod tests {
+             let (zero, one) = (s.m.i32(0), s.m.i32(1));
+             let (i32t, f32t) = (s.t.i32, s.t.f32);
+             let h_ud = s.user_data_handle();
+-            let h_uav = s.root_uav_handle(0);
++            // Slots below 64 use descriptor tables in the host root signature.
++            // This fixture binds a GPU virtual address via a root UAV.
++            let h_uav = s.root_uav_handle(SLOT_RT_COUNTS);
+             let row0 = s.op(
+                 b,
+                 "cbufferLoadLegacy.i32",
+@@ -807,7 +809,7 @@ mod tests {
+             static_samplers: Vec::new(),
+             root_cbvs: Vec::new(),
+             root_srvs: Vec::new(),
+-            root_uavs: vec![0],
++            root_uavs: vec![SLOT_RT_COUNTS],
+             root_indexed_views: Vec::new(),
+             half_views: Vec::new(),
+             half_accesses: 0,
+@@ -967,7 +969,7 @@ mod tests {
+             heap: D3D12_HEAP_TYPE,
+             state: D3D12_RESOURCE_STATES,
+         ) -> ID3D12Resource {
+-            let props = D3D12_HEAP_PROPERTIES { Type: heap, ..Default::default() };
++            let props = D3D12_HEAP_PROPERTIES { Type: heap, CreationNodeMask: 1, VisibleNodeMask: 1, ..Default::default() };
+             let desc = D3D12_RESOURCE_DESC {
+                 Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
+                 Width: bytes,
+diff --git a/scripts/evidence/package_guard.py b/scripts/evidence/package_guard.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..0ce7e01a01adcda7cb44b43c95a39ff4b8167c53
+--- /dev/null
++++ b/scripts/evidence/package_guard.py
+@@ -0,0 +1,72 @@
++"""Strict membership and launcher pin checks for portable Legacy releases."""
++import hashlib
++import re
++
++TOOLS = {"vodka.exe", "vodka-launcher.exe"}
++STATIC = set("""LICENSE README.md CHANGELOG.md BUILD-ID.txt linux/README.md linux/run.sh linux/setup.sh
++linux/common.sh scripts/get-runtimes.ps1 licenses/Archivo-OFL.txt licenses/D3D12MA-LICENSE.txt
++licenses/D3D12MA-NOTICES.txt licenses/NIS-LICENSE.txt licenses/VI-Ultrawide-CREDITS.txt""".split())
++ROOT = "shader-replace/"
++BASE = re.compile(r"[0-9a-f]{16}\.(?:compute|pixel|vertex|mesh)\.(?:dxil|views|interface|cbvs|srvs|tsrvs|tuavs)")
++SHADOW = "191ecaed66eea3b1.compute.dxil"
++GI = {f"{value}.compute.dxil" for value in ("2dc364df5d3278b8", "34fb51b8a0312e82", "940c2635dc1312f4")}
++LAYOUTS = (
++    "heap-2097152", "no-ray", "no-ray/heap-2097152", "no-ray64", "no-ray64/heap-2097152",
++    "wave64", "wave64/heap-2097152", "nvidia-od", "nvidia-od/heap-2097152",
++)
++
++
++def require(condition, reason):
++    if not condition:
++        raise ValueError(reason)
++
++
++def shader_files(names):
++    """Recognize only complete variants of actual base shaders, no foreign payload."""
++    names = list(names)
++    require(len(names) == len(set(names)), "duplicate package member")
++    files = {name[len(ROOT):] for name in names if name.startswith(ROOT)}
++    require({name for name in names if not name.startswith(ROOT)} == STATIC | TOOLS, "package allowlist")
++    base_members = {name for name in files if "/" not in name}
++    require(all(BASE.fullmatch(name) for name in base_members), "invalid base shader filename")
++    base = {name for name in base_members if name.endswith(".dxil")}
++    require(SHADOW in base, "missing shadow base")
++    require(all(f"{name.rsplit('.', 1)[0]}.dxil" in base for name in base_members), "orphan shader metadata")
++    require(not any(name.startswith("34fb51b8a0312e82.compute.") and not name.endswith(".dxil") for name in base_members),
++            "unexpected ambient resolve metadata")
++    by_layout = {label: set() for label in LAYOUTS}
++    for name in files - base_members:
++        label, _, member = name.rpartition("/")
++        require(label in by_layout and member in base, "unknown shader variant or missing base")
++        by_layout[label].add(member)
++    require(by_layout["heap-2097152"] == base, "incomplete wide replacement pack")
++    for label in ("no-ray", "no-ray64"):
++        require(by_layout[label] == by_layout[f"{label}/heap-2097152"], f"incomplete {label} replacement pair")
++    require(by_layout["no-ray64"] <= by_layout["no-ray"], "Wave64 no-ray variant missing ordinary no-ray base")
++    for label in ("nvidia-od", "nvidia-od/heap-2097152"):
++        require(by_layout[label] == {SHADOW}, "incorrect Blackwell variant set")
++    wave = by_layout["wave64"]
++    wave_wide = by_layout["wave64/heap-2097152"]
++    require((not wave and not wave_wide) or (wave == GI and wave_wide == GI), "incomplete or unknown Wave64 GI set")
++    return sorted(files)
++
++
++def shader_pack_digest(files):
++    """Match build-release.ps1 and launcher: sorted UTF8 shader path, NUL, raw SHA256."""
++    rows = {item["path"]: item["sha256"] for item in files}
++    expected = shader_files([item["path"] for item in files])
++    pack = hashlib.sha256()
++    for name in expected:
++        digest = rows[ROOT + name]
++        require(re.fullmatch(r"[0-9a-f]{64}", digest), "invalid shader digest")
++        pack.update(name.encode("utf-8") + b"\0" + bytes.fromhex(digest))
++    return pack.hexdigest()
++
++
++def check_archive(archive, build_id, files):
++    expected = shader_pack_digest(files)
++    marker = archive.read("BUILD-ID.txt")
++    require(marker in ((build_id + "\n").encode(), (build_id + "\r\n").encode()), "invalid BUILD-ID.txt")
++    launcher = archive.read("vodka-launcher.exe")
++    pins = set(re.findall(rb"VODKA-SHADER-PACK-SHA256:([0-9a-f]{64});", launcher))
++    require(pins == {expected.encode()}, "launcher shader pack pin mismatch")
+diff --git a/scripts/evidence/test_package_guard.py b/scripts/evidence/test_package_guard.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..202f7fbbf9564182e3fa89c1e0c89b2bd789ac70
+--- /dev/null
++++ b/scripts/evidence/test_package_guard.py
+@@ -0,0 +1,74 @@
++"""Offline release membership and pin regressions."""
++import hashlib
++import io
++import unittest
++import zipfile
++
++import package_guard as guard
++
++
++def fixture(wave=False):
++    names = guard.TOOLS | guard.STATIC
++    base = {guard.SHADOW, "002e93a6cc2aa355.compute.dxil", *guard.GI}
++    names |= {guard.ROOT + name for name in base}
++    names |= {guard.ROOT + "heap-2097152/" + name for name in base}
++    names |= {guard.ROOT + label + "/" + guard.SHADOW for label in ("nvidia-od", "nvidia-od/heap-2097152")}
++    names |= {guard.ROOT + label + "/002e93a6cc2aa355.compute.dxil"
++              for label in ("no-ray", "no-ray/heap-2097152", "no-ray64", "no-ray64/heap-2097152")}
++    if wave:
++        names |= {guard.ROOT + label + "/" + name for label in ("wave64", "wave64/heap-2097152") for name in guard.GI}
++    return {name: name.encode() for name in names}
++
++
++def rows(data):
++    return [dict(path=name, sha256=hashlib.sha256(value).hexdigest()) for name, value in data.items()]
++
++
++class PackageGuard(unittest.TestCase):
++    def test_baseline_and_wave64(self):
++        for wave in (False, True):
++            names = fixture(wave)
++            files = guard.shader_files(names)
++            self.assertEqual(len(files), 16 + 6 * wave)
++            self.assertEqual(guard.shader_pack_digest(rows(names)), guard.shader_pack_digest(rows(dict(reversed(list(names.items()))))))
++
++    def test_rejects_incomplete_or_unknown_pack(self):
++        names = fixture(True)
++        for removed in ("BUILD-ID.txt", guard.ROOT + "heap-2097152/" + guard.SHADOW,
++                        guard.ROOT + "no-ray/002e93a6cc2aa355.compute.dxil",
++                        guard.ROOT + "nvidia-od/heap-2097152/" + guard.SHADOW,
++                        guard.ROOT + "wave64/" + sorted(guard.GI)[0]):
++            with self.subTest(removed=removed), self.assertRaises(ValueError):
++                guard.shader_files(set(names) - {removed})
++        for added in ("secret.ini", guard.ROOT + "unknown/" + guard.SHADOW,
++                      guard.ROOT + "wave64/" + guard.SHADOW, guard.ROOT + "no-ray64/0000000000000000.compute.dxil",
++                      guard.ROOT + "34fb51b8a0312e82.compute.cbvs", guard.ROOT + "0000000000000000.compute.views"):
++            with self.subTest(added=added), self.assertRaises(ValueError):
++                guard.shader_files(set(names) | {added})
++
++    def test_archive_pin_and_marker(self):
++        marker = "aaaaaaaaaaaa-20261224000000"
++        data = fixture()
++        data["BUILD-ID.txt"] = (marker + "\n").encode()
++        pin = guard.shader_pack_digest(rows(data))
++        data["vodka-launcher.exe"] += f"VODKA-SHADER-PACK-SHA256:{pin};".encode()
++        def check(current):
++            stream = io.BytesIO()
++            with zipfile.ZipFile(stream, "w") as out:
++                for name, value in current.items():
++                    out.writestr(name, value)
++            with zipfile.ZipFile(stream) as archive:
++                guard.check_archive(archive, marker, rows(current))
++        check(data)
++        changed = dict(data)
++        changed[guard.ROOT + guard.SHADOW] = b"corrupt"
++        with self.assertRaisesRegex(ValueError, "shader pack pin mismatch"):
++            check(changed)
++        with self.assertRaisesRegex(ValueError, "invalid BUILD-ID"):
++            check(dict(data, **{"BUILD-ID.txt": b"old"}))
++        with self.assertRaisesRegex(ValueError, "shader pack pin mismatch"):
++            check(dict(data, **{"vodka-launcher.exe": data["vodka-launcher.exe"] + b"VODKA-SHADER-PACK-SHA256:" + b"0" * 64 + b";"}))
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/scripts/lib/Proof.psm1 b/scripts/lib/Proof.psm1
+index 9f808b0cdd1d0493c886455bcfbde80f65e888ce..d2c7f68bede29af644497c16bd347ea6e17c2009 100644
+--- a/scripts/lib/Proof.psm1
++++ b/scripts/lib/Proof.psm1
+@@ -22,7 +22,7 @@ CLI = Path(sys.argv[1])
+ SCRIPTS = CLI.parents[1]
+ REPO = SCRIPTS.parent
+ sys.path[:0] = [str(CLI.parent), str(SCRIPTS / "virage")]
+-import proof, telemetry
++import proof, telemetry, package_guard
+ from proof import require
+ 
+ def native(args, *, cwd=REPO, timeout=180, env=None):
+@@ -99,13 +99,8 @@ def report_path(name, protected, kind):
+         require(proof.read(path).get("kind") == kind, "output would replace unrelated data")
+     return path
+ 
+-TOOLS = {"vodka.exe", "vodka-launcher.exe"}
+-STATIC = set("""LICENSE README.md CHANGELOG.md linux/README.md linux/run.sh linux/setup.sh
+-linux/common.sh scripts/get-runtimes.ps1 licenses/Archivo-OFL.txt licenses/D3D12MA-LICENSE.txt
+-licenses/D3D12MA-NOTICES.txt licenses/NIS-LICENSE.txt licenses/VI-Ultrawide-CREDITS.txt""".split())
+-SHADER = re.compile(r"shader-replace/[0-9a-f]{16}\.(?:compute|pixel|vertex|mesh)"
+-                    r"\.(?:dxil|views|interface|cbvs|srvs|tsrvs|tuavs)")
+-OD = "shader-replace/nvidia-od/191ecaed66eea3b1.compute.dxil"
++TOOLS = package_guard.TOOLS
++STATIC = package_guard.STATIC
+ ZIP = "vodka-win64.zip"
+ SETUP = "VODKA-Setup.exe"
+ OPTIONAL = "vodka-linux-x86_64.tar.gz"
+@@ -156,9 +151,8 @@ def inspect_package(path, revision, version, release=False):
+     marker = ids.pop()
+     require(marker.startswith(revision[:12] + "-"), "candidate commit mismatch")
+     pkg = cli("inventory", path, "--revision", revision, "--build-id", marker, "--version", version)
+-    names = {item["path"] for item in pkg["files"]}
+-    require({n for n in names if not SHADER.fullmatch(n)} == STATIC | TOOLS | {OD}
+-            and OD.replace("nvidia-od/", "") in names, "package allowlist")
++    with zipfile.ZipFile(path) as z:
++        package_guard.check_archive(z, marker, pkg["files"])
+     if release:
+         proof.verify_package(pkg, path.parent / "vodka-win64")
+     return pkg
+diff --git a/scripts/tests/release-check.ps1 b/scripts/tests/release-check.ps1
+index 6be8db7499d3e39a38993cd2bd133adabeaab752..c7e391c64528713ce7d3ae8cc0fa44d82546ebc3 100644
+--- a/scripts/tests/release-check.ps1
++++ b/scripts/tests/release-check.ps1
+@@ -33,6 +33,15 @@ def distribution(dist):
+     for name in ["base.dxil", "nvidia-od/test.dxil"]:
+         path = root / "shader-replace" / name
+         path.rename(path.with_name(SHADOW))
++    for label in ("heap-2097152", "nvidia-od/heap-2097152"):
++        path = root / "shader-replace" / label / SHADOW
++        path.parent.mkdir(parents=True, exist_ok=True)
++        path.write_bytes(b"wide fixture")
++    (root / "BUILD-ID.txt").write_text(ID + "\n", encoding="ascii")
++    rows = list(proof.file_list(root))
++    pin = package_guard.shader_pack_digest(rows)
++    with (root / "vodka-launcher.exe").open("ab") as stream:
++        stream.write(f"VODKA-SHADER-PACK-SHA256:{pin};".encode())
+     (dist / SETUP).write_bytes(b"mock")
+     return pack(dist)
+ 
+@@ -247,7 +256,11 @@ class Release(Offline):
+             with self.assertRaises(ValueError):
+                 inspect()
+             pack(dist)
+-            self.assertNotEqual(inspect()["payloadSha256"], original["payloadSha256"])
++            if name.startswith("shader-replace/"):
++                with self.assertRaisesRegex(ValueError, "launcher shader pack pin mismatch"):
++                    inspect()
++            else:
++                self.assertNotEqual(inspect()["payloadSha256"], original["payloadSha256"])
+             with self.assertRaises(ValueError):
+                 proof.verify_package(original, path)
+             file.write_bytes(data)
