@@ -75,6 +75,18 @@ jobs:
           if (-not (Select-String -LiteralPath nomesh-tests.log -Pattern 'nomesh_window_multi_records_warp_exact_map_and_packets.*ok' -Quiet)) {
             throw 'NoMesh actual multi-record prefix/packet/map WARP fixture was not executed'
           }
+      - name: NoDXR replacement and capability policy fixtures
+        if: ${{ !cancelled() && steps.runtime.outcome == 'success' }}
+        working-directory: lmb-candidate
+        env:
+          RUST_TEST_THREADS: '1'
+          LMB_TEST_SYSTEM_D3D12: '1'
+        run: |
+          cargo test --locked -p larp-gpu --lib clean_miss_ -- --test-threads=1 2>&1 | Tee-Object -FilePath clean-miss-tests.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -LiteralPath clean-miss-tests.log -Pattern 'test result: ok\. 3 passed; 0 failed; 0 ignored' -Quiet)) {
+            throw 'Expected three actual no-DXR replacement/capability fixtures'
+          }
       - name: Runtime HLE fixtures
         if: ${{ !cancelled() && steps.runtime.outcome == 'success' }}
         working-directory: lmb-candidate

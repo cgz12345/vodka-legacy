@@ -1,0 +1,870 @@
+diff --git a/crates/larp-gpu/src/shader_cache.rs b/crates/larp-gpu/src/shader_cache.rs
+index bb964b5..9869c6e 100644
+--- a/crates/larp-gpu/src/shader_cache.rs
++++ b/crates/larp-gpu/src/shader_cache.rs
+@@ -278,6 +278,11 @@ pub fn host_profile() -> &'static [u8; 32] {
+         // And whether the host is NVIDIA's (USER_ZERO #2811), AMD's (max/min & RTZ f16),
+         // or supports SM 6.2 native 16-bit shader ops.
+         hash.update(&[
++            // Native RayQuery, original title walks and clean misses are
++            // distinct even on the same adapter. Do not serve a prior mode's
++            // translation certificate or precompile marker.
++            larp_shader::emit::sites::ray_mode() as u8,
++            u8::from(larp_shader::emit::sites::native_ray_queries_available()),
+             u8::from(larp_shader::emit::sites::nvapi_op98()),
+             u8::from(larp_shader::emit::sites::triangle_positions_6_10()),
+             u8::from(larp_shader::emit::host_nvidia()),
+diff --git a/crates/larp-gpu/src/shader_replace.rs b/crates/larp-gpu/src/shader_replace.rs
+index 0244f77..f7a5f1e 100644
+--- a/crates/larp-gpu/src/shader_replace.rs
++++ b/crates/larp-gpu/src/shader_replace.rs
+@@ -155,6 +155,9 @@ struct File {
+     /// validation) and was set.
+     digest_set: bool,
+     bindings: Vec<Binding>,
++    /// Actual SFI0 DXR 1.1 requirement of this particular DXIL. None means
++    /// the capability cannot be established from the container.
++    ray_feature: Option<bool>,
+     /// The structure views its `.views` file declares (none without one).
+     views: Vec<View>,
+     /// Its `.views` file has a `heap` line: it picks structures from the view heap.
+@@ -330,7 +333,7 @@ fn pick_heap_variant(file: &File) -> Option<&File> {
+ 
+ /// The usable file for program `hash` of `stage`.
+ fn file(hash: &str, stage: &str) -> Option<&'static File> {
+-    entry(hash, stage).and_then(pick_heap_variant)
++    selected_file(hash, stage, false)
+ }
+ 
+ /// Reads the folder, once. Called at the start of `larp run` and
+@@ -390,7 +393,7 @@ fn files() -> &'static HashMap<(ReplacementHash, &'static str), File> {
+ 
+ pub(crate) fn identity() -> [u8; 32] {
+     static IDENTITY: OnceLock<[u8; 32]> = OnceLock::new();
+-    *IDENTITY.get_or_init(|| {
++    let base = *IDENTITY.get_or_init(|| {
+         let mut hash = blake3::Hasher::new();
+         hash.update(b"larp-shader-replace-identity-v1\0");
+         let mut used: Vec<_> = files().iter().collect();
+@@ -406,7 +409,16 @@ pub(crate) fn identity() -> [u8; 32] {
+             listing_identity(&mut hash, &dir, &dir);
+         }
+         *hash.finalize().as_bytes()
+-    })
++    });
++    // A diagnostic snapshot can be read before device selection. Cache
++    // only the folder identity above, not the then-current RT policy.
++    if rt_replacements_allowed() { base }
++    else {
++        let mut hash = blake3::Hasher::new();
++        hash.update(b"no-dxr-replacements-v1\0");
++        hash.update(&base);
++        *hash.finalize().as_bytes()
++    }
+ }
+ 
+ fn file_identity(hash: &mut blake3::Hasher, file: Option<&File>) {
+@@ -722,7 +734,7 @@ fn read_with_effects(
+         refused,
+         "shader replacements: folder read"
+     );
+-    match nothing_usable(files.len(), &names, larp_shader::emit::sites::host_ray_queries()) {
++    match nothing_usable(files.len(), &names, larp_shader::emit::sites::ray_mode()) {
+         Some(Unusable::Warn(why)) => tracing::warn!(folder = %dir.display(), "shader replacements: {why}"),
+         Some(Unusable::Info(why)) => tracing::info!(folder = %dir.display(), "shader replacements: {why}"),
+         None => {}
+@@ -819,7 +831,7 @@ fn mark_quad_fallback(files: &mut HashMap<(String, &'static str), File>, listed:
+ /// replacement is a pixel program with no structure views, heap structures or interface.
+ #[allow(dead_code)]
+ pub fn quad_fallback(hash: &str, stage: &str) -> bool {
+-    entry(hash, stage).is_some_and(|file| file.quad_fallback)
++    file(hash, stage).is_some_and(|file| file.quad_fallback)
+ }
+ 
+ fn load_variant(path: &Path, base: &File, label: &str, refused: &mut u64) -> Option<File> {
+@@ -923,7 +935,8 @@ enum Unusable {
+     Info(String),
+ }
+ 
+-fn nothing_usable(usable: usize, names: &[String], host_ray_queries: bool) -> Option<Unusable> {
++fn nothing_usable(usable: usize, names: &[String], mode: larp_shader::emit::sites::RayMode) -> Option<Unusable> {
++    use larp_shader::emit::sites::RayMode::*;
+     if usable > 0 {
+         return None;
+     }
+@@ -936,22 +949,25 @@ fn nothing_usable(usable: usize, names: &[String], host_ray_queries: bool) -> Op
+     } else {
+         "the folder holds no usable replacement".to_owned()
+     };
+-    Some(if host_ray_queries {
+-        Unusable::Info(format!(
++    Some(match mode {
++        Native => Unusable::Info(format!(
+             "{held}: every program runs as translated, its ray tracing sites as hardware ray queries and the HDR \
+              output through the runtime join"
+-        ))
+-    } else {
+-        Unusable::Warn(format!(
++        )),
++        CleanMiss => Unusable::Info(format!(
++            "{held}: verified ray sites return clean misses without DXR; ray-traced lighting is intentionally unavailable"
++        )),
++        Walks => Unusable::Warn(format!(
+             "{held}: every program runs as translated, and with software ray tracing the ray traced shadows and \
+              reflections are missing (LARP_SHADER_REPLACE=0 is the way to run without them on purpose)"
+-        ))
++        )),
+     })
+ }
+ 
+ #[cfg(test)]
+ #[test]
+-fn a_folder_of_sources_or_of_nothing_is_warned_about_under_software_ray_tracing_only() {
++fn clean_miss_folder_notice_distinguishes_all_three_rt_modes() {
++    use larp_shader::emit::sites::RayMode::*;
+     let names = |list: &[&str]| list.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+     let sources = names(&["002e93a6cc2aa355.compute.hlsl", "002e93a6cc2aa355.compute.views"]);
+     let warned = |notice: Option<Unusable>, all: &[&str]| {
+@@ -960,14 +976,15 @@ fn a_folder_of_sources_or_of_nothing_is_warned_about_under_software_ray_tracing_
+     let told = |notice: Option<Unusable>, all: &[&str]| {
+         matches!(notice, Some(Unusable::Info(w)) if all.iter().all(|part| w.contains(part)) && !w.contains("missing"))
+     };
+-    assert!(warned(nothing_usable(0, &sources, false), &["1 HLSL sources", "target\\shader-replace", "missing"]));
+-    assert!(warned(nothing_usable(0, &names(&[]), false), &["no usable replacement", "missing"]));
+-    assert!(warned(nothing_usable(0, &names(&["002E93A6CC2AA355.COMPUTE.HLSL"]), false), &["1 HLSL sources"]));
+-    assert!(told(nothing_usable(0, &sources, true), &["1 HLSL sources", "hardware ray queries", "runtime join"]));
+-    assert!(told(nothing_usable(0, &names(&[]), true), &["no usable replacement", "hardware ray queries"]));
+-    assert!(told(nothing_usable(0, &names(&["empty_zero_hlsl.views"]), true), &["no usable replacement"]));
+-    assert_eq!(nothing_usable(85, &sources, false), None);
+-    assert_eq!(nothing_usable(85, &sources, true), None);
++    assert!(warned(nothing_usable(0, &sources, Walks), &["1 HLSL sources", "target\\shader-replace", "missing"]));
++    assert!(warned(nothing_usable(0, &names(&[]), Walks), &["no usable replacement", "missing"]));
++    assert!(warned(nothing_usable(0, &names(&["002E93A6CC2AA355.COMPUTE.HLSL"]), Walks), &["1 HLSL sources"]));
++    assert!(told(nothing_usable(0, &sources, Native), &["1 HLSL sources", "hardware ray queries", "runtime join"]));
++    assert!(told(nothing_usable(0, &names(&[]), Native), &["no usable replacement", "hardware ray queries"]));
++    assert!(told(nothing_usable(0, &names(&["empty_zero_hlsl.views"]), Native), &["no usable replacement"]));
++    assert!(told(nothing_usable(0, &sources, CleanMiss), &["clean misses", "intentionally unavailable"]));
++    assert_eq!(nothing_usable(85, &sources, Walks), None);
++    assert_eq!(nothing_usable(85, &sources, Native), None);
+ }
+ 
+ #[cfg(test)]
+@@ -981,7 +998,7 @@ fn a_folder_of_hlsl_sources_reads_as_nothing_usable_and_its_names_give_the_hint(
+     let files = read(&dir).expect("a readable folder");
+     let mut paths: Vec<PathBuf> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).collect();
+     paths.sort();
+-    let warning = nothing_usable(files.len(), &file_names(&paths), false);
++    let warning = nothing_usable(files.len(), &file_names(&paths), larp_shader::emit::sites::RayMode::Walks);
+     std::fs::remove_dir_all(&dir).unwrap();
+     assert!(files.is_empty());
+     assert!(matches!(warning, Some(Unusable::Warn(w)) if w.contains("2 HLSL sources") && w.contains("target\\shader-replace")));
+@@ -1094,6 +1111,15 @@ fn read_interface(path: &Path) -> Result<Interface, String> {
+     Ok(f)
+ }
+ 
++/// D3D12_SHADER_REQUIRES_RAYTRACING_TIER_1_1, SFI0 feature bit 20.
++fn ray_feature(c: &Container) -> Option<bool> {
++    let mut parts = c.parts.iter().filter(|p| p.fourcc == FourCC::SFI0);
++    let bytes = parts.next()?.data;
++    if parts.next().is_some() { return None; }
++    let features = u64::from_le_bytes(bytes.try_into().ok()?);
++    Some(features & 0x10_0000 != 0)
++}
++
+ /// A file of the folder: its key (hash, stage) and contents, or why it is
+ /// refused.
+ fn load(path: &Path) -> Result<((String, &'static str), File), String> {
+@@ -1117,6 +1143,7 @@ fn load(path: &Path) -> Result<((String, &'static str), File), String> {
+         return Err("it has a root signature of its own (RTS0); the host's is made from the translation".to_owned());
+     }
+     let bindings = bindings(&c)?;
++    let ray_feature = ray_feature(&c);
+     let digest = larp_shader::emit::container_digest(&bytes);
+     let digest_set = bytes[4..20] != digest;
+     if digest_set {
+@@ -1128,6 +1155,7 @@ fn load(path: &Path) -> Result<((String, &'static str), File), String> {
+         bytes: bytes.into(),
+         digest_set,
+         bindings,
++        ray_feature,
+         views: Vec::new(),
+         heap: false,
+         packed_shifts: false,
+@@ -1637,52 +1665,52 @@ pub fn apply(hash: &str, stage: &str, host: &mut HostShader) -> Option<&'static
+     Some(applied.path)
+ }
+ 
+-pub(crate) fn apply_with_meta(hash: &str, stage: &str, host: &mut HostShader) -> Option<Applied<'static>> {
+-    if skipped_by_env(hash) {
+-        return None;
+-    }
++fn selected_file(hash: &str, stage: &str, log: bool) -> Option<&'static File> {
++    if skipped_by_env(hash) { return None; }
++    let base = entry(hash, stage)?;
+     // `f8425d3c03df62a0` is compiled with `-enable-16bit-types` (native SM 6.2 fp16);
+     // skip on GPUs without Native16BitShaderOps so they fall back to the translated shader.
+     if stage == "compute" && hash == "f8425d3c03df62a0" && !larp_shader::emit::host_native_16bit() {
+-        tracing::info!(hash, "shader replacement skipped: host lacks SM 6.2 native 16-bit ops");
++        if log { tracing::info!(hash, "shader replacement skipped: host lacks SM 6.2 native 16-bit ops"); }
+         return None;
+     }
+-    let base = entry(hash, stage)?;
+     let o3_variant = pick_heap_variant(base);
+     let od_variant = base.od.as_deref().and_then(pick_heap_variant);
+-    let env = std::env::var("LARP_NVIDIA_SHADOW_REPLACE").ok();
+     let file = if stage == "compute" && hash == "191ecaed66eea3b1" {
++        let env = std::env::var("LARP_NVIDIA_SHADOW_REPLACE").ok();
+         let host_info = crate::host::host();
+         let ver = host_info.and_then(|h| h.nvidia_driver_version());
+         let blackwell = host_info.is_some_and(|h| h.is_nvidia_blackwell());
+         match nvidia_shadow_policy(hash, stage, env.as_deref(), ver, blackwell, od_variant.is_some()) {
+             NvidiaShadowPolicy::SkipByOverride => {
+-                tracing::warn!(hash, "shader replacement skipped by LARP_NVIDIA_SHADOW_REPLACE override");
++                if log { tracing::warn!(hash, "shader replacement skipped by LARP_NVIDIA_SHADOW_REPLACE override"); }
+                 return None;
+             }
+             NvidiaShadowPolicy::SkipMissingOd => {
+-                if let Some(version) = ver {
++                if log && let Some(version) = ver {
+                     tracing::warn!(
+                         hash,
+                         driver = format_args!("{}.{:02}", version / 100, version % 100),
+                         "shader replacement skipped on NVIDIA Blackwell 616-620 driver (nvidia-od sidecar missing; set LARP_NVIDIA_SHADOW_REPLACE=1 to force)"
+                     );
+-                } else {
++                } else if log {
+                     tracing::warn!(hash, "shader replacement skipped (nvidia-od sidecar missing)");
+                 }
+                 return None;
+             }
+             NvidiaShadowPolicy::UseOd => {
+-                let driver = ver.map_or_else(|| "override".to_owned(), |v| format!("{}.{:02}", v / 100, v % 100));
+-                tracing::info!(
+-                    hash,
+-                    driver = %driver,
+-                    "shader replacement using -Od variant for 191ecaed66eea3b1 on NVIDIA Blackwell 616-620 driver to avoid compiler OOM (#249) while keeping shadow fixes (#1201/#1215)"
+-                );
++                if log {
++                    let driver = ver.map_or_else(|| "override".to_owned(), |v| format!("{}.{:02}", v / 100, v % 100));
++                    tracing::info!(
++                        hash,
++                        driver = %driver,
++                        "shader replacement using -Od variant for 191ecaed66eea3b1 on NVIDIA Blackwell 616-620 driver to avoid compiler OOM (#249) while keeping shadow fixes (#1201/#1215)"
++                    );
++                }
+                 od_variant?
+             }
+             NvidiaShadowPolicy::UseO3 => {
+-                if env
++                if log && env
+                     .as_deref()
+                     .is_some_and(|v| v.trim().eq_ignore_ascii_case("od"))
+                     && od_variant.is_none()
+@@ -1699,11 +1727,37 @@ pub(crate) fn apply_with_meta(hash: &str, stage: &str, host: &mut HostShader) ->
+     } else {
+         o3_variant?
+     };
+-    apply_file(hash, stage, host, file)
++    if !replacement_allowed(file, code(file), rt_replacements_allowed()) {
++        if log {
++            tracing::info!(hash, stage, file = %code(file).path.display(),
++                "shader replacement skipped: DXR 1.1 is unavailable or clean-miss mode is selected; the title translation is used");
++        }
++        return None;
++    }
++    Some(file)
++}
++
++fn rt_replacements_allowed() -> bool {
++    larp_shader::emit::sites::native_ray_queries_available() && !larp_shader::emit::sites::missed()
++}
++
++/// Check the actual variant and SM version selected, not just its base
++/// filename or its possibly stale .views metadata. Unknown SFI0 is not a
++/// proof that a custom DXIL is safe on a no-DXR device.
++fn replacement_allowed(meta: &File, selected: &File, rt: bool) -> bool {
++    rt || (selected.ray_feature == Some(false)
++        && meta.views.is_empty() && !meta.heap
++        && selected.views.is_empty() && !selected.heap
++        && !selected.bindings.iter().any(|b| b.structure))
++}
++
++pub(crate) fn apply_with_meta(hash: &str, stage: &str, host: &mut HostShader) -> Option<Applied<'static>> {
++    apply_file(hash, stage, host, selected_file(hash, stage, true)?)
+ }
+ 
+ fn apply_file<'a>(hash: &str, stage: &str, host: &mut HostShader, file: &'a File) -> Option<Applied<'a>> {
+     let code = code(file);
++    if !replacement_allowed(file, code, rt_replacements_allowed()) { return None; }
+     // View validation only needs the binding metadata. Keep the original
+     // code available for the signature guard and for a refused replacement.
+     let translated = std::mem::take(&mut host.dxil);
+@@ -1954,7 +2008,7 @@ pub(crate) fn has_independent_interface(hash: &str, stage: &str) -> bool {
+ 
+ /// Whether an active replacement file is loaded for `(hash, stage)` and not skipped by env.
+ pub(crate) fn has_active_replacement(hash: &str, stage: &str) -> bool {
+-    !skipped_by_env(hash) && entry(hash, stage).is_some()
++    file(hash, stage).is_some()
+ }
+ 
+ /// Whether the replacement in use for program `hash` picks structures from
+@@ -2129,6 +2183,7 @@ mod manifest_abi_tests {
+             bytes: Arc::from([]),
+             digest_set: false,
+             bindings: Vec::new(),
++            ray_feature: Some(false),
+             views: Vec::new(),
+             heap: false,
+             packed_shifts,
+@@ -2141,6 +2196,67 @@ mod manifest_abi_tests {
+         }
+     }
+ 
++    #[test]
++    fn clean_miss_sfi0_bit_is_read_from_the_actual_container() {
++        fn container(parts: &[&[u8]]) -> Vec<u8> {
++            let start = 32 + 4 * parts.len();
++            let size = start + parts.iter().map(|p| p.len()+8).sum::<usize>();
++            let mut bytes = Vec::with_capacity(size);
++            bytes.extend(b"DXBC");
++            bytes.extend([0u8; 16]);
++            bytes.extend(1u32.to_le_bytes());
++            bytes.extend((size as u32).to_le_bytes());
++            bytes.extend((parts.len() as u32).to_le_bytes());
++            let mut off = start;
++            for p in parts {
++                bytes.extend((off as u32).to_le_bytes());
++                off += p.len()+8;
++            }
++            for p in parts {
++                bytes.extend(b"SFI0");
++                bytes.extend((p.len() as u32).to_le_bytes());
++                bytes.extend(*p);
++            }
++            bytes
++        }
++        let flags = 0x0000_8000u64.to_le_bytes();
++        let rays = (0x10_0000u64 | 0x8000).to_le_bytes();
++        for (parts, want) in [
++            (vec![flags.as_slice()], Some(false)),
++            (vec![rays.as_slice()], Some(true)),
++            (vec![], None),
++            (vec![&rays[..4]], None),
++            (vec![flags.as_slice(), rays.as_slice()], None),
++        ] {
++            let bytes = container(&parts);
++            let c = Container::parse(&bytes).unwrap();
++            assert_eq!(ray_feature(&c), want);
++        }
++    }
++
++    #[test]
++    fn clean_miss_rejects_actual_rt_payload_even_without_views_sidecar() {
++        let base = dummy_file("base.compute.dxil", false, false, false);
++        let mut variant = dummy_file("wide.compute.dxil", false, false, false);
++        assert!(replacement_allowed(&base, &variant, false));
++        variant.ray_feature = Some(true);
++        assert!(!replacement_allowed(&base, &variant, false));
++        assert!(replacement_allowed(&base, &variant, true));
++        variant.ray_feature = None;
++        assert!(!replacement_allowed(&base, &variant, false));
++        variant.ray_feature = Some(false);
++        variant.heap = true;
++        assert!(!replacement_allowed(&base, &variant, false));
++        variant.heap = false;
++        variant.bindings.push(Binding { kind: 4, space: 1, lower: 0, upper: 0, structure: true });
++        assert!(!replacement_allowed(&base, &variant, false));
++        variant.bindings.clear();
++        let mut metadata = base;
++        metadata.views.push(View { k: 0, slot: 1, dword: 2, positions: false });
++        assert!(!replacement_allowed(&metadata, &variant, false));
++        assert!(replacement_allowed(&metadata, &variant, true));
++    }
++
+     #[test]
+     fn only_complete_compute_metadata_can_bypass_translation() {
+         let mut f = dummy_file("example.compute.dxil", false, false, false);
+@@ -2813,6 +2929,7 @@ mod flat_table_space_tests {
+             bytes: Arc::from([]),
+             digest_set: false,
+             bindings,
++            ray_feature: Some(false),
+             views: Vec::new(),
+             heap: false,
+             packed_shifts: false,
+diff --git a/crates/larp-shader/src/emit/by_hash.rs b/crates/larp-shader/src/emit/by_hash.rs
+index a19654b..5b3e73a 100644
+--- a/crates/larp-shader/src/emit/by_hash.rs
++++ b/crates/larp-shader/src/emit/by_hash.rs
+@@ -1010,6 +1010,7 @@ const WIDE_JOINS_TAG: u64 = 40;
+ const RR_TEMPORAL_TAG: u64 = 0x5252_5f42_4c45_4e44;
+ const RR_SPATIAL_TAG: u64 = 0x5252_5f53_5041_5449;
+ const RT_PROCEDURAL_TAG: u64 = 44;
++const RT_CLEAN_MISS_TAG: u64 = 0x5254_4d49_5353_7631;
+ const RT_POSITIONS_6_10_TAG: u64 = 45;
+ const RT_NVAPI_OP98_TAG: u64 = 0x4e56_4f50_3938;
+ const RT_COMMITTED_GUARD_TAG: u64 = 46;
+@@ -1050,6 +1051,7 @@ const TOP_LEVEL_TAGS: &[u64] = &[
+     RR_SPATIAL_TAG,
+     raw_sites::RR_RAW_TAG,
+     RT_PROCEDURAL_TAG,
++    RT_CLEAN_MISS_TAG,
+     RT_POSITIONS_6_10_TAG,
+     RT_COMMITTED_GUARD_TAG,
+     RT_NVAPI_OP98_TAG,
+@@ -1124,6 +1126,44 @@ fn feed_override(tv: Option<tune_table::ShaderTuneVec>, f: &mut Feed) -> bool {
+     true
+ }
+ 
++/// Use the same structural site identity, but isolate native queries,
++/// deterministic misses, and original title walks.
++fn feed_rt_sites(h: u64, f: &mut Feed, mode: super::sites::RayMode) -> bool {
++    if !super::sites::feed(h, f, mode) { return false; }
++    if mode == super::sites::RayMode::CleanMiss {
++        f.u64(RT_CLEAN_MISS_TAG);
++    } else {
++        f.u64(RT_PROCEDURAL_TAG);
++        f.bool(super::sites::skip_procedural());
++        if super::sites::triangle_positions_6_10() && super::sites::has_extended_fields(h) {
++            f.u64(RT_POSITIONS_6_10_TAG);
++        }
++        if super::sites::nvapi_op98() && super::sites::has_vertex_consumers(h) {
++            f.u64(RT_NVAPI_OP98_TAG);
++        }
++        if super::sites::committed_guard() { f.u64(RT_COMMITTED_GUARD_TAG); }
++    }
++    true
++}
++
++#[test]
++fn clean_miss_rules_separate_native_queries_and_walks() {
++    use super::sites::RayMode::*;
++    let digest = |hash, mode| {
++        let mut f = Feed(blake3::Hasher::new());
++        let used = feed_rt_sites(hash, &mut f, mode);
++        (used, *f.0.finalize().as_bytes())
++    };
++    // Registered program hash, no proprietary source or shader container.
++    let hash = 0xf607_780a_a8e5_02d0;
++    let (native, miss, walks) = (digest(hash, Native), digest(hash, CleanMiss), digest(hash, Walks));
++    assert!(native.0 && miss.0 && !walks.0);
++    assert_ne!(native.1, miss.1);
++    assert_ne!(miss.1, walks.1);
++    assert_eq!(digest(0, Native), digest(0, CleanMiss));
++    assert_eq!(digest(0, CleanMiss), digest(0, Walks));
++}
++
+ fn rules_for_in(container: &[u8], sound_legacy_muls: &[u64]) -> [u8; 32] {
+     let Ok(c) = Container::parse(container) else {
+         return NO_RULES;
+@@ -1267,20 +1307,7 @@ fn rules_for_in(container: &[u8], sound_legacy_muls: &[u64]) -> [u8; 32] {
+     any |= feed_sound_legacy_muls(sound_legacy_muls, h, &mut f);
+     any |= feed_water_fallback(&mut f, h);
+     // (tag 7)
+-    let sited = super::sites::feed(h, &mut f);
+-    if sited {
+-        f.u64(RT_PROCEDURAL_TAG);
+-        f.bool(super::sites::skip_procedural());
+-        if super::sites::triangle_positions_6_10() && super::sites::has_extended_fields(h) {
+-            f.u64(RT_POSITIONS_6_10_TAG);
+-        }
+-        if super::sites::nvapi_op98() && super::sites::has_vertex_consumers(h) {
+-            f.u64(RT_NVAPI_OP98_TAG);
+-        }
+-        if super::sites::committed_guard() {
+-            f.u64(RT_COMMITTED_GUARD_TAG);
+-        }
+-    }
++    let sited = feed_rt_sites(h, &mut f, super::sites::ray_mode());
+     any |= sited;
+     if let Some(words) = super::sites::sun_shadows::rules(h) {
+         f.u64(SUN_SHADOWS_TAG);
+diff --git a/crates/larp-shader/src/emit/rayquery.rs b/crates/larp-shader/src/emit/rayquery.rs
+index 9ce4c34..19f578c 100644
+--- a/crates/larp-shader/src/emit/rayquery.rs
++++ b/crates/larp-shader/src/emit/rayquery.rs
+@@ -103,10 +103,59 @@ pub(super) struct OpenQuery {
+     ray: [V; 8],
+ }
+ 
++/// The register's value on a miss. A preserved entry is a real SSA
++/// definition, not an omitted write. The guard controls VGPR lanes only.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++enum MissValue { Zero, Entry }
++
++fn miss_writes(s: Synthetic, site: &sites::Site) -> Result<Vec<(Reg, MissValue, bool)>, Why> {
++    use MissValue::*;
++    let mut writes = Vec::new();
++    match s.kind {
++        Kind::Init => writes.extend(s.spares().into_iter().map(|reg| (reg, Zero, false))),
++        Kind::Trace => writes.push((s.proceed_count(), Zero, false)),
++        Kind::Proceed => {
++            writes.push((s.proceed_count(), Entry, false));
++            writes.push((s.proceed(), Zero, false));
++        }
++        Kind::Commit => {
++            // There is no candidate and there are no definitions at J.
++        }
++        Kind::Candidate => {
++            let body = site.body.as_ref().ok_or("a candidate at a site without a body")?;
++            writes.extend(body.candidates.iter().map(|&(r, _)| (Reg::V(r), Zero, true)));
++            writes.extend(s.candidate_fields().into_iter().map(|r| (r, Zero, true)));
++            writes.extend(body.scalars.iter().map(|&(r, _)| (Reg::S(r), Zero, false)));
++        }
++        Kind::Query | Kind::Committed => {
++            for &(reg, meaning) in site.outputs {
++                let value = match meaning {
++                    Meaning::Hit | Meaning::Zero => Zero,
++                    Meaning::Instance if s.kind == Kind::Committed || site.extended_fields() => Zero,
++                    Meaning::CommittedTOrEntry => Entry,
++                    Meaning::HitKind | Meaning::BaryI | Meaning::BaryJ
++                        if s.kind == Kind::Committed || site.extended_fields() => Entry,
++                    Meaning::Stack if s.kind == Kind::Query => Entry,
++                    _ => return Err("a ray-query miss output not given by the native form"),
++                };
++                writes.push((Reg::V(reg), value, true));
++            }
++            // A non-extended Query has no field definitions in Synthetic::effects.
++            if s.kind == Kind::Committed || site.extended_fields() {
++                writes.extend(s.committed_fields().into_iter().map(|reg| (reg, Zero, true)));
++            }
++        }
++    }
++    Ok(writes)
++}
++
+ impl<'a> Lower<'a> {
+     /// A synthetic instruction of [`sites`].
+     pub(super) fn synthetic(&mut self, inst: &Inst, b: usize, i: usize, s: Synthetic) -> Result<(), Why> {
+         let site = sites::site(s.site).ok_or("a ray-query site not in the table")?;
++        if sites::missed() {
++            return self.synthetic_missed(inst, b, i, s, site);
++        }
+         match s.kind {
+             Kind::Init => {
+                 let zero = self.s.m.i32(0);
+@@ -138,6 +187,22 @@ impl<'a> Lower<'a> {
+         }
+     }
+ 
++    /// The NoDXR path changes only a verified planned site's query result.
++    /// Never emit an RTAS handle, query opcode, pool loads, or RT counters.
++    fn synthetic_missed(&mut self, inst: &Inst, b: usize, i: usize, s: Synthetic, site: &sites::Site) -> Result<(), Why> {
++        let writes = miss_writes(s, site)?;
++        let guard = if writes.iter().any(|w| w.2) { self.guard(b, i)? } else { None };
++        let zero = self.s.m.i32(0);
++        for (reg, value, guarded) in writes {
++            let v = match value {
++                MissValue::Zero => zero,
++                MissValue::Entry => self.i32_of(inst.read(reg).ok_or("an unread ray-query miss entry")?)?,
++            };
++            self.write_placed(inst, reg, v, if guarded { guard } else { None });
++        }
++        Ok(())
++    }
++
+     /// The value of output `reg` with this meaning after the query `q`, the register's value
+     /// at E read from `inst`.
+     fn output(&mut self, inst: &Inst, reg: u8, meaning: Meaning, q: &Traced) -> Result<V, Why> {
+@@ -1450,6 +1515,49 @@ mod tests {
+         a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+     }
+ 
++    #[test]
++    fn clean_miss_defines_every_ssa_write_in_registered_site_plans() {
++        use super::{MissValue, miss_writes};
++        use crate::emit::sites::{self, Kind, Synthetic, Meaning};
++        use crate::ir::Reg;
++        let mut count = 0;
++        for n in 0..sites::sites_listed() as u32 {
++            let site = sites::site(n).unwrap();
++            let kinds: &[Kind] = if site.opaque_query() {
++                &[Kind::Init, Kind::Query]
++            } else {
++                &[Kind::Init, Kind::Trace, Kind::Proceed, Kind::Candidate, Kind::Commit, Kind::Committed]
++            };
++            for &kind in kinds {
++                let s = Synthetic { kind, site: n, spare: 160, fields: if kind == Kind::Init { 50 } else { 200 } };
++                let writes = miss_writes(s, site).unwrap_or_else(|why| panic!("site {n} {kind:?}: {why}"));
++                for lanes in [1, 2] {
++                    let (reads, mut expected) = s.effects(lanes);
++                    let mut actual: Vec<_> = writes.iter().map(|w| w.0).collect();
++                    expected.sort_unstable();
++                    actual.sort_unstable();
++                    assert_eq!(actual, expected, "site {n} {kind:?} SSA definitions");
++                    for &(r, v, guarded) in &writes {
++                        if v == MissValue::Entry { assert!(reads.contains(&r), "{n} {kind:?} {r:?}"); }
++                        if matches!(r, Reg::S(_)) { assert!(!guarded); }
++                    }
++                }
++                if matches!(kind, Kind::Query | Kind::Committed) {
++                    for &(reg, meaning) in site.outputs {
++                        let value = if matches!(meaning, Meaning::Hit | Meaning::Instance | Meaning::Zero) { MissValue::Zero } else { MissValue::Entry };
++                        assert!(writes.contains(&(Reg::V(reg), value, true)));
++                    }
++                }
++                if kind == Kind::Proceed {
++                    assert!(writes.contains(&(s.proceed(), MissValue::Zero, false)));
++                    assert!(writes.contains(&(s.proceed_count(), MissValue::Entry, false)));
++                }
++                count += 1;
++            }
++        }
++        assert!(count > 100);
++    }
++
+     #[test]
+     fn grouped_corner_loads_require_vertices_from_both_producers() {
+         use super::sites;
+diff --git a/crates/larp-shader/src/emit/sites.rs b/crates/larp-shader/src/emit/sites.rs
+index fd363e3..71f55ba 100644
+--- a/crates/larp-shader/src/emit/sites.rs
++++ b/crates/larp-shader/src/emit/sites.rs
+@@ -87,7 +87,7 @@ use crate::ShaderError;
+ /// Whether the sites with a candidate body count their lanes, candidates, commits and hits
+ /// and keep samples of the hits ([`SLOT_RT_COUNTS`]; diagnostics builds).
+ pub fn counted() -> bool {
+-    cfg!(feature = "diagnostics")
++    cfg!(feature = "diagnostics") && host_ray_queries()
+ }
+ 
+ /// Committed triangle source for a device-qualified translation profile.
+@@ -125,13 +125,72 @@ pub fn host_rt_initialized() -> bool {
+     HOST_RT.load(std::sync::atomic::Ordering::Acquire) & HOST_INITIALIZED != 0
+ }
+ 
+-/// Whether listed walks become host ray queries. Offline translation assumes tier 1.1
+-/// and emits SM 6.6 unless an explicit device profile has been installed.
+-pub fn host_ray_queries() -> bool {
++/// Effective lowering of the registered, verified traversal sites. This
++/// does not expose fake DXR capability or change the adapter's actual tier.
++#[repr(u8)]
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum RayMode { Native = 0, Walks = 1, CleanMiss = 2 }
++
++fn mode_for(initialized: bool, queries: bool, software: bool, asked: Option<bool>) -> RayMode {
++    // Explicit software walks win, as they did before the Legacy port.
++    if software { return RayMode::Walks; }
++    let available = !initialized || queries;
++    if asked.unwrap_or(!available) { RayMode::CleanMiss }
++    else if available { RayMode::Native }
++    else { RayMode::Walks }
++}
++
++fn miss_choice(text: &str) -> Option<bool> {
++    match text.trim().to_ascii_lowercase().as_str() {
++        "1" | "on" | "true" | "yes" => Some(true),
++        "0" | "off" | "false" | "no" => Some(false),
++        _ => None,
++    }
++}
++
++/// Whether actual host ray queries are available; offline assumes tier 1.1.
++/// This is distinct from the selected translation mode.
++pub fn native_ray_queries_available() -> bool {
++    let host = HOST_RT.load(std::sync::atomic::Ordering::Acquire);
++    host & HOST_INITIALIZED == 0 || host & HOST_RAY_QUERIES != 0
++}
++
++/// Offline translation stays native unless requested otherwise. Real
++/// adapters below DXR 1.1 default to clean misses, not unbuilt title walks.
++pub fn ray_mode() -> RayMode {
+     static SOFTWARE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    static MISS: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
+     let software = *SOFTWARE.get_or_init(|| std::env::var("LARP_SOFTWARE_RT").is_ok_and(|v| matches!(v.trim(), "1" | "on")));
++    let asked = *MISS.get_or_init(|| std::env::var("LARP_RT_MISS").ok().as_deref().and_then(miss_choice));
+     let host = HOST_RT.load(std::sync::atomic::Ordering::Acquire);
+-    !software && (host & HOST_INITIALIZED == 0 || host & HOST_RAY_QUERIES != 0)
++    mode_for(host & HOST_INITIALIZED != 0, host & HOST_RAY_QUERIES != 0, software, asked)
++}
++
++/// Whether verified listed walks become actual host ray queries.
++pub fn host_ray_queries() -> bool { ray_mode() == RayMode::Native }
++
++/// Whether verified listed walks lower to deterministic misses without DXR.
++pub fn missed() -> bool { ray_mode() == RayMode::CleanMiss }
++
++#[test]
++fn clean_miss_policy_keeps_offline_native_and_explicit_software_walks() {
++    use RayMode::*;
++    assert_eq!(mode_for(false, false, false, None), Native);
++    assert_eq!(mode_for(true, true, false, None), Native);
++    assert_eq!(mode_for(true, false, false, None), CleanMiss);
++    assert_eq!(mode_for(true, false, false, Some(false)), Walks);
++    assert_eq!(mode_for(true, true, false, Some(true)), CleanMiss);
++    assert_eq!(mode_for(false, false, false, Some(true)), CleanMiss);
++    for initialized in [false, true] {
++        for queries in [false, true] {
++            for asked in [None, Some(false), Some(true)] {
++                assert_eq!(mode_for(initialized, queries, true, asked), Walks);
++            }
++        }
++    }
++    assert_eq!(miss_choice(" OFF "), Some(false));
++    assert_eq!(miss_choice("YES"), Some(true));
++    assert_eq!(miss_choice("unknown"), None);
+ }
+ 
+ /// Whether extended RT translations fetch triangle positions from the acceleration structure.
+@@ -875,9 +934,10 @@ fn first_ordinal(hash: u64) -> u32 {
+ /// its counters and samples in the translation ([`SLOT_RT_COUNTS`]) and follows from the
+ /// entries before it (a release build reads an ordinal only to find the site again). Whether the
+ /// program is listed.
+-pub(super) fn feed(hash: u64, f: &mut super::by_hash::Feed) -> bool {
+-    // Walks kept (no host ray queries): translated as a program not listed.
+-    if !host_ray_queries() {
++pub(super) fn feed(hash: u64, f: &mut super::by_hash::Feed, mode: RayMode) -> bool {
++    // Original walks are translated as a program not listed. A clean miss
++    // still needs the exact validated site and a separate lowering cache tag.
++    if mode == RayMode::Walks {
+         return false;
+     }
+     let Some(Entry { hash: _, unread, own_lanes, unrolled, sites }) = table().iter().find(|e| e.hash == hash) else {
+@@ -896,7 +956,7 @@ pub(super) fn feed(hash: u64, f: &mut super::by_hash::Feed) -> bool {
+         f.list(own_lanes, |f, &at| f.usize(at));
+         f.list(unrolled, |f, &at| f.usize(at));
+     }
+-    if counted() {
++    if cfg!(feature = "diagnostics") && mode == RayMode::Native {
+         f.u32(first_ordinal(hash));
+     }
+     true
+@@ -5328,7 +5388,8 @@ fn picked(inst: &Inst, scc: bool, wave64: bool, vgprs: u16) -> Result<Inst, &'st
+ /// passes; the outcome is logged by program.
+ pub fn substituted(c: &crate::Container, native: &crate::NativeProgram, p: &Program) -> Option<Program> {
+     let _zone = larp_tracy::zone!("shader: ray-query sites");
+-    if !host_ray_queries() {
++    let mode = ray_mode();
++    if mode == RayMode::Walks {
+         return None;
+     }
+     let hash = super::by_hash::hash(c);
+@@ -5343,7 +5404,8 @@ pub fn substituted(c: &crate::Container, native: &crate::NativeProgram, p: &Prog
+                 None
+             }
+             Ok(q) => {
+-                note(hash, &format!("{} sites as host ray queries, {}", plan.len(), plan.mode()));
++                let kind = if mode == RayMode::CleanMiss { "clean misses (no DXR instructions)" } else { "host ray queries" };
++                note(hash, &format!("{} sites as {kind}, {}", plan.len(), plan.mode()));
+                 Some(q)
+             }
+             Err(e) => {
+@@ -5410,6 +5472,98 @@ pub(crate) fn note(hash: u64, what: &str) {
+ mod tests {
+     use super::*;
+ 
++    /// Exercise production synthetic-instruction lowering, not a separate
++    /// HLSL approximation. The input is a small authored IR program; its
++    /// synthetic ops use registered sites and actual SSA effects, without
++    /// requiring or distributing any title shader container.
++    #[test]
++    fn clean_miss_lowers_query_and_candidate_ssa_to_non_dxr_dxil() {
++        const CHILD: &str = "LMB_TEST_CLEAN_MISS_CHILD";
++        if std::env::var_os(CHILD).is_none() {
++            let thread = std::thread::current();
++            let result = std::process::Command::new(std::env::current_exe().unwrap())
++                .args(["--exact", thread.name().unwrap(), "--nocapture"])
++                .env(CHILD, "1").env("LARP_SOFTWARE_RT", "0").env_remove("LARP_RT_MISS")
++                .output().expect("clean-miss test subprocess");
++            assert!(result.status.success(), "{}\n{}", String::from_utf8_lossy(&result.stdout), String::from_utf8_lossy(&result.stderr));
++            return;
++        }
++        set_host_rt(false, false, false);
++        assert!(missed() && !host_ray_queries() && !counted());
++        use crate::native::{NativeProgram, HwStage, StageIo};
++        use crate::emit::{lower, container::SigElement};
++        for wave64 in [false, true] {
++            for opaque in [true, false] {
++                let (ordinal, site) = (0..super::sites_listed() as u32)
++                    .filter_map(|n| super::site(n).map(|s| (n, s)))
++                    .find(|(_, s)| s.opaque_query() == opaque
++                        && s.outputs.iter().any(|&(r, m)| r < 160 && m == Meaning::Hit)
++                        && s.outputs.iter().any(|&(r, m)| r < 160 && m == Meaning::CommittedTOrEntry))
++                    .expect("registered site with a hit and retained t");
++                let hit = site.outputs.iter().find(|&&(r, m)| r < 160 && m == Meaning::Hit).unwrap().0;
++                let t = site.outputs.iter().find(|&&(r, m)| r < 160 && m == Meaning::CommittedTOrEntry).unwrap().0;
++                let spare = 200u8;
++                let fields = 224u8;
++                let mut words = Vec::new();
++                // Set entry output registers to a distinctive finite value.
++                // Every modified register has a real definition at entry.
++                for &(reg, _) in site.outputs {
++                    words.extend([0x7E00_0000 | (u32::from(reg) << 17) | (1 << 9) | 255, 0x3f80_0000]);
++                }
++                let export_at = words.len() * 4;
++                let regs = if opaque { [hit, t, hit, t] } else { [hit, t, spare, spare+1] };
++                words.extend([0xF800_180F, u32::from_le_bytes(regs), 0xBF81_0000]);
++                let native = NativeProgram {
++                    stage: HwStage::Ps, wave64, vgprs: 256,
++                    layout: Vec::new(), used: Vec::new(),
++                    io: StageIo::Ps { inputs: Vec::new(), input_addr: 0, db_shader_control: 0, cb_shader_mask: 0, patches: Vec::new() },
++                    code: words.iter().flat_map(|w| w.to_le_bytes()).collect(),
++                };
++                let p = crate::ir::build(&native.code, wave64, native.vgprs).unwrap();
++                let p = crate::ir::rebuilt(&p, |blocks| {
++                    let block = blocks.iter_mut().find(|b| b.insts.iter().any(|i| i.machine.offset == export_at)).ok_or("export block")?;
++                    let at = block.insts.iter().position(|i| i.machine.offset == export_at).ok_or("export")?;
++                    let kinds: &[Kind] = if opaque { &[Kind::Query] } else { &[Kind::Init, Kind::Trace, Kind::Proceed, Kind::Candidate, Kind::Commit, Kind::Committed] };
++                    let ops = kinds.iter().map(|&kind| Synthetic {
++                        kind, site: ordinal, spare, fields: if kind == Kind::Init { 50 } else { fields }
++                    }.inst(export_at, wave64)).collect::<Vec<_>>();
++                    block.insts.splice(at..at, ops);
++                    Ok(())
++                }).unwrap();
++                let st = crate::structure::structure(&p).unwrap();
++                let res = crate::resource::track(&p, &native.layout, native.stage, Some(&st)).unwrap();
++                let io = crate::io::raise(&p, &native).unwrap();
++                let target = SigElement { name: "SV_Target".into(), index: 0, kind: 16, comp: 9, interp: 0, row: Some(0), col: 0, cols: 4, usage: 15, half: false };
++                let lower = lower::lower(&lower::Parts {
++                    native: &native, p: &p, st: &st, io: &io, res: &res,
++                    inputs: Vec::new(), outputs: vec![target], prims: Vec::new(), mesh_stride: 0,
++                }).unwrap_or_else(|e| panic!("clean miss {wave64} {opaque} site {ordinal}: {e}"));
++                assert!(!lower.root_srvs.iter().any(|&r| is_rtas_slot(r)));
++                assert!(!lower.root_uavs.contains(&SLOT_RT_COUNTS));
++                #[allow(unused_mut)]
++                let mut dxil = lower.dxil;
++                let c = crate::Container::parse(&dxil).unwrap();
++                let bits = u64::from_le_bytes(c.part(crate::FourCC::SFI0).unwrap().data.try_into().unwrap());
++                assert_eq!(bits & 0x10_0000, 0, "no DXR feature bit");
++                assert!(!crate::emit::uses_nvapi_op98(&dxil));
++                assert!(!dxil.windows(b"rayQuery".len()).any(|w| w == b"rayQuery"));
++                if let Some(dir) = std::env::var_os("LMB_TEST_DXIL_OUT") {
++                    let name = format!("lmb-clean-miss-{}-{}.ps.dxil", if wave64 { 64 } else { 32 }, if opaque { "query" } else { "body" });
++                    std::fs::write(std::path::Path::new(&dir).join(name), &dxil).unwrap();
++                }
++                #[cfg(windows)]
++                {
++                    use crate::emit::validator::Validator;
++                    match Validator::load(Validator::default_path().as_deref()) {
++                        Ok(mut v) => v.validate(&mut dxil).expect("clean-miss DXIL"),
++                        Err(e) if std::env::var_os("LMB_REQUIRE_DXIL_VALIDATOR").is_some() => panic!("{e}"),
++                        Err(_) => {},
++                    }
++                }
++            }
++        }
++    }
++
+     const BODY: Body = Body {
+         c: 0x100,
+         j: 0x200,
+diff --git a/crates/larp-shader/src/lib.rs b/crates/larp-shader/src/lib.rs
+index 72500d7..d2486d3 100644
+--- a/crates/larp-shader/src/lib.rs
++++ b/crates/larp-shader/src/lib.rs
+@@ -157,6 +157,7 @@ pub const SWITCHES: &[&str] = &[
+     "LARP_OPT_BISECT",
+     "LARP_PIXEL_WAVE_SKIP",
+     "LARP_RR_RT_BLEND",
++    "LARP_RT_MISS",
+     "LARP_RT_NVAPI_NATIVE",
+     "LARP_RT_SKIP_PROCEDURAL",
+     "LARP_SHADER_D2",
+@@ -200,6 +201,7 @@ const TYPED_SWITCHES: &[&str] = &[
+     "LARP_HOST_FLOAT",
+     "LARP_NO_LIVE_QUADS",
+     "LARP_RR_RT_BLEND",
++    "LARP_RT_MISS",
+     "LARP_RT_NVAPI_NATIVE",
+     "LARP_RT_SKIP_PROCEDURAL",
+     "LARP_SHADER_DENSE_USER_DATA",

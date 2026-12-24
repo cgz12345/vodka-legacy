@@ -1,7 +1,7 @@
 {
   "upstream_commit": "82a3657af3d76bd4daaa305663344a59ff32d8b5",
   "upstream_tree": "52cc80ae81eef6891def36861bb824ea835d0864",
-  "source_tree": "a3049852019d589f0de0486b3fd2a15a85e4e300",
+  "source_tree": "5c127e8ca4163a3d2e1599b50d4be6773f54b7bc",
   "candidate": true,
   "production_ready": false,
   "post_patches": [
@@ -74,6 +74,11 @@
       "name": "nomesh-packed-runtime-router.patch",
       "sha256": "c92d144124f41a1d74e861e2391d62f833ddc8ee9972679c4a6b58cac169fa80",
       "source_tree": "a3049852019d589f0de0486b3fd2a15a85e4e300"
+    },
+    {
+      "name": "nomesh-no-dxr-clean-miss.patch",
+      "sha256": "d5adaa64a8f159fdb1340dfabc8db257f344ff660aa0ff7dc5197b9acf55a2b2",
+      "source_tree": "5c127e8ca4163a3d2e1599b50d4be6773f54b7bc"
     }
   ]
 }
