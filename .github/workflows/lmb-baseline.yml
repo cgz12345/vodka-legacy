@@ -59,6 +59,10 @@ jobs:
         working-directory: lmb-candidate
         env:
           RUST_TEST_THREADS: '1'
+          # GPU unit-test executable otherwise requests Agility SDK 620
+          # from a side-by-side D3D12 folder absent on hosted runners.
+          # These root/CS 5.1/WARP fixtures require only the OS runtime.
+          LMB_TEST_SYSTEM_D3D12: '1'
         run: |
           cargo test --locked -p larp-gpu --lib nomesh_ -- --test-threads=1 2>&1 | Tee-Object -FilePath nomesh-tests.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

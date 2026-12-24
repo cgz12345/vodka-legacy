@@ -1,0 +1,77 @@
+diff --git a/crates/larp-gpu/build.rs b/crates/larp-gpu/build.rs
+index dbd0a60e5c8955a3371745b5da859159dfe73cf9..063a58a527ea5e0699d3be2550f74a6ce7b2ddff 100644
+--- a/crates/larp-gpu/build.rs
++++ b/crates/larp-gpu/build.rs
+@@ -6,8 +6,18 @@ fn main() {
+     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+         return;
+     }
+-    println!("cargo:rustc-link-arg=/EXPORT:D3D12SDKVersion,DATA");
+-    println!("cargo:rustc-link-arg=/EXPORT:D3D12SDKPath,DATA");
++    // The GPU crate's unit-test binary normally exports its test
++    // Agility version (620). A Windows CI runner does not have the
++    // side-by-side D3D12Core.dll beside target/debug/deps, so even root
++    // serialization fails with 0x887E0003. The explicit system-runtime
++    // test mode uses the OS WARP implementation for these portable
++    // fixtures instead. The actual app has separate bin exports and
++    // chooses its runtime in apps/larp/src/agility.rs.
++    println!("cargo:rerun-if-env-changed=LMB_TEST_SYSTEM_D3D12");
++    if std::env::var("LMB_TEST_SYSTEM_D3D12").as_deref() != Ok("1") {
++        println!("cargo:rustc-link-arg=/EXPORT:D3D12SDKVersion,DATA");
++        println!("cargo:rustc-link-arg=/EXPORT:D3D12SDKPath,DATA");
++    }
+     cc::Build::new()
+         .cpp(true)
+         .std("c++17")
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 3f95abcd40cd45a5bbc1aeee17bed7506245a35e..d2fb59fe1e38ec88742e6289b6d513f282c623b9 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -6328,6 +6328,22 @@ pub(crate) fn root_param_descriptor(
+     }
+ }
+ 
++/// The selected CI fixtures must use actual OS WARP, not accidentally
++/// request the test executable's absent Agility SDK 620. Inspect the PE
++/// exports in the running test process before the first D3D12 API call.
++#[cfg(test)]
++pub(crate) fn verify_nomesh_system_test_runtime() {
++    if std::env::var("LMB_TEST_SYSTEM_D3D12").as_deref() != Ok("1") { return; }
++    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
++    unsafe {
++        let exe = GetModuleHandleW(None).expect("test executable");
++        assert!(GetProcAddress(exe, windows::core::s!("D3D12SDKVersion")).is_none(),
++            "system WARP fixture unexpectedly exported Agility version");
++        assert!(GetProcAddress(exe, windows::core::s!("D3D12SDKPath")).is_none(),
++            "system WARP fixture unexpectedly exported Agility path");
++    }
++}
++
+ /// Serializes and creates a root signature from `params` without relying on
+ /// HLSL `[RootSignature(...)]`, which Wine's `vkd3d-shader` drops.
+ pub(crate) fn root_signature_from_params(
+diff --git a/crates/larp-gpu/src/indirect.rs b/crates/larp-gpu/src/indirect.rs
+index 543a02e9e540025ffab57e692eb6c1c24434eee6..630902cbe49c2790bad0b10f8a3de153b9a57cf4 100644
+--- a/crates/larp-gpu/src/indirect.rs
++++ b/crates/larp-gpu/src/indirect.rs
+@@ -2082,6 +2082,7 @@ mod tests {
+     // packet and budget readback. No host() availability skip.
+     #[test]
+     fn nomesh_single_indirect_packets_warp_exact_readback() {
++        crate::host::verify_nomesh_system_test_runtime();
+         use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_12_0;
+         use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory4, IDXGIAdapter};
+         use windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC;
+diff --git a/crates/larp-gpu/src/pipeline/host.rs b/crates/larp-gpu/src/pipeline/host.rs
+index 00a23e70166ba9e6840dbd7fb1672516edbcc935..cae6c7ba8c87140db5596033fcf1b6ddf62249ed 100644
+--- a/crates/larp-gpu/src/pipeline/host.rs
++++ b/crates/larp-gpu/src/pipeline/host.rs
+@@ -1023,7 +1023,7 @@ fn nomesh_private_root_extension_counts_exact_budget_and_visibility() {
+ 
+ #[test]
+ fn nomesh_private_roots_serialize_alongside_flat_cbv_space3() {
+-    use windows::Win32::Graphics::Direct3D::*;
++    crate::host::verify_nomesh_system_test_runtime();
+     let flat = |vis| D3D12_ROOT_PARAMETER1 {
+         ParameterType: D3D12_ROOT_PARAMETER_TYPE_CBV,
+         Anonymous: D3D12_ROOT_PARAMETER1_0 { Descriptor: D3D12_ROOT_DESCRIPTOR1 {
