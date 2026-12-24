@@ -1,0 +1,99 @@
+diff --git a/crates/larp-gpu/src/cardmem.rs b/crates/larp-gpu/src/cardmem.rs
+index 7e7a3dae63f1c3d7184b80d6c8da49c641cb416b..1c4cf6cf0f8e725956cb9d2aba438cd395b62f08 100644
+--- a/crates/larp-gpu/src/cardmem.rs
++++ b/crates/larp-gpu/src/cardmem.rs
+@@ -100,6 +100,34 @@ pub(crate) fn class(pool: Pool) -> Class {
+ /// The budget the launch asked for, in bytes; 0: the system's.
+ static ASKED: AtomicU64 = AtomicU64::new(0);
+ 
++/// Independently verified by #303/#237 on native legacy-barrier Vega 56.
++/// Match only the tested Vega 56/64 device family and 8 GiB class;
++/// other adapters and explicit --card-budget keep their existing policy.
++static VEGA_AUTO_CAP: AtomicU64 = AtomicU64::new(0);
++
++fn vega_auto_cap(vendor: u32, device: u32, dedicated: u64, legacy: bool, wine: bool, setting: Option<&str>) -> u64 {
++    let mib = dedicated >> 20;
++    if vendor != 0x1002 || device != 0x687f || !(7680..=8448).contains(&mib) || !legacy || wine {
++        return 0;
++    }
++    setting.and_then(|s| s.trim().parse::<u32>().ok()).unwrap_or(7000) as u64 * (1 << 20)
++}
++
++/// Called at real gameplay adapter selection, not an offline WARP probe.
++/// This avoids host() recursion in the budget's hot path.
++pub(crate) fn select_vega_budget(vendor: u32, device: u32, dedicated: u64, legacy: bool, wine: bool) {
++    let cap = vega_auto_cap(vendor, device, dedicated, legacy, wine,
++        std::env::var("LARP_VRAM_AUTO_CAP_MB").ok().as_deref());
++    VEGA_AUTO_CAP.store(cap, Relaxed);
++    if cap != 0 {
++        tracing::info!(cap_mb = cap >> 20, "native Vega 8 GiB automatic VRAM cap; explicit --card-budget overrides");
++    }
++}
++
++fn selected_budget(asked: u64, auto: u64) -> u64 {
++    if asked != 0 { asked } else { auto }
++}
++
+ /// The launch names a budget of the card's memory (`larp run
+ /// --card-budget`), in bytes: it takes the place of the system's where it
+ /// is lower. Call before the title runs.
+@@ -259,7 +287,7 @@ pub(crate) fn pressure_figures(card: Option<Figures>) -> Option<Figures> {
+ 
+ /// The system's local-memory budget as limited by the launch setting.
+ pub(crate) fn effective_budget(system: u64) -> u64 {
+-    capped_budget(system, ASKED.load(Relaxed))
++    capped_budget(system, selected_budget(ASKED.load(Relaxed), VEGA_AUTO_CAP.load(Relaxed)))
+ }
+ 
+ fn capped_budget(system: u64, asked: u64) -> u64 {
+@@ -1231,7 +1259,9 @@ pub(crate) fn line(a: &crate::hostmem::Account, kept: u64) -> String {
+          placed {} on 4 KiB, {} MB less than at 64 KiB",
+         mb(f.target()),
+         mb(f.budget),
+-        if f.budget < f.system { " (--card-budget)" } else { "" },
++        if f.budget >= f.system { "" }
++        else if ASKED.load(Relaxed) != 0 { " (--card-budget)" }
++        else { " (Vega auto-cap)" },
+         if f.used > f.target() { "over" } else { "under" },
+         mb(f.used.abs_diff(f.target())),
+         c[LOOKS_OVER],
+@@ -1280,6 +1310,24 @@ mod tests {
+         assert_eq!(capped_budget(7 * GIB, 14 * GIB), 7 * GIB);
+     }
+ 
++    #[test]
++    fn vega_auto_cap_is_narrow_and_explicit_budget_wins() {
++        let mib = 1 << 20;
++        let vega = |setting| vega_auto_cap(0x1002, 0x687f, 8120*mib, true, false, setting);
++        assert_eq!(vega(None), 7000*mib);
++        assert_eq!(vega(Some("0")), 0);
++        assert_eq!(vega(Some(" 6800 ")), 6800*mib);
++        assert_eq!(vega(Some("bad")), 7000*mib);
++        assert_eq!(vega_auto_cap(0x1002, 0x687f, 16*1024*mib, true, false, None), 0);
++        assert_eq!(vega_auto_cap(0x1002, 0x731f, 8192*mib, true, false, None), 0);
++        assert_eq!(vega_auto_cap(0x1002, 0x687f, 8192*mib, false, false, None), 0);
++        assert_eq!(vega_auto_cap(0x1002, 0x687f, 8192*mib, true, true, None), 0);
++        assert_eq!(capped_budget(7352*mib, selected_budget(0, vega(None))), 7000*mib);
++        assert_eq!(capped_budget(6500*mib, selected_budget(0, vega(None))), 6500*mib);
++        assert_eq!(capped_budget(0, selected_budget(0, vega(None))), 0);
++        assert_eq!(capped_budget(7352*mib, selected_budget(7200*mib, vega(None))), 7200*mib);
++    }
++
+     #[test]
+     fn caches_only_the_first_usable_budget() {
+         let roomy = Figures { budget: 14 * GIB, system: 14 * GIB, used: 4 * GIB };
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 699d8f1a6d01e6c5afa49e9bc2a71a312955acd6..49d9415c94dd5702b62266da256428a1da906e67 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -4934,6 +4934,10 @@ fn create(
+             }
+         };
+         let policy = crate::vendor::init(desc.VendorId, desc.DeviceId, name, wave, || umd);
++        if usage == HostUse::Gameplay {
++            crate::cardmem::select_vega_budget(desc.VendorId, desc.DeviceId,
++                desc.DedicatedVideoMemory as u64, crate::barriers::legacy::enabled(), on_wine());
++        }
+         // Gameplay can initialize Streamline below. Prime before any SDK
+         // has a chance to compile a pipeline, just as in offline preparation.
+         let sampler_pipelines = if policy.sampler_priming == crate::vendor::SamplerPriming::WinePipelines {

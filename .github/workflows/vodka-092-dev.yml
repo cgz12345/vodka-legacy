@@ -8,6 +8,8 @@ on:
       - 'tools/vodka092_candidate/**'
       - 'tools/verify-vodka-package-coherence.py'
       - 'tools/test-verify-vodka-package-coherence.py'
+      - 'tools/verify-vodka-symbols.py'
+      - 'tools/test-verify-vodka-symbols.py'
       - 'tools/build-compact-views.py'
       - 'tools/test-build-compact-views-contract.py'
       - 'tools/test-build-compact-views.py'
@@ -47,6 +49,8 @@ jobs:
           $ledger = Get-Content candidate092.json -Raw | ConvertFrom-Json
           "compact_experiment=$(([bool]$ledger.compact_experiment).ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           python tools/test-verify-vodka-package-coherence.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B tools/test-verify-vodka-symbols.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -B -m unittest discover -s vodka-candidate/scripts/evidence -p test_package_guard.py
       - uses: pnpm/action-setup@v4
@@ -116,6 +120,23 @@ jobs:
             vodka-candidate/dist/SHA256SUMS.txt
             candidate092.json
           if-no-files-found: error
+      - name: Verify exact linked debug symbols for future crash triage
+        run: |
+          # Symbols are independent of the portable package and never copied
+          # to its stage. Compare RSDS GUID/Age against the packaged EXE.
+          $stage = 'vodka-candidate/dist/vodka-win64'
+          $build = (Get-Content "$stage/BUILD-ID.txt" -Raw).Trim()
+          $pdb = 'vodka-candidate/target/x86_64-pc-windows-msvc/release/vodka.pdb'
+          python tools/verify-vodka-symbols.py --exe "$stage/vodka.exe" --pdb "$pdb" --build-id "$build" --receipt vodka-symbols.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vodka-legacy-092-symbols-${{ github.sha }}
+          path: |
+            vodka-candidate/target/x86_64-pc-windows-msvc/release/vodka.pdb
+            vodka-symbols.json
+          if-no-files-found: error
+          retention-days: 30
 
   compact-experiment:
     needs: windows

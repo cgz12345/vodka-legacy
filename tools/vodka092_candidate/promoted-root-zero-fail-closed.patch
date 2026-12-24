@@ -1,0 +1,292 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index cf76cd45b6df86e9967e71d590947c70be7e51b1..a63ab5dd6b12572ae115602bb44c52d70309347a 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -2174,6 +2174,14 @@ impl PromotedNull {
+     }
+ }
+ 
++/// A raw root descriptor must never be set to a NULL GPU VA (unlike
++/// a null descriptor in a heap). If the real zero buffer cannot be made,
++/// fail the bind and retry later rather than publishing an invalid address.
++/// https://learn.microsoft.com/windows/win32/direct3d12/descriptors-overview
++fn promoted_zero_va(gpu: Option<u64>) -> Result<u64, UploadUnavailable> {
++    gpu.filter(|&va| va != 0 && va.is_multiple_of(256)).ok_or(UploadUnavailable)
++}
++
+ /// A refusal and a missing record both bind a null for this draw. An
+ /// unavailable upload instead aborts the bind without publishing a slot.
+ enum PromotedTake {
+@@ -9555,6 +9563,10 @@ impl State {
+                         ) else {
+                             return false;
+                         };
++                        if gpu == 0 || !gpu.is_multiple_of(16) {
++                            once!("draw: dropped, promoted root SRV has no valid GPU address");
++                            return false;
++                        }
+                         promoted_srv_shifts |= ((bias >> 2) & 3) << (2 * u32::from(srv_idx));
+                         if let Some(pending) = &mut pending_cache {
+                             pending.push(PromotedStageArg { value: gpu, param, kind: Arg::Srv }, steady);
+@@ -10042,6 +10054,10 @@ impl State {
+                         else {
+                             return false;
+                         };
++                        if gpu == 0 || !gpu.is_multiple_of(256) {
++                            once!("draw: dropped, promoted root CBV has no valid GPU address");
++                            return false;
++                        }
+                         if let Some(pending) = &mut pending_cache {
+                             pending.push(PromotedStageArg { value: gpu, param, kind: Arg::Cbv }, steady);
+                         }
+@@ -14043,7 +14059,7 @@ impl State {
+             Some(input) => input,
+             None => {
+                 let Some(&Root::Table(table)) = self.roots_ref(compute).get(usize::from(table_slot)) else {
+-                    return Ok(crate::shadow::zeros().unwrap_or(0));
++                    return promoted_zero_va(crate::shadow::zeros());
+                 };
+                 let handle = table.wrapping_add(u64::from(entry) * 32);
+                 ResolvedInput::of(crate::descriptor::record_words(handle))
+@@ -14053,15 +14069,15 @@ impl State {
+             Some(crate::descriptor::DecodedRecord::Constant(address, size)) => (address, size),
+             Some(crate::descriptor::DecodedRecord::Staged(r)) => match crate::descriptor::view_of_record(&r) {
+                 Some(View::Constant(address, size)) => (address, size),
+-                _ => return Ok(crate::shadow::zeros().unwrap_or(0)),
++                _ => return promoted_zero_va(crate::shadow::zeros()),
+             },
+-            None => return Ok(crate::shadow::zeros().unwrap_or(0)),
++            None => return promoted_zero_va(crate::shadow::zeros()),
+         };
+         if size > 65536 {
+             once!(address, size, "promoted constant buffer exceeds the 64 KiB root CBV limit");
+         }
+         if address == 0 || size == 0 {
+-            return Ok(crate::shadow::zeros().unwrap_or(0));
++            return promoted_zero_va(crate::shadow::zeros());
+         }
+         let range = (address, size);
+         let len = u64::from(size);
+@@ -14104,7 +14120,7 @@ impl State {
+             }
+             // A full-length promoted SRV also reaches this CBV path.
+             PromotedNull::Missed.mark(steady_out);
+-            return Ok(crate::shadow::zeros().unwrap_or(0));
++            return promoted_zero_va(crate::shadow::zeros());
+         }
+         // Fast path 2: per-list cache for upload blocks, unwritten pieces, aligned
+         // on-card buffers (scoped by prepare_cbv_cache),
+@@ -14121,7 +14137,7 @@ impl State {
+         if self.in_upload_block(address) {
+             let Some((_, gpu, block_left)) = self.upload_view_left(list, address) else {
+                 PromotedNull::Missed.mark(steady_out);
+-                return Ok(crate::shadow::zeros().unwrap_or(0));
++                return promoted_zero_va(crate::shadow::zeros());
+             };
+             if cbv_upload_fits(gpu, block_left, len) {
+                 self.cache_cbv(range, gpu, None);
+@@ -14134,7 +14150,7 @@ impl State {
+                 return Ok(sg);
+             }
+             PromotedNull::Missed.mark(steady_out);
+-            return Ok(crate::shadow::zeros().unwrap_or(0));
++            return promoted_zero_va(crate::shadow::zeros());
+         }
+         let (source, shadow) = self.constant_source(list, address, len)?;
+         if let Some(shadow) = shadow {
+@@ -14167,7 +14183,7 @@ impl State {
+             return Ok(sg);
+         }
+         PromotedNull::Missed.mark(steady_out);
+-        Ok(crate::shadow::zeros().unwrap_or(0))
++        promoted_zero_va(crate::shadow::zeros())
+     }
+ 
+     fn cached_srv(&self, key: (u32, u32, u32)) -> Option<(u64, u32)> {
+@@ -14190,10 +14206,10 @@ impl State {
+         &mut self,
+         key: (u32, u32, u32),
+         gpu: Option<u64>,
+-        zeros: impl FnOnce(PromotedNull) -> (u64, u32),
+-    ) -> (u64, u32) {
++        zeros: impl FnOnce(PromotedNull) -> Result<(u64, u32), UploadUnavailable>,
++    ) -> Result<(u64, u32), UploadUnavailable> {
+         match gpu {
+-            Some(va) if va != 0 => self.cache_srv_snapshot(key, va),
++            Some(va) if va != 0 => Ok(self.cache_srv_snapshot(key, va)),
+             _ => zeros(PromotedNull::Missed),
+         }
+     }
+@@ -14250,27 +14266,27 @@ impl State {
+         let mut zeros = |why: PromotedNull| {
+             why.mark(steady_out);
+             inc_promoted_srv(9);
+-            (crate::shadow::zeros().unwrap_or(0), 0u32)
++            promoted_zero_va(crate::shadow::zeros()).map(|gpu| (gpu, 0u32))
+         };
+         let need = u64::from(max_bytes.max(16));
+         let input = match pre_read {
+             Some(input) => input,
+             None => {
+                 let Some(&Root::Table(table)) = self.roots_ref(compute).get(usize::from(table_slot)) else {
+-                    return Ok(zeros(PromotedNull::Described));
++                    return zeros(PromotedNull::Described);
+                 };
+                 let handle = table.wrapping_add(u64::from(entry) * 32);
+                 ResolvedInput::of(crate::descriptor::record_words(handle))
+             }
+         };
+         let Some(decoded) = input.decoded else {
+-            return Ok(zeros(PromotedNull::Described));
++            return zeros(PromotedNull::Described);
+         };
+         let r = match decoded {
+             crate::descriptor::DecodedRecord::Staged(r) => r,
+             crate::descriptor::DecodedRecord::Constant(address, size) => {
+                 if address == 0 || size == 0 || !address.is_multiple_of(4) {
+-                    return Ok(zeros(PromotedNull::Described));
++                    return zeros(PromotedNull::Described);
+                 }
+                 if u64::from(size) >= need {
+                     self.prepare_cbv_cache(list.refresh_key(), list.indirect_epoch(), crate::descriptor::stage::buffer_seq());
+@@ -14295,13 +14311,13 @@ impl State {
+                     inc_promoted_srv(8);
+                     return Ok((sg, 0));
+                 }
+-                return Ok(zeros(PromotedNull::Missed));
++                return zeros(PromotedNull::Missed);
+             }
+         };
+         // Fast path 1: fed graphics heap (`carried_bytes`, zero locks, zero staging).
+         if let Some((at, len)) = input.bytes {
+             if len == 0 || !at.is_multiple_of(4) {
+-                return Ok(zeros(PromotedNull::Described));
++                return zeros(PromotedNull::Described);
+             }
+             let view_len = u64::from(len);
+             if view_len >= need
+@@ -14333,7 +14349,7 @@ impl State {
+                         inc_promoted_srv(1);
+                         return Ok((sg, 0));
+                     }
+-                    return Ok(zeros(PromotedNull::Missed));
++                    return zeros(PromotedNull::Missed);
+                 }
+                 if let Some(&sg) = self.fed_pad_gpu_cache.get(&pad_key) {
+                     inc_promoted_srv(2);
+@@ -14343,12 +14359,12 @@ impl State {
+                     hold_fed_once(&mut self.fed_held, list, copy, at, copy_len, Who::TableSrv);
+                     inc_promoted_srv(11);
+                     let Some(va) = list.card_srv_padded(copy, at, copy_len, need).filter(|&va| va != 0) else {
+-                        return Ok(zeros(PromotedNull::Missed));
++                        return zeros(PromotedNull::Missed);
+                     };
+                     self.fed_pad_gpu_cache.insert(pad_key, va);
+                     return Ok((va, 0));
+                 }
+-                return Ok(zeros(PromotedNull::Missed));
++                return zeros(PromotedNull::Missed);
+             }
+         }
+         // Fast path 2: per-list cache keyed by immutable descriptor `(i, generation, max_bytes)`.
+@@ -14358,7 +14374,7 @@ impl State {
+             return Ok(cached);
+         }
+         let Some(view) = crate::descriptor::view_of_record(&r) else {
+-            return Ok(zeros(PromotedNull::Missed));
++            return zeros(PromotedNull::Missed);
+         };
+         if !self.upload_blocks.is_empty()
+             && let Some((address, len)) = crate::descriptor::host::buffer_range(&view)
+@@ -14386,16 +14402,16 @@ impl State {
+                 inc_promoted_srv(4);
+                 return Ok((sg, 0));
+             }
+-            return Ok(zeros(PromotedNull::Missed));
++            return zeros(PromotedNull::Missed);
+         }
+         if let Some((shadow, address, len)) = crate::descriptor::host::try_buffer_copy(&view)? {
+             if len == 0 || !address.is_multiple_of(4) || crate::shadow::in_null_page(address) {
+-                return Ok(zeros(PromotedNull::Described));
++                return zeros(PromotedNull::Described);
+             }
+             let left = shadow.left(address);
+             let refresh_len = len.min(left);
+             if refresh_len == 0 {
+-                return Ok(zeros(PromotedNull::Missed));
++                return zeros(PromotedNull::Missed);
+             }
+             let gpu = shadow.gpu(address);
+             let offset = shadow.offset(address);
+@@ -14414,7 +14430,7 @@ impl State {
+                 unsafe { std::ptr::write_bytes(to.add(copy_len), 0, need as usize - copy_len) };
+                 list.defer_fill(to, address as *const u8, copy_len, crate::host::StepFrom::FillTable);
+                 inc_promoted_srv(10);
+-                return Ok(self.bind_srv_snapshot(cache_key, Some(sg), zeros));
++                return self.bind_srv_snapshot(cache_key, Some(sg), zeros);
+             }
+             if !direct_ok
+                 && shadow.pieces_buffer()
+@@ -14443,11 +14459,11 @@ impl State {
+                 return Ok(ans);
+             }
+             if copy_len == 0 && crate::host::shadow_pad_elide() {
+-                return Ok(zeros(PromotedNull::Missed));
++                return zeros(PromotedNull::Missed);
+             }
+             inc_promoted_srv(6);
+             let gpu = list.card_srv_padded(&shadow, address, copy_len, need);
+-            return Ok(self.bind_srv_snapshot(cache_key, gpu, zeros));
++            return self.bind_srv_snapshot(cache_key, gpu, zeros);
+         }
+         // try_buffer_copy also returns None for a valid buffer whose
+         // backing copy isn't available yet. Only the descriptor is stable.
+@@ -14455,7 +14471,7 @@ impl State {
+             Some((at, len)) if len != 0 && at.is_multiple_of(4) && !crate::shadow::in_null_page(at) => PromotedNull::Missed,
+             _ => PromotedNull::Described,
+         };
+-        Ok(zeros(why))
++        zeros(why)
+     }
+ 
+     /// Lazily allocates (at most once per `(heap_key, encoded_shape)` per list)
+@@ -24576,8 +24592,8 @@ mod promoted_stage_cache_tests {
+             }
+             let (gpu, _) = s.bind_srv_snapshot(key, scratch, |why| {
+                 why.mark(steady);
+-                (NULL_SRV, 0)
+-            });
++                Ok((NULL_SRV, 0))
++            }).unwrap();
+             assert_eq!(*steady, gpu == REAL_SRV);
+             gpu
+         };
+@@ -24590,6 +24606,28 @@ mod promoted_stage_cache_tests {
+         assert_eq!(state.cached_srv(key), Some((REAL_SRV, 0)));
+     }
+ 
++    #[test]
++    fn missing_zero_resource_refuses_root_binding_and_retries_without_cache() {
++        for invalid in [None, Some(0), Some(7)] {
++            assert!(promoted_zero_va(invalid).is_err());
++        }
++        assert_eq!(promoted_zero_va(Some(0x10000)).unwrap(), 0x10000);
++
++        let mut state = State::default();
++        let key = (7, 3, 16);
++        let mut steady = true;
++        let failed = state.bind_srv_snapshot(key, None, |why| {
++            why.mark(&mut steady);
++            promoted_zero_va(None).map(|gpu| (gpu, 0))
++        });
++        assert!(failed.is_err(), "zero-resource allocation failed");
++        assert!(!steady);
++        assert!(state.cached_srv(key).is_none(), "failed root bind must not enter cache");
++        let recovered = state.bind_srv_snapshot(key, Some(0x20000), |_| panic!("unexpected fallback")).unwrap();
++        assert_eq!(recovered, (0x20000, 0));
++        assert_eq!(state.cached_srv(key), Some(recovered));
++    }
++
+     #[test]
+     fn same_shape_placeholder_is_replaced_on_the_next_bind() {
+         // Stand-ins can be a neutral texture with its own hold or a shaped

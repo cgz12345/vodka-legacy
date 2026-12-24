@@ -1,0 +1,174 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 0967ca5348a7382d05de5637665d7fc9d7eeb6ac..6c9ff9207358ea4461ca334dd9741791aecb69b8 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -12810,7 +12810,7 @@ impl State {
+         let arena_idx = bufs.next_arena();
+         let arena = bufs.arena(arena_idx);
+         let l = &list.list;
+-        crate::mesh_emu::uav_barrier_all(l);
++        crate::mesh_emu::immediate_global_barrier(l);
+         let ind_before = list.mesh_emu_take_indirect(slot.index);
+         let out_before = list.mesh_emu_take_arena(arena_idx);
+         let ib_before = list.mesh_emu_take_compact(slot.index);
+@@ -13148,7 +13148,12 @@ impl State {
+             let slot = bufs.next_slot();
+             let arena_idx = bufs.next_arena();
+             let arena = bufs.arena(arena_idx);
+-            crate::mesh_emu::uav_barrier_all(l);
++            let hwm_reused = single_fast && list.mesh_emu_take_hwm();
++            crate::mesh_emu::immediate_prep_barrier(
++                l, first_group, split, emu.batch_safe, &args.buffer,
++                counter.as_ref().map(|(c, _)| &c.buffer),
++                hwm_reused.then_some(&bufs.hwm_gpu),
++            );
+             let ind_before = list.mesh_emu_take_indirect(slot.index);
+             let out_before = list.mesh_emu_take_arena(arena_idx);
+             if single_fast {
+@@ -13159,7 +13164,7 @@ impl State {
+                         (&arena.output, out_before, D3D12_RESOURCE_STATE_UNORDERED_ACCESS),
+                     ],
+                 );
+-                if !list.mesh_emu_take_hwm() {
++                if !hwm_reused {
+                     crate::mesh_emu::transition(l, &bufs.hwm_gpu, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+                 }
+                 let fast_consts: [u32; 5] = [cap, emu.info.max_primitives, args_off, first_group, emu.emu_id];
+diff --git a/crates/larp-gpu/src/mesh_emu.rs b/crates/larp-gpu/src/mesh_emu.rs
+index 56075af8ec17eb5462fc9d13068f32578ea4a061..5d7870388630d48da6b34dd3d4fcbcdbd5b4deef 100644
+--- a/crates/larp-gpu/src/mesh_emu.rs
++++ b/crates/larp-gpu/src/mesh_emu.rs
+@@ -33,6 +33,8 @@ static STAT_INDEXED_UNPACK: AtomicU64 = AtomicU64::new(0);
+ static STAT_PREP_SKIPPED: AtomicU64 = AtomicU64::new(0);
+ static STAT_SCOPED_BARRIERS: AtomicU64 = AtomicU64::new(0);
+ static STAT_GLOBAL_BARRIERS: AtomicU64 = AtomicU64::new(0);
++static STAT_IMM_SCOPED_BARRIERS: AtomicU64 = AtomicU64::new(0);
++static STAT_IMM_GLOBAL_BARRIERS: AtomicU64 = AtomicU64::new(0);
+ static STAT_PREP_ROOT_ELIDED: AtomicU64 = AtomicU64::new(0);
+ static STAT_EXTRA_ROOT_ELIDED: AtomicU64 = AtomicU64::new(0);
+ pub(crate) static STAT_ARENA_OVERFLOW: AtomicU64 = AtomicU64::new(0);
+@@ -59,6 +61,8 @@ pub(crate) fn report(frames: f64) {
+     let prep_skipped = STAT_PREP_SKIPPED.swap(0, Ordering::Relaxed);
+     let scoped = STAT_SCOPED_BARRIERS.swap(0, Ordering::Relaxed);
+     let global = STAT_GLOBAL_BARRIERS.swap(0, Ordering::Relaxed);
++    let imm_scoped = STAT_IMM_SCOPED_BARRIERS.swap(0, Ordering::Relaxed);
++    let imm_global = STAT_IMM_GLOBAL_BARRIERS.swap(0, Ordering::Relaxed);
+     let prep_root = STAT_PREP_ROOT_ELIDED.swap(0, Ordering::Relaxed);
+     let extra_root = STAT_EXTRA_ROOT_ELIDED.swap(0, Ordering::Relaxed);
+     let arena_ovf = STAT_ARENA_OVERFLOW.swap(0, Ordering::Relaxed);
+@@ -79,7 +83,7 @@ pub(crate) fn report(frames: f64) {
+     }
+     let avg_batch = if fl > 0 { fi as f64 / fl as f64 } else { 0.0 };
+     tracing::info!(
+-        "mesh_emu/frame: direct={:.0} (batch {:.0}, imm {:.0}), indirect={:.0} (batch {:.0}, imm {:.0}), flushes={:.0} (avg_batch={:.1}, arena_ovf={:.0}), hwm_seen={} (gt1k={}, max={}), shadow_skip={:.0}, direct_groups={:.0}, direct_Mverts={:.2}, fast_direct={:.0}, fast_indirect={:.0}, fast_wide={:.2}, fast_wide_cap_miss={:.2}, indexed_unpack={:.0}, prep_skipped={:.0}, scoped_barriers={:.0}, global_barriers={:.0}, prep_root_elided={:.0}, extra_root_elided={:.0}",
++        "mesh_emu/frame: direct={:.0} (batch {:.0}, imm {:.0}), indirect={:.0} (batch {:.0}, imm {:.0}), flushes={:.0} (avg_batch={:.1}, arena_ovf={:.0}), hwm_seen={} (gt1k={}, max={}), shadow_skip={:.0}, direct_groups={:.0}, direct_Mverts={:.2}, fast_direct={:.0}, fast_indirect={:.0}, fast_wide={:.2}, fast_wide_cap_miss={:.2}, indexed_unpack={:.0}, prep_skipped={:.0}, scoped_barriers={:.0}, global_barriers={:.0}, imm_scoped={:.0}, imm_global={:.0}, prep_root_elided={:.0}, extra_root_elided={:.0}",
+         (db + di) as f64 / frames,
+         db as f64 / frames,
+         di as f64 / frames,
+@@ -103,6 +107,8 @@ pub(crate) fn report(frames: f64) {
+         prep_skipped as f64 / frames,
+         scoped as f64 / frames,
+         global as f64 / frames,
++        imm_scoped as f64 / frames,
++        imm_global as f64 / frames,
+         prep_root as f64 / frames,
+         extra_root as f64 / frames,
+     );
+@@ -733,6 +739,82 @@ fn batch_args_barrier(list: &ID3D12GraphicsCommandList, items: &[PendingMeshDraw
+     STAT_GLOBAL_BARRIERS.fetch_add(1, Ordering::Relaxed);
+ }
+ 
++// The first immediate chunk still orders all earlier title UAV work.
++// Only subsequent chunks of a proven read-only split can narrow the barrier.
++// Unlike queued prep, immediate prep can also read a distinct count buffer;
++// HWM remains UAV between preparations. Scratch resources have explicit
++// COMMON/read -> UAV -> read transitions in the caller.
++fn immediate_scope_allowed(enabled: bool, first_group: u32, split: bool, batch_safe: bool) -> bool {
++    enabled && first_group != 0 && split && batch_safe
++}
++
++#[test]
++fn immediate_scope_keeps_first_and_unknown_dependency_barriers() {
++    for enabled in [false, true] {
++        for first in [0, 1, 8192] {
++            for split in [false, true] {
++                for read_only in [false, true] {
++                    assert_eq!(immediate_scope_allowed(enabled, first, split, read_only),
++                        enabled && first > 0 && split && read_only);
++                }
++            }
++        }
++    }
++}
++
++pub(crate) fn immediate_prep_barrier(
++    list: &ID3D12GraphicsCommandList,
++    first_group: u32,
++    split: bool,
++    batch_safe: bool,
++    args: &ID3D12Resource,
++    count: Option<&ID3D12Resource>,
++    reused_hwm: Option<&ID3D12Resource>,
++) {
++    immediate_prep_barrier_for(
++        list, scoped_barriers_enabled(), first_group, split, batch_safe, args, count, reused_hwm,
++    );
++}
++
++fn immediate_prep_barrier_for(
++    list: &ID3D12GraphicsCommandList,
++    enabled: bool,
++    first_group: u32,
++    split: bool,
++    batch_safe: bool,
++    args: &ID3D12Resource,
++    count: Option<&ID3D12Resource>,
++    reused_hwm: Option<&ID3D12Resource>,
++) {
++    if immediate_scope_allowed(enabled, first_group, split, batch_safe) {
++        let mut resources: [Option<&ID3D12Resource>; 3] = [None; 3];
++        let mut n = 0;
++        for resource in [Some(args), count, reused_hwm].into_iter().flatten() {
++            if unsafe { resource.GetDesc() }.Flags.0 & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS.0 == 0 {
++                continue;
++            }
++            let raw = windows::core::Interface::as_raw(resource);
++            if resources[..n].iter().flatten().any(|r| windows::core::Interface::as_raw(*r) == raw) {
++                continue;
++            }
++            resources[n] = Some(resource);
++            n += 1;
++        }
++        scoped_uav_barriers(list, resources[..n].iter().flatten().copied());
++        STAT_IMM_SCOPED_BARRIERS.fetch_add(1, Ordering::Relaxed);
++        STAT_SCOPED_BARRIERS.fetch_add(1, Ordering::Relaxed);
++        crate::benchmark::mesh_scoped_barrier();
++    } else {
++        immediate_global_barrier(list);
++    }
++}
++
++pub(crate) fn immediate_global_barrier(list: &ID3D12GraphicsCommandList) {
++    uav_barrier_all(list);
++    STAT_IMM_GLOBAL_BARRIERS.fetch_add(1, Ordering::Relaxed);
++    STAT_GLOBAL_BARRIERS.fetch_add(1, Ordering::Relaxed);
++}
++
+ fn root_delta_enabled() -> bool {
+     static ON: OnceLock<bool> = OnceLock::new();
+     *ON.get_or_init(|| root_delta_enabled_for(std::env::var("LARP_MESH_ROOT_DELTA").ok().as_deref()))
+@@ -2852,6 +2934,14 @@ mod tests {
+                 let offset = (i / 2) % 2;
+                 let cap = if i < 16 { 8 } else { 4 };
+                 let constants = [cap, 16, offset as u32 * 4, 0, 1];
++                // Exercise opt-in scope with real WARP resources: the upload
++                // arguments are not UAV-capable; a repeated HWM/count
++                // resource must be deduplicated. The prep dispatch and exact
++                // readback below validate sequencing with the scoped barriers.
++                immediate_prep_barrier_for(
++                    &list, true, i as u32, true, true, &sources[source],
++                    Some(&hwm_card), Some(&hwm_card),
++                );
+                 skipped += bind_prep(&list, &mut cache, constants, 5, sources[source].GetGPUVirtualAddress());
+                 list.SetComputeRootUnorderedAccessView(2, card.GetGPUVirtualAddress() + (i * 64) as u64);
+                 list.Dispatch(1, 1, 1);

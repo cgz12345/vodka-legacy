@@ -1,0 +1,140 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index a63ab5dd6b12572ae115602bb44c52d70309347a..0967ca5348a7382d05de5637665d7fc9d7eeb6ac 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -6774,6 +6774,32 @@ pub(crate) fn dispatched() -> u64 {
+     DRAW_COUNTERS.iter().map(|s| s.dispatched.load(Ordering::Relaxed)).sum()
+ }
+ 
++/// Preserve the existing unsized root CBV fast path. For a root view
++/// with a declared size, never bind a direct VA whose known live tail
++/// cannot cover that size. Copies retain the former (up to 64 KiB) source
++/// extent, but reserve and initialize the full aligned destination.
++fn root_cbv_span(gpu: u64, left: u64, room: u64, size: u64) -> (bool, u64, u64) {
++    let copy = left.min(0x1_0000);
++    let declared = size.min(0x1_0000);
++    let need = copy.max(declared).next_multiple_of(256);
++    let direct = gpu != 0 && gpu.is_multiple_of(256)
++        && (declared == 0 || (copy >= declared && room >= declared.next_multiple_of(256)));
++    (direct, copy, need)
++}
++
++#[test]
++fn root_cbv_declared_size_and_alignment_bound_the_copy() {
++    assert_eq!(root_cbv_span(0x10000, 128, 256, 256), (false, 128, 256));
++    assert_eq!(root_cbv_span(0x10000, 256, 256, 256), (true, 256, 256));
++    assert_eq!(root_cbv_span(0x10000, 257, 257, 257), (false, 257, 512));
++    assert_eq!(root_cbv_span(0x10000, 257, 512, 257), (true, 257, 512));
++    assert_eq!(root_cbv_span(0x10004, 257, 512, 256), (false, 257, 512));
++    assert_eq!(root_cbv_span(0x10000, 17, 17, 0), (true, 17, 256));
++    assert_eq!(root_cbv_span(0x10004, 17, 17, 0), (false, 17, 256));
++    assert_eq!(root_cbv_span(0x10000, u64::MAX, u64::MAX, u64::MAX), (true, 65536, 65536));
++    assert_eq!(root_cbv_span(0, 256, 256, 256), (false, 256, 256));
++}
++
+ /// The host address of a root constant buffer view: its buffer's host
+ /// copy, or for a constant buffer not 256-byte aligned there (the console
+ /// needs 16) a copy in upload memory.
+@@ -6790,25 +6816,35 @@ fn root_view(list: &HostList, memo: &mut Memo, address: u64, size: u64) -> Looku
+     let Some(shadow) = memo.find_ref(address, 1, Asker::RootCbv)? else {
+         return Ok(None);
+     };
+-    let len = shadow.left(address).min(1 << 16);
+     let gpu = shadow.gpu(address);
++    let (direct, len, need) = root_cbv_span(gpu, shadow.left(address), shadow.room(address), size);
+     // Who asks: with the engine's size, it is what the reader may read.
+     let ask = if size != 0 { Ask::sized(Who::RootCbv, size) } else { Ask::sizeless(Who::RootCbv) };
+-    if gpu % 256 == 0 {
++    if direct {
+         shadow.refresh(list, address, len, ask);
+         return Ok(Some(gpu));
+     }
+     // Memory the GPU owns: from its host copy, on the card where the list
+-    // stands.
++    // stands. Copy only live bytes and zero the full destination tail.
+     if shadow.owned() {
+         shadow.refresh(list, address, len, ask);
+-        if let Some(gpu) = list.card_constants(shadow, address, len) {
++        let padded = if len == need {
++            list.card_constants(shadow, address, len)
++        } else {
++            list.card_srv_padded(shadow, address, len, need)
++        };
++        if let Some(gpu) = padded {
+             inc_card_constants(6);
+             return Ok(Some(gpu));
+         }
+         crate::regions::refused(crate::regions::Refused::Constants, address as usize, len as usize);
++        // A truncated GPU-owned view must not fall back to a CPU read of
++        // an unavailable copy. The next bind can retry the allocation.
++        if size != 0 && size.min(0x1_0000) > len {
++            return Err(UploadUnavailable);
++        }
+     }
+-    let Some((gpu, to)) = list.scratch(len) else {
++    let Some((gpu, to)) = cbv_scratch(list, need, len) else {
+         return Ok(None);
+     };
+     list.defer_fill(to, address as *const u8, len as usize, crate::host::StepFrom::FillRoot);
+@@ -9976,20 +10012,10 @@ impl State {
+                         crate::nullviews::root_made(stage.shader.stage, &stage.shader.hash);
+                         continue;
+                     }
+-                    // A constant buffer view inside a block the list handed
+-                    // out: the block's bytes (on 256 bytes of it only).
+-                    let block = (!self.upload_blocks.is_empty())
+-                        .then(|| self.upload_view(list, address))
+-                        .flatten()
+-                        .map(|(_, gpu)| gpu)
+-                        .filter(|gpu| gpu % 256 == 0);
+-                    let gpu = match block {
+-                        Some(gpu) => gpu,
+-                        None => match root_view(list, &mut self.memo, address, size) {
+-                            Ok(Some(gpu)) => gpu,
+-                            Ok(None) => match crate::shadow::zeros() { Some(gpu) => gpu, None => return false },
+-                            Err(_) => return false,
+-                        },
++                    let gpu = match self.root_cbv_gpu(list, address, size) {
++                        Ok(Some(gpu)) => gpu,
++                        Ok(None) => match crate::shadow::zeros() { Some(gpu) => gpu, None => return false },
++                        Err(_) => return false,
+                     };
+                     // SAFETY: an open list; the address is in live memory.
+                     unsafe { self.sent.set(list, compute_host, param, Arg::Cbv, gpu) };
+@@ -10212,6 +10238,23 @@ impl State {
+         true
+     }
+ 
++    /// Resolve a root CBV inside a list upload block without reading or
++    /// binding a known-sized view past its live bytes. Otherwise keep the
++    /// ordinary root_view path and its ownership policy.
++    fn root_cbv_gpu(&mut self, list: &HostList, address: u64, size: u64) -> Lookup<u64> {
++        if self.in_upload_block(address) {
++            let (_, gpu, left) = self.upload_view_left(list, address).ok_or(UploadUnavailable)?;
++            let (direct, len, need) = root_cbv_span(gpu, left, left, size);
++            if direct {
++                return Ok(Some(gpu));
++            }
++            let (gpu, to) = cbv_scratch(list, need, len).ok_or(UploadUnavailable)?;
++            list.defer_fill(to, address as *const u8, len as usize, crate::host::StepFrom::FillUpload);
++            return Ok(Some(gpu));
++        }
++        root_view(list, &mut self.memo, address, size)
++    }
++
+     /// The host address a root SRV at `address` is bound at
+     /// ([`root_srv_at`]): of its bytes in a block the list handed out
+     /// (`UploadBlock`: the block's bytes in this host list's upload memory,
+@@ -12382,11 +12425,7 @@ impl State {
+                     views.push((param, 1, gpu));
+                     continue;
+                 }
+-                let block = self
+-                    .upload_view(list, address)
+-                    .map(|(_, gpu)| gpu)
+-                    .filter(|gpu| gpu % 256 == 0);
+-                let gpu = match block { Some(gpu) => Some(gpu), None => root_view(list, &mut self.memo, address, size).ok()? }.or_else(crate::shadow::zeros)?;
++                let gpu = self.root_cbv_gpu(list, address, size).ok()?.or_else(crate::shadow::zeros)?;
+                 views.push((param, 0, gpu));
+             }
+         }

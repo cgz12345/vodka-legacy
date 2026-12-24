@@ -1,0 +1,81 @@
+diff --git a/crates/larp-gpu/src/overlay/advisor.rs b/crates/larp-gpu/src/overlay/advisor.rs
+index 34c40cf02bd8659771f4176125538b945bb48476..38ed14217520dbf0dca0715d4767638a92378c31 100644
+--- a/crates/larp-gpu/src/overlay/advisor.rs
++++ b/crates/larp-gpu/src/overlay/advisor.rs
+@@ -1019,6 +1019,10 @@ impl LightingCheck {
+             Self::Pending if settled => match status() {
+                 Lighting::Pending => {}
+                 Lighting::Healthy => *self = Self::Done,
++                Lighting::Fallback => {
++                    tracing::info!("lighting: intentionally using the non-DXR fallback; no hardware ray tracing build expected");
++                    *self = Self::Done;
++                }
+                 Lighting::Warning(headline) => {
+                     let detail = "Rooms may look blue or white. You can keep playing.";
+                     tracing::warn!("{headline}. {detail}");
+@@ -1059,6 +1063,10 @@ fn lighting_check_waits_for_play_and_never_repeats() {
+     let mut healthy = LightingCheck::default();
+     assert!(!healthy.step(now, true, || Lighting::Healthy, unexpected));
+     assert!(!healthy.step(now, true, || panic!("already checked"), unexpected));
++
++    let mut fallback = LightingCheck::default();
++    assert!(!fallback.step(now, true, || Lighting::Fallback, unexpected));
++    assert!(!fallback.step(now, true, || panic!("fallback already checked"), unexpected));
+ }
+ 
+ fn run() {
+diff --git a/crates/larp-gpu/src/rt.rs b/crates/larp-gpu/src/rt.rs
+index e5483d8b153b72345d418c371c6d97116ad33afc..55b7358eeb439c7d20bdd26e1aa0366db12326b5 100644
+--- a/crates/larp-gpu/src/rt.rs
++++ b/crates/larp-gpu/src/rt.rs
+@@ -214,20 +214,26 @@ static FIRST_REQUEST: OnceLock<std::time::Instant> = OnceLock::new();
+ pub(crate) enum Lighting {
+     Pending,
+     Healthy,
++    Fallback,
+     Warning(&'static str),
+ }
+ 
+ pub(crate) fn lighting() -> Lighting {
+     lighting_status(
+         off(),
++        larp_shader::emit::sites::missed(),
+         matches!(READY.get(), Some(None)),
+         FIRST_REQUEST.get().map(std::time::Instant::elapsed),
+         RECORDED_BUILD.load(Ordering::Relaxed),
+     )
+ }
+ 
+-fn lighting_status(off: bool, failed: bool, requested: Option<std::time::Duration>, recorded: bool) -> Lighting {
+-    if off {
++fn lighting_status(off: bool, missed: bool, failed: bool, requested: Option<std::time::Duration>, recorded: bool) -> Lighting {
++    if missed {
++        // Legacy deliberately lowers ray queries to misses on unsupported
++        // hardware, or by explicit request. No hardware build is expected.
++        Lighting::Fallback
++    } else if off {
+         Lighting::Warning("Ray tracing is turned off")
+     } else if recorded {
+         Lighting::Healthy
+@@ -243,12 +249,16 @@ fn lighting_needs_setup_failure_or_unanswered_work() {
+     use std::time::Duration;
+     let early = Some(Duration::from_secs(4));
+     let late = Some(Duration::from_secs(5));
+-    assert_eq!(lighting_status(false, false, None, false), Lighting::Pending);
+-    assert_eq!(lighting_status(false, false, early, false), Lighting::Pending);
+-    assert_eq!(lighting_status(false, false, late, true), Lighting::Healthy);
+-    assert_eq!(lighting_status(true, false, None, false), Lighting::Warning("Ray tracing is turned off"));
++    assert_eq!(lighting_status(false, false, false, None, false), Lighting::Pending);
++    assert_eq!(lighting_status(false, false, false, early, false), Lighting::Pending);
++    assert_eq!(lighting_status(false, false, false, late, true), Lighting::Healthy);
++    assert_eq!(lighting_status(true, false, false, None, false), Lighting::Warning("Ray tracing is turned off"));
++    for off in [false, true] {
++        assert_eq!(lighting_status(off, true, true, late, false), Lighting::Fallback);
++        assert_eq!(lighting_status(off, true, false, None, false), Lighting::Fallback);
++    }
+     for (failed, request) in [(true, None), (false, late)] {
+-        assert_eq!(lighting_status(false, failed, request, false), Lighting::Warning("Ray tracing has not started"));
++        assert_eq!(lighting_status(false, false, failed, request, false), Lighting::Warning("Ray tracing has not started"));
+     }
+ }
+ 

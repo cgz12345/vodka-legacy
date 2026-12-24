@@ -1,22 +1,8 @@
 name: Vodka 0.8.1 Legacy sync validation
 on:
   workflow_dispatch:
-  push:
-    branches: [vodka-dev]
-    paths:
-      - 'tools/prepare-vodka081.py'
-      - 'tools/verify-vodka071-source.py'
-      - 'tools/prepare_vodka_shaders.py'
-      - 'larp/shaders/replace/**'
-      - 'tools/vodka081_candidate/**'
-      - '.github/workflows/vodka-075-sync.yml'
-      - 'tools/build-compact-views.py'
-      - 'tools/test-build-compact-views.py'
-      - 'tools/memory-lifecycle.py'
-      - 'tools/test-memory-lifecycle.py'
-      - 'tools/verify-vodka071-deployment.py'
-      - 'tools/test-verify-vodka071-deployment.py'
-      - 'docs/v081-sync.md'
+  # Historical source pin only. vodka-dev now validates v0.9.2 in
+  # vodka-092-dev.yml; shared tools must not trigger two unrelated builds.
 
 permissions:
   contents: read
