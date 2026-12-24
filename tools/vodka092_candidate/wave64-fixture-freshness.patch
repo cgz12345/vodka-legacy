@@ -1,0 +1,32 @@
+diff --git a/scripts/tests/build-release.ps1 b/scripts/tests/build-release.ps1
+index 9b89f6efe6a9b16dfa54d526e4a6c76d54522019..5f2066fd71a27e3cc7b4e459643758725b5725aa 100644
+--- a/scripts/tests/build-release.ps1
++++ b/scripts/tests/build-release.ps1
+@@ -504,6 +504,14 @@ public class ManifestFixture {
+     Remove-Item -LiteralPath $widePath
+     Assert-PackageFailure 'Missing shader output .*heap-2097152'
+     Set-FixtureFile "target/shader-replace/heap-2097152/bbbbbbbbbbbbbbbb.compute.dxil" ('3' * 32)
++    $waveFixture = "target/shader-replace/wave64/$($gi[0]).dxil"
++    $wavePath = Join-Path $fixture $waveFixture
++    Remove-Item -LiteralPath $wavePath
++    Assert-PackageFailure 'Missing shader output .*wave64'
++    Set-FixtureFile $waveFixture ('3' * 32)
++    [IO.File]::SetLastWriteTimeUtc($wavePath, [DateTime]::UtcNow.AddDays(-1))
++    Assert-PackageFailure 'wave64.*incomplete or stale'
++    Set-FixtureFile $waveFixture ('3' * 32)
+     $odPath = Join-Path $fixture "target/$odName"
+     Remove-Item -LiteralPath $odPath
+     Assert-PackageFailure 'Missing shader output .*nvidia-od'
+@@ -546,6 +554,12 @@ public class ManifestFixture {
+     Set-FixtureFile 'target/shader-replace/bbbbbbbbbbbbbbbb.compute.dxil' ('1' * 32)
+     Set-FixtureFile "target/shader-replace/$shadow.dxil" ('0' * 32)
+     Set-FixtureFile "target/$odName" ('2' * 32)
++    # The new untracked include above invalidates every active replacement,
++    # including the three added GI bases. Refresh their fixture outputs too;
++    # the real package freshness guard remains strict.
++    foreach ($shader in $gi) {
++        Set-FixtureFile "target/shader-replace/$shader.dxil" ('0' * 32)
++    }
+     foreach ($variant in $variants) {
+         Set-FixtureFile "target/$variant" ('3' * 32)
+     }
