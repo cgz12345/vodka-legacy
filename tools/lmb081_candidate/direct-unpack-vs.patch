@@ -1,0 +1,468 @@
+diff --git a/crates/larp-shader/build.rs b/crates/larp-shader/build.rs
+index d804b5df7895b69351d41fbe728565a2b6480362..2c5eed81ac1e6c86ad03a3f005ac260ff4aa9902 100644
+--- a/crates/larp-shader/build.rs
++++ b/crates/larp-shader/build.rs
+@@ -62,6 +62,7 @@ const SOURCES: &[&str] = &[
+     "emit/meshcounts.rs",
+     "emit/meshexact.rs",
+     "emit/mesh_layout.rs",
++    "emit/mesh_unpack.rs",
+     "emit/mod.rs",
+     "emit/rect.rs",
+     "emit/sampler.rs",
+diff --git a/crates/larp-shader/src/emit/mesh_unpack.rs b/crates/larp-shader/src/emit/mesh_unpack.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..0c1261f5b73d8219b8a0c10a5e9fa39cf3fd83fd
+--- /dev/null
++++ b/crates/larp-shader/src/emit/mesh_unpack.rs
+@@ -0,0 +1,405 @@
++//! Direct, non-indexed triangle unpack for an LMB-private NoMesh scratch buffer.
++//! Based on the Vodka Legacy compute-to-raster layout (GPL-3.0-or-later).
++//! This first route does not emulate barycentrics, indexed draws, or fast
++//! recompute. Unsupported or ambiguous linkage is rejected, not guessed.
++
++use std::collections::BTreeMap;
++use super::bitcode::{Attr, Bin, Term, pred};
++use super::container::SigElement;
++use super::mesh_layout::{MeshEmu, MeshOutput, packed_invalid_mask};
++use super::shader::Shader;
++use crate::{Container, FourCC, ShaderError};
++
++#[derive(Clone, Copy)]
++enum Source {
++    Vertex(u32),
++    Primitive(u32),
++}
++
++struct Output {
++    sig: SigElement,
++    source: Source,
++}
++
++fn unsupported(what: &'static str) -> ShaderError {
++    ShaderError::Unsupported { offset: 0, what }
++}
++
++/// The future recorder must use StartVertexLocation=0 and split any draw
++/// exceeding either 32-bit byte addressing or the native draw vertex count.
++pub fn mesh_unpack_draw_limits(emu: &MeshEmu, groups: u32) -> Option<(u32, u32)> {
++    if groups == 0 { return None; }
++    let bytes = emu.checked_group_bytes()?.checked_mul(groups)?;
++    if bytes > 0x7fff_ffc0 { return None; }
++    let vertices = emu.max_primitives.checked_mul(3)?.checked_mul(groups)?;
++    Some((bytes, vertices))
++}
++
++fn find_output<'a>(emu: &'a MeshEmu, input: &SigElement) -> Option<(&'a MeshOutput, bool, u8)> {
++    let candidates = || emu.vertex_outputs.iter().map(|o| (o, false))
++        .chain(emu.prim_outputs.iter().map(|o| (o, true)));
++    let semantic = |o: &MeshOutput| o.kind == input.kind && o.index == input.index
++        && (input.kind != 0 || o.name.eq_ignore_ascii_case(&input.name));
++    let mut found = candidates().filter(|(o, _)| semantic(o));
++    let (first, primitive) = found.next()?;
++    if found.next().is_none() { return Some((first, primitive, 0)); }
++    let mut same_row = candidates().filter(|(o, _)| semantic(o) && input.row.is_some()
++        && o.row == input.row && input.col >= o.col && input.col < o.col + o.cols);
++    let (output, primitive) = same_row.next()?;
++    same_row.next().is_none().then_some((output, primitive, input.col - output.col))
++}
++
++fn plan(emu: &MeshEmu, inputs: &[SigElement], interps: Option<&crate::det::HashMap<(bool, u32, u8, u8), u8>>)
++    -> Result<Vec<Output>, ShaderError> {
++    emu.checked_group_bytes().ok_or_else(|| unsupported("invalid mesh scratch layout"))?;
++    if emu.position_guard_layout().is_none()
++        || emu.vertex_outputs.iter().filter(|o| o.kind == 3).count() != 1 {
++        return Err(unsupported("incomplete or unsupported mesh vertex position"));
++    }
++    let mut result = Vec::new();
++    let mut occupied = BTreeMap::<u32, u8>::new();
++    let mut row_modes = BTreeMap::<u32, u8>::new();
++    let mut emitted_system = Vec::new();
++    let mut reserve = |sig: &mut SigElement, requested: Option<u32>, fixed: bool| -> Result<(), ShaderError> {
++        if !(1..=4).contains(&sig.cols) || sig.col.checked_add(sig.cols).is_none_or(|end| end > 4) {
++            return Err(unsupported("invalid unpack output components"));
++        }
++        if requested.is_none_or(|row| row >= 32) && fixed {
++            return Err(unsupported("unallocated pixel linkage row"));
++        }
++        let mask = ((1u8 << sig.cols) - 1) << sig.col;
++        let available = |row: u32, mask: u8| row < 32
++            && (occupied.get(&row).copied().unwrap_or(0) & mask) == 0
++            && row_modes.get(&row).is_none_or(|mode| *mode == sig.interp);
++        let row = if let Some(row) = requested.filter(|&r| available(r, mask)) {
++            row
++        } else if fixed {
++            return Err(unsupported("overlapping or mixed-interpolation pixel linkage rows"));
++        } else {
++            sig.col = 0;
++            (0..32).find(|r| occupied.get(r).copied().unwrap_or(0) == 0)
++                .ok_or_else(|| unsupported("unpack output signature exceeds 32 rows"))?
++        };
++        *occupied.entry(row).or_default() |= ((1u8 << sig.cols) - 1) << sig.col;
++        row_modes.insert(row, sig.interp);
++        sig.row = Some(row);
++        Ok(())
++    };
++
++    for input in inputs {
++        // FrontFace and other rasterizer-generated inputs are not VS
++        // outputs. Primitive IDs and barycentrics need a later explicit
++        // translation route; never synthesize incorrect values here.
++        if matches!(input.kind, 10 | 28) {
++            return Err(unsupported("mesh pixel primitive ID/barycentrics need a compatibility route"));
++        }
++        if !matches!(input.kind, 0 | 3 | 4 | 5 | 6 | 7) { continue; }
++        if !matches!(input.comp, 4 | 5 | 9) {
++            return Err(unsupported("unsupported unpack component type"));
++        }
++        let (mapped, primitive, skip) = find_output(emu, input)
++            .ok_or_else(|| unsupported("missing or ambiguous mesh-to-pixel semantic"))?;
++        let mut sig = input.clone();
++        if sig.kind == 3 { sig.col = 0; sig.cols = 4; }
++        if sig.kind == 3 && primitive
++            || mapped.comp != sig.comp
++            || skip.checked_add(sig.cols).is_none_or(|cols| cols > mapped.cols) {
++            return Err(unsupported("incompatible mesh-to-pixel attributes"));
++        }
++        let mode = input.row.and_then(|row| interps.and_then(|map| map.get(&(true, row, input.col, 0)).copied())).unwrap_or(input.interp);
++        sig.interp = match sig.kind {
++            3 => 4,
++            4 | 5 => 1,
++            6 | 7 => 2,
++            _ if sig.comp != 9 => 1,
++            _ if mode == 1 => 1,
++            _ if matches!(mode, 2 | 3 | 6) => 2,
++            _ if matches!(mode, 4 | 5 | 7) => 4,
++            _ if primitive => 1,
++            _ => 2,
++        };
++        sig.half = false;
++        sig.usage = (1u8 << sig.cols) - 1;
++        if input.kind == 0 && input.row.is_none() {
++            return Err(unsupported("unallocated generic pixel linkage row"));
++        }
++        reserve(&mut sig, input.row, input.row.is_some())?;
++        if sig.kind != 0 { emitted_system.push((sig.kind, sig.index)); }
++        let offset = mapped.dword_offset.checked_add(u32::from(skip))
++            .ok_or_else(|| unsupported("unpack attribute offset overflow"))?;
++        let source = if primitive { Source::Primitive(offset) } else { Source::Vertex(offset) };
++        result.push(Output { sig, source });
++    }
++
++    // Depth-only draws, or native system outputs that the pixel shader
++    // does not list, must retain the actual mesh position and clip data.
++    for (outputs, primitive) in [(&emu.vertex_outputs, false), (&emu.prim_outputs, true)] {
++        for output in outputs {
++            if !matches!(output.kind, 3..=7) || emitted_system.contains(&(output.kind, output.index)) { continue; }
++            if !matches!(output.comp, 4 | 5 | 9) || (output.kind == 3 && primitive) {
++                return Err(unsupported("unsupported mesh system output"));
++            }
++            let mut sig = SigElement {
++                name: output.name.clone(), index: output.index, kind: output.kind, comp: output.comp,
++                interp: match output.kind { 3 => 4, 4 | 5 => 1, _ if primitive => 1, _ => 2 },
++                row: output.row, col: output.col, cols: output.cols,
++                usage: (1u8 << output.cols) - 1, half: false,
++            };
++            reserve(&mut sig, output.row, false)?;
++            emitted_system.push((sig.kind, sig.index));
++            let source = if primitive { Source::Primitive(output.dword_offset) } else { Source::Vertex(output.dword_offset) };
++            result.push(Output { sig, source });
++        }
++    }
++    if !result.iter().any(|o| o.sig.kind == 3 && o.sig.comp == 9 && o.sig.cols == 4 && matches!(o.source, Source::Vertex(_))) {
++        return Err(unsupported("missing complete raster position"));
++    }
++    Ok(result)
++}
++
++fn emit(emu: &MeshEmu, outputs: &[Output]) -> Vec<u8> {
++    let mut s = Shader::new(false);
++    s.inputs = vec![SigElement { name: "SV_VertexID".into(), index: 0, kind: 1, comp: 5,
++        interp: 0, row: Some(0), col: 0, cols: 1, usage: 1, half: false }];
++    s.outputs = outputs.iter().map(|o| o.sig.clone()).collect();
++    let buf = s.emu_raw_handle(0, false).expect("reserved scratch SRV");
++    let e = s.entry;
++    let i32t = s.t.i32;
++    let undef = s.m.undef(i32t);
++    let zero = s.m.i32(0);
++    let z8 = s.m.i8(0);
++    let vid = s.op(e, "loadInput.i32", Attr::ReadNone, i32t, 4, &[zero, zero, z8, undef]);
++    let k3 = s.m.i32(3);
++    let tri = s.m.bin(e, Bin::UDiv, vid, k3);
++    let corner = s.m.bin(e, Bin::URem, vid, k3);
++    let mp = s.m.i32(emu.max_primitives);
++    let group = s.m.bin(e, Bin::UDiv, tri, mp);
++    let prim = s.m.bin(e, Bin::URem, tri, mp);
++    let stride = s.m.i32(emu.group_bytes());
++    let base = s.m.bin(e, Bin::Mul, group, stride);
++    let k4 = s.m.i32(4);
++    let prim_bytes = s.m.bin(e, Bin::Mul, prim, k4);
++    let offset = s.m.bin(e, Bin::Add, base, prim_bytes);
++    let ret = s.m.named_struct("dx.types.ResRet.i32", vec![i32t; 5]);
++    let one_mask = s.m.i8(1);
++    let packed = s.op(e, "rawBufferLoad.i32", Attr::ReadOnly, ret, 139, &[buf, offset, undef, one_mask, k4]);
++    let packed = s.m.extract(e, packed, 0);
++    let invalid = packed_invalid_mask(emu.max_vertices);
++    let mut culled = if let Some(mask) = invalid {
++        let mask = s.m.i32(mask);
++        let masked = s.m.bin(e, Bin::And, packed, mask);
++        s.m.cmp(e, pred::NE, masked, zero)
++    } else {
++        s.m.cmp(e, pred::SLT, packed, zero)
++    };
++    let index_mask = s.m.i32(0x1ff);
++    let max_vertices = s.m.i32(emu.max_vertices);
++    let mut indices = Vec::with_capacity(3);
++    for k in 0..3 {
++        let shift = s.m.i32(k * 10);
++        let shifted = s.m.bin(e, Bin::LShr, packed, shift);
++        let i = s.m.bin(e, Bin::And, shifted, index_mask);
++        if invalid.is_none() {
++            let past = s.m.cmp(e, pred::IUGE, i, max_vertices);
++            culled = s.m.bin(e, Bin::Or, culled, past);
++        }
++        indices.push(i);
++    }
++    let guard = s.m.new_block();
++    let cull = s.m.new_block();
++    let draw = s.m.new_block();
++    s.m.terminate(e, Term::CondBr(culled, cull, guard));
++    // Inspect all three positions, not just the currently drawn corner.
++    // Every corner therefore makes the same invalid-triangle decision.
++    let (pos_stride, pos_offset) = emu.position_guard_layout().expect("validated vertex position");
++    let stride = s.m.i32(pos_stride);
++    let displacement = s.m.i32(pos_offset);
++    let all = s.m.i8(15);
++    let exponent = s.m.i32(0x7f80_0000);
++    let mut bad = None;
++    for i in indices {
++        let rel = s.m.bin(guard, Bin::Mul, i, stride);
++        let at = s.m.bin(guard, Bin::Add, base, rel);
++        let at = s.m.bin(guard, Bin::Add, at, displacement);
++        let value = s.op(guard, "rawBufferLoad.i32", Attr::ReadOnly, ret, 139, &[buf, at, undef, all, k4]);
++        for channel in 0..4 {
++            let bits = s.m.extract(guard, value, channel);
++            let exp = s.m.bin(guard, Bin::And, bits, exponent);
++            let invalid = s.m.cmp(guard, pred::EQ, exp, exponent);
++            bad = Some(match bad { Some(prev) => s.m.bin(guard, Bin::Or, prev, invalid), None => invalid });
++        }
++    }
++    s.m.terminate(guard, Term::CondBr(bad.expect("three positions"), cull, draw));
++    let neg_two = s.m.f32((-2.0f32).to_bits());
++    let one_f = s.m.f32(1.0f32.to_bits());
++    let zero_f = s.m.f32(0);
++    for (id, output) in outputs.iter().enumerate() {
++        let id = s.m.i32(id as u32);
++        for col in 0..output.sig.cols {
++            let value = if output.sig.kind == 3 { if col == 3 { one_f } else { neg_two } }
++                else if output.sig.comp == 9 { zero_f } else { zero };
++            let col = s.m.i8(col);
++            let op = if output.sig.comp == 9 { "storeOutput.f32" } else { "storeOutput.i32" };
++            s.op(cull, op, Attr::NoUnwind, s.t.void, 5, &[id, zero, col, value]);
++        }
++    }
++    s.m.terminate(cull, Term::Ret);
++    let ten = s.m.i32(10);
++    let shift = s.m.bin(draw, Bin::Mul, corner, ten);
++    let shifted = s.m.bin(draw, Bin::LShr, packed, shift);
++    let index = s.m.bin(draw, Bin::And, shifted, index_mask);
++    let vertex_stride = s.m.i32(emu.vertex_stride_bytes());
++    let vertex_offset = s.m.i32(emu.vertex_offset_bytes());
++    let vertex = s.m.bin(draw, Bin::Mul, index, vertex_stride);
++    let vertex = s.m.bin(draw, Bin::Add, vertex, vertex_offset);
++    let vertex = s.m.bin(draw, Bin::Add, base, vertex);
++    let prim_stride = s.m.i32(emu.prim_stride_bytes());
++    let prim_offset = s.m.i32(emu.prim_offset_bytes());
++    let primitive = s.m.bin(draw, Bin::Mul, prim, prim_stride);
++    let primitive = s.m.bin(draw, Bin::Add, primitive, prim_offset);
++    let primitive = s.m.bin(draw, Bin::Add, base, primitive);
++    for (id, output) in outputs.iter().enumerate() {
++        let (record, offset) = match output.source { Source::Vertex(o) => (vertex, o), Source::Primitive(o) => (primitive, o) };
++        let displacement = s.m.i32(offset * 4);
++        let at = s.m.bin(draw, Bin::Add, record, displacement);
++        let mask = s.m.i8((1u8 << output.sig.cols) - 1);
++        let float = output.sig.comp == 9;
++        let value = s.op(draw, if float { "rawBufferLoad.f32" } else { "rawBufferLoad.i32" },
++            Attr::ReadOnly, if float { s.t.res_ret } else { ret }, 139, &[buf, at, undef, mask, k4]);
++        let id = s.m.i32(id as u32);
++        for col in 0..output.sig.cols {
++            let component = s.m.extract(draw, value, u32::from(col));
++            let col = s.m.i8(col);
++            s.op(draw, if float { "storeOutput.f32" } else { "storeOutput.i32" },
++                Attr::NoUnwind, s.t.void, 5, &[id, zero, col, component]);
++        }
++    }
++    s.m.terminate(draw, Term::Ret);
++    s.finish()
++}
++
++/// Generate a direct, non-indexed raster VS linked to the actual pixel
++/// signature (None for depth-only). The future runtime supplies bounds.
++pub fn mesh_unpack_vertex_shader(emu: &MeshEmu, pixel_dxil: Option<&[u8]>) -> Result<Vec<u8>, ShaderError> {
++    let (inputs, interps) = if let Some(bytes) = pixel_dxil {
++        let container = Container::parse(bytes)?;
++        let inputs = container.part(FourCC::ISG1).map(|part| super::host_signature(part.data)).transpose()?.unwrap_or_default();
++        let interps = container.part(FourCC::PSV0).and_then(|part| super::psv_interps(part.data, true));
++        (inputs, interps)
++    } else {
++        (vec![], None)
++    };
++    let outputs = plan(emu, &inputs, interps.as_ref())?;
++    Ok(emit(emu, &outputs))
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn sample() -> MeshEmu {
++        MeshEmu {
++            threads: 64, max_vertices: 63, max_primitives: 32,
++            vertex_dwords: 6, prim_dwords: 1, reads_group_id: true,
++            vertex_outputs: vec![
++                MeshOutput { name: "SV_Position".into(), index: 0, kind: 3, comp: 9, interp: 4,
++                    row: Some(0), col: 0, cols: 4, dword_offset: 0 },
++                MeshOutput { name: "TEXCOORD".into(), index: 7, kind: 0, comp: 9, interp: 2,
++                    row: Some(1), col: 1, cols: 2, dword_offset: 4 },
++            ],
++            prim_outputs: vec![
++                MeshOutput { name: "MATERIAL".into(), index: 2, kind: 0, comp: 5, interp: 1,
++                    row: Some(0), col: 0, cols: 1, dword_offset: 0 },
++            ],
++        }
++    }
++    fn pixel_inputs() -> Vec<SigElement> {
++        vec![
++            SigElement { name: "SV_Position".into(), index: 0, kind: 3, comp: 9,
++                interp: 4, row: Some(0), col: 0, cols: 4, usage: 15, half: false },
++            SigElement { name: "TEXCOORD".into(), index: 7, kind: 0, comp: 9,
++                interp: 2, row: Some(1), col: 1, cols: 2, usage: 3, half: false },
++            SigElement { name: "MATERIAL".into(), index: 2, kind: 0, comp: 5,
++                interp: 1, row: Some(2), col: 0, cols: 1, usage: 1, half: false },
++        ]
++    }
++    fn validate(bytes: &[u8], name: &str) {
++        if let Some(dir) = std::env::var_os("LMB_TEST_DXIL_OUT") {
++            std::fs::write(std::path::Path::new(&dir).join(name), bytes).expect("write fixture DXIL");
++        }
++        #[cfg(windows)]
++        {
++            use super::super::validator::Validator;
++            match Validator::load(Validator::default_path().as_deref()) {
++                Ok(mut v) => v.validate(&mut bytes.to_vec()).expect("NoMesh unpack VS failed validation"),
++                Err(error) if std::env::var_os("LMB_REQUIRE_DXIL_VALIDATOR").is_some() => panic!("{error}"),
++                Err(_) => {}
++            }
++        }
++        #[cfg(not(windows))]
++        let _ = bytes;
++    }
++
++    #[test]
++    fn checked_limits_keep_signed_byte_addresses_and_complete_triangles() {
++        let emu = sample();
++        let (bytes, verts) = mesh_unpack_draw_limits(&emu, 4).unwrap();
++        assert_eq!((bytes, verts), (4 * emu.group_bytes(), 4 * 32 * 3));
++        assert!(mesh_unpack_draw_limits(&emu, 0).is_none());
++        assert!(mesh_unpack_draw_limits(&emu, u32::MAX).is_none());
++        assert!(mesh_unpack_draw_limits(&emu, 0x7fff_ffc0 / emu.group_bytes() + 1).is_none());
++    }
++
++    #[test]
++    fn real_unpack_vertex_shader_keeps_pixel_rows_and_distinct_primitive_source() {
++        let emu = sample();
++        let inputs = pixel_inputs();
++        let outputs = plan(&emu, &inputs, None).unwrap();
++        assert_eq!(outputs.len(), 3);
++        assert!(matches!(outputs[1].source, Source::Vertex(4)));
++        assert!(matches!(outputs[2].source, Source::Primitive(0)));
++        let bytes = emit(&emu, &outputs);
++        let container = Container::parse(&bytes).unwrap();
++        let mut sig = super::super::host_signature(container.part(FourCC::OSG1).unwrap().data).unwrap();
++        let mut expected_inputs = inputs.clone();
++        // Signature element ordering differs between the container writers;
++        // row/component identity, not serialization order, is the ABI.
++        sig.sort_by_key(|el| (el.row.unwrap_or(u32::MAX), el.col));
++        expected_inputs.sort_by_key(|el| (el.row.unwrap_or(u32::MAX), el.col));
++        assert_eq!(sig.len(), expected_inputs.len());
++        for (out, expected) in sig.iter().zip(expected_inputs.iter()) {
++            assert_eq!((&out.name, out.index, out.row, out.col, out.cols, out.comp),
++                       (&expected.name, expected.index, expected.row, expected.col, expected.cols, expected.comp));
++        }
++        let psv = container.part(FourCC::PSV0).unwrap().data;
++        let word = |at| crate::dxbc::u32_at(psv, at).unwrap();
++        let start = 4 + word(0) as usize;
++        assert_eq!(word(start), 1);
++        let at = start + 8;
++        assert_eq!([word(at),word(at+4),word(at+8),word(at+12),word(at+16)],
++                   [4, super::super::MESH_EMU_SPACE, 0, 0, 11]);
++        validate(&bytes, "lmb-unpack-linked.vs.dxil");
++    }
++
++    #[test]
++    fn depth_only_guard_and_unsupported_pixel_linkage_fail_closed() {
++        let emu = sample();
++        let depth = mesh_unpack_vertex_shader(&emu, None).unwrap();
++        validate(&depth, "lmb-unpack-depth.vs.dxil");
++        let c = Container::parse(&depth).unwrap();
++        let sig = super::super::host_signature(c.part(FourCC::OSG1).unwrap().data).unwrap();
++        assert_eq!(sig.len(), 1);
++        assert_eq!(sig[0].kind, 3);
++        let mut inputs = pixel_inputs();
++        inputs[1].name = "MISSING".into();
++        assert!(plan(&emu, &inputs, None).is_err());
++        inputs = pixel_inputs();
++        inputs[1].kind = 28;
++        assert!(plan(&emu, &inputs, None).is_err());
++        inputs = pixel_inputs();
++        inputs[2].row = Some(1);
++        assert!(plan(&emu, &inputs, None).is_err());
++        inputs[2].col = 1;
++        assert!(plan(&emu, &inputs, None).is_err());
++    }
++}
+diff --git a/crates/larp-shader/src/emit/mod.rs b/crates/larp-shader/src/emit/mod.rs
+index f7fb1d5c847a52edcf68fe3613220bb5cbaee3ab..ffb67cb2b500eeea64e2bd3d2621230cb4437723 100644
+--- a/crates/larp-shader/src/emit/mod.rs
++++ b/crates/larp-shader/src/emit/mod.rs
+@@ -139,6 +139,7 @@ mod lower;
+ mod made;
+ mod meshexact;
+ mod mesh_layout;
++mod mesh_unpack;
+ mod own_bits;
+ mod rect;
+ mod sampler;
+@@ -156,6 +157,7 @@ pub use sampler::{SamplerWords, StaticSampler, TITLE_SAMPLERS};
+ pub use interphigh::{
+     InterpHigh, interp_high_half, interp_high_half_setting, summary as interp_high_half_summary,
+ };
++pub use mesh_unpack::{mesh_unpack_draw_limits, mesh_unpack_vertex_shader};
+ pub use mesh_layout::{INDIRECT_SLOT_MAP_FLAG, MESH_EMU_SPACE, MeshEmu, MeshOutput, packed_invalid_mask};
+ pub use meshexact::{MeshExact, mesh_exact, mesh_exact_setting, summary as mesh_exact_summary};
+ pub use lower::{
+diff --git a/crates/larp-shader/src/emit/shader.rs b/crates/larp-shader/src/emit/shader.rs
+index bea88fa6f75554e1a378f4a865a88d08b2d4f83b..d27939a961bf7c7e61337f2ebd04bd851916abd8 100644
+--- a/crates/larp-shader/src/emit/shader.rs
++++ b/crates/larp-shader/src/emit/shader.rs
+@@ -2422,8 +2422,8 @@ mod tests {
+         let ev = s.m.extract(b, e, 0);
+         let v0 = s.m.bin(b, Bin::Add, av, dv);
+         let v1 = s.m.bin(b, Bin::Add, cv, ev);
+-        s.op(b, "rawBufferStore.i32", Attr::NoUnwind, s.t.void, 140, &[uav0, zero, undef, v0, zero, zero, zero, mask, four]);
+-        s.op(b, "rawBufferStore.i32", Attr::NoUnwind, s.t.void, 140, &[uav1, zero, undef, v1, zero, zero, zero, mask, four]);
++        s.op(b, "rawBufferStore.i32", Attr::NoUnwind, s.t.void, 140, &[uav0, zero, undef, v0, undef, undef, undef, mask, four]);
++        s.op(b, "rawBufferStore.i32", Attr::NoUnwind, s.t.void, 140, &[uav1, zero, undef, v1, undef, undef, undef, mask, four]);
+         s.m.terminate(b, Term::Ret);
+         let bytes = s.finish();
+         let c = crate::Container::parse(&bytes).unwrap();
+@@ -2445,6 +2445,9 @@ mod tests {
+         assert_eq!(records, expected);
+         let declared = DECLARED_FLAGS.with(|f| f.get()).expect("final shader flags");
+         assert_ne!(declared & flags::RAW_BUFFERS, 0);
++        if let Some(dir) = std::env::var_os("LMB_TEST_DXIL_OUT") {
++            std::fs::write(std::path::Path::new(&dir).join("lmb-scratch-bindings.cs.dxil"), &bytes).expect("write fixture DXIL");
++        }
+         #[cfg(windows)]
+         {
+             use super::super::validator::Validator;
