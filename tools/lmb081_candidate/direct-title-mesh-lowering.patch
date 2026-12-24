@@ -1,0 +1,575 @@
+diff --git a/crates/larp-shader/src/emit/lower.rs b/crates/larp-shader/src/emit/lower.rs
+index c68eb751fe623684cbb83ca1a3cba36e585a3303..9f16b2a95f66846de456482d622f3ca6175cf0c7 100644
+--- a/crates/larp-shader/src/emit/lower.rs
++++ b/crates/larp-shader/src/emit/lower.rs
+@@ -364,6 +364,11 @@ fn checking_retries() -> bool {
+ }
+ 
+ pub(crate) fn lower(parts: &Parts) -> Result<Lowered, ShaderError> {
++    lower_with_mesh_output(parts, None)
++}
++
++/// Explicit compute target only; native callers always pass None.
++pub(super) fn lower_with_mesh_output(parts: &Parts, mesh_emu: Option<&super::MeshEmu>) -> Result<Lowered, ShaderError> {
+     let _zone = larp_tracy::zone!("shader: lower");
+     let fixed = Fixed::new(parts);
+     let mut bad = HashMap::default();
+@@ -378,7 +383,7 @@ pub(crate) fn lower(parts: &Parts) -> Result<Lowered, ShaderError> {
+     loop {
+         // The kills are counted for the attempt that stands, not for each one tried.
+         LIVE_QUADS.set([0; 2]);
+-        let mut attempt = Lower::new(parts, &fixed, &bad, &ask, &together, &wavewise);
++        let mut attempt = Lower::new(parts, &fixed, &bad, &ask, &together, &wavewise, mesh_emu);
+         attempt.hdr_sites = hdr_sites;
+         attempt.s.title_samplers = title_samplers;
+         let stop = attempt.run();
+@@ -1220,6 +1225,8 @@ struct Lower<'a> {
+     user_zero: Option<V>,
+     user_zero_loading: bool,
+     /// `LARP_MESH_EXACT` for this lowering (off for every other stage).
++    mesh_emu: Option<&'a super::MeshEmu>,
++    mesh_scratch: Option<super::mesh_compute::MeshScratch>,
+     mesh_mode: MeshExact,
+     /// Mesh: where the program's own counts are ([`super::meshexact::plan`]), while it holds.
+     mesh_plan: Option<super::meshexact::Plan>,
+@@ -5919,6 +5926,7 @@ impl<'a> Lower<'a> {
+         ask: &'a HashSet<usize>,
+         together: &'a HashSet<usize>,
+         wavewise: &'a HashSet<usize>,
++        mesh_emu: Option<&'a super::MeshEmu>,
+     ) -> Self {
+         let p = x.p;
+         let mut s = Shader::new(x.native.stage == HwStage::Ps);
+@@ -6230,7 +6238,7 @@ impl<'a> Lower<'a> {
+         let mut no_barrier = HashSet::default();
+         let (mut mesh_mode, mut mesh_plan, mut mesh_class) = (MeshExact::Off, None, None);
+         if let StageIo::Ms(ms) = &x.native.io {
+-            mesh_mode = super::mesh_exact();
++            mesh_mode = if mesh_emu.is_some() { MeshExact::Off } else { super::mesh_exact() };
+             if mesh_mode != MeshExact::Off {
+                 let blocks: HashSet<usize> = x.io.exports.iter().map(|e| e.site.0).collect();
+                 match super::meshexact::plan(p, &blocks, GS_ALLOC_REQ) {
+@@ -6425,6 +6433,7 @@ impl<'a> Lower<'a> {
+             half_outputs: &fixed.half_outputs,
+             packed_f16_pairs: match x.native.stage {
+                 HwStage::Ps => packed_f16_pair_ids(&x.inputs),
++                HwStage::Ms if mesh_emu.is_some() => HashSet::default(),
+                 HwStage::Ms | HwStage::Vs | HwStage::Es | HwStage::Gs => packed_f16_pair_ids(&x.outputs),
+                 _ => HashSet::default(),
+             },
+@@ -6493,6 +6502,8 @@ impl<'a> Lower<'a> {
+             rt_site: super::sites::first_synthetic(p),
+             user_zero: None,
+             user_zero_loading: false,
++            mesh_emu,
++            mesh_scratch: None,
+             mesh_mode,
+             mesh_plan,
+             mesh_class,
+@@ -7026,6 +7037,13 @@ impl<'a> Lower<'a> {
+         }
+         self.cur = self.s.entry;
+         self.find_sections();
++        if let Some(layout) = self.mesh_emu {
++            // Keep the title mesh IO for export resolution, but the host is a CS.
++            self.s.mesh = None;
++            let scratch = super::mesh_compute::MeshScratch::new(&mut self.s, layout).map_err(Stop::Fail)?;
++            self.flat = Some(scratch.lane());
++            self.mesh_scratch = Some(scratch);
++        }
+         self.inputs()?;
+         if self.s.pixel && QUAD_MASK.get() {
+             let position = self.s.inputs.iter().position(|e| e.kind == 3).expect("declared in `Lower::new`");
+@@ -7036,6 +7054,9 @@ impl<'a> Lower<'a> {
+         if let Some(mesh) = self.s.mesh {
+             self.mesh_prologue(mesh).map_err(|w| unsupported(0, w))?;
+             self.block[order[0]] = Some(self.cur);
++        } else if let Some(scratch) = &self.mesh_scratch {
++            self.cur = scratch.initialize(&mut self.s, self.cur);
++            self.block[order[0]] = Some(self.cur);
+         }
+         for &b in &order {
+             self.cur = self.block[b].expect("reachable");
+@@ -7274,7 +7295,9 @@ impl<'a> Lower<'a> {
+             super::rect::transform_vs_to_rect(&mut self.s, &ps_info, mode).map_err(Stop::Fail)?;
+             rect_mesh = mode == super::rect::RectTransform::MeshShader;
+         }
+-        let fast_fp_flags = super::fast_fp_flags();
++        // Raw scratch stores need strict position arithmetic until position
++        // dependency tracing covers them as well as native storeOutput.
++        let fast_fp_flags = if self.mesh_emu.is_some() { 0 } else { super::fast_fp_flags() };
+         self.s.m.set_fast_fp_flags(fast_fp_flags);
+         if fast_fp_flags != 0 {
+             let strict_outputs: Vec<u32> = self
+@@ -7287,6 +7310,12 @@ impl<'a> Lower<'a> {
+                 .collect();
+             self.s.m.set_strict_outputs(strict_outputs);
+         }
++        if self.mesh_emu.is_some() {
++            // The retained signatures were title export maps only, never CS IO.
++            self.s.inputs.clear();
++            self.s.outputs.clear();
++            self.s.prims.clear();
++        }
+         let mut store_provenance = super::StoreProvenance::no_stores();
+         let dxil = {
+             let _zone = larp_tracy::zone!("shader: write DXIL");
+@@ -7401,8 +7430,11 @@ impl<'a> Lower<'a> {
+             }
+             Input::GroupInfo => return Val::Missing("the thread-group info SGPR"),
+             Input::MeshGroup => {
+-                let Val::I32(g) = self.compute_id("groupId.i32", 94, 0) else {
+-                    unreachable!()
++                let g = if let Some(scratch) = &mut self.mesh_scratch {
++                    scratch.title_group(&mut self.s)
++                } else {
++                    let Val::I32(g) = self.compute_id("groupId.i32", 94, 0) else { unreachable!() };
++                    g
+                 };
+                 let n = self.s.m.i32(self.x.mesh_stride);
+                 return Val::I32(self.s.m.bin(self.s.entry, Bin::Mul, g, n));
+@@ -9478,7 +9510,7 @@ impl<'a> Lower<'a> {
+         if super::by_hash::current_hash() == 0x27ed_a70a_9b51_b1b7 && super::native_blackwell_wave32() {
+             return None;
+         }
+-        if self.s.mesh.is_some() {
++        if self.s.mesh.is_some() || self.mesh_emu.is_some() {
+             return None;
+         }
+         let wave = self.s.wave_size?;
+@@ -9692,7 +9724,7 @@ impl<'a> Lower<'a> {
+     fn wave_wide(&mut self, b: usize, when: Bool) -> Result<V, Why> {
+         const WHY: Why = "a wave-wide branch where not every lane runs";
+         let any = self.x.st.wave_any.get(b).copied().flatten().ok_or("a wave-wide branch on a scalar condition")?;
+-        if self.s.pixel && self.s.threads.is_none() && self.s.mesh.is_none() {
++        if self.s.pixel && self.s.threads.is_none() && self.s.mesh.is_none() && self.mesh_emu.is_none() {
+             return self.quad_wide(b, when, any);
+         }
+         if self.exchange.is_none() && self.halves.is_none() && self.console_lanes && self.mask_data == MaskData::Console {
+@@ -10743,7 +10775,7 @@ impl<'a> Lower<'a> {
+     /// the console's wave size (lanes are thread ids in group order there).
+     /// Pixel lanes match only within a quad.
+     fn cross_lane(&mut self, quad: bool) -> Result<(), Why> {
+-        if self.s.mesh.is_some() {
++        if self.s.mesh.is_some() || self.mesh_emu.is_some() {
+             // shortcut: no wave size for mesh shaders in SM 6.6, so host
+             // lanes cannot follow the console's; emulate through group-shared
+             // memory if mesh programs turn out to need these.
+@@ -10933,7 +10965,7 @@ impl<'a> Lower<'a> {
+     }
+ 
+     fn lane_index(&mut self) -> V {
+-        if self.s.mesh.is_some() {
++        if self.s.mesh.is_some() || self.mesh_emu.is_some() {
+             // The console's lane: mesh code reads no other lanes, so host
+             // waves need not match the console's.
+             let f = self.mesh_thread();
+@@ -11586,7 +11618,7 @@ impl<'a> Lower<'a> {
+             let quad = quad_swizzle(offset);
+             // Mesh: host quads are threads 4n..4n+3 of a 1D group, as the
+             // console's, so quad-local swizzles read through quad operations.
+-            let mesh_quad = self.s.mesh.is_some() && quad;
++            let mesh_quad = (self.s.mesh.is_some() || self.mesh_emu.is_some()) && quad;
+             if !mesh_quad {
+                 self.cross_lane(quad)?;
+             }
+@@ -15929,7 +15961,7 @@ impl<'a> Lower<'a> {
+         let x = self.i32_of(inst.read(Reg::V(reg)).ok_or("a DPP operand")?)?;
+         // Quad permutations and DPP8 stay in groups the pixel layout shares.
+         let quad = matches!(dpp, Dpp::Row { ctrl: 0..=0xFF, .. });
+-        let mesh_quad = self.s.mesh.is_some() && quad;
++        let mesh_quad = (self.s.mesh.is_some() || self.mesh_emu.is_some()) && quad;
+         if !mesh_quad {
+             self.cross_lane(quad)?;
+         }
+@@ -18391,7 +18423,7 @@ impl<'a> Lower<'a> {
+                 // Bits of the mask's low (high) half below this lane, plus src1:
+                 // with an all-ones mask, the lane index.
+                 let (a, b) = (s(self, 0)?, s(self, 1)?);
+-                if self.s.mesh.is_some()
++                if (self.s.mesh.is_some() || self.mesh_emu.is_some())
+                     && super::host_uses_wave32()
+                     && super::w14_mesh_workgroup_fold_enabled()
+                     && (super::shader_opt() & super::bitcode::opt::FOLD != 0)
+@@ -18448,7 +18480,7 @@ impl<'a> Lower<'a> {
+                         return Err("v_mbcnt of a mask that is no ballot (console lane layout)");
+                     }
+                     self.s.flags |= flags::WAVE_OPS;
+-                } else if self.s.mesh.is_none() {
++                } else if self.s.mesh.is_none() && self.mesh_emu.is_none() {
+                     self.cross_lane(false)?;
+                 }
+                 let lane = {
+@@ -19736,7 +19768,7 @@ impl<'a> Lower<'a> {
+                 // of the coordinates the host's sampler takes (a cube's direction, not the array
+                 // layer). A bias scales both gradients by 2^bias: the level they select is the
+                 // one the bias moves to, and their ratio (anisotropy) is kept.
+-                60 | 61 if self.s.threads.is_some() && self.s.mesh.is_none() => {
++                60 | 61 if self.s.threads.is_some() && self.s.mesh.is_none() && self.mesh_emu.is_none() => {
+                     self.cross_lane(false)?;
+                     let bias = if op == 61 { Some(read_bias(self)?) } else { None };
+                     let mut lanes: [Vec<V>; 3] = Default::default();
+@@ -21131,7 +21163,7 @@ impl<'a> Lower<'a> {
+             return Err("a compressed export");
+         }
+         let guard = self.guard(b, i)?;
+-        let mesh = self.s.mesh.is_some();
++        let mesh = self.s.mesh.is_some() || self.mesh_emu.is_some();
+         let c = self.cur;
+         if let Some(g) = guard
+             && !mesh
+@@ -21286,7 +21318,7 @@ impl<'a> Lower<'a> {
+             return Err("a 16-bit output the stage data does not mark");
+         }
+         // A mesh lane writes its own vertex or primitive, where it exports.
+-        let at = if mesh {
++        let at = if mesh && self.mesh_emu.is_none() {
+             let flat = self.mesh_thread();
+             let limit = if let Some(m) = self.s.mesh {
+                 if primitive {
+@@ -21377,6 +21409,15 @@ impl<'a> Lower<'a> {
+                 el.usage |= 1 << col;
+                 (el.comp, self.floats.get(&value).copied())
+             };
++            if let Some(layout) = self.mesh_emu {
++                let outputs = if primitive { &layout.prim_outputs } else { &layout.vertex_outputs };
++                let word = outputs.get(id).filter(|o| col < o.cols)
++                    .ok_or("mesh output missing scratch component")?.dword_offset + u32::from(col);
++                self.cur = self.mesh_scratch.as_ref().ok_or("missing mesh scratch writer")?
++                    .write_bits(&mut self.s, self.cur, primitive, word, &[x], guard)
++                    .map_err(|_| "mesh export outside scratch record")?;
++                continue;
++            }
+             let (suffix, x) = match comp {
+                 _ if packed => (".i32", x),
+                 8 => {
+@@ -21451,6 +21492,11 @@ impl<'a> Lower<'a> {
+     fn emit_indices(&mut self, e: &Export, guard: Option<V>) -> Result<(), Why> {
+         let v = e.values[0].ok_or("a primitive export without its indices")?;
+         let x = self.i32_of(v)?;
++        if let Some(scratch) = &self.mesh_scratch {
++            self.cur = scratch.write_indices(&mut self.s, self.cur, x, guard, super::corner_index_mask())
++                .map_err(|_| "mesh index export outside scratch record")?;
++            return Ok(());
++        }
+         let flat = self.mesh_thread();
+         let guard = if let Some(mesh) = self.s.mesh {
+             let threads = self.s.threads.map(|t| t[0]).unwrap_or(u32::MAX);
+@@ -21788,7 +21834,7 @@ impl<'a> Lower<'a> {
+         // stop reading data that is not there yet.)
+         let limit = match super::loop_limit() {
+             LOOP_LIMIT if self.s.pixel => 1 << 7,
+-            LOOP_LIMIT if self.s.mesh.is_some() || self.s.threads.is_none() => 1 << 8,
++            LOOP_LIMIT if self.s.mesh.is_some() || self.mesh_emu.is_some() || self.s.threads.is_none() => 1 << 8,
+             LOOP_LIMIT => 1 << 12,
+             named => named,
+         };
+diff --git a/crates/larp-shader/src/emit/mesh_compute.rs b/crates/larp-shader/src/emit/mesh_compute.rs
+index ded93b79c8b6c8aa3bd7cfee682bc59a8cb2304b..9a2b02b7a378f172b92f9b20a7374accfbbc477a 100644
+--- a/crates/larp-shader/src/emit/mesh_compute.rs
++++ b/crates/larp-shader/src/emit/mesh_compute.rs
+@@ -2,7 +2,6 @@
+ //! The compute stage and its unpack VS share the checked MeshEmu ABI.
+ //! This first implementation owns only the D3D12 data layout and GPU
+ //! stores; the title translator and GPU recorder are integrated separately.
+-#![allow(dead_code)] // Integrated into Lower in the following port stage.
+ 
+ use super::bitcode::{Attr, Bin, Term, V, pred};
+ use super::mesh_layout::MeshEmu;
+@@ -232,7 +231,7 @@ mod tests {
+     }
+ 
+     #[cfg(windows)]
+-    fn warp_scratch(bytes: &[u8]) {
++    fn warp_scratch(bytes: &[u8], expected: &[u32]) {
+         use windows::Win32::Graphics::Direct3D::*;
+         use windows::Win32::Graphics::Direct3D12::*;
+         use windows::Win32::Graphics::Dxgi::Common::*;
+@@ -285,7 +284,7 @@ mod tests {
+             let code = std::slice::from_raw_parts(blob.GetBufferPointer().cast::<u8>(), blob.GetBufferSize());
+             let root: ID3D12RootSignature = device.CreateRootSignature(0, code).expect("root signature");
+             let pso = host.compute_pipeline_with(&root, bytes).expect("WARP mesh scratch compute pipeline");
+-            let size = u64::from(layout().group_bytes());
++            let size = expected.len() as u64 * 4;
+             let buffer = |heap: D3D12_HEAP_TYPE, state: D3D12_RESOURCE_STATES, flags| {
+                 let props = D3D12_HEAP_PROPERTIES { Type: heap, ..Default::default() };
+                 let desc = D3D12_RESOURCE_DESC {
+@@ -341,15 +340,108 @@ mod tests {
+             readback.Map(0, None, Some(&mut ptr)).expect("map readback");
+             let words = std::slice::from_raw_parts(ptr.cast::<u32>(), (size/4) as usize).to_vec();
+             readback.Unmap(0, None);
+-            let mut expected = vec![(1u32<<10)|(2<<20)];
+-            for _ in 0..3 {
+-                expected.extend([(-0.5f32).to_bits(),0.5f32.to_bits(),0.0f32.to_bits(),1.0f32.to_bits()]);
+-            }
+-            expected.push(42);
+             assert_eq!(words, expected, "actual scratch words must match the unpack ABI and title group offset");
+         }
+     }
+ 
++    #[cfg(windows)]
++    fn expected_words(material: u32) -> Vec<u32> {
++        let mut expected = vec![(1u32<<10)|(2<<20)];
++        for _ in 0..3 {
++            expected.extend([(-0.5f32).to_bits(),0.5f32.to_bits(),0.0f32.to_bits(),1.0f32.to_bits()]);
++        }
++        expected.push(material);
++        expected
++    }
++
++    /// Exercise the actual console instruction decoder, I/O raising,
++    /// structurisation, resource tracking and lowering, not the helper alone.
++    #[test]
++    fn native_mesh_exports_translate_to_compute_and_keep_native_route() {
++        use crate::{io, ir, resource, structure};
++        use crate::native::{HwStage, MeshIo, NativeProgram, StageIo, Usage, VsOutput};
++        use super::super::container::{self, SigElement};
++        let mov = |dest: u32, src: u32| 0x7e00_0200 | dest << 17 | src;
++        let words = [
++            // v0..v3 = (-0.5, +0.5, 0, 1), v6 = packed indices.
++            mov(0, 241), mov(1, 240), mov(2, 128), mov(3, 242),
++            mov(6, 255), (1<<10)|(2<<20),
++            // v_readfirstlane_b32 s8, v5; v_mov_b32 v4, s8.
++            0x7e00_0400 | (8<<17) | 261, mov(4,8),
++            // exp pos0, exp param0 (primitive), exp prim, end.
++            0xf800_00cf, 0x0302_0100,
++            0xf800_0201, 4,
++            0xf800_0941, 6,
++            0xbf81_0000,
++        ];
++        let native = NativeProgram {
++            stage: HwStage::Ms, wave64: false, vgprs: 8, layout: vec![], used: vec![],
++            io: StageIo::Ms(MeshIo { outputs: vec![VsOutput { usage: Usage::Generic, row: 0,
++                param: 0x80, fp16: false, pack2: false }], clip_cntl: 0,
++                threads: 32, max_vertices: 3, max_primitives: 1, topology: 2, lds_bytes: 0 }),
++            code: words.into_iter().flat_map(u32::to_le_bytes).collect(),
++        };
++        let position = SigElement { name: "SV_Position".into(), index: 0, kind: 3, comp: 9,
++            interp: 4, row: Some(0), col: 0, cols: 4, usage: 15, half: false };
++        let material = SigElement { name: "MATERIAL".into(), index: 0, kind: 0, comp: 5,
++            interp: 1, row: Some(0), col: 0, cols: 1, usage: 1, half: false };
++        let osg = container::signature(&[position], false);
++        let psg = container::signature(&[material], false);
++        let c = Container { digest: [0;16], version: (0,0), size: 0, raw: &[], parts: vec![
++            crate::dxbc::Part { fourcc: FourCC::OSG1, offset: 0, data: &osg },
++            crate::dxbc::Part { fourcc: FourCC::PSG1, offset: 0, data: &psg },
++        ]};
++        let p = ir::build(&native.code, native.wave64, native.vgprs).expect("IR");
++        let st = structure::structure(&p).expect("structure");
++        let io = io::raise(&p, &native).expect("title mesh I/O");
++        let res = resource::track(&p, &native.layout, native.stage, Some(&st)).expect("resources");
++        let original = super::super::emit(&c, &native, &p, &st, &io, &res).expect("native mesh");
++        let (shader, emu) = super::super::emit_mesh_emulated(&c, &native, &p, &st, &io, &res).expect("direct compute");
++        assert_eq!(original.stage, HwStage::Ms);
++        assert_eq!(shader.stage, HwStage::Cs);
++        assert_ne!(original.dxil, shader.dxil);
++        assert_eq!(emu, layout());
++        assert!(shader.store_provenance.is_read_only(), "{:?}", shader.store_provenance);
++        let dxil = Container::parse(&shader.dxil).unwrap();
++        assert!(super::super::host_signature(dxil.part(FourCC::OSG1).unwrap().data).unwrap().is_empty());
++        assert!(super::super::mesh_unpack_vertex_shader(&emu, None).is_ok());
++        let again = super::super::emit(&c, &native, &p, &st, &io, &res).expect("native after emu");
++        assert_eq!(original.dxil, again.dxil);
++        // Native LMB never writes output slots beyond its executable lanes.
++        let mut oversized = native.clone();
++        let StageIo::Ms(mesh) = &mut oversized.io else { unreachable!() };
++        mesh.max_vertices = 64;
++        mesh.max_primitives = 64;
++        let (_, clamped) = super::super::emit_mesh_emulated(&c, &oversized, &p, &st, &io, &res).unwrap();
++        assert_eq!((clamped.max_vertices, clamped.max_primitives), (32, 32));
++        let StageIo::Ms(mesh) = &mut oversized.io else { unreachable!() };
++        mesh.topology = 1;
++        assert!(super::super::emit_mesh_emulated(&c, &oversized, &p, &st, &io, &res).is_err());
++        let StageIo::Ms(mesh) = &mut oversized.io else { unreachable!() };
++        mesh.topology = 2;
++        mesh.threads = 33;
++        assert!(super::super::emit_mesh_emulated(&c, &oversized, &p, &st, &io, &res).is_err());
++        if let Some(dir) = std::env::var_os("LMB_TEST_DXIL_OUT") {
++            std::fs::write(std::path::Path::new(&dir).join("lmb-native-mesh-emu.cs.dxil"), &shader.dxil).unwrap();
++            std::fs::write(std::path::Path::new(&dir).join("lmb-native-mesh.ms.dxil"), &original.dxil).unwrap();
++        }
++        #[cfg(windows)]
++        {
++            use super::super::validator::Validator;
++            match Validator::load(Validator::default_path().as_deref()) {
++                Ok(mut v) => {
++                    let mut native = original.dxil;
++                    v.validate(&mut native).expect("native MS DXIL");
++                    let mut signed = shader.dxil;
++                    v.validate(&mut signed).expect("translated NoMesh CS DXIL");
++                    warp_scratch(&signed, &expected_words(42*32));
++                },
++                Err(error) if std::env::var_os("LMB_REQUIRE_DXIL_VALIDATOR").is_some() => panic!("{error}"),
++                Err(_) => {}
++            }
++        }
++    }
++
+     #[test]
+     fn console_corner_policy_preserves_indices_and_culls_unwritten_lanes() {
+         let triangle = (1 << 10) | (2 << 20);
+@@ -400,7 +492,7 @@ mod tests {
+                 Ok(mut v) => {
+                     let mut signed = bytes.clone();
+                     v.validate(&mut signed).expect("NoMesh compute writer failed validation");
+-                    warp_scratch(&signed);
++                    warp_scratch(&signed, &expected_words(42));
+                 },
+                 Err(error) if std::env::var_os("LMB_REQUIRE_DXIL_VALIDATOR").is_some() => panic!("{error}"),
+                 Err(_) => {}
+diff --git a/crates/larp-shader/src/emit/mod.rs b/crates/larp-shader/src/emit/mod.rs
+index dfd6a30bf004dd2629522c9ac49a250a8b270332..9d6da3cfda9f619da185680fe36d8f3f11823ffe 100644
+--- a/crates/larp-shader/src/emit/mod.rs
++++ b/crates/larp-shader/src/emit/mod.rs
+@@ -972,6 +972,52 @@ pub fn translate(container: &[u8]) -> Result<HostShader, ShaderError> {
+     translate_built(&c, &native, &p)
+ }
+ 
++/// Explicit, uncached NoMesh translation. The host shader is compute DXIL,
++/// but its user/root/static binding metadata is that of the TITLE mesh stage.
++/// Keep the layout beside it; never insert either into the native MS cache.
++/// A first direct recorder will own space 52, dispatch limits and barriers.
++pub fn translate_mesh_emulated(container: &[u8]) -> Result<(HostShader, MeshEmu), ShaderError> {
++    let c = Container::parse(container)?;
++    let native = translated_program(&c)?;
++    if native.stage != HwStage::Ms {
++        return Err(ShaderError::Unsupported { offset: 0, what: "NoMesh requires a title mesh program" });
++    }
++    let p = crate::spill::build(&native)?;
++    structure::without_live_quads(|| {
++        let st = structure::structure(&p)?;
++        let res = resource::track(&p, &native.layout, native.stage, Some(&st))?;
++        let io = io::raise(&p, &native)?;
++        emit_mesh_emulated(&c, &native, &p, &st, &io, &res)
++    })
++}
++
++/// The explicit target from already-raised title IR, also used by fixtures.
++/// Unsupported variants fail closed; normal native translation is untouched.
++pub fn emit_mesh_emulated(
++    c: &Container, native: &NativeProgram, p: &ir::Program, st: &structure::Structured,
++    io: &io::Io, res: &resource::Resources,
++) -> Result<(HostShader, MeshEmu), ShaderError> {
++    lower::take_needs();
++    lower::take_live_quads();
++    let _rules = by_hash::enter(by_hash::rules(c));
++    let _hash = by_hash::enter_hash(by_hash::hash(c));
++    let _lowering = by_hash::enter_lowering(by_hash::lowering(c));
++    ir::with_gone(by_hash::stripped_gone(c), || {
++        ir::with_loops_open(by_hash::loops_open(c), || {
++            let work = || emit_program_target(c, native, p, st, io, res, true);
++            let (form, _, layout) = match work() {
++                Err(ShaderError::Unsupported { what, .. }) if what == lower::ONLY_DATA =>
++                    lower::with_measured_descriptors(work)?,
++                result => result?,
++            };
++            if form.loop_barriers || form.split_lds_atomics {
++                return Err(ShaderError::Unsupported { offset: 0, what: "unsafe NoMesh wave rendezvous" });
++            }
++            Ok((form.shader, layout.expect("explicit NoMesh translation returns a layout")))
++        })
++    })
++}
++
+ thread_local! {
+     static BLACKWELL_REG_OVERRIDE: std::cell::Cell<Option<bitcode::opt::BlackwellRegConfig>> =
+         const { std::cell::Cell::new(None) };
+@@ -2434,6 +2480,14 @@ fn emit_program(
+     io: &io::Io,
+     res: &resource::Resources,
+ ) -> Result<(Form, Option<u32>), ShaderError> {
++    let (form, wave, _) = emit_program_target(c, native, p, st, io, res, false)?;
++    Ok((form, wave))
++}
++
++fn emit_program_target(
++    c: &Container, native: &NativeProgram, p: &ir::Program, st: &structure::Structured,
++    io: &io::Io, res: &resource::Resources, mesh_emulated: bool,
++) -> Result<(Form, Option<u32>, Option<MeshEmu>), ShaderError> {
+     let sig = |fourcc, native_16bit| -> Result<Vec<container::SigElement>, ShaderError> {
+         match c.part(fourcc) {
+             Some(part) => signature_with(part.data, native_16bit),
+@@ -2442,7 +2496,7 @@ fn emit_program(
+     };
+     let pixel = native.stage == HwStage::Ps;
+     let feeds_pixel = matches!(native.stage, HwStage::Vs | HwStage::Ms);
+-    let fp16_io = mesh_f16_intrinsic_sram_enabled() || mesh_fp16_io_enabled();
++    let fp16_io = !mesh_emulated && (mesh_f16_intrinsic_sram_enabled() || mesh_fp16_io_enabled());
+     let mut inputs = sig(FourCC::ISG1, pixel && fp16_io)?;
+     let mut outputs = sig(FourCC::OSG1, feeds_pixel && fp16_io)?;
+     // Interpolation as the console container's PSV0 declares it, falling back
+@@ -2506,6 +2560,30 @@ fn emit_program(
+         }
+         _ => 0,
+     };
++    let layout = if mesh_emulated {
++        let crate::native::StageIo::Ms(mesh) = &native.io else {
++            return Err(ShaderError::Unsupported { offset: 0, what: "NoMesh requires mesh stage IO" });
++        };
++        // Preserve LMB's lane-owned maxima and don't introduce extra
++        // executable lanes. The direct route does not yet support mixed
++        // native packed-FP16 links or mesh system-value varyings.
++        if native.stage != HwStage::Ms || mesh.threads > 128
++            || mesh.max_vertices > 256 || mesh.max_primitives > 256
++            || !inputs.is_empty()
++            || outputs.iter().chain(&prims).any(|e| !matches!(e.kind, 0 | 3 | 6 | 7) || !matches!(e.comp, 4 | 5 | 9))
++        {
++            return Err(ShaderError::Unsupported { offset: 0, what: "unsupported NoMesh title signature" });
++        }
++        let mut mesh = mesh.clone();
++        mesh.max_vertices = mesh.max_vertices.min(mesh.threads);
++        mesh.max_primitives = mesh.max_primitives.min(mesh.threads);
++        let group = io.inputs.iter().any(|(_, input)| matches!(input, io::Input::MeshGroup));
++        let layout = mesh_layout::from_native(&mesh, native.wave64, &outputs, &prims, group)?;
++        if layout.threads != mesh.threads {
++            return Err(ShaderError::Unsupported { offset: 0, what: "NoMesh would add executable lanes" });
++        }
++        Some(layout)
++    } else { None };
+     let parts = lower::Parts {
+         native,
+         p,
+@@ -2522,7 +2600,7 @@ fn emit_program(
+         by_hash::rt_spatial_filter_bypass(c),
+         || {
+             lower::with_idle_raw_loads(by_hash::idle_raw_loads(c), || {
+-                with_sound_legacy_muls(by_hash::sound_legacy_muls(c), || lower::lower(&parts))
++                with_sound_legacy_muls(by_hash::sound_legacy_muls(c), || lower::lower_with_mesh_output(&parts, layout.as_ref()))
+             })
+         },
+     )?;
+@@ -2535,7 +2613,7 @@ fn emit_program(
+         .collect();
+     let global_sampler_regs = l.title_samplers;
+     let shader = HostShader {
+-        stage: if l.rect_mesh { HwStage::Ms } else { native.stage },
++        stage: if mesh_emulated { HwStage::Cs } else if l.rect_mesh { HwStage::Ms } else { native.stage },
+         dxil: l.dxil,
+         user_data: l.user_data,
+         static_samplers,
+@@ -2563,6 +2641,7 @@ fn emit_program(
+             stall_guard_off: ir::stall_guard_off(),
+         },
+         wave_size,
++        layout,
+     ))
+ }
+ 
+diff --git a/crates/larp-shader/src/emit/shader.rs b/crates/larp-shader/src/emit/shader.rs
+index d27939a961bf7c7e61337f2ebd04bd851916abd8..e2fc01c132de0ed80bc689fb7554a7d9709ec2d6 100644
+--- a/crates/larp-shader/src/emit/shader.rs
++++ b/crates/larp-shader/src/emit/shader.rs
+@@ -1059,7 +1059,12 @@ impl Shader {
+         let h = self.op(block, "createHandleFromBinding", Attr::ReadNone, self.t.handle, 217, &[binding, r, f]);
+         let h = self.annotate(block, h, if uav { 11 | 0x1000 } else { 11 }, 0);
+         self.flags |= flags::RAW_BUFFERS;
+-        if uav { self.emu_uav[reg] = Some(h); } else { self.emu_srv[reg] = Some(h); }
++        if uav {
++            self.emu_uav[reg] = Some(h);
++            // Private scratch never writes title memory. Its GPU barriers
++            // are the explicit responsibility of the NoMesh recorder.
++            self.m.note_store_handle(h, super::StoreProvenance::no_stores());
++        } else { self.emu_srv[reg] = Some(h); }
+         Some(h)
+     }
+ 

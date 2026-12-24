@@ -1,0 +1,134 @@
+diff --git a/crates/larp-shader/src/emit/mesh_unpack.rs b/crates/larp-shader/src/emit/mesh_unpack.rs
+index 0c1261f5b73d8219b8a0c10a5e9fa39cf3fd83fd..1c2c402cca95efa0a5feddedc4573772316535f9 100644
+--- a/crates/larp-shader/src/emit/mesh_unpack.rs
++++ b/crates/larp-shader/src/emit/mesh_unpack.rs
+@@ -7,6 +7,9 @@ use std::collections::BTreeMap;
+ use super::bitcode::{Attr, Bin, Term, pred};
+ use super::container::SigElement;
+ use super::mesh_layout::{MeshEmu, MeshOutput, packed_invalid_mask};
++
++const DIRECT_SCRATCH_BYTE_LIMIT: u32 = 0x7fff_ffc0;
++const DIRECT_DISPATCH_GROUP_LIMIT: u32 = 65_535;
+ use super::shader::Shader;
+ use crate::{Container, FourCC, ShaderError};
+ 
+@@ -30,11 +33,70 @@ fn unsupported(what: &'static str) -> ShaderError {
+ pub fn mesh_unpack_draw_limits(emu: &MeshEmu, groups: u32) -> Option<(u32, u32)> {
+     if groups == 0 { return None; }
+     let bytes = emu.checked_group_bytes()?.checked_mul(groups)?;
+-    if bytes > 0x7fff_ffc0 { return None; }
++    if bytes > DIRECT_SCRATCH_BYTE_LIMIT { return None; }
+     let vertices = emu.max_primitives.checked_mul(3)?.checked_mul(groups)?;
+     Some((bytes, vertices))
+ }
+ 
++/// One complete dispatch and non-indexed unpack draw. The title group base
++/// is passed to b0 space52; both scratch address and vertex ID start at zero.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub struct MeshDirectChunk {
++    pub title_base_group: u32,
++    pub groups: u32,
++    pub scratch_bytes: u32,
++    pub draw_vertices: u32,
++}
++
++/// Bounded, allocation-free direct mesh dispatch planner. The caller gives
++/// the *usable* byte capacity of one scratch slice; every iteration reuses
++/// that slice only after the previous draw completed its read. No truncation
++/// or output-tail loss is permitted.
++pub struct MeshDirectChunks {
++    base: u32,
++    remaining: u32,
++    max_groups: u32,
++    bytes_per_group: u32,
++    vertices_per_group: u32,
++}
++
++impl MeshDirectChunks {
++    pub fn new(emu: &MeshEmu, first_group: u32, groups: u32, scratch_capacity: u64) -> Option<Self> {
++        let bytes = emu.checked_group_bytes()?;
++        let verts = emu.max_primitives.checked_mul(3)?;
++        if bytes == 0 || verts == 0 { return None; }
++        // Keep the reserved future indirect sentinel out of direct chunks;
++        // the exclusive end must fit u32, including the no-work case.
++        first_group.checked_add(groups)?;
++        let max_groups = DIRECT_DISPATCH_GROUP_LIMIT
++            .min(DIRECT_SCRATCH_BYTE_LIMIT / bytes)
++            .min(u32::MAX / verts)
++            .min((scratch_capacity / u64::from(bytes)).min(u64::from(u32::MAX)) as u32);
++        if groups != 0 && max_groups == 0 { return None; }
++        Some(Self { base: first_group, remaining: groups, max_groups,
++            bytes_per_group: bytes, vertices_per_group: verts })
++    }
++}
++
++impl Iterator for MeshDirectChunks {
++    type Item = MeshDirectChunk;
++    fn next(&mut self) -> Option<Self::Item> {
++        if self.remaining == 0 { return None; }
++        let groups = self.remaining.min(self.max_groups);
++        let chunk = MeshDirectChunk {
++            title_base_group: self.base,
++            groups,
++            scratch_bytes: groups * self.bytes_per_group,
++            draw_vertices: groups * self.vertices_per_group,
++        };
++        self.base += groups;
++        self.remaining -= groups;
++        Some(chunk)
++    }
++}
++
++impl std::iter::FusedIterator for MeshDirectChunks {}
++
+ fn find_output<'a>(emu: &'a MeshEmu, input: &SigElement) -> Option<(&'a MeshOutput, bool, u8)> {
+     let candidates = || emu.vertex_outputs.iter().map(|o| (o, false))
+         .chain(emu.prim_outputs.iter().map(|o| (o, true)));
+@@ -340,6 +402,34 @@ mod tests {
+         let _ = bytes;
+     }
+ 
++    #[test]
++    fn direct_chunks_rebase_without_truncating_geometry_or_overflowing_scratch() {
++        let emu = sample();
++        let bytes = emu.checked_group_bytes().unwrap();
++        let cap = u64::from(bytes)*3;
++        let chunks: Vec<_> = MeshDirectChunks::new(&emu, 42, 8, cap).unwrap().collect();
++        assert_eq!(chunks.iter().map(|c| (c.title_base_group,c.groups)).collect::<Vec<_>>(),
++            [(42,3),(45,3),(48,2)]);
++        for chunk in &chunks {
++            assert_eq!(mesh_unpack_draw_limits(&emu, chunk.groups), Some((chunk.scratch_bytes,chunk.draw_vertices)));
++            assert!(u64::from(chunk.scratch_bytes) <= cap);
++        }
++        assert_eq!(chunks.iter().map(|c| c.groups).sum::<u32>(), 8);
++        assert!(MeshDirectChunks::new(&emu, 0, 1, u64::from(bytes-1)).is_none());
++        assert!(MeshDirectChunks::new(&emu, u32::MAX, 1, cap).is_none());
++        assert_eq!(MeshDirectChunks::new(&emu, u32::MAX-1, 1, cap).unwrap().next().unwrap().title_base_group, u32::MAX-1);
++        assert!(MeshDirectChunks::new(&emu, 0, 0, 0).unwrap().next().is_none());
++        let large: Vec<_> = MeshDirectChunks::new(&emu, 0, 65_536, u64::MAX).unwrap().collect();
++        assert_eq!(large.iter().map(|c| c.groups).sum::<u32>(), 65_536);
++        assert!(large.iter().all(|c| c.groups <= 65_535 && c.scratch_bytes <= DIRECT_SCRATCH_BYTE_LIMIT));
++        let mut huge = emu.clone();
++        huge.vertex_dwords = 0x10_0000;
++        assert!(MeshDirectChunks::new(&huge, 0, 1, u64::MAX).is_some());
++        let chunk = MeshDirectChunks::new(&huge, 0, 80, u64::MAX).unwrap().next().unwrap();
++        assert!(chunk.scratch_bytes <= DIRECT_SCRATCH_BYTE_LIMIT);
++        assert_eq!(mesh_unpack_draw_limits(&huge,chunk.groups),Some((chunk.scratch_bytes,chunk.draw_vertices)));
++    }
++
+     #[test]
+     fn checked_limits_keep_signed_byte_addresses_and_complete_triangles() {
+         let emu = sample();
+diff --git a/crates/larp-shader/src/emit/mod.rs b/crates/larp-shader/src/emit/mod.rs
+index 9d6da3cfda9f619da185680fe36d8f3f11823ffe..b32e9a055fa672b9270d5f2707161a2f538985c8 100644
+--- a/crates/larp-shader/src/emit/mod.rs
++++ b/crates/larp-shader/src/emit/mod.rs
+@@ -158,7 +158,7 @@ pub use sampler::{SamplerWords, StaticSampler, TITLE_SAMPLERS};
+ pub use interphigh::{
+     InterpHigh, interp_high_half, interp_high_half_setting, summary as interp_high_half_summary,
+ };
+-pub use mesh_unpack::{mesh_unpack_draw_limits, mesh_unpack_vertex_shader};
++pub use mesh_unpack::{MeshDirectChunk, MeshDirectChunks, mesh_unpack_draw_limits, mesh_unpack_vertex_shader};
+ pub use mesh_layout::{INDIRECT_SLOT_MAP_FLAG, MESH_EMU_SPACE, MeshEmu, MeshOutput, packed_invalid_mask};
+ pub use meshexact::{MeshExact, mesh_exact, mesh_exact_setting, summary as mesh_exact_summary};
+ pub use lower::{

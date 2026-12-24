@@ -1,7 +1,7 @@
 {
   "upstream_commit": "82a3657af3d76bd4daaa305663344a59ff32d8b5",
   "upstream_tree": "52cc80ae81eef6891def36861bb824ea835d0864",
-  "source_tree": "65296ad309c37c26c3bad9907b99ed84acac65a7",
+  "source_tree": "6cb7787ce9b9ed02b506ef3a9196fb85e68d8fc6",
   "candidate": true,
   "production_ready": false,
   "post_patches": [
@@ -29,6 +29,16 @@
       "name": "direct-compute-scratch.patch",
       "sha256": "ed6ac91cfe47e30c95f7a02d08684b8dfb7d2147fa957fbcb8e68b89d95e2cb3",
       "source_tree": "65296ad309c37c26c3bad9907b99ed84acac65a7"
+    },
+    {
+      "name": "direct-title-mesh-lowering.patch",
+      "sha256": "9cd5b92f470a5e2a216063c713db4b2cc5c686a059bb2d8a83b78b046b0cc405",
+      "source_tree": "366adcead64ce338a623612bcd1239daffc6d45e"
+    },
+    {
+      "name": "direct-chunk-planner.patch",
+      "sha256": "0dfb82ca316fe36fbc17ceaacdf9cda9c099ed91059fecff198e90c36ccf81ba",
+      "source_tree": "6cb7787ce9b9ed02b506ef3a9196fb85e68d8fc6"
     }
   ]
 }
