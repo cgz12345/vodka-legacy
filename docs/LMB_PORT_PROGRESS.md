@@ -1,0 +1,16 @@
+# LMB Legacy development progress
+
+## 2026-12-24 — original upstream baseline and first build repair
+
+The original unmodified LMB v0.8.1 tree (82a3657af3d76bd4daaa305663344a59ff32d8b5) was reconstructed exactly in [Windows CI 51642648341](https://github.com/cgz12345/vodka-legacy/actions/runs/51642648341). Results:
+
+- Shader CPU fixtures: 778 passed, 9 ignored, 0 failed.
+- Native Rust launcher typecheck: passed.
+- Launcher settings and policy fixtures: 57 + 11 passed.
+- Full runtime typecheck: failed in the upstream native Opus build. clang-cl failed to resolve the quoted `x86/x86cpu.h` include; the logged paths use the Windows verbatim `\\?\` prefix.
+
+The header is present in the exact tagged LMB source tree and matches official [Xiph Opus v1.5.2](https://github.com/xiph/opus/tree/v1.5.2), object 1e5b6a4cb34611681ad0d47fe005538a744f6dc3 (SHA-256 82297f62289e349b30f6d0d01e07a3dce2b162d1b8c2754c5751bcc459134f52). This is not evidence of a missing vendor header. No vendored code, decoder ISA flags, or native support is removed or replaced.
+
+The first candidate patch uses Cargo's absolute manifest-directory parents to construct the Opus path without adding a Windows verbatim prefix. This is a targeted hypothesis for the include failure, not a confirmed Windows fix until the next CI. Fresh local reconstruction passed at source tree f68404d3d70bfcc79e2747600d2c8fced01c817c (synthetic source 2378e1e5853cf1966bc8af8686f9a0823d712056). The CI now verifies the header digest independently, typechecks the reconstructed candidate, runs HLE/shader and launcher fixtures, and attempts optimized builds. No package or release is published.
+
+Reconstruct with `python tools/prepare-lmb081.py --lmb /path/to/pinned-checkout --out /path/to/new-worktree --ledger lmb-ledger.json`. Each patch's SHA-256 and intermediate Git tree are verified. Next: establish green native baseline and port translation plus GPU mesh emulation with separate LMB cache identities.

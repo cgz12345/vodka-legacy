@@ -1,0 +1,24 @@
+diff --git a/crates/larp-hle/build.rs b/crates/larp-hle/build.rs
+index 7a8da4fd7b2f1ae16de56a3aecfdd94181f6dacb..7d8d5bfe951b3c00bf9e2519bab1947ff2e31dd5 100644
+--- a/crates/larp-hle/build.rs
++++ b/crates/larp-hle/build.rs
+@@ -385,12 +385,16 @@ fn archive(objects: &[PathBuf], lib: &Path) {
+ }
+ 
+ fn build_opus(compiler: Compiler, out_dir: &Path) {
++    // Cargo supplies an absolute manifest directory. Build the Opus path
++    // without ".." components rather than canonicalizing it: on Windows,
++    // std::fs::canonicalize adds the verbatim \\?\ prefix, which can prevent
++    // clang-cl from resolving nested quoted includes (e.g. x86/x86cpu.h).
+     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+-        .join("..")
+-        .join("..")
++        .parent()
++        .and_then(Path::parent)
++        .expect("larp-hle must be under crates/")
+         .join("third-party")
+         .join("opus-1.5.2");
+-    let root = root.canonicalize().unwrap_or(root);
+     println!("cargo:rerun-if-changed={}", root.display());
+     assert!(
+         root.join("include").join("opus.h").exists(),

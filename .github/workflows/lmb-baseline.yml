@@ -1,17 +1,19 @@
-name: LMB v0.8.1 upstream baseline
+name: LMB Legacy v0.8.1 candidate validation
 on:
   workflow_dispatch:
   push:
     branches: [lmb-dev]
     paths:
       - '.github/workflows/lmb-baseline.yml'
+      - 'tools/prepare-lmb081.py'
+      - 'tools/lmb081_candidate/**'
 permissions:
   contents: read
 concurrency:
   group: lmb-baseline-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  baseline:
+  candidate:
     if: github.ref == 'refs/heads/lmb-dev'
     runs-on: windows-2025
     timeout-minutes: 60
@@ -20,41 +22,56 @@ jobs:
         shell: pwsh
     steps:
       - uses: actions/checkout@v4
-      - name: Verify and reconstruct untouched LMB source
+      - name: Verify and reconstruct pinned LMB source
         run: |
           git config --global core.autocrlf false
           git config --global core.longpaths true
           git init lmb-upstream
           git -C lmb-upstream fetch --depth=1 https://github.com/larp-more-better/larp-more-better.git refs/tags/v0.8.1:refs/tags/v0.8.1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $commit = (git -C lmb-upstream rev-parse 'v0.8.1^{commit}').Trim()
-          $tree = (git -C lmb-upstream rev-parse 'v0.8.1^{tree}').Trim()
-          if ($commit -ne '82a3657af3d76bd4daaa305663344a59ff32d8b5' -or $tree -ne '52cc80ae81eef6891def36861bb824ea835d0864') {
-            throw "Unexpected LMB source: $commit / $tree"
-          }
-          git -C lmb-upstream checkout --detach $commit
+          python tools/prepare-lmb081.py --lmb lmb-upstream --out lmb-candidate --ledger lmb-candidate.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          rustup show
-          Push-Location lmb-upstream
+          $header = 'lmb-candidate/third-party/opus-1.5.2/celt/x86/x86cpu.h'
+          if ((Get-FileHash -LiteralPath $header -Algorithm SHA256).Hash.ToLowerInvariant() -ne '82297f62289e349b30f6d0d01e07a3dce2b162d1b8c2754c5751bcc459134f52') {
+            throw 'Unexpected bundled Opus header; do not replace source with external files'
+          }
+          Push-Location lmb-candidate
           rustup show
           cargo --version
           Pop-Location
       - name: Runtime and test targets typecheck
-        working-directory: lmb-upstream
+        id: runtime
+        working-directory: lmb-candidate
         run: cargo check --locked --workspace --tests
       - name: Runtime CPU shader fixtures
         if: ${{ !cancelled() }}
-        working-directory: lmb-upstream
+        working-directory: lmb-candidate
         env:
           RUST_TEST_THREADS: '1'
         run: cargo test --locked -p larp-shader --lib
+      - name: Runtime HLE fixtures
+        if: ${{ !cancelled() && steps.runtime.outcome == 'success' }}
+        working-directory: lmb-candidate
+        env:
+          RUST_TEST_THREADS: '1'
+        run: cargo test --locked -p larp-hle --lib
       - name: Independent native launcher typecheck
         if: ${{ !cancelled() }}
-        working-directory: lmb-upstream/launcher
+        working-directory: lmb-candidate/launcher
         run: cargo check --locked --workspace --tests
       - name: Launcher settings and runtime policy fixtures
         if: ${{ !cancelled() }}
-        working-directory: lmb-upstream/launcher
+        working-directory: lmb-candidate/launcher
         env:
           RUST_TEST_THREADS: '1'
         run: cargo test --locked -p larp-settings-core -p larp-settings --lib
+      - name: Build optimized engine and native launcher
+        working-directory: lmb-candidate
+        run: |
+          cargo build --locked --release -p larp
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Push-Location launcher
+          cargo build --locked --release -p larp-launcher
+          $result = $LASTEXITCODE
+          Pop-Location
+          if ($result -ne 0) { exit $result }
