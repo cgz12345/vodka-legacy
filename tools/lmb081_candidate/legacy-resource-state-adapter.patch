@@ -1,0 +1,866 @@
+diff --git a/crates/larp-gpu/src/barriers.rs b/crates/larp-gpu/src/barriers.rs
+index 1e30f21..6c59780 100644
+--- a/crates/larp-gpu/src/barriers.rs
++++ b/crates/larp-gpu/src/barriers.rs
+@@ -95,6 +95,14 @@ use windows::Win32::Graphics::Direct3D12::{
+ use windows::core::Interface;
+ use std::sync::atomic::{AtomicU64, Ordering};
+ 
++// Developer port foundation. Actual legacy resource/recording fixtures
++// exercise these adapters; the host still requires enhanced barriers until
++// every title caller, resource and queue ownership path is migrated.
++#[allow(dead_code)]
++mod legacy_state;
++#[allow(dead_code)]
++mod legacy;
++
+ use crate::host::HostList;
+ 
+ // D3D12_BARRIER_SYNC bits.
+diff --git a/crates/larp-gpu/src/barriers/legacy.rs b/crates/larp-gpu/src/barriers/legacy.rs
+new file mode 100644
+index 0000000..953b445
+--- /dev/null
++++ b/crates/larp-gpu/src/barriers/legacy.rs
+@@ -0,0 +1,427 @@
++//! Actual ordinary D3D12 resource and command-list adapters. Foundation
++//! for the Legacy port; the existing enhanced-device gate stays in place
++//! until title resources, layout history and queue ownership are wired.
++//! These helpers deliberately reject cases they cannot yet represent.
++
++use std::mem::ManuallyDrop;
++use windows::Win32::Graphics::Direct3D12::*;
++use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
++use windows::Win32::Foundation::E_INVALIDARG;
++
++use super::legacy_state::{self as state, Action, BufferState, Error, Heap, Queue, Shape, TextureRequest, TextureStates};
++
++fn invalid(reason: impl std::fmt::Debug) -> windows::core::Error {
++    windows::core::Error::new(E_INVALIDARG, format!("legacy resource adapter: {reason:?}"))
++}
++
++/// Legacy creation cannot forward the enhanced-only explicit castable
++/// format list. A single DXGI typeless family is representable with typed
++/// views. Reject cross-family casts and sampler-feedback dimensions.
++fn plain_desc(desc: &D3D12_RESOURCE_DESC1, casts: &[DXGI_FORMAT]) -> windows::core::Result<D3D12_RESOURCE_DESC> {
++    if desc.SamplerFeedbackMipRegion != D3D12_MIP_REGION::default() {
++        return Err(invalid("sampler feedback resource needs DESC1"));
++    }
++    let format = if casts.iter().any(|&f| f != desc.Format) {
++        let family = crate::resource::family(desc.Format.0 as u32);
++        if !crate::barriers::is_typeless_format(family)
++            || casts.iter().any(|f| crate::resource::family(f.0 as u32) != family)
++        {
++            return Err(invalid("cross-family cast is not representable by a legacy typeless texture"));
++        }
++        DXGI_FORMAT(family as i32)
++    } else {
++        desc.Format
++    };
++    Ok(D3D12_RESOURCE_DESC {
++        Dimension: desc.Dimension,
++        Alignment: desc.Alignment,
++        Width: desc.Width,
++        Height: desc.Height,
++        DepthOrArraySize: desc.DepthOrArraySize,
++        MipLevels: desc.MipLevels,
++        Format: format,
++        SampleDesc: desc.SampleDesc,
++        Layout: desc.Layout,
++        Flags: desc.Flags,
++    })
++}
++
++fn check_clear(desc: &D3D12_RESOURCE_DESC, clear: Option<&D3D12_CLEAR_VALUE>) -> windows::core::Result<()> {
++    if let Some(clear) = clear {
++        if crate::barriers::is_typeless_format(clear.Format.0 as u32)
++            || (clear.Format != desc.Format && (!crate::barriers::is_typeless_format(desc.Format.0 as u32)
++                || crate::resource::family(clear.Format.0 as u32) != desc.Format.0 as u32))
++        {
++            return Err(invalid("legacy clear format does not match the concrete/typeless resource family"));
++        }
++    }
++    Ok(())
++}
++
++fn transition(resource: &ID3D12Resource, sub: u32, from: u32, to: u32) -> D3D12_RESOURCE_BARRIER {
++    D3D12_RESOURCE_BARRIER {
++        Type: D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,
++        Flags: D3D12_RESOURCE_BARRIER_FLAG_NONE,
++        Anonymous: D3D12_RESOURCE_BARRIER_0 {
++            Transition: ManuallyDrop::new(D3D12_RESOURCE_TRANSITION_BARRIER {
++                // Borrowed COM pointer: the adapter owns the resource.
++                pResource: unsafe { std::mem::transmute_copy(resource) },
++                Subresource: sub, StateBefore: D3D12_RESOURCE_STATES(from as i32),
++                StateAfter: D3D12_RESOURCE_STATES(to as i32),
++            }),
++        },
++    }
++}
++
++fn uav(resource: &ID3D12Resource) -> D3D12_RESOURCE_BARRIER {
++    D3D12_RESOURCE_BARRIER {
++        Type: D3D12_RESOURCE_BARRIER_TYPE_UAV, Flags: D3D12_RESOURCE_BARRIER_FLAG_NONE,
++        Anonymous: D3D12_RESOURCE_BARRIER_0 {
++            UAV: ManuallyDrop::new(D3D12_RESOURCE_UAV_BARRIER {
++                pResource: unsafe { std::mem::transmute_copy(resource) },
++            }),
++        },
++    }
++}
++
++fn alias(resource: &ID3D12Resource) -> D3D12_RESOURCE_BARRIER {
++    D3D12_RESOURCE_BARRIER {
++        Type: D3D12_RESOURCE_BARRIER_TYPE_ALIASING, Flags: D3D12_RESOURCE_BARRIER_FLAG_NONE,
++        Anonymous: D3D12_RESOURCE_BARRIER_0 {
++            Aliasing: ManuallyDrop::new(D3D12_RESOURCE_ALIASING_BARRIER {
++                pResourceBefore: ManuallyDrop::new(None),
++                pResourceAfter: unsafe { std::mem::transmute_copy(resource) },
++            }),
++        },
++    }
++}
++
++fn emit(list: &ID3D12GraphicsCommandList, resource: &ID3D12Resource, action: Action) {
++    let barrier = match action {
++        Action::Transition { sub, from, to } => transition(resource, sub, from, to),
++        Action::Uav => uav(resource),
++        Action::Alias => alias(resource),
++    };
++    // The resource is alive in the adapter; activation stays a standalone
++    // call preceding transitions. There is no List7 query or Barrier here.
++    unsafe { list.ResourceBarrier(&[barrier]); }
++}
++
++fn queue(list: &ID3D12GraphicsCommandList) -> Result<Queue, Error> {
++    match unsafe { list.GetType() } {
++        D3D12_COMMAND_LIST_TYPE_DIRECT => Ok(Queue::Direct),
++        D3D12_COMMAND_LIST_TYPE_COMPUTE => Ok(Queue::Compute),
++        D3D12_COMMAND_LIST_TYPE_COPY => Ok(Queue::Copy),
++        _ => Err(Error::Queue),
++    }
++}
++
++pub(super) struct Texture {
++    resource: ID3D12Resource,
++    states: TextureStates,
++    placed: bool,
++}
++
++impl Texture {
++    fn from_created(resource: ID3D12Resource, initial: u32, placed: bool) -> windows::core::Result<Self> {
++        let desc = unsafe { resource.GetDesc() };
++        if desc.Dimension == D3D12_RESOURCE_DIMENSION_BUFFER { return Err(invalid("expected texture")); }
++        let shape = Shape(crate::resource::shape_of(&resource, &desc));
++        let states = TextureStates::new(shape, desc.Flags.0 as u32, initial).map_err(invalid)?;
++        Ok(Self { resource, states, placed })
++    }
++    pub(super) fn resource(&self) -> &ID3D12Resource { &self.resource }
++
++    /// Caller must have exclusive recording ownership and maintain this
++    /// history in submission order. A positive alias activation is legal
++    /// only for a genuinely placed resource. RT/DS initialization may not
++    /// be omitted: caller must explicitly establish it after the barrier.
++    pub(super) fn record(&mut self, list: &ID3D12GraphicsCommandList, request: TextureRequest,
++                         will_initialize: bool) -> Result<(), Error> {
++        if queue(list)? != Queue::Direct { return Err(Error::Queue); }
++        if request.alias_activation && !self.placed { return Err(Error::Flags); }
++        let plan = self.states.plan(request)?;
++        if plan.needs_initialization && !will_initialize { return Err(Error::NeedsInitialization); }
++        for &a in &plan.actions { emit(list, &self.resource, a); }
++        self.states.apply(plan);
++        Ok(())
++    }
++}
++
++/// Create an actual legacy committed texture, using the same explicit
++/// initial state later used for validation by its transition tracker.
++pub(super) fn committed_texture(
++    device: &ID3D12Device, heap: &D3D12_HEAP_PROPERTIES, flags: D3D12_HEAP_FLAGS,
++    desc: &D3D12_RESOURCE_DESC1, layout: u32, clear: Option<&D3D12_CLEAR_VALUE>,
++    casts: &[DXGI_FORMAT],
++) -> windows::core::Result<Texture> {
++    let plain = plain_desc(desc, casts)?;
++    check_clear(&plain, clear)?;
++    let initial = state::initial_texture_state(layout, plain.Flags.0 as u32).map_err(invalid)?;
++    let mut resource: Option<ID3D12Resource> = None;
++    unsafe {
++        device.CreateCommittedResource(heap, flags, &plain, D3D12_RESOURCE_STATES(initial as i32),
++            clear.map(std::ptr::from_ref), &mut resource)?;
++    }
++    Texture::from_created(resource.ok_or_else(|| invalid("missing committed resource"))?, initial, false)
++}
++
++pub(super) fn placed_texture(
++    device: &ID3D12Device, heap: &ID3D12Heap, offset: u64,
++    desc: &D3D12_RESOURCE_DESC1, layout: u32, clear: Option<&D3D12_CLEAR_VALUE>,
++    casts: &[DXGI_FORMAT],
++) -> windows::core::Result<Texture> {
++    let plain = plain_desc(desc, casts)?;
++    check_clear(&plain, clear)?;
++    let initial = state::initial_texture_state(layout, plain.Flags.0 as u32).map_err(invalid)?;
++    let mut resource: Option<ID3D12Resource> = None;
++    unsafe {
++        device.CreatePlacedResource(heap, offset, &plain, D3D12_RESOURCE_STATES(initial as i32),
++            clear.map(std::ptr::from_ref), &mut resource)?;
++    }
++    Texture::from_created(resource.ok_or_else(|| invalid("missing placed resource"))?, initial, true)
++}
++
++/// Maps the legacy reserved-resource creation API, not its later tile
++/// residency/synchronization. The caller still has to map and own tiles.
++pub(super) fn reserved_texture(
++    device: &ID3D12Device, desc: &D3D12_RESOURCE_DESC1, layout: u32,
++    clear: Option<&D3D12_CLEAR_VALUE>, casts: &[DXGI_FORMAT],
++) -> windows::core::Result<Texture> {
++    let plain = plain_desc(desc, casts)?;
++    check_clear(&plain, clear)?;
++    let initial = state::initial_texture_state(layout, plain.Flags.0 as u32).map_err(invalid)?;
++    let mut resource: Option<ID3D12Resource> = None;
++    unsafe {
++        device.CreateReservedResource(&plain, D3D12_RESOURCE_STATES(initial as i32),
++            clear.map(std::ptr::from_ref), &mut resource)?;
++    }
++    Texture::from_created(resource.ok_or_else(|| invalid("missing reserved resource"))?, initial, false)
++}
++
++pub(super) struct Buffer {
++    resource: ID3D12Resource,
++    state: BufferState,
++}
++
++impl Buffer {
++    pub(super) fn from_created(resource: ID3D12Resource, initial: D3D12_RESOURCE_STATES) -> windows::core::Result<Self> {
++        let desc = unsafe { resource.GetDesc() };
++        if desc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER { return Err(invalid("expected buffer")); }
++        let mut properties = D3D12_HEAP_PROPERTIES::default();
++        unsafe { resource.GetHeapProperties(Some(&mut properties), None)?; }
++        let heap = match properties.Type {
++            D3D12_HEAP_TYPE_DEFAULT => Heap::Default,
++            D3D12_HEAP_TYPE_UPLOAD => Heap::Upload,
++            D3D12_HEAP_TYPE_READBACK => Heap::Readback,
++            _ => return Err(invalid("unknown/custom buffer heap type")),
++        };
++        let state = BufferState::new(heap, initial.0 as u32, desc.Flags.0 as u32).map_err(invalid)?;
++        Ok(Self { resource, state })
++    }
++    pub(super) fn resource(&self) -> &ID3D12Resource { &self.resource }
++    pub(super) fn record(&mut self, list: &ID3D12GraphicsCommandList, access: u32, order_same_uav: bool) -> Result<(), Error> {
++        let (next, action) = self.state.plan(access, queue(list)?, order_same_uav)?;
++        if let Some(action) = action { emit(list, &self.resource, action); }
++        self.state.apply(next);
++        Ok(())
++    }
++    /// At the end of an owned list, restore the tracked default buffer to
++    /// COMMON. Upload/readback retain their immutable documented states.
++    pub(super) fn finish(&mut self, list: &ID3D12GraphicsCommandList) -> Result<(), Error> {
++        self.record(list, super::ACCESS_NO_ACCESS, false)
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use windows::core::Interface;
++    use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_12_0;
++    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIAdapter, IDXGIFactory4};
++    use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_FORMAT_R8G8B8A8_TYPELESS, DXGI_SAMPLE_DESC};
++    const WHOLE: [u32; 6] = [u32::MAX, 0, 0, 0, 0, 0];
++
++    fn desc() -> D3D12_RESOURCE_DESC1 {
++        D3D12_RESOURCE_DESC1 {
++            Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D, Width: 16, Height: 8,
++            DepthOrArraySize: 1, MipLevels: 1, Format: DXGI_FORMAT_R8G8B8A8_UNORM,
++            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
++            ..Default::default()
++        }
++    }
++
++    fn request(a:u32,b:u32, access:[u32;2]) -> TextureRequest {
++        TextureRequest { layout:[a,b],access,sub:WHOLE,discard:false,alias_activation:false }
++    }
++
++    #[test]
++    fn legacy_adapter_desc_conversion_rejects_casts_and_sampler_feedback() {
++        let mut d = desc();
++        let plain = plain_desc(&d, &[d.Format]).unwrap();
++        assert_eq!(plain.Width,16);
++        assert_eq!(plain.Height,8);
++        assert_eq!(plain.Format,d.Format);
++        assert_eq!(plain_desc(&d,&[DXGI_FORMAT_R8G8B8A8_UNORM_SRGB]).unwrap().Format,DXGI_FORMAT_R8G8B8A8_TYPELESS);
++        assert!(plain_desc(&d,&[DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,DXGI_FORMAT(1)]).is_err());
++        assert!(plain_desc(&d,&[DXGI_FORMAT(1)]).is_err());
++        let typeless = plain_desc(&d,&[DXGI_FORMAT_R8G8B8A8_UNORM_SRGB]).unwrap();
++        let clear = D3D12_CLEAR_VALUE { Format:DXGI_FORMAT_R8G8B8A8_UNORM, Anonymous:D3D12_CLEAR_VALUE_0 { Color:[0.0;4] } };
++        assert!(check_clear(&typeless,Some(&clear)).is_ok());
++        let bad = D3D12_CLEAR_VALUE { Format:DXGI_FORMAT(1), ..clear };
++        assert!(check_clear(&typeless,Some(&bad)).is_err());
++        d.SamplerFeedbackMipRegion.Width=4;
++        assert!(plain_desc(&d,&[]).is_err());
++    }
++
++    #[test]
++    fn legacy_adapter_warp_exact_texture_and_buffer_readback() {
++        let thread=std::thread::current();
++        const CHILD: &str = "LMB_LEGACY_ADAPTER_CHILD";
++        if std::env::var_os(CHILD).is_none() {
++            let mut child=std::process::Command::new(std::env::current_exe().unwrap())
++                .args(["--exact",thread.name().unwrap(),"--nocapture"])
++                .env(CHILD,"1").spawn().expect("legacy adapter WARP child");
++            let deadline=std::time::Instant::now()+std::time::Duration::from_secs(60);
++            loop {
++                if let Some(status)=child.try_wait().expect("WARP child status") {
++                    assert!(status.success(),"legacy WARP child exited {status}");
++                    return;
++                }
++                if std::time::Instant::now()>=deadline {
++                    let _=child.kill(); let _=child.wait();
++                    panic!("legacy WARP child exceeded 60 seconds");
++                }
++                std::thread::sleep(std::time::Duration::from_millis(50));
++            }
++        }
++        unsafe {
++            let mut debug: Option<ID3D12Debug> = None;
++            if D3D12GetDebugInterface(&mut debug).is_ok() && let Some(debug)=debug { debug.EnableDebugLayer(); }
++            let adapter: IDXGIAdapter=CreateDXGIFactory1::<IDXGIFactory4>().unwrap().EnumWarpAdapter().unwrap();
++            let mut device: Option<ID3D12Device> = None;
++            D3D12CreateDevice(&adapter,D3D_FEATURE_LEVEL_12_0,&mut device).unwrap();
++            let device=device.unwrap();
++            let kind=D3D12_COMMAND_LIST_TYPE_DIRECT;
++            let queue:ID3D12CommandQueue=device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC{Type:kind,..Default::default()}).unwrap();
++            let alloc:ID3D12CommandAllocator=device.CreateCommandAllocator(kind).unwrap();
++            let list:ID3D12GraphicsCommandList=device.CreateCommandList(0,kind,&alloc,None).unwrap();
++            let heapprops=|t| D3D12_HEAP_PROPERTIES { Type:t, CreationNodeMask:1, VisibleNodeMask:1,..Default::default() };
++            const PITCH:usize=256; const ROWS:usize=8; const ROW_BYTES:usize=16*4;
++            let bdesc=D3D12_RESOURCE_DESC {
++                Dimension:D3D12_RESOURCE_DIMENSION_BUFFER,Width:(PITCH*ROWS) as u64,Height:1,
++                DepthOrArraySize:1,MipLevels:1,SampleDesc:DXGI_SAMPLE_DESC{Count:1,Quality:0},
++                Layout:D3D12_TEXTURE_LAYOUT_ROW_MAJOR,..Default::default()
++            };
++            let make_buffer=|heap, initial, flags| {
++                let mut r:Option<ID3D12Resource>=None;
++                let d=D3D12_RESOURCE_DESC{Flags:flags,..bdesc};
++                device.CreateCommittedResource(&heapprops(heap),D3D12_HEAP_FLAG_NONE,&d,initial,None,&mut r).unwrap();
++                Buffer::from_created(r.unwrap(),initial).unwrap()
++            };
++            let mut upload=make_buffer(D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ,D3D12_RESOURCE_FLAG_NONE);
++            let mut buf=make_buffer(D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
++            let mut buffer_back=make_buffer(D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_NONE);
++            let mut tex_back=make_buffer(D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_NONE);
++            let mut p=std::ptr::null_mut();
++            upload.resource().Map(0,None,Some(&mut p)).unwrap();
++            for y in 0..ROWS { std::ptr::write_bytes(p.cast::<u8>().add(PITCH*y),(0x40+y) as u8,PITCH); }
++            upload.resource().Unmap(0,None);
++            // Real buffer transitions on the legacy list, including immutable upload/readback heaps.
++            upload.record(&list,super::super::ACCESS_COPY_SOURCE,false).unwrap();
++            buf.record(&list,super::super::ACCESS_COPY_DEST,false).unwrap();
++            list.CopyBufferRegion(buf.resource(),0,upload.resource(),0,(ROWS*PITCH) as u64);
++            buf.record(&list,super::super::ACCESS_COPY_SOURCE,false).unwrap();
++            buffer_back.record(&list,super::super::ACCESS_COPY_DEST,false).unwrap();
++            list.CopyBufferRegion(buffer_back.resource(),0,buf.resource(),0,(ROWS*PITCH) as u64);
++            buf.finish(&list).unwrap(); upload.finish(&list).unwrap(); buffer_back.finish(&list).unwrap();
++            let d=desc();
++            let default_heap=heapprops(D3D12_HEAP_TYPE_DEFAULT);
++            let casts=[DXGI_FORMAT_R8G8B8A8_UNORM_SRGB];
++            let mut src=committed_texture(&device,&default_heap,D3D12_HEAP_FLAG_NONE,&d,0,None,&casts).unwrap();
++            let plain=plain_desc(&d,&casts).unwrap();
++            assert_eq!(src.resource().GetDesc().Format,DXGI_FORMAT_R8G8B8A8_TYPELESS);
++            // Real typed UNORM and sRGB SRVs over the same legacy typeless
++            // resource. No Device10 castable-format list is passed.
++            let views:ID3D12DescriptorHeap=device.CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
++                Type:D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
++                NumDescriptors:2,Flags:D3D12_DESCRIPTOR_HEAP_FLAG_NONE,NodeMask:0,
++            }).unwrap();
++            let start=views.GetCPUDescriptorHandleForHeapStart();
++            let step=device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV) as usize;
++            for (i, format) in [d.Format,casts[0]].into_iter().enumerate() {
++                let view=D3D12_SHADER_RESOURCE_VIEW_DESC {
++                    Format:format,ViewDimension:D3D12_SRV_DIMENSION_TEXTURE2D,
++                    Shader4ComponentMapping:D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
++                    Anonymous:D3D12_SHADER_RESOURCE_VIEW_DESC_0 { Texture2D:D3D12_TEX2D_SRV {
++                        MostDetailedMip:0,MipLevels:1,PlaneSlice:0,ResourceMinLODClamp:0.0,
++                    }},
++                };
++                device.CreateShaderResourceView(src.resource(),Some(&view),D3D12_CPU_DESCRIPTOR_HANDLE{ptr:start.ptr+i*step});
++            }
++            let info=device.GetResourceAllocationInfo(0,&[plain]);
++            let mut heap:Option<ID3D12Heap>=None;
++            device.CreateHeap(&D3D12_HEAP_DESC{SizeInBytes:info.SizeInBytes,Properties:default_heap,Alignment:info.Alignment,
++                Flags:D3D12_HEAP_FLAG_ALLOW_ONLY_NON_RT_DS_TEXTURES},&mut heap).unwrap();
++            let heap=heap.unwrap();
++            let mut dst=placed_texture(&device,&heap,0,&d,u32::MAX,None,&casts).unwrap();
++            let sub=|resource:&ID3D12Resource| D3D12_TEXTURE_COPY_LOCATION {
++                pResource: std::mem::transmute_copy(resource),Type:D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
++                Anonymous:D3D12_TEXTURE_COPY_LOCATION_0{SubresourceIndex:0},
++            };
++            let rows=|resource:&ID3D12Resource| D3D12_TEXTURE_COPY_LOCATION {
++                pResource:std::mem::transmute_copy(resource),Type:D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
++                Anonymous:D3D12_TEXTURE_COPY_LOCATION_0{PlacedFootprint:D3D12_PLACED_SUBRESOURCE_FOOTPRINT{
++                    Offset:0,Footprint:D3D12_SUBRESOURCE_FOOTPRINT{Format:d.Format,Width:16,Height:8,Depth:1,RowPitch:PITCH as u32}
++                }},
++            };
++            // Explicit legacy texture state and actual GPU upload.
++            src.record(&list,request(0,8,[0,0x400]),false).unwrap();
++            list.CopyTextureRegion(&sub(src.resource()),0,0,0,&rows(upload.resource()),None);
++            // Access-only write ordering preserves COPY_DEST via actual COMMON round-trip.
++            src.record(&list,request(u32::MAX,u32::MAX,[0x400,0x400]),false).unwrap();
++            src.record(&list,request(8,7,[0x400,0x800]),false).unwrap();
++            // Reject a fake "COMMON before" and a fake alias for a committed allocation.
++            assert_eq!(src.record(&list,request(0,8,[0,0x400]),false),Err(Error::BeforeMismatch));
++            let mut activate=request(u32::MAX,8,[0,0x400]);
++            activate.alias_activation=true;
++            assert_eq!(src.record(&list,activate,false),Err(Error::Flags));
++            dst.record(&list,activate,false).unwrap();
++            list.CopyResource(dst.resource(),src.resource());
++            dst.record(&list,request(8,7,[0x400,0x800]),false).unwrap();
++            tex_back.record(&list,0x400,false).unwrap();
++            list.CopyTextureRegion(&rows(tex_back.resource()),0,0,0,&sub(dst.resource()),None);
++            src.record(&list,request(7,0,[0x800,0]),false).unwrap();
++            dst.record(&list,request(7,0,[0x800,0]),false).unwrap();
++            tex_back.finish(&list).unwrap();
++            list.Close().unwrap();
++            let fence:ID3D12Fence=device.CreateFence(0,D3D12_FENCE_FLAG_NONE).unwrap();
++            let cmd:ID3D12CommandList=list.cast().unwrap();
++            queue.ExecuteCommandLists(&[Some(cmd)]);queue.Signal(&fence,1).unwrap();
++            let deadline=std::time::Instant::now()+std::time::Duration::from_secs(20);
++            while fence.GetCompletedValue()<1 {
++                device.GetDeviceRemovedReason().unwrap();assert!(std::time::Instant::now()<deadline);
++                std::thread::yield_now();
++            }
++            device.GetDeviceRemovedReason().unwrap();
++            for (r,n) in [(buffer_back.resource(),PITCH),(tex_back.resource(),ROW_BYTES)] {
++                p=std::ptr::null_mut();r.Map(0,None,Some(&mut p)).unwrap();
++                for y in 0..ROWS {
++                    let row=std::slice::from_raw_parts(p.cast::<u8>().add(y*PITCH),n);
++                    assert!(row.iter().all(|&v| v==(0x40+y) as u8),"readback row {y}");
++                }
++                r.Unmap(0,None);
++            }
++            if let Ok(info)=device.cast::<ID3D12InfoQueue>() {
++                for i in 0..info.GetNumStoredMessages() {
++                    let mut size=0;
++                    if info.GetMessage(i,None,&mut size).is_err() || size==0 {continue;}
++                    let mut storage=vec![0u64;size.div_ceil(8)];
++                    let message=storage.as_mut_ptr().cast::<D3D12_MESSAGE>();info.GetMessage(i,Some(message),&mut size).unwrap();
++                    let m=&*message;let body=std::slice::from_raw_parts(m.pDescription,m.DescriptionByteLength);
++                    assert!(m.Severity.0>D3D12_MESSAGE_SEVERITY_ERROR.0,"{}",String::from_utf8_lossy(body));
++                }
++            }
++        }
++    }
++}
+diff --git a/crates/larp-gpu/src/barriers/legacy_state.rs b/crates/larp-gpu/src/barriers/legacy_state.rs
+new file mode 100644
+index 0000000..c639b2a
+--- /dev/null
++++ b/crates/larp-gpu/src/barriers/legacy_state.rs
+@@ -0,0 +1,395 @@
++//! Conservative, explicit ordinary-D3D12 state planning. This stage is
++//! exercised through actual legacy WARP commands, not wired into the title
++//! until resource creation, queue routing and submission ownership agree.
++//! Initial texture/buffer states must come from actual creation/tracking.
++
++pub(super) const COMMON: u32 = 0;
++pub(super) const VERTEX_CONSTANT: u32 = 1;
++pub(super) const INDEX: u32 = 2;
++pub(super) const RENDER_TARGET: u32 = 4;
++pub(super) const UAV: u32 = 8;
++pub(super) const DEPTH_WRITE: u32 = 0x10;
++pub(super) const DEPTH_READ: u32 = 0x20;
++pub(super) const NON_PIXEL: u32 = 0x40;
++pub(super) const PIXEL: u32 = 0x80;
++pub(super) const STREAM_OUT: u32 = 0x100;
++pub(super) const INDIRECT: u32 = 0x200;
++pub(super) const COPY_DEST: u32 = 0x400;
++pub(super) const COPY_SOURCE: u32 = 0x800;
++pub(super) const RESOLVE_DEST: u32 = 0x1000;
++pub(super) const RESOLVE_SOURCE: u32 = 0x2000;
++pub(super) const SHADING_RATE: u32 = 0x100_0000;
++pub(super) const GENERIC_READ: u32 = VERTEX_CONSTANT | INDEX | NON_PIXEL | PIXEL | INDIRECT | COPY_SOURCE;
++const UNDEFINED: u32 = u32::MAX;
++const KEEP: u32 = u32::MAX-1;
++const ALL: u32 = u32::MAX;
++const ACC_UAV: u32 = 0x10;
++const ACC_NO_ACCESS: u32 = 0x8000_0000;
++const ACC_WRITES: u32 = 0x8 | ACC_UAV | 0x20 | 0x100 | 0x400 | 0x1000 | 0x8000;
++const FLAG_TARGET: u32 = 1;
++const FLAG_DEPTH: u32 = 2;
++const FLAG_UAV: u32 = 4;
++const FLAG_DENY_SHADER: u32 = 8;
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(super) enum Error {
++    Layout, Flags, Range, BeforeMismatch, Access, Queue, Heap, NeedsInitialization,
++}
++
++/// All planned title queues are direct in this first texture adapter.
++/// Queue-specific enhanced layouts are mapped to legal *direct* states;
++/// true compute/copy queue ownership will be wired only once it is tracked.
++pub(super) fn texture_state(layout: u32, flags: u32) -> Result<u32, Error> {
++    let shader_read = if flags & FLAG_DENY_SHADER != 0 { 0 } else { NON_PIXEL | PIXEL };
++    let read = shader_read | COPY_SOURCE;
++    // Adapted from the Vodka Legacy state mapping. A texture's generic
++    // read also permits the host's copy snapshots of its shader resources.
++    Ok(match layout {
++        0 | 18 | 24 | 30 | 31 => COMMON,
++        1 | 19 | 25 => read | if flags & FLAG_DEPTH != 0 { DEPTH_READ } else { 0 },
++        2 if flags & FLAG_TARGET != 0 => RENDER_TARGET,
++        3 | 20 | 26 if flags & FLAG_UAV != 0 => UAV,
++        4 if flags & FLAG_DEPTH != 0 => DEPTH_WRITE,
++        5 if flags & FLAG_DEPTH != 0 => DEPTH_READ,
++        2 | 3 | 4 | 5 | 20 | 26 => return Err(Error::Flags),
++        6 | 21 | 27 => read,
++        7 | 22 | 28 => COPY_SOURCE,
++        8 | 23 | 29 => COPY_DEST,
++        9 => RESOLVE_SOURCE,
++        10 => RESOLVE_DEST,
++        11 => SHADING_RATE,
++        // These are not actual states. Never substitute COMMON for a
++        // transition's UNDEFINED/KEEP before-state.
++        _ => return Err(Error::Layout),
++    })
++}
++
++fn check_texture_access(state: u32, access: u32) -> Result<(), Error> {
++    if access == 0 || access == ACC_NO_ACCESS { return Ok(()); }
++    const KNOWN: u32 = 0x8|ACC_UAV|0x20|0x40|0x80|0x400|0x800|0x1000|0x2000|0x1_0000;
++    if access & !KNOWN != 0 { return Err(Error::Access); }
++    for (a, required) in [(0x8,RENDER_TARGET),(ACC_UAV,UAV),(0x20,DEPTH_WRITE),(0x40,DEPTH_READ),
++        (0x400,COPY_DEST),(0x800,COPY_SOURCE),(0x1000,RESOLVE_DEST),(0x2000,RESOLVE_SOURCE),(0x1_0000,SHADING_RATE)] {
++        if access & a != 0 && state & required != required { return Err(Error::Access); }
++    }
++    if access & 0x80 != 0 && state & (PIXEL|NON_PIXEL) == 0 { return Err(Error::Access); }
++    Ok(())
++}
++
++/// At creation only, undefined layout gets a real COMMON initial state.
++/// KEEP is never a creation layout.
++pub(super) fn initial_texture_state(layout: u32, flags: u32) -> Result<u32, Error> {
++    if layout == UNDEFINED { Ok(COMMON) } else { texture_state(layout, flags) }
++}
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(super) struct Shape(pub [u32; 3]);
++
++impl Shape {
++    fn count(self) -> Result<u32, Error> {
++        let [m, a, p] = self.0;
++        m.checked_mul(a).and_then(|x| x.checked_mul(p))
++            .filter(|&x| x != 0 && x <= 1 << 20).ok_or(Error::Range)
++    }
++
++    /// Enhanced range with mip count zero is a flattened index or ALL.
++    /// Validate the entire range instead of clipping a malformed title span.
++    pub(super) fn indices(self, sub: [u32; 6]) -> Result<Vec<u32>, Error> {
++        let [m, a, p] = self.0;
++        let count = self.count()?;
++        let [first_m, mips, first_a, arrays, first_p, planes] = sub;
++        if mips == 0 {
++            if first_m == ALL { return Ok((0..count).collect()); }
++            return (first_m < count).then_some(vec![first_m]).ok_or(Error::Range);
++        }
++        if arrays == 0 || planes == 0 { return Err(Error::Range); }
++        let end_m = first_m.checked_add(mips).filter(|&v| v <= m).ok_or(Error::Range)?;
++        let end_a = first_a.checked_add(arrays).filter(|&v| v <= a).ok_or(Error::Range)?;
++        let end_p = first_p.checked_add(planes).filter(|&v| v <= p).ok_or(Error::Range)?;
++        let mut indices = Vec::with_capacity((mips*arrays*planes) as usize);
++        for plane in first_p..end_p {
++            for array in first_a..end_a {
++                for mip in first_m..end_m {
++                    indices.push(mip + array*m + plane*m*a);
++                }
++            }
++        }
++        Ok(indices)
++    }
++}
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(super) enum Action {
++    Transition { sub: u32, from: u32, to: u32 },
++    Uav,
++    Alias,
++}
++
++#[derive(Clone, Copy, Debug)]
++pub(super) struct TextureRequest {
++    pub layout: [u32; 2],
++    pub access: [u32; 2],
++    pub sub: [u32; 6],
++    pub discard: bool,
++    /// Positive evidence of a shared/aliased placement, not a discard bit.
++    pub alias_activation: bool,
++}
++
++#[derive(Debug)]
++pub(super) struct TexturePlan {
++    pub actions: Vec<Action>,
++    pub needs_initialization: bool,
++    updates: Vec<(u32, u32)>,
++}
++
++/// An actual creation state plus per-subresource state history. It is not a
++/// guessed enhanced layout and does not permit use after unknown history.
++#[derive(Debug)]
++pub(super) struct TextureStates {
++    shape: Shape,
++    flags: u32,
++    states: Vec<u32>,
++}
++
++impl TextureStates {
++    pub(super) fn new(shape: Shape, flags: u32, initial: u32) -> Result<Self, Error> {
++        Ok(Self { shape, flags, states: vec![initial; shape.count()? as usize] })
++    }
++
++    pub(super) fn plan(&self, r: TextureRequest) -> Result<TexturePlan, Error> {
++        let indices = self.shape.indices(r.sub)?;
++        let old = |index: u32| self.states[index as usize];
++        let [before, after] = r.layout;
++        let known_before = before != UNDEFINED && before != KEEP;
++        let known_after = after != UNDEFINED && after != KEEP;
++        if known_before {
++            let expected = texture_state(before, self.flags)?;
++            if indices.iter().any(|&i| old(i) != expected) { return Err(Error::BeforeMismatch); }
++        }
++        let next = known_after.then(|| texture_state(after, self.flags)).transpose()?;
++        // Undefined-before with activation intentionally does not imply a
++        // real access to the prior legacy state. Every other usable side
++        // has to agree with the actual tracked state (COMMON is not a
++        // wildcard for enhanced-style access).
++        for &i in &indices {
++            let from = old(i);
++            if known_before || !known_after {
++                check_texture_access(from,r.access[0])?;
++            } else if r.access[0] != 0 && r.access[0] != ACC_NO_ACCESS {
++                return Err(Error::Access);
++            }
++            check_texture_access(next.unwrap_or(from),r.access[1])?;
++        }
++        let alias = known_after && r.alias_activation && (before == UNDEFINED || r.discard);
++        let mut plan = TexturePlan {
++            actions: Vec::new(), needs_initialization: alias && self.flags & (FLAG_TARGET|FLAG_DEPTH) != 0,
++            updates: Vec::new(),
++        };
++        if alias { plan.actions.push(Action::Alias); }
++        let access = (r.access[0] | r.access[1]) & !ACC_NO_ACCESS;
++        let whole = indices.len() == self.states.len();
++        let uniform = whole && indices.iter().all(|&i| old(i) == old(indices[0]));
++        // State transitions order preceding use; where the layout is kept,
++        // a resource-specific UAV barrier orders UAV traffic. Other writes
++        // need a real state transition, not a global UAV stand-in. A known,
++        // non-COMMON state can conservatively round-trip through COMMON.
++        let mut same_uav = false;
++        for &i in &indices {
++            let from = old(i);
++            let to = next.unwrap_or(from);
++            if from != to {
++                plan.actions.push(Action::Transition { sub: i, from, to });
++                plan.updates.push((i, to));
++            } else if access & ACC_WRITES != 0 {
++                if access & ACC_UAV != 0 {
++                    if from != UAV || access & !ACC_UAV != 0 { return Err(Error::Access); }
++                    same_uav = true;
++                } else {
++                    if from == COMMON { return Err(Error::Access); }
++                    // Explicitly order same-state non-UAV writes. Reject
++                    // unrepresentable simultaneous access rather than
++                    // pretending that a global UAV barrier is sufficient.
++                    let write = access & ACC_WRITES;
++                    if !matches!((write, from),
++                        (0x8, RENDER_TARGET) | (0x20, DEPTH_WRITE) |
++                        (0x400, COPY_DEST) | (0x1000, RESOLVE_DEST)) {
++                        return Err(Error::Access);
++                    }
++                    plan.actions.push(Action::Transition { sub: i, from, to: COMMON });
++                    plan.actions.push(Action::Transition { sub: i, from: COMMON, to: from });
++                }
++            }
++        }
++        // If the entire resource has one known state and one actual state
++        // transition, use ALL_SUBRESOURCES. Never compress mixed histories.
++        if uniform && plan.updates.len() == indices.len() && plan.actions.len() == indices.len()+usize::from(alias) {
++            let first = old(indices[0]);
++            let to = next.expect("uniform actual transition");
++            plan.actions.truncate(usize::from(alias));
++            plan.actions.push(Action::Transition { sub: ALL, from: first, to });
++        }
++        if same_uav { plan.actions.push(Action::Uav); }
++        if r.discard && known_after && self.flags & (FLAG_TARGET|FLAG_DEPTH) != 0 {
++            plan.needs_initialization = true;
++        }
++        Ok(plan)
++    }
++
++    /// Only called after the exact plan was successfully recorded.
++    pub(super) fn apply(&mut self, plan: TexturePlan) {
++        for (index, to) in plan.updates { self.states[index as usize] = to; }
++    }
++}
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(super) enum Queue { Direct, Compute, Copy }
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(super) enum Heap { Default, Upload, Readback }
++
++fn buffer_state(access: u32, queue: Queue, flags: u32) -> Result<u32, Error> {
++    if access == 0 || access == ACC_NO_ACCESS { return Ok(COMMON); }
++    if access & ACC_NO_ACCESS != 0 { return Err(Error::Access); }
++    const KNOWN: u32 = 0x1 | 0x2 | 0x4 | ACC_UAV | 0x80 | 0x100 | 0x200 | 0x400 | 0x800;
++    if access & !KNOWN != 0 { return Err(Error::Access); }
++    if queue == Queue::Copy && access & !(0x400|0x800) != 0 { return Err(Error::Queue); }
++    if queue == Queue::Compute && access & (0x1|0x4|0x100) != 0 { return Err(Error::Queue); }
++    let mut state = 0;
++    for (a, s) in [(0x1|0x2, VERTEX_CONSTANT),(0x4, INDEX),(ACC_UAV,UAV),(0x100,STREAM_OUT),
++        (0x200,INDIRECT),(0x400,COPY_DEST),(0x800,COPY_SOURCE)] {
++        if access & a != 0 { state |= s; }
++    }
++    if access & 0x80 != 0 {
++        if flags & FLAG_DENY_SHADER != 0 { return Err(Error::Flags); }
++        state |= NON_PIXEL | if queue == Queue::Direct { PIXEL } else { 0 };
++    }
++    if state & UAV != 0 && flags & FLAG_UAV == 0 { return Err(Error::Flags); }
++    let writes = state & (UAV|STREAM_OUT|COPY_DEST);
++    if writes != 0 && (writes.count_ones() != 1 || state != writes) { return Err(Error::Access); }
++    Ok(state)
++}
++
++#[derive(Debug)]
++pub(super) struct BufferState { heap: Heap, current: u32, flags: u32 }
++
++impl BufferState {
++    pub(super) fn new(heap: Heap, initial: u32, flags: u32) -> Result<Self, Error> {
++        if (heap == Heap::Upload && initial != GENERIC_READ) || (heap == Heap::Readback && initial != COPY_DEST) {
++            return Err(Error::Heap);
++        }
++        Ok(Self { heap, current: initial, flags })
++    }
++
++    pub(super) fn plan(&self, access: u32, queue: Queue, order_same_uav: bool) -> Result<(u32, Option<Action>), Error> {
++        let next = buffer_state(access, queue, self.flags)?;
++        if self.heap != Heap::Default {
++            let allowed = match self.heap {
++                Heap::Upload => next & !GENERIC_READ == 0,
++                Heap::Readback => next == COMMON || next == COPY_DEST,
++                Heap::Default => unreachable!(),
++            };
++            return if allowed { Ok((self.current, None)) } else { Err(Error::Heap) };
++        }
++        // A direct-only prior state cannot be transitioned on a genuine
++        // compute/copy queue. The owning queue must first release it.
++        let legal = match queue {
++            Queue::Direct => true,
++            Queue::Compute => self.current & (PIXEL|INDEX|STREAM_OUT|RENDER_TARGET|DEPTH_READ|DEPTH_WRITE|SHADING_RATE|RESOLVE_DEST|RESOLVE_SOURCE) == 0,
++            Queue::Copy => self.current & !(COPY_DEST|COPY_SOURCE) == 0,
++        };
++        if !legal { return Err(Error::Queue); }
++        let action = if next != self.current {
++            Some(Action::Transition { sub: ALL, from: self.current, to: next })
++        } else if next == UAV && order_same_uav {
++            Some(Action::Uav)
++        } else { None };
++        Ok((next, action))
++    }
++
++    pub(super) fn apply(&mut self, next: u32) { self.current = next; }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    const WHOLE: [u32;6] = [ALL,0,0,0,0,0];
++    fn req(from:u32,to:u32,access:[u32;2],sub:[u32;6]) -> TextureRequest {
++        TextureRequest { layout:[from,to], access,sub,discard:false,alias_activation:false }
++    }
++    #[test]
++    fn legacy_adapter_layout_range_and_undefined_are_explicit() {
++        assert_eq!(initial_texture_state(UNDEFINED,0),Ok(COMMON));
++        assert_eq!(texture_state(UNDEFINED,0),Err(Error::Layout));
++        assert_eq!(texture_state(KEEP,0),Err(Error::Layout));
++        assert_eq!(texture_state(19,FLAG_DEPTH),Ok(NON_PIXEL|PIXEL|COPY_SOURCE|DEPTH_READ));
++        assert_eq!(texture_state(19,FLAG_DENY_SHADER),Ok(COPY_SOURCE));
++        assert_eq!(texture_state(3,FLAG_DEPTH),Err(Error::Flags));
++        assert_eq!(texture_state(26,FLAG_UAV),Ok(UAV));
++        assert_eq!(texture_state(31,0),Ok(COMMON));
++        let shape=Shape([4,3,2]);
++        assert_eq!(shape.indices([1,2,1,2,1,1]),Ok(vec![17,18,21,22]));
++        assert_eq!(shape.indices([24,0,0,0,0,0]),Err(Error::Range));
++        assert_eq!(shape.indices([3,2,0,1,0,1]),Err(Error::Range));
++        assert_eq!(shape.indices(WHOLE).unwrap().len(),24);
++        // Independent flattened index oracle across mip/array/plane spans.
++        for m in 1..=5u32 { for a in 1..=3u32 { for p in 1..=2u32 {
++            let shape = Shape([m,a,p]);
++            for sm in 0..m { for sa in 0..a { for sp in 0..p {
++                for nm in 1..=m-sm { for na in 1..=a-sa { for np in 1..=p-sp {
++                    let expected: Vec<_> = (0..m*a*p).filter(|&index| {
++                        let (mi, ar, pl) = (index%m, index/m%a, index/(m*a));
++                        (sm..sm+nm).contains(&mi) && (sa..sa+na).contains(&ar) && (sp..sp+np).contains(&pl)
++                    }).collect();
++                    assert_eq!(shape.indices([sm,nm,sa,na,sp,np]).unwrap(), expected);
++                }}}
++            }}}
++        }}}
++    }
++    #[test]
++    fn legacy_adapter_history_preserves_keep_uses_actual_before_and_isolates_alias() {
++        let mut t=TextureStates::new(Shape([2,1,1]),FLAG_UAV,COMMON).unwrap();
++        let p=t.plan(req(0,8,[0,0x400],[0,0,0,0,0,0])).unwrap();
++        assert_eq!(p.actions,[Action::Transition{sub:0,from:COMMON,to:COPY_DEST}]);
++        t.apply(p);
++        assert_eq!(t.states,[COPY_DEST,COMMON]);
++        let p=t.plan(req(KEEP,KEEP,[0x400,0x400],[0,0,0,0,0,0])).unwrap();
++        assert_eq!(p.actions,[Action::Transition{sub:0,from:COPY_DEST,to:COMMON},Action::Transition{sub:0,from:COMMON,to:COPY_DEST}]);
++        t.apply(p);
++        assert_eq!(t.plan(req(KEEP,KEEP,[ACC_NO_ACCESS|0x400,0x400],[0,0,0,0,0,0])).unwrap_err(),Error::Access);
++        assert_eq!(t.plan(req(0,7,[0,0],WHOLE)).unwrap_err(),Error::BeforeMismatch);
++        assert_eq!(t.plan(req(KEEP,KEEP,[0,0x800],[1,0,0,0,0,0])).unwrap_err(),Error::Access);
++        let p=t.plan(req(UNDEFINED,7,[0,0x800],WHOLE)).unwrap();
++        assert_eq!(p.actions,[Action::Transition{sub:0,from:COPY_DEST,to:COPY_SOURCE},Action::Transition{sub:1,from:COMMON,to:COPY_SOURCE}]);
++        t.apply(p);
++        let p=t.plan(req(UNDEFINED,UNDEFINED,[0x800,0x800],WHOLE)).unwrap();
++        assert!(p.actions.is_empty()); t.apply(p); assert_eq!(t.states,[COPY_SOURCE,COPY_SOURCE]);
++        let mut r=req(UNDEFINED,3,[0,ACC_UAV],WHOLE);r.alias_activation=true;
++        let p=t.plan(r).unwrap();
++        assert_eq!(p.actions,[Action::Alias,Action::Transition{sub:ALL,from:COPY_SOURCE,to:UAV}]);
++        t.apply(p);
++        let p=t.plan(req(UNDEFINED,UNDEFINED,[ACC_UAV,ACC_UAV],WHOLE)).unwrap();
++        assert_eq!(p.actions,[Action::Uav]);t.apply(p);
++        assert_eq!(t.plan(req(KEEP,KEEP,[0x400,0x400],WHOLE)).unwrap_err(),Error::Access);
++        let mut rt=TextureStates::new(Shape([1,1,1]),FLAG_TARGET,COMMON).unwrap();
++        let mut r=req(UNDEFINED,2,[0,0x8],WHOLE);r.alias_activation=true;
++        let p=rt.plan(r).unwrap();assert!(p.needs_initialization);rt.apply(p);
++    }
++    #[test]
++    fn legacy_adapter_buffer_states_respect_heap_type_and_queue_ownership() {
++        let mut b=BufferState::new(Heap::Default,COMMON,FLAG_UAV).unwrap();
++        let (next,a)=b.plan(0x400,Queue::Direct,false).unwrap();assert_eq!(a,Some(Action::Transition{sub:ALL,from:COMMON,to:COPY_DEST}));b.apply(next);
++        let (next,a)=b.plan(0x800,Queue::Direct,false).unwrap();assert_eq!(a,Some(Action::Transition{sub:ALL,from:COPY_DEST,to:COPY_SOURCE}));b.apply(next);
++        let (next,_)=b.plan(ACC_UAV,Queue::Direct,false).unwrap();b.apply(next);
++        assert_eq!(b.plan(ACC_UAV,Queue::Direct,true).unwrap().1,Some(Action::Uav));
++        assert_eq!(b.plan(0x800,Queue::Copy,false),Err(Error::Queue));
++        assert_eq!(b.plan(ACC_UAV|0x800,Queue::Direct,false),Err(Error::Access));
++        let u=BufferState::new(Heap::Upload,GENERIC_READ,0).unwrap();
++        assert_eq!(u.plan(0x800,Queue::Copy,false),Ok((GENERIC_READ,None)));
++        assert_eq!(u.plan(0x400,Queue::Direct,false),Err(Error::Heap));
++        let r=BufferState::new(Heap::Readback,COPY_DEST,0).unwrap();
++        assert_eq!(r.plan(0x800,Queue::Copy,false),Err(Error::Heap));
++        assert_eq!(r.plan(0x400,Queue::Copy,false),Ok((COPY_DEST,None)));
++        let c=BufferState::new(Heap::Default,COMMON,0).unwrap();
++        assert_eq!(c.plan(0x80,Queue::Compute,false).unwrap().0,NON_PIXEL);
++        assert_eq!(c.plan(0x4,Queue::Compute,false),Err(Error::Queue));
++    }
++}
+diff --git a/crates/larp-gpu/src/resource.rs b/crates/larp-gpu/src/resource.rs
+index 2f54261..73afa3d 100644
+--- a/crates/larp-gpu/src/resource.rs
++++ b/crates/larp-gpu/src/resource.rs
+@@ -3033,7 +3033,7 @@ fn resolve_host_clear(
+ 
+ /// The mips, array slices (one for a volume) and planes of host texture
+ /// `texture`, of description `desc`.
+-fn shape_of(
++pub(crate) fn shape_of(
+     texture: &windows::Win32::Graphics::Direct3D12::ID3D12Resource,
+     desc: &windows::Win32::Graphics::Direct3D12::D3D12_RESOURCE_DESC,
+ ) -> [u32; 3] {

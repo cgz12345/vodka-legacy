@@ -87,6 +87,21 @@ jobs:
           if (-not (Select-String -LiteralPath clean-miss-tests.log -Pattern 'test result: ok\. 3 passed; 0 failed; 0 ignored' -Quiet)) {
             throw 'Expected three actual no-DXR replacement/capability fixtures'
           }
+      - name: Legacy resource and state adapter WARP fixtures
+        if: ${{ !cancelled() && steps.runtime.outcome == 'success' }}
+        working-directory: lmb-candidate
+        env:
+          RUST_TEST_THREADS: '1'
+          LMB_TEST_SYSTEM_D3D12: '1'
+        run: |
+          cargo test --locked -p larp-gpu --lib legacy_adapter_ -- --test-threads=1 2>&1 | Tee-Object -FilePath legacy-adapter-tests.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -LiteralPath legacy-adapter-tests.log -Pattern 'test result: ok\. 5 passed; 0 failed; 0 ignored' -Quiet)) {
+            throw 'Expected five actual Legacy adapter tests'
+          }
+          if (-not (Select-String -LiteralPath legacy-adapter-tests.log -Pattern 'legacy_adapter_warp_exact_texture_and_buffer_readback.*ok' -Quiet)) {
+            throw 'Legacy WARP actual texture and buffer readback was not executed'
+          }
       - name: Runtime HLE fixtures
         if: ${{ !cancelled() && steps.runtime.outcome == 'success' }}
         working-directory: lmb-candidate
