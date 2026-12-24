@@ -1,0 +1,117 @@
+diff --git a/crates/larp-gpu/src/rt.rs b/crates/larp-gpu/src/rt.rs
+index 1a41c06fa842ff8a3335c2f45f635244ea57a657..e5483d8b153b72345d418c371c6d97116ad33afc 100644
+--- a/crates/larp-gpu/src/rt.rs
++++ b/crates/larp-gpu/src/rt.rs
+@@ -2683,9 +2683,14 @@ fn instance_table<T>(
+ 
+ fn upload_instance_table(list: &HostList, live: &Live) -> Option<[u64; 2]> {
+     if let Some(gpu) = &live.gpu
+-        && let Some(res) = &gpu.slab.resource
++        && gpu.slab.resource.is_some()
+     {
+-        list.keep(res);
++        // Keep the owning slab, not just a separate COM reference. Its
++        // mapping and byte charge then have the same lifetime as recordings
++        // that read it, even after the table cache advances to a new slab.
++        if list.first(Arc::as_ptr(&gpu.slab) as usize) {
++            list.hold(Box::new(gpu.slab.clone()));
++        }
+         return Some([gpu.table_gpu, gpu.offsets_gpu]);
+     }
+     // Fallback when LiveSlab allocation failed: pack into per-list upload scratch.
+@@ -10461,6 +10466,95 @@ mod prebuilt_tests {
+         });
+     }
+ 
++    #[test]
++    fn live_table_slab_and_its_charge_survive_recording_and_replay() {
++        if crate::descriptor::stage::run_isolated(
++            "rt::prebuilt_tests::live_table_slab_and_its_charge_survive_recording_and_replay",
++        ) {
++            return;
++        }
++        let host = crate::host::isolated_resource_test_host();
++        let baseline = LIVE_TABLES.load(Ordering::Relaxed);
++        let cap = LIVE_SLAB_MIN;
++        // Exercise both a cancelled recording and a completed/replayed one.
++        for submit in [false, true] {
++            let (resource, data) = host.upload_buffer(crate::hostmem::Pool::RayTracing, cap)
++                .expect("mapped WARP live table buffer");
++            // SAFETY: the mapped upload covers cap bytes. Fill the two
++            // table-sized regions differently so both addresses are tested.
++            let gpu = unsafe {
++                std::ptr::write_bytes(data, 0x35, 512);
++                std::ptr::write_bytes(data.add(512), 0xa7, 512);
++                resource.GetGPUVirtualAddress()
++            };
++            let slab = Arc::new(LiveSlab {
++                resource: Some(resource), data, gpu, cap,
++                bytes: Some(CountedBytes::new(&LIVE_TABLES, cap)),
++            });
++            let weak = Arc::downgrade(&slab);
++            let snapshot = |at| Live {
++                list: None, table: Vec::new(), offsets: Vec::new(), entries: 1,
++                gpu: Some(LiveGpu { slab: slab.clone(), table_gpu: gpu + at, offsets_gpu: gpu + at + 256 }),
++                holds: Arc::new(Holds { buffers: Vec::new(), leases: Vec::new(), spans: Vec::new() }),
++                ranges: Arc::new(Vec::new()), awaited: Vec::new(), settled: std::sync::Once::new(),
++            };
++            let first = snapshot(0);
++            let second = snapshot(512);
++            let list = host.new_list().expect("table reader list");
++            assert_eq!(Arc::strong_count(&slab), 3);
++            assert_eq!(upload_instance_table(&list, &first), Some([gpu, gpu + 256]));
++            assert_eq!(Arc::strong_count(&slab), 4);
++            assert_eq!(upload_instance_table(&list, &second), Some([gpu + 512, gpu + 768]));
++            assert_eq!(upload_instance_table(&list, &first), Some([gpu, gpu + 256]));
++            assert_eq!(Arc::strong_count(&slab), 4, "one hold per slab, not per slice");
++            let back = host.read_back_buffer(crate::hostmem::Pool::ReadBack, 1024)
++                .expect("table readback");
++            list.note_gpu_work();
++            // SAFETY: valid source and destination spans, and the recording
++            // owns the slab. The fixture does not keep a second COM clone.
++            unsafe { list.list.CopyBufferRegion(&back, 0, slab.resource.as_ref().unwrap(), 0, 1024) };
++            drop((first, second, slab));
++            assert_eq!(weak.strong_count(), 1, "only the recording owns the slab");
++            assert_eq!(LIVE_TABLES.load(Ordering::Relaxed), baseline + cap);
++            list.close();
++            if submit {
++                for again in [false, true] {
++                    if again {
++                        let (poison, mapped) = host.upload_buffer(crate::hostmem::Pool::Upload, 1024)
++                            .expect("readback poison");
++                        let prep = host.new_list().expect("poison list");
++                        prep.note_gpu_work();
++                        // SAFETY: both buffers cover the copy, and we wait for
++                        // the poison submission before dropping its source.
++                        unsafe {
++                            std::ptr::write_bytes(mapped, 0xdd, 1024);
++                            prep.list.CopyBufferRegion(&back, 0, &poison, 0, 1024);
++                        }
++                        prep.close();
++                        host.execute(&[&prep]);
++                    }
++                    list.mark(crate::host::Repeat { again, syncs: false, worked: true });
++                    host.execute(&[&list]);
++                    assert_eq!(weak.strong_count(), 1);
++                    assert_eq!(LIVE_TABLES.load(Ordering::Relaxed), baseline + cap);
++                    let mut mapped = std::ptr::null_mut();
++                    // SAFETY: synchronous execute waited for the readback.
++                    unsafe {
++                        back.Map(0, None, Some(&mut mapped)).expect("map table readback");
++                        let bytes = std::slice::from_raw_parts(mapped.cast::<u8>(), 1024);
++                        assert!(bytes[..512].iter().all(|&v| v == 0x35));
++                        assert!(bytes[512..].iter().all(|&v| v == 0xa7));
++                        back.Unmap(0, None);
++                    }
++                }
++            }
++            assert_eq!(crate::host::started(), crate::host::finished());
++            list.release();
++            assert!(weak.upgrade().is_none());
++            assert_eq!(LIVE_TABLES.load(Ordering::Relaxed), baseline);
++        }
++    }
++
+     #[test]
+     fn a_recording_holds_the_old_slab_through_stale_table_retirement() {
+         with_copy(|_access, copies| {

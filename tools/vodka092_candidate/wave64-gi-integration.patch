@@ -1,0 +1,590 @@
+diff --git a/apps/larp/build.rs b/apps/larp/build.rs
+index e9bce07fa3293f43fd628e3c96b1e6261e1eb098..e51f04a826d0825f7787df49608d3783c10da093 100644
+--- a/apps/larp/build.rs
++++ b/apps/larp/build.rs
+@@ -171,6 +171,9 @@ fn stage_replacements(out: &Path, built: &[PathBuf]) {
+             stage(&dir.join(label), &files)
+         };
+         variants("heap-2097152");
++        if variants("wave64") {
++            variants("wave64/heap-2097152");
++        }
+         if variants("no-ray64") {
+             variants("no-ray64/heap-2097152");
+         }
+@@ -277,28 +280,49 @@ fn replacements() {
+     }
+     compile_pending(jobs, &mut failed);
+     let mut compiler = None;
+-    for (variant, no_ray) in [("heap-2097152", false), ("no-ray", true), ("no-ray/heap-2097152", true), ("no-ray64", true), ("no-ray64/heap-2097152", true)] {
++    for (variant, no_ray) in [("heap-2097152", false), ("no-ray", true), ("no-ray/heap-2097152", true), ("no-ray64", true), ("no-ray64/heap-2097152", true), ("wave64", false), ("wave64/heap-2097152", false)] {
+         let input = shaders.join("nomesh-variants").join(variant);
+         let output = out.join(variant);
+         std::fs::create_dir_all(&output).expect("create replacement variant directory");
+         let entries = std::fs::read_dir(&input).expect("generated NoMesh variant sources missing");
+         let mut jobs = Vec::new();
++        let mut gi_seen = Vec::new();
+         for entry in entries.flatten() {
+             let path = entry.path();
+             if path.extension().and_then(|s| s.to_str()) != Some("hlsl") { continue; }
+             let name = path.file_stem().and_then(|s| s.to_str()).unwrap();
+             let profile = profile(name).expect("variant shader name");
++            if variant.starts_with("wave64") {
++                assert!(["2dc364df5d3278b8.compute", "34fb51b8a0312e82.compute", "940c2635dc1312f4.compute"].contains(&name),
++                    "unexpected Wave64 GI shader: {name}");
++                gi_seen.push(name.to_owned());
++            }
+             let include = if variant.starts_with("no-ray64") {
+                 let original = shaders.join("nomesh-variants").join(variant.replace("no-ray64", "no-ray"));
+                 include.max(modified(&original.join(path.file_name().unwrap())))
+                     .max(modified(&original.join("trace_shadow_rays.hlsli")))
+                     .max(modified(&original.join("no_ray_query.hlsli")))
++            } else if variant.starts_with("wave64") {
++                // The reviewed GI variants differ only in the fixed wave
++                // size; fail if a future upstream integration changes their base.
++                let original = if variant == "wave64" {
++                    sources.join(path.file_name().unwrap())
++                } else {
++                    shaders.join("nomesh-variants/heap-2097152").join(path.file_name().unwrap())
++                };
++                let original_text = std::fs::read_to_string(&original).expect("GI base shader");
++                let expected = original_text.replace("\n[WaveSize(32)]", "\n[WaveSize(64)]");
++                assert_ne!(original_text, expected, "expected a fixed Wave32 base");
++                assert_eq!(std::fs::read_to_string(&path).expect("GI Wave64 source"), expected,
++                    "GI Wave64 source no longer differs only in WaveSize");
++                include.max(modified(&original))
+             } else { include };
+             let to = output.join(format!("{name}.dxil"));
+             if modified(&to).is_none_or(|made| Some(made) < modified(&path) || Some(made) < include) {
+                 jobs.push((path, to, profile));
+             }
+         }
++        if variant.starts_with("wave64") { assert_eq!(gi_seen.len(), 3, "incomplete Wave64 GI set"); }
+         let compiler = compiler.get_or_insert_with(dxc);
+         for (path, to, profile) in jobs {
+             if let Err(e) = compile(compiler, &path, &to, profile, no_ray, false) { failed.push(e); }
+diff --git a/crates/larp-gpu/src/shader_replace.rs b/crates/larp-gpu/src/shader_replace.rs
+index ef6ff70afef15abf4c0eb7d05f8f6b8e88bf115f..ca49fcc1fd45716c757d484a9d7a8668d56f97b8 100644
+--- a/crates/larp-gpu/src/shader_replace.rs
++++ b/crates/larp-gpu/src/shader_replace.rs
+@@ -71,7 +71,7 @@ pub fn stage_name(stage: HwStage) -> Option<&'static str> {
+ }
+ 
+ /// A resource bound by register, as `PSV0` lists it.
+-#[derive(Debug, Clone, Copy)]
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+ struct Binding {
+     /// PSV resource type: 1 sampler, 2 CBV, 3 to 5 SRV (typed, raw,
+     /// structured), 6 to 9 UAV (the same, and structured with a counter).
+@@ -223,6 +223,7 @@ struct File {
+     no_ray: Option<Box<File>>,
+     no_ray_wide: Option<Box<File>>,
+     no_ray64: [Option<Box<File>>; 2],
++    wave64_gi: [Option<Box<File>>; 2],
+ }
+ 
+ impl File {
+@@ -490,6 +491,32 @@ fn compatible_wave(file: &File) -> bool {
+         && file.fixed_wave.is_none_or(larp_shader::emit::host_fixed_wave_supported)
+ }
+ 
++// Opt-in source adaptation from meoxjdn (#303). The three GI programs use
++// 32-thread groups. Their reviewed Wave64 versions change WaveSize only.
++const WAVE64_GI_NAMES: [&str; 3] = [
++    "2dc364df5d3278b8.compute.dxil",
++    "34fb51b8a0312e82.compute.dxil",
++    "940c2635dc1312f4.compute.dxil",
++];
++
++fn wave64_gi_requested() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| std::env::var_os("LARP_WAVE64_GI").is_some_and(|s| s == "1"))
++}
++
++fn select_wave64_gi<'a>(
++    enabled: bool, wave64_only: bool, no_ray_needed: bool, ordinary: &File, wide: bool,
++    base: &'a File,
++) -> Option<&'a File> {
++    if enabled && wave64_only && !no_ray_needed && ordinary.fixed_wave == Some(32) {
++        let fallback = base.wave64_gi[wide as usize].as_deref()?;
++        (fallback.fixed_wave == Some(64) && !fallback.requires_ray
++            && fallback.views.is_empty() && !fallback.heap).then_some(fallback)
++    } else {
++        None
++    }
++}
++
+ fn file(hash: &str, stage: &str) -> Option<&'static File> {
+     let stage = STAGES.iter().find(|s| s.0 == stage)?.0;
+     let base = files().active((ReplacementHash::parse(hash)?, stage), crate::host::shadow_od())?;
+@@ -503,7 +530,8 @@ fn file(hash: &str, stage: &str) -> Option<&'static File> {
+         return None;
+     }
+     let wide = larp_shader::emit::view_heap_limit() == 2_097_151;
+-    let file = match (miss && (base.requires_ray || !base.views.is_empty() || base.heap), wide) {
++    let no_ray_needed = miss && (base.requires_ray || !base.views.is_empty() || base.heap);
++    let file = match (no_ray_needed, wide) {
+         (true, _) if larp_shader::emit::host_wave64_only() && base.no_ray64[wide as usize].is_some() =>
+             base.no_ray64[wide as usize].as_deref()?,
+         (true, true) => base.no_ray_wide.as_deref()?,
+@@ -511,7 +539,11 @@ fn file(hash: &str, stage: &str) -> Option<&'static File> {
+         (false, true) => base.wide.as_deref()?,
+         (false, false) => base,
+     };
+-    compatible_wave(file).then_some(file)
++    if compatible_wave(file) {
++        return Some(file);
++    }
++    select_wave64_gi(wave64_gi_requested(), larp_shader::emit::host_wave64_only(), no_ray_needed, file, wide, base)
++        .filter(|fallback| compatible_wave(fallback))
+ }
+ 
+ /// Reads the folder, once. Called at the start of `larp run` and
+@@ -777,6 +809,19 @@ impl Replacements {
+                     hash.update(&0u64.to_le_bytes());
+                 }
+             }
++            // Keep default cache identity unchanged. When explicitly enabled,
++            // include the option and both variant byte streams, even if missing.
++            if wave64_gi_requested() {
++                hash.update(b"Legacy-wave64-gi");
++                for variant in &file.wave64_gi {
++                    if let Some(variant) = variant {
++                        hash.update(&(variant.bytes.len() as u64).to_le_bytes());
++                        hash.update(&variant.bytes);
++                    } else {
++                        hash.update(&0u64.to_le_bytes());
++                    }
++                }
++            }
+             hash.update(&[u8::from(file.heap)]);
+             hash.update(&(file.views.len() as u64).to_le_bytes());
+             for v in &file.views {
+@@ -1106,12 +1151,21 @@ fn read(dir: &Path, bundled: bool) -> Result<Replacements, String> {
+         });
+         file.no_ray = load_variant(&dir.join("no-ray").join(&name), file, true, &mut refused).map(Box::new);
+         file.no_ray_wide = load_variant(&dir.join("no-ray/heap-2097152").join(&name), file, true, &mut refused).map(Box::new);
++        if name.to_str().is_some_and(|name| WAVE64_GI_NAMES.contains(&name)) {
++            let narrow = load_wave64_gi(&dir.join("wave64").join(&name), file, &mut refused).map(Box::new);
++            let wide = file.wide.as_deref().and_then(|base| {
++                load_wave64_gi(&dir.join("wave64/heap-2097152").join(&name), base, &mut refused).map(Box::new)
++            });
++            file.wave64_gi = [narrow, wide];
++        }
+     }
+     REFUSED.fetch_add(refused, Relaxed);
+     tracing::info!(
+         folder = %dir.display(),
+         usable = files.len(),
+         wide = files.values().filter(|f| f.wide.is_some()).count(),
++        wave64_gi_pairs = files.values().filter(|f| f.wave64_gi.iter().all(Option::is_some)).count(),
++        wave64_gi_requested = wave64_gi_requested(),
+         no_ray64_pairs = files.values().filter(|f| f.no_ray64.iter().all(Option::is_some)).count(),
+         no_ray = files.values().filter(|f| f.no_ray.is_some()).count(),
+         no_ray_wide = files.values().filter(|f| f.no_ray_wide.is_some()).count(),
+@@ -1486,6 +1540,45 @@ fn load_variant(path: &Path, base: &File, no_ray: bool, refused: &mut u64) -> Op
+     }
+ }
+ 
++fn load_wave64_gi(path: &Path, base: &File, refused: &mut u64) -> Option<File> {
++    if !path.is_file() { return None; }
++    let reject = |refused: &mut u64, why: &str| {
++        *refused += 1;
++        tracing::warn!(file = %path.display(), "Wave64 GI replacement refused: {why}");
++        None
++    };
++    if path.file_name() != base.path.file_name()
++        || !path.file_name().and_then(|n| n.to_str()).is_some_and(|n| WAVE64_GI_NAMES.contains(&n))
++        || base.fixed_wave != Some(32) || base.requires_ray || !base.views.is_empty() || base.heap
++    {
++        return reject(refused, "not a reviewed, non-ray fixed-Wave32 GI base");
++    }
++    let variant = load_variant(path, base, false, refused)?;
++    if variant.fixed_wave != Some(64) || variant.requires_ray
++        || !variant.views.is_empty() || variant.heap
++        || !Container::parse(&variant.bytes).ok()
++            .and_then(|c| c.part(FourCC::SFI0).map(|p| p.data.len() == 8)).unwrap_or(false)
++    {
++        return reject(refused, "incorrect fixed wave size or ray binding");
++    }
++    let mut expected = base.bindings.clone();
++    let mut actual = variant.bindings.clone();
++    let sort = |bindings: &mut Vec<Binding>| {
++        bindings.sort_by_key(|b| (b.kind, b.space, b.lower, b.upper, b.resource_kind));
++    };
++    sort(&mut expected);
++    sort(&mut actual);
++    if expected != actual {
++        return reject(refused, "PSV bindings differ from matching heap-layout base");
++    }
++    // Enforce bundled layout rules even for custom folders selecting this
++    // specific built-in compatibility variant (34fb must stay unpromoted).
++    if let Err(why) = variant.validate_sidecars(true) {
++        return reject(refused, &why);
++    }
++    Some(variant)
++}
++
+ fn load(path: &Path) -> Result<(ReplacementKey, File), String> {
+     // The guarded variant may have changed since open().
+     let (key, file) = load_file(path, path.parent().and_then(Path::parent).is_some_and(bundled_dir))?;
+@@ -1545,7 +1638,7 @@ fn load_file(path: &Path, bundled: bool) -> Result<(ReplacementKey, File), Strin
+         requires_ray,
+         wide: None,
+         no_ray: None,
+-        no_ray_wide: None, no_ray64: [None, None],
++        no_ray_wide: None, no_ray64: [None, None], wave64_gi: [None, None],
+     };
+     Ok(((hash, stage), file))
+ }
+@@ -2393,13 +2486,36 @@ mod tests {
+         std::fs::remove_dir_all(&dir).unwrap();
+     }
+ 
++    #[test]
++    fn wave64_gi_is_opt_in_strict_and_layout_specific() {
++        let mut base = test_file(1);
++        base.fixed_wave = Some(32);
++        let mut narrow = test_file(2);
++        narrow.fixed_wave = Some(64);
++        let mut wide = test_file(3);
++        wide.fixed_wave = Some(64);
++        base.wave64_gi = [Some(Box::new(narrow)), Some(Box::new(wide))];
++        let select = |enabled, host, no_ray, wide| {
++            super::select_wave64_gi(enabled, host, no_ray, &base, wide, &base).map(|f| f.bytes[0])
++        };
++        assert_eq!(select(false, true, false, false), None);
++        assert_eq!(select(true, false, false, false), None);
++        assert_eq!(select(true, true, true, false), None);
++        assert_eq!(select(true, true, false, false), Some(2));
++        assert_eq!(select(true, true, false, true), Some(3));
++        base.wave64_gi[1].as_mut().unwrap().requires_ray = true;
++        assert!(super::select_wave64_gi(true, true, false, &base, true, &base).is_none());
++        base.wave64_gi[0].as_mut().unwrap().fixed_wave = None;
++        assert!(super::select_wave64_gi(true, true, false, &base, false, &base).is_none());
++    }
++
+     fn test_file(byte: u8) -> File {
+         File {
+             path: std::env::temp_dir()
+                 .join(format!("missing-shadow-{}", std::process::id()))
+                 .join("191ecaed66eea3b1.compute.dxil"),
+             bytes: vec![byte],
+-            fixed_wave: None, requires_ray: false, wide: None, no_ray: None, no_ray_wide: None, no_ray64: [None, None],
++            fixed_wave: None, requires_ray: false, wide: None, no_ray: None, no_ray_wide: None, no_ray64: [None, None], wave64_gi: [None, None],
+             digest_set: false,
+             bindings: vec![],
+             views: vec![],
+@@ -2699,7 +2815,7 @@ mod tests {
+             requires_ray: false,
+             wide: None,
+             no_ray: None,
+-            no_ray_wide: None, no_ray64: [None, None],
++            no_ray_wide: None, no_ray64: [None, None], wave64_gi: [None, None],
+             views: Vec::new(),
+             interface: None,
+             heap: false,
+diff --git a/launcher/src-tauri/build.rs b/launcher/src-tauri/build.rs
+index d69b96974e6b1b3d79643a57dcc1c0ff1b2d59a5..4269a49d174394b47613f04690b29d464a4e91ea 100644
+--- a/launcher/src-tauri/build.rs
++++ b/launcher/src-tauri/build.rs
+@@ -57,7 +57,7 @@ fn emit_shipped_shaders() {
+     let variants_dir = shaders_dir.parent().unwrap().join("nomesh-variants");
+     println!("cargo:rerun-if-changed={}", variants_dir.display());
+     let mut variants = Vec::new();
+-    for label in ["heap-2097152", "no-ray", "no-ray/heap-2097152", "no-ray64", "no-ray64/heap-2097152"] {
++    for label in ["heap-2097152", "no-ray", "no-ray/heap-2097152", "no-ray64", "no-ray64/heap-2097152", "wave64", "wave64/heap-2097152"] {
+         for entry in fs::read_dir(variants_dir.join(label)).expect("generated NoMesh variants") {
+             let path = entry.unwrap().path();
+             if path.extension().and_then(|s| s.to_str()) == Some("hlsl") {
+diff --git a/launcher/src-tauri/src/updater.rs b/launcher/src-tauri/src/updater.rs
+index 53e4c68e4f2feeefaf0dccbbf787c1cd79d8db15..2b52df31be8bb6a2ccf876d345fd04fbd5b802f3 100644
+--- a/launcher/src-tauri/src/updater.rs
++++ b/launcher/src-tauri/src/updater.rs
+@@ -540,6 +540,8 @@ fn allowed_release_entry(raw: &str) -> Option<PathBuf> {
+             let valid = match (name, rest.as_slice()) {
+                 ("nvidia-od", ["191ecaed66eea3b1.compute.dxil"]) |
+                 ("nvidia-od", ["heap-2097152", "191ecaed66eea3b1.compute.dxil"]) => true,
++                ("wave64", [file]) | ("wave64", ["heap-2097152", file]) => matches!(*file,
++                    "2dc364df5d3278b8.compute.dxil" | "34fb51b8a0312e82.compute.dxil" | "940c2635dc1312f4.compute.dxil"),
+                 ("heap-2097152" | "no-ray" | "no-ray64", [file]) |
+                 ("no-ray" | "no-ray64", ["heap-2097152", file]) =>
+                     file.ends_with(".dxil") && crate::pcsetup::release_shader_name(file),
+@@ -871,6 +873,13 @@ mod tests {
+             assert!(allowed_release_entry(&format!("shader-replace/{dir}/{file}")).is_some());
+         }
+         assert!(allowed_release_entry("shader-replace/nvidia-od/heap-2097152/191ecaed66eea3b1.compute.dxil").is_some());
++        for name in ["2dc364df5d3278b8", "34fb51b8a0312e82", "940c2635dc1312f4"] {
++            for dir in ["wave64", "wave64/heap-2097152"] {
++                assert!(allowed_release_entry(&format!("shader-replace/{dir}/{name}.compute.dxil")).is_some());
++                assert!(allowed_release_entry(&format!("shader-replace/{dir}/{file}")).is_none());
++                assert!(allowed_release_entry(&format!("shader-replace/{dir}/{name}.compute.cbvs")).is_none());
++            }
++        }
+         for dir in ["unknown", "heap-2097152/no-ray", "nvidia-od", "no-ray/../heap-2097152"] {
+             assert!(allowed_release_entry(&format!("shader-replace/{dir}/{file}")).is_none());
+         }
+diff --git a/linux/package.py b/linux/package.py
+index 78502999904c08d661b93c081902dd70cef1b39a..6faaf10eefba2ec023ff071f86ff15a927da8104 100644
+--- a/linux/package.py
++++ b/linux/package.py
+@@ -82,7 +82,7 @@ def payload(root: Path) -> dict[str, Path]:
+         checked(shaders / "nvidia-od", directory=True)
+         names.append(f"nvidia-od/{SHADOW}")
+     base_dxil = [name for name in names if "/" not in name and name.endswith(".dxil")]
+-    for label in ("heap-2097152", "no-ray", "no-ray/heap-2097152", "no-ray64", "no-ray64/heap-2097152", "nvidia-od/heap-2097152"):
++    for label in ("heap-2097152", "no-ray", "no-ray/heap-2097152", "no-ray64", "no-ray64/heap-2097152", "wave64", "wave64/heap-2097152", "nvidia-od/heap-2097152"):
+         folder = shaders / label
+         if not folder.exists():
+             continue
+@@ -94,9 +94,16 @@ def payload(root: Path) -> dict[str, Path]:
+                 continue
+             if (folder / name).exists():
+                 names.append(f"{label}/{name}")
++    wave64_gi = {"2dc364df5d3278b8.compute.dxil", "34fb51b8a0312e82.compute.dxil", "940c2635dc1312f4.compute.dxil"}
++    present = {name for name in names if name.startswith("wave64/")}
++    expected = {f"{label}/{name}" for label in ("wave64", "wave64/heap-2097152") for name in wave64_gi}
++    if present and present != expected:
++        raise ValueError("Incomplete or unknown Wave64 GI replacement set")
+     for name in base_dxil:
+         if f"heap-2097152/{name}" not in names:
+             raise ValueError(f"Missing wide replacement shader: {name}")
++        if (f"wave64/{name}" in names) != (f"wave64/heap-2097152/{name}" in names):
++            raise ValueError(f"Incomplete Wave64 GI replacement pair: {name}")
+         if (f"no-ray64/{name}" in names) != (f"no-ray64/heap-2097152/{name}" in names):
+             raise ValueError(f"Incomplete Wave64 replacement pair: {name}")
+         if (f"no-ray/{name}" in names) != (f"no-ray/heap-2097152/{name}" in names):
+diff --git a/linux/tests/test_package.py b/linux/tests/test_package.py
+index d04a8d077476c2443e69bc9fe01c3195905eda71..ccd8daaf0ea772e394927341ba45c9329b6c6690 100644
+--- a/linux/tests/test_package.py
++++ b/linux/tests/test_package.py
+@@ -172,6 +172,33 @@ class PackageTests(unittest.TestCase):
+                 else:
+                     self.assertEqual(content, (self.portable / name).read_bytes())
+ 
++    def test_wave64_gi_requires_complete_reviewed_pairs(self):
++        gi = ("2dc364df5d3278b8", "34fb51b8a0312e82", "940c2635dc1312f4")
++        root = self.portable / "shader-replace"
++        for label in ("", "heap-2097152", "wave64", "wave64/heap-2097152"):
++            folder = root / label
++            folder.mkdir(parents=True, exist_ok=True)
++            for name in gi:
++                (folder / f"{name}.compute.dxil").write_bytes(f"{label}:{name}".encode())
++        self.package()
++        with tarfile.open(self.output) as archive:
++            wave_paths = [n for n in archive.getnames() if n.startswith("vodka/shader-replace/wave64/") and n.endswith(".dxil")]
++            self.assertCountEqual(wave_paths, [f"vodka/shader-replace/{label}/{name}.compute.dxil"
++                                              for label in ("wave64", "wave64/heap-2097152")
++                                              for name in gi])
++        saved = self.output.read_bytes()
++        missing = root / "wave64/heap-2097152" / f"{gi[0]}.compute.dxil"
++        content = missing.read_bytes()
++        missing.unlink()
++        result = self.package(success=False)
++        self.assertIn("Incomplete or unknown Wave64 GI replacement set", result.stderr)
++        self.assertEqual(self.output.read_bytes(), saved)
++        missing.write_bytes(content)
++        (root / "wave64" / "0123456789abcdef.pixel.dxil").write_bytes(b"unexpected")
++        result = self.package(success=False)
++        self.assertIn("Incomplete or unknown Wave64 GI replacement set", result.stderr)
++        self.assertEqual(self.output.read_bytes(), saved)
++
+     def test_missing_wide_shader_rejected(self):
+         (self.portable / f"shader-replace/heap-2097152/{SHADOW}").unlink()
+         self.package(success=False)
+diff --git a/scripts/build-release.ps1 b/scripts/build-release.ps1
+index ca3beec8f0dbc7e88850f1dd2765cdf30a01a729..979e436a90a516fd48fa17e2f6b8ae32cfc769ea 100644
+--- a/scripts/build-release.ps1
++++ b/scripts/build-release.ps1
+@@ -557,7 +557,7 @@ foreach ($source in $sources) {
+     }
+ }
+ 
+-$variantDirs = @('heap-2097152', 'no-ray', 'no-ray/heap-2097152', 'no-ray64', 'no-ray64/heap-2097152')
++$variantDirs = @('heap-2097152', 'no-ray', 'no-ray/heap-2097152', 'no-ray64', 'no-ray64/heap-2097152', 'wave64', 'wave64/heap-2097152')
+ foreach ($variant in $variantDirs) {
+     $variantSource = Join-Path (Join-Path $repo 'shaders/nomesh-variants') $variant
+     if (-not (Test-Path -LiteralPath $variantSource -PathType Container)) { throw "Missing generated shader directory '$variantSource'." }
+@@ -583,6 +583,20 @@ foreach ($name in @($shaderFiles.Keys | Where-Object { $_ -match '^no-ray/[^/]+\
+     if (-not $shaderFiles.Contains($name.Replace('no-ray/', 'no-ray/heap-2097152/'))) { throw "Missing wide no-ray variant for $name." }
+ }
+ 
++$wave64Gi = @('2dc364df5d3278b8.compute.dxil', '34fb51b8a0312e82.compute.dxil', '940c2635dc1312f4.compute.dxil')
++foreach ($dir in @('wave64', 'wave64/heap-2097152')) {
++    $expected = @($wave64Gi | ForEach-Object { "$dir/$_" })
++    $actual = @($shaderFiles.Keys | Where-Object { $_ -match ('^' + $dir + '/[^/]+\.dxil$') })
++    if (Compare-Object $expected $actual) { throw "Wrong Wave64 GI set in $dir." }
++}
++# Verify both layouts of each Wave64 GI member, never one alone.
++foreach ($name in @($shaderFiles.Keys | Where-Object { $_ -match '^wave64/[^/]+\.dxil$' })) {
++    if (-not $shaderFiles.Contains($name.Replace('wave64/', 'wave64/heap-2097152/'))) { throw "Missing wide Wave64 GI variant for $name." }
++}
++foreach ($name in @($shaderFiles.Keys | Where-Object { $_ -match '^wave64/heap-2097152/[^/]+\.dxil$' })) {
++    if (-not $shaderFiles.Contains($name.Replace('wave64/heap-2097152/', 'wave64/'))) { throw "Missing narrow Wave64 GI variant for $name." }
++}
++
+ # Bind the exact packaged shader output to the compiled launcher. A prior
+ # -SkipBuild launcher must carry the same fingerprint.
+ $sortedShaderNames = [string[]]@($shaderFiles.Keys)
+@@ -669,7 +683,7 @@ if (Test-Path -LiteralPath $release) {
+         }
+         if ($item.PSIsContainer -and $subfolders.ContainsKey($item.Name)) {
+             if ($item.Name -eq 'shader-replace') {
+-                $knownDirs = @('heap-2097152', 'no-ray', 'no-ray/heap-2097152', 'no-ray64', 'no-ray64/heap-2097152', 'nvidia-od', 'nvidia-od/heap-2097152')
++                $knownDirs = @('heap-2097152', 'no-ray', 'no-ray/heap-2097152', 'no-ray64', 'no-ray64/heap-2097152', 'wave64', 'wave64/heap-2097152', 'nvidia-od', 'nvidia-od/heap-2097152')
+                 $pending = [System.Collections.Generic.Queue[IO.DirectoryInfo]]::new()
+                 $pending.Enqueue($item)
+                 while ($pending.Count -gt 0) {
+@@ -799,7 +813,7 @@ try {
+             }
+             'Delete "$INSTDIR\' + $entryName.Replace('/', '\') + '"'
+         }
+-        foreach ($variant in @('no-ray64/heap-2097152', 'no-ray64', 'no-ray/heap-2097152', 'nvidia-od/heap-2097152', 'heap-2097152', 'no-ray', 'nvidia-od')) {
++        foreach ($variant in @('wave64/heap-2097152', 'wave64', 'no-ray64/heap-2097152', 'no-ray64', 'no-ray/heap-2097152', 'nvidia-od/heap-2097152', 'heap-2097152', 'no-ray', 'nvidia-od')) {
+             $deletes += 'RMDir "$INSTDIR\shader-replace\' + $variant.Replace('/', '\') + '"'
+         }
+         Set-Content -LiteralPath $uninstallFiles -Value $deletes -Encoding ascii
+diff --git a/scripts/tests/build-release.ps1 b/scripts/tests/build-release.ps1
+index ff90b8b882b722dc96d0abd80ba07eb3c83727ee..9b89f6efe6a9b16dfa54d526e4a6c76d54522019 100644
+--- a/scripts/tests/build-release.ps1
++++ b/scripts/tests/build-release.ps1
+@@ -78,7 +78,8 @@ version = "1.2.3"
+     Set-FixtureFile $rust ($list + " // ignored`n" + '"aaaaaaaaaaaaaaaa.pixel",];')
+     $shadow = '191ecaed66eea3b1.compute'
+     $odName = "shader-replace/nvidia-od/$shadow.dxil"
+-    foreach ($shader in 'aaaaaaaaaaaaaaaa.pixel', 'bbbbbbbbbbbbbbbb.compute', $shadow) {
++    $gi = @('2dc364df5d3278b8.compute', '34fb51b8a0312e82.compute', '940c2635dc1312f4.compute')
++    foreach ($shader in @('aaaaaaaaaaaaaaaa.pixel', 'bbbbbbbbbbbbbbbb.compute', $shadow) + $gi) {
+         Set-FixtureFile "shaders/replace/$shader.hlsl" 'fixture'
+         Set-FixtureFile "target/shader-replace/$shader.dxil" ('0' * 32)
+     }
+@@ -90,8 +91,8 @@ version = "1.2.3"
+     }
+     Set-FixtureFile "target/$odName" ('2' * 32)
+     $variants = @()
+-    foreach ($variant in @('heap-2097152', 'no-ray', 'no-ray/heap-2097152', 'no-ray64', 'no-ray64/heap-2097152')) {
+-        $names = if ($variant -eq 'heap-2097152') { @('bbbbbbbbbbbbbbbb.compute', $shadow) } else { @('bbbbbbbbbbbbbbbb.compute') }
++    foreach ($variant in @('heap-2097152', 'no-ray', 'no-ray/heap-2097152', 'no-ray64', 'no-ray64/heap-2097152', 'wave64', 'wave64/heap-2097152')) {
++        $names = if ($variant -eq 'heap-2097152') { @('bbbbbbbbbbbbbbbb.compute', $shadow) + $gi } elseif ($variant -like 'wave64*') { $gi } else { @('bbbbbbbbbbbbbbbb.compute') }
+         foreach ($shader in $names) {
+             Set-FixtureFile "shaders/nomesh-variants/$variant/$shader.hlsl" 'fixture'
+             Set-FixtureFile "target/shader-replace/$variant/$shader.dxil" ('3' * 32)
+@@ -111,7 +112,7 @@ version = "1.2.3"
+                 'bbbbbbbbbbbbbbbb.compute.dxil',
+                 "$shadow.dxil",
+                 "nvidia-od/$shadow.dxil"
+-            ) + @('cbvs', 'srvs', 'tsrvs', 'tuavs' | ForEach-Object { "bbbbbbbbbbbbbbbb.compute.$_" }) + @($variants | ForEach-Object { $_ -replace '^shader-replace/', '' })
++            ) + @($gi | ForEach-Object { "$_.dxil" }) + @('cbvs', 'srvs', 'tsrvs', 'tuavs' | ForEach-Object { "bbbbbbbbbbbbbbbb.compute.$_" }) + @($variants | ForEach-Object { $_ -replace '^shader-replace/', '' })
+             $sorted = [string[]]@($entries)
+             [Array]::Sort($sorted, [StringComparer]::Ordinal)
+             $packHasher = [Security.Cryptography.IncrementalHash]::CreateHash([Security.Cryptography.HashAlgorithmName]::SHA256)
+@@ -445,7 +446,7 @@ public class ManifestFixture {
+             if ($reader.ReadToEnd().Trim() -cne 'aaaaaaaaaaaa-20260101000000') { throw 'Wrong packaged BUILD-ID.' }
+         } finally { $reader.Dispose() }
+         $shaders = @($archive.Entries.FullName -like 'shader-replace/*')
+-        $expected = @('shader-replace/bbbbbbbbbbbbbbbb.compute.dxil', "shader-replace/$shadow.dxil", $odName) + $variants + $sidecars
++        $expected = @('shader-replace/bbbbbbbbbbbbbbbb.compute.dxil', "shader-replace/$shadow.dxil", $odName) + @($gi | ForEach-Object { "shader-replace/$_.dxil" }) + $variants + $sidecars
+         if (Compare-Object $expected $shaders) {
+             throw "Unexpected packaged shaders: $shaders"
+         }
+diff --git a/tools/validate-wave64-gi.py b/tools/validate-wave64-gi.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..5f2fc807f96df3292ab5e1eeabefdf6676212737
+--- /dev/null
++++ b/tools/validate-wave64-gi.py
+@@ -0,0 +1,95 @@
++"""Compile and DXIL-validate the six experimental Legacy Wave64 GI shaders
++plus their matching stock Wave32 counterparts, without a GPU or game files.
++Supply a trusted DXC/dxv toolchain (for Linux set LD_LIBRARY_PATH if needed).
++"""
++import argparse
++import concurrent.futures
++import hashlib
++import json
++from pathlib import Path
++import struct
++import subprocess
++import tempfile
++
++HASHES = ["2dc364df5d3278b8", "34fb51b8a0312e82", "940c2635dc1312f4"]
++
++
++def parts(data):
++    if data[:4] != b"DXBC" or len(data) < 32:
++        raise ValueError("not a DXBC container")
++    size, count = struct.unpack_from("<II", data, 24)
++    if size != len(data) or count > (len(data) - 32) // 4:
++        raise ValueError("invalid container directory")
++    result = {}
++    for at in struct.unpack_from("<" + "I" * count, data, 32):
++        key, length = struct.unpack_from("<4sI", data, at)
++        if at + 8 + length > size or key in result:
++            raise ValueError("truncated or duplicate container part")
++        result[key] = data[at + 8:at + 8 + length]
++    return result
++
++
++def psv(data):
++    p = parts(data)
++    block = p[b"PSV0"]
++    size = struct.unpack_from("<I", block)[0]
++    fixed_wave = struct.unpack_from("<II", block, 20)
++    count = struct.unpack_from("<I", block, 4 + size)[0]
++    stride = struct.unpack_from("<I", block, 8 + size)[0] if count else 0
++    if count and (stride < 16 or stride % 4 or 12 + size + stride * count > len(block)):
++        raise ValueError("invalid PSV resource table")
++    records = sorted(tuple(struct.unpack_from("<" + "I" * (stride // 4), block, 12 + size + i * stride)) for i in range(count))
++    flags = struct.unpack("<Q", p[b"SFI0"])[0]
++    return fixed_wave, records, flags
++
++
++def main():
++    p = argparse.ArgumentParser(description=__doc__)
++    p.add_argument("--source", type=Path, required=True)
++    p.add_argument("--dxc", type=Path, required=True)
++    p.add_argument("--dxv", type=Path, required=True)
++    p.add_argument("--report", type=Path, required=True)
++    p.add_argument("--jobs", type=int, default=3)
++    a = p.parse_args()
++    source, dxc, dxv = a.source.resolve(), a.dxc.resolve(), a.dxv.resolve()
++    version = subprocess.check_output([str(dxc), "--version"], text=True).strip()
++    variants = {
++        "base": source / "shaders/replace",
++        "wide": source / "shaders/nomesh-variants/heap-2097152",
++        "wave64": source / "shaders/nomesh-variants/wave64",
++        "wave64-wide": source / "shaders/nomesh-variants/wave64/heap-2097152",
++    }
++    with tempfile.TemporaryDirectory() as tmp:
++        tmp = Path(tmp)
++
++        def compile_shader(job):
++            variant, name = job
++            shader = variants[variant] / (name + ".compute.hlsl")
++            dest = tmp / (variant + "-" + name + ".dxil")
++            subprocess.run([str(dxc), "-nologo", "-T", "cs_6_6", "-E", "main", "-HV", "2021", "-O3",
++                            "-Qstrip_reflect", str(shader), "-Fo", str(dest)], check=True)
++            subprocess.run([str(dxv), str(dest)], check=True)
++            data = dest.read_bytes()
++            wave, records, flags = psv(data)
++            return dict(variant=variant, hash=name, bytes=len(data),
++                        sha256=hashlib.sha256(data).hexdigest(),
++                        wave=wave, bindings=records, ray=bool(flags & 0x100000))
++
++        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(a.jobs, 8))) as pool:
++            rows = list(pool.map(compile_shader, [(v, n) for v in variants for n in HASHES]))
++    results = {(r["variant"], r["hash"]): r for r in rows}
++    for v1, v2 in [("base", "wave64"), ("wide", "wave64-wide")]:
++        for name in HASHES:
++            x, y = results[v1, name], results[v2, name]
++            if x["wave"] != (32, 32) or y["wave"] != (64, 64) or x["bindings"] != y["bindings"] or x["ray"] or y["ray"]:
++                raise ValueError(f"GI contract mismatch: {name} {v1} -> {v2}")
++            if name == "34fb51b8a0312e82" and any(b[0] == 2 and b[1] == 1 and b[2] >= 128 for b in x["bindings"]):
++                raise ValueError("ambient resolve unexpectedly uses promoted constant buffers")
++            print(f"{v1} -> {v2}: {name}: PSV binding equality verified")
++    a.report.parent.mkdir(parents=True, exist_ok=True)
++    a.report.write_text(json.dumps({"compiler": version, "shaders": rows}, indent=2) + "\n", encoding="utf-8")
++    print("12 DXIL containers validated; 6 matching binding contracts. No gameplay tested.")
++
++
++if __name__ == "__main__":
++    main()
