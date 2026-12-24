@@ -1,0 +1,292 @@
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 0553822cb0270127121e6b0d2efbe52e22282b17..b91e875e1d0b89fca3b2396dd2ea7c1cf1e73cfe 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -3931,7 +3931,7 @@ enum Removal {
+     Driver(windows::core::Error),
+ }
+ 
+-fn check_removal(completed: [u64; 2], query: impl FnOnce() -> windows::core::Result<()>) -> Option<Removal> {
++fn check_removal<const N: usize>(completed: [u64; N], query: impl FnOnce() -> windows::core::Result<()>) -> Option<Removal> {
+     if completed.contains(&u64::MAX) {
+         Some(Removal::Fence)
+     } else {
+@@ -3991,9 +3991,13 @@ fn report_removal(host: &Host, claim: &mut ending::Claim, removed: Removal, runs
+ /// Ends the run with the supplied text if the device is removed, with the lists of the
+ /// flights in the line and `own`, those of a submission the caller waits
+ /// for, so that the report names what the card stood in.
+-fn fail_if_removed(host: &Host, own: &[&HostList], text: impl FnOnce() -> String) -> [u64; 2] {
+-    let (completed, removed) = removal_check(host);
+-    if let Some(reason) = removed {
++fn fail_if_removed(host: &Host, own: &[&HostList], text: impl FnOnce() -> String) -> [u64; 3] {
++    // The slow watchdog also observes the copy queue. A copy fence can be
++    // the first to signal removal; do not wait for graphics/compute to
++    // report it. Keep the extra query out of the hot relay/submit checks.
++    let completed = [&host.fences[0], &host.fences[1], &host.copy_fence]
++        .map(|f| unsafe { f.GetCompletedValue() });
++    if let Some(reason) = check_removal(completed, || unsafe { host.device.GetDeviceRemovedReason() }) {
+         let text = text();
+         fail_in_flight(ending::claim(&text), host, text, Some(reason), own);
+     }
+@@ -25998,6 +26002,8 @@ mod removal_tests {
+             assert!(matches!(check_removal(completed, || panic!("early query")), Some(Removal::Fence)));
+         }
+         assert!(check_removal([1, 2], || Ok(())).is_none());
++        assert!(matches!(check_removal([1, 2, u64::MAX], || panic!("copy removal must precede driver query")), Some(Removal::Fence)));
++        assert!(check_removal([1, 2, 3], || Ok(())).is_none());
+         let error = windows::core::Error::from_hresult(DXGI_ERROR_DEVICE_HUNG);
+         assert!(matches!(check_removal([1, 2], || Err(error)), Some(Removal::Driver(_))));
+     }
+diff --git a/crates/larp-gpu/src/host/cardwait.rs b/crates/larp-gpu/src/host/cardwait.rs
+index cc9f81952a42394ddc02f99f73974a29bf216dcb..76d0081db6c243f9bc9c97e8adf54ce3ea18fa3e 100644
+--- a/crates/larp-gpu/src/host/cardwait.rs
++++ b/crates/larp-gpu/src/host/cardwait.rs
+@@ -14,6 +14,21 @@ pub(super) enum Mode {
+     Watchdog,
+ }
+ 
++impl Mode {
++    fn slice_ms(self) -> u32 {
++        match self {
++            Self::Off => INFINITE,
++            // Report-only waits must still sample progress and write
++            // reports. Only the watchdog enforces a no-progress deadline.
++            Self::Report | Self::Watchdog => 1000,
++        }
++    }
++
++    fn deadline(self, requested: impl FnOnce() -> Option<u64>) -> Option<u64> {
++        (self == Self::Watchdog).then(requested).flatten()
++    }
++}
++
+ pub(super) fn mode() -> Mode {
+     static MODE: OnceLock<Mode> = OnceLock::new();
+     *MODE.get_or_init(
+@@ -69,7 +84,7 @@ fn reports_due(s: u64) -> usize {
+ /// each. Two queues that stand behind each other and a shader that does not
+ /// end look the same without it. A thread that stands may hold any lock:
+ /// they are only tried, and what is locked is said to be.
+-fn report(host: &Host, awaited: Awaited, id: u64, s: u64, own: &[&HostList]) {
++fn report(host: &Host, awaited: Awaited, id: u64, s: u64, own: &[&HostList], copy_target: u64) {
+     let [graphics, compute] = &host.fences;
+     // SAFETY: plain queries of our fences.
+     let reached = [graphics, compute, &host.copy_fence].map(|f| unsafe { f.GetCompletedValue() });
+@@ -77,6 +92,10 @@ fn report(host: &Host, awaited: Awaited, id: u64, s: u64, own: &[&HostList]) {
+     let sent = [graphics, compute, &host.copy_sent].map(|v| v.load(Relaxed));
+     let waited = super::try_snapshot(&host.waited, |w| *w);
+     let mut lines = vec![describe(awaited, id, s, reached, sent, waited)];
++    if copy_target != 0 {
++        lines.push(format!("card wait: {} queue copy dependency at first blocked sample: fence {copy_target} (reached {})",
++            crate::queues::name(awaited.queue), reached[2]));
++    }
+     if !own.is_empty() {
+         for (n, list) in own.iter().take(LISTS).enumerate() {
+             let pipelines = names(list.record.try_pipelines().as_ref());
+@@ -196,14 +215,22 @@ enum Look {
+     Stands,
+ }
+ 
++/// Treat copy progress as relevant only up to the dependency already
++/// installed for this waiting queue at the first blocked sample. Later
++/// unrelated uploads must not indefinitely postpone a genuine GPU hang.
++fn bounded_progress(mut reached: [u64; 3], copy_target: u64) -> [u64; 3] {
++    reached[2] = reached[2].min(copy_target);
++    reached
++}
++
+ /// The time a wait has stood, counted in slices waited in full: a PC that
+ /// slept or a process that was stopped does not use it up.
+ #[derive(Default)]
+ struct Stood {
+-    /// Slices in all, and those since a host queue last finished something.
++    /// Slices in all, and those since either host queue or this wait's copy dependency advanced.
+     all: u64,
+     still: u64,
+-    reached: Option<[u64; 2]>,
++    reached: Option<[u64; 3]>,
+ }
+ 
+ impl Stood {
+@@ -212,7 +239,7 @@ impl Stood {
+     const GAP: Duration = Duration::from_secs(3);
+ 
+     /// Notes a slice: whether `bound` slices have passed with nothing done.
+-    fn slice(&mut self, took: Duration, reached: [u64; 2], bound: Option<u64>) -> bool {
++    fn slice(&mut self, took: Duration, reached: [u64; 3], bound: Option<u64>) -> bool {
+         if self.moved(took, reached) {
+             return false;
+         }
+@@ -226,7 +253,7 @@ impl Stood {
+     fn last_look(
+         &mut self,
+         took: Duration,
+-        reached: [u64; 2],
++        reached: [u64; 3],
+         finished: impl FnOnce() -> bool,
+     ) -> Look {
+         if self.moved(took, reached) {
+@@ -238,7 +265,7 @@ impl Stood {
+         }
+     }
+ 
+-    fn moved(&mut self, took: Duration, reached: [u64; 2]) -> bool {
++    fn moved(&mut self, took: Duration, reached: [u64; 3]) -> bool {
+         let went_on = self
+             .reached
+             .replace(reached)
+@@ -327,7 +354,7 @@ fn wait_signaled(result: WAIT_EVENT) -> Result<bool, u32> {
+ /// where the caller has them (else the line of flights does).
+ ///
+ /// The run ends here only after [`bound`] seconds in which neither host queue
+-/// finished anything, and only if `event` is still not set when all else is
++/// nor its sampled copy dependency advanced, and only if `event` is still not set when all else is
+ /// asked and said: from that look to the claim of the end there is no call to
+ /// the driver, no lock and no log, only the instructions between. A wait that
+ /// finishes in them, or after, is still ended.
+@@ -337,14 +364,12 @@ pub(super) fn wait(event: HANDLE, awaited: Awaited, own: &[&HostList], on_slow:
+     let what = awaited.what;
+     let (mut id, mut said) = (0, 0);
+     let mode = mode();
+-    let slice = match mode {
+-        Mode::Watchdog => 1000,
+-        _ => INFINITE,
+-    };
++    let slice = mode.slice_ms();
+     let start = Instant::now();
+-    let bound = if mode == Mode::Watchdog { bound() } else { None };
++    let bound = mode.deadline(bound);
+     let mut on_slow = Some(on_slow);
+     let mut stood = Stood::default();
++    let mut copy_target = None;
+     let mut place = Place { of: &STANDING, at: None, left_out: false };
+     // All the time since the last look at the clock, so no gap goes unseen.
+     let mut seen = start;
+@@ -359,7 +384,11 @@ pub(super) fn wait(event: HANDLE, awaited: Awaited, own: &[&HostList], on_slow:
+     };
+     while !signalled(event, slice, what) {
+         let Some(host) = super::host() else { continue };
+-        let reached = look(host);
++        // Freeze the last dependency of this queue; never let future
++        // uploads increase the target and keep a stuck wait alive forever.
++        let copy_target = *copy_target.get_or_insert_with(|| host.copy_ready
++            .get(awaited.queue).map_or(0, |v| v.load(std::sync::atomic::Ordering::Acquire)));
++        let reached = bounded_progress(look(host), copy_target);
+         let stands = stood.slice(took(), reached, bound);
+         place.note(stood.still);
+         let due = reports_due(stood.all);
+@@ -368,7 +397,7 @@ pub(super) fn wait(event: HANDLE, awaited: Awaited, own: &[&HostList], on_slow:
+             if id == 0 {
+                 id = SAID.fetch_add(1, Relaxed) + 1;
+             }
+-            report(host, awaited, id, stood.all, own);
++            report(host, awaited, id, stood.all, own, copy_target);
+         }
+         if stood.all >= 5
+             && let Some(on_slow) = on_slow.take()
+@@ -385,7 +414,7 @@ pub(super) fn wait(event: HANDLE, awaited: Awaited, own: &[&HostList], on_slow:
+             super::finished(),
+         );
+         crate::stall::say(&text);
+-        let reached = look(host);
++        let reached = bounded_progress(look(host), copy_target);
+         match stood.last_look(took(), reached, || signalled(event, 0, what)) {
+             Look::Moved => place.note(0),
+             Look::Finished => break,
+@@ -423,7 +452,7 @@ mod tests {
+     const SECOND: Duration = Duration::from_millis(1005);
+ 
+     /// Slices until the bound is reached.
+-    fn stand(stood: &mut Stood, reached: [u64; 2]) -> usize {
++    fn stand(stood: &mut Stood, reached: [u64; 3]) -> usize {
+         (1..=100)
+             .find(|_| stood.slice(SECOND, reached, Some(30)))
+             .unwrap()
+@@ -433,37 +462,78 @@ mod tests {
+     fn a_wait_ends_the_run_only_after_a_last_look() {
+         let now = Duration::from_millis(2);
+         let mut stood = Stood::default();
+-        assert_eq!(stand(&mut stood, [7, 3]), 30);
+-        assert_eq!(stood.last_look(now, [7, 3], || false), Look::Stands);
++        assert_eq!(stand(&mut stood, [7, 3, 0]), 30);
++        assert_eq!(stood.last_look(now, [7, 3, 0], || false), Look::Stands);
+         // A fence of the wait's own, that neither queue's shows.
+-        assert_eq!(stood.last_look(now, [7, 3], || true), Look::Finished);
++        assert_eq!(stood.last_look(now, [7, 3, 0], || true), Look::Finished);
+         // The card finished something else, or the PC slept, while the lines
+         // were made: the whole time again.
+-        for (took, reached) in [(now, [8, 3]), (Duration::from_secs(60), [7, 3])] {
++        for (took, reached) in [(now, [8, 3, 0]), (Duration::from_secs(60), [7, 3, 0])] {
+             let mut stood = Stood::default();
+-            stand(&mut stood, [7, 3]);
++            stand(&mut stood, [7, 3, 0]);
+             assert_eq!(stood.last_look(took, reached, || panic!("asked")), Look::Moved);
+             assert_eq!(stand(&mut stood, reached), 30);
+         }
+         // No bound: waits for ever.
+         let mut stood = Stood::default();
+-        assert!((0..100).all(|_| !stood.slice(SECOND, [7, 3], None)));
++        assert!((0..100).all(|_| !stood.slice(SECOND, [7, 3, 0], None)));
+         assert_eq!(stood.all, 100);
+     }
+ 
+     #[test]
+     fn sleep_and_progress_give_a_wait_its_whole_time_again() {
+         for (took, reached) in [
+-            (Duration::from_secs(8 * 3600), [7, 3]),
+-            (SECOND, [7, 4]),
++            (Duration::from_secs(8 * 3600), [7, 3, 0]),
++            (SECOND, [7, 4, 0]),
+         ] {
+             let mut stood = Stood::default();
+-            assert!((0..29).all(|_| !stood.slice(SECOND, [7, 3], Some(30))));
++            assert!((0..29).all(|_| !stood.slice(SECOND, [7, 3, 0], Some(30))));
+             assert!(!stood.slice(took, reached, Some(30)));
+             assert_eq!(stand(&mut stood, reached), 30);
+         }
+     }
+ 
++    #[test]
++    fn report_mode_observes_a_stalled_wait_without_a_watchdog_deadline() {
++        assert_eq!(Mode::Off.slice_ms(), INFINITE);
++        assert_eq!(Mode::Report.slice_ms(), 1000);
++        assert_eq!(Mode::Watchdog.slice_ms(), 1000);
++        assert_eq!(Mode::Off.deadline(|| panic!("off queried a bound")), None);
++        let diagnostic_bound = Mode::Report.deadline(|| panic!("report queried a bound"));
++        assert_eq!(diagnostic_bound, None);
++        assert_eq!(Mode::Watchdog.deadline(|| Some(30)), Some(30));
++        let mut stood = Stood::default();
++        let mut reports = Vec::new();
++        let mut said = 0;
++        for _ in 0..100 {
++            assert!(!stood.slice(SECOND, [7, 3, 0], diagnostic_bound));
++            if reports_due(stood.all) > said {
++                reports.push(stood.all);
++                said = reports_due(stood.all);
++            }
++        }
++        assert_eq!(reports, [5, 20, 30]);
++    }
++
++    #[test]
++    fn a_pending_copy_dependency_advances_but_future_uploads_do_not_hide_a_hang() {
++        let mut stood = Stood::default();
++        let target = 3;
++        assert!((0..29).all(|_| !stood.slice(SECOND, bounded_progress([7, 3, 0], target), Some(30))));
++        assert!(!stood.slice(SECOND, bounded_progress([7, 3, 1], target), Some(30)));
++        assert_eq!(stood.still, 0);
++        assert!((0..29).all(|_| !stood.slice(SECOND, bounded_progress([7, 3, 1], target), Some(30))));
++        assert!(!stood.slice(SECOND, bounded_progress([7, 3, 3], target), Some(30)));
++        // Once that fixed target is reached, even unrelated copy work
++        // continuing on every slice cannot reset this wait's deadline.
++        for copy in 4..33 {
++            assert!(!stood.slice(SECOND, bounded_progress([7, 3, copy], target), Some(30)));
++        }
++        assert!(stood.slice(SECOND, bounded_progress([7, 3, 33], target), Some(30)));
++        assert_eq!(stood.last_look(Duration::ZERO, bounded_progress([7, 3, 34], target), || false), Look::Stands);
++        assert_eq!(bounded_progress([7, 3, 9], 0), [7, 3, 0]);
++    }
++
+     #[test]
+     fn only_a_wait_under_way_is_said_to_stand() {
+         let of = [const { AtomicU64::new(0) }; 2];

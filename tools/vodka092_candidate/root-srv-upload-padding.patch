@@ -1,0 +1,142 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index e0eba119e3ba568810fcb7fac189ec8f74f7d4f9..4f8c6fecfa31101af305b32dfa348ab387143eef 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -6851,6 +6851,46 @@ fn root_view(list: &HostList, memo: &mut Memo, address: u64, size: u64) -> Looku
+     Ok(Some(gpu))
+ }
+ 
++/// A title list upload is an actual allocation, not just a sizing hint.
++/// If the engine's root SRV range extends beyond it, a private zero-padded
++/// copy must retain the original low address bits the shader adds. Bound
++/// this exceptional scratch allocation; never publish a truncated root VA.
++fn root_srv_upload_padding(address: u64, size: u64, left: u64, biased: bool) -> Option<(usize, usize, usize)> {
++    const MAX_PADDED_SRV: u64 = 4 << 20;
++    if size <= left || size > MAX_PADDED_SRV || left == 0 { return None; }
++    let bias = address & 15;
++    if bias != 0 && !biased { return None; }
++    let need = bias.checked_add(size)?;
++    Some((bias as usize, left as usize, need as usize))
++}
++
++/// SAFETY: `to` is writable for the validated full `need`-byte allocation.
++unsafe fn zero_root_srv_padding(to: *mut u8, bias: usize, copy: usize, need: usize) {
++    let end = bias.checked_add(copy).expect("root SRV copy end");
++    assert!(end <= need);
++    unsafe {
++        std::ptr::write_bytes(to, 0, bias);
++        std::ptr::write_bytes(to.add(end), 0, need - end);
++    }
++}
++
++#[test]
++fn root_srv_upload_padding_preserves_bias_and_zeros_only_the_tail() {
++    assert_eq!(root_srv_upload_padding(0x1004, 32, 8, true), Some((4, 8, 36)));
++    assert_eq!(root_srv_upload_padding(0x1000, 32, 8, false), Some((0, 8, 32)));
++    assert_eq!(root_srv_upload_padding(0x1004, 32, 8, false), None);
++    assert_eq!(root_srv_upload_padding(0x1004, 8, 8, true), None);
++    assert_eq!(root_srv_upload_padding(0x1004, 32, 0, true), None);
++    assert_eq!(root_srv_upload_padding(0x1004, u64::MAX, 8, true), None);
++    assert_eq!(root_srv_upload_padding(0x1004, (4 << 20) + 1, 8, true), None);
++    let mut bytes = [0xa5u8; 37];
++    unsafe { zero_root_srv_padding(bytes.as_mut_ptr(), 4, 8, 36) };
++    assert_eq!(&bytes[..4], &[0; 4]);
++    assert_eq!(&bytes[4..12], &[0xa5; 8]);
++    assert_eq!(&bytes[12..36], &[0; 24]);
++    assert_eq!(bytes[36], 0xa5);
++}
++
+ /// The user-data dword `USER_VIEW_BIAS` of the root view at `slot` of
+ /// `roots`: the bytes it begins past 16 in the host copy `find` gives for
+ /// its address (`State::root_uav`, `State::root_srv`), or in a block
+@@ -10293,11 +10333,27 @@ impl State {
+         if crate::shadow::in_null_page(address) {
+             return Ok(None);
+         }
+-        let (gpu, offset) = if self.in_upload_block(address) {
++        let (gpu, offset) = if let Some(left) = self.upload_block_left(address) {
++            if size > left {
++                let Some((bias, copy, need)) = root_srv_upload_padding(address, size, left, biased) else {
++                    once!(address, size, left, biased, "root SRV: truncated title upload cannot be safely padded");
++                    return Err(UploadUnavailable);
++                };
++                let Some((_, _, gpu, to)) = list.scratch_view(need as u64) else {
++                    return Err(UploadUnavailable);
++                };
++                // The shader still adds address & 15 (view_bias), so the
++                // live bytes must start at that offset in the private view.
++                unsafe { zero_root_srv_padding(to, bias, copy, need) };
++                list.defer_fill(unsafe { to.add(bias) }, address as *const u8, copy, crate::host::StepFrom::FillUpload);
++                return Ok(Some(gpu));
++            }
+             let Some((offset, gpu)) = self.upload_view(list, address) else {
+                 #[cfg(feature = "diagnostics")]
+                 null(buffer_null::NO_COPY);
+-                return Ok(None);
++                // The upload allocation is known; a failed scratch copy is
++                // not an ordinary null descriptor. Retry a later bind.
++                return Err(UploadUnavailable);
+             };
+             (gpu, offset)
+         } else {
+@@ -21329,6 +21385,41 @@ mod tests {
+         list.release();
+     }
+ 
++    #[cfg(windows)]
++    #[test]
++    fn root_srv_short_title_upload_preserves_original_bias_on_warp() {
++        let thread = std::thread::current();
++        if crate::descriptor::stage::run_isolated(thread.name().unwrap()) { return; }
++        let host = crate::host::isolated_resource_test_host();
++        let list = host.new_list().unwrap();
++        let mut state = State::default();
++        #[repr(align(16))]
++        struct Aligned([u32; 12]);
++        let bytes = Aligned([0xdead_beef, 0x1122_3344, 0x5566_7788, 0xdead_beef,
++            0xdead_beef,0xdead_beef,0xdead_beef,0xdead_beef,0xdead_beef,0xdead_beef,0xdead_beef,0xdead_beef]);
++        let base = bytes.0.as_ptr() as u64;
++        let address = base + 4;
++        state.upload_block(base, 12);
++        assert_eq!(view_bias(&[Root::View(address, 32)], &state.upload_blocks, 0, |_| panic!("known upload")).unwrap(), 4);
++        assert!(state.root_srv(&list, address, 32, false).is_err());
++        let gpu = state.root_srv(&list, address, 32, true).unwrap().unwrap();
++        assert_ne!(gpu, 0);
++        assert!(gpu.is_multiple_of(16));
++        let fills = list.upload_fill_destinations(address);
++        assert_eq!(fills.len(), 1);
++        list.close();
++        host.execute(&[&list]);
++        let mut actual = [0xff; 36];
++        assert!(crate::host::read_title((fills[0] - 4) as *const u8, &mut actual));
++        assert_eq!(&actual[..4], &[0; 4]);
++        assert_eq!(&actual[4..8], &bytes.0[1].to_le_bytes());
++        assert_eq!(&actual[8..12], &bytes.0[2].to_le_bytes());
++        assert_eq!(&actual[12..], &[0; 24]);
++        list.reset();
++        list.close();
++        list.release();
++    }
++
+     #[test]
+     fn promoted_cbv_scratch_expires_on_indirect_epoch_change() {
+         let mut state = State::default();
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index b91e875e1d0b89fca3b2396dd2ea7c1cf1e73cfe..45283204a419a5c7b351cc5c73ef8239ba0e1af1 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -21551,6 +21551,14 @@ impl HostList {
+         }).collect()
+     }
+ 
++    #[cfg(test)]
++    pub(crate) fn upload_fill_destinations(&self, address: u64) -> Vec<usize> {
++        self.deferred().copies.iter().filter_map(|step| match *step {
++            Step::Fill(dst, src, _, StepFrom::FillUpload) if src as u64 == address => Some(dst),
++            _ => None,
++        }).collect()
++    }
++
+     /// Copies `len` bytes of title memory at `src` into the list's upload
+     /// memory at `dst` when the list is submitted.
+     /// (Or at the list's close, on the recording thread, for a table's

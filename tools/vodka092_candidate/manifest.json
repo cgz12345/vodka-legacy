@@ -3,7 +3,7 @@
   "upstream_tree": "f298391192a514a1f11ae6a69754fc774bd2d2e1",
   "previous_legacy_tree": "3ec96f22c9cd5a36cf7ef46d810ba8e80e87e78f",
   "composite_tree": "c2771b415c2caa37f93eb91fd61f1e9cae3211e6",
-  "source_tree": "64a0515895e8918afd90b5348e781f29ff6a9836",
+  "source_tree": "8841dada881d7f853a244511b846bf30e15b56b3",
   "overlay_sha256": "12544aea7f655f6275cbeb43bd6f0dc24921d2be5f392efe9a0864956c21181c",
   "uncompressed_sha256": "8c42606e4a0e7fd97db903914c4a2d73bed21c91eb654d3b8866f75d8fbeb1e8",
   "parts": 13,
@@ -145,6 +145,26 @@
       "name": "vega-vendor-policy-centralization.patch",
       "sha256": "642c2cae334a8a4ba84349b46ef369559f8f769836cc353d7669df9fd6f454ba",
       "source_tree": "64a0515895e8918afd90b5348e781f29ff6a9836"
+    },
+    {
+      "name": "legacy-secondary-bias-alias.patch",
+      "sha256": "eedf529d5641c4eab114cf6d91d02d92e7ecee75884db28cd8c0fd4c1d384660",
+      "source_tree": "5034c327cf5ef5480cea54e0e60dcd05e4fa8c0b"
+    },
+    {
+      "name": "promoted-short-srv-upload-bound.patch",
+      "sha256": "1d1238c4d032921309d0a8b287c745c69c9af1354a44fc904e21db8141a4a979",
+      "source_tree": "5c2cf6948520bbebfa3e104e1443a8c2965efb05"
+    },
+    {
+      "name": "copy-dependency-watchdog.patch",
+      "sha256": "d281d5d0f31076052984b3c38c5721e5b92ec1ffbdd59217cd9d5f3dde7ffb44",
+      "source_tree": "7eb9e3af6bf30c0f21275a2cfb90455f079ba4a6"
+    },
+    {
+      "name": "root-srv-upload-padding.patch",
+      "sha256": "694c9b9167296f90802178662d1ff5abc15e68e6bb8a98bab8248531042b3d96",
+      "source_tree": "8841dada881d7f853a244511b846bf30e15b56b3"
     }
   ],
   "compact_experiment": true

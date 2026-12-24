@@ -1,0 +1,148 @@
+diff --git a/crates/larp-gpu/src/sampler.rs b/crates/larp-gpu/src/sampler.rs
+index 4d550b277be20ed69dd2c1441c36e5d2a61a4ac7..b80de0ad338d17f160acb3cc3ef8cbb51c79c3fd 100644
+--- a/crates/larp-gpu/src/sampler.rs
++++ b/crates/larp-gpu/src/sampler.rs
+@@ -106,16 +106,6 @@ enum UpscalerBias {
+     Off = 2,
+ }
+ 
+-/// `LARP_SECONDARY_MIP_BIAS`: include the console's secondary sampler LOD bias
+-/// (word 12) when building host samplers. Defaults on; `0` / `off` disables it
+-/// for matched visual comparisons.
+-fn secondary_bias_enabled() -> bool {
+-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+-    static LEGACY_ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+-    crate::perf_flags::env_bool(&ON, "LARP_SECONDARY_MIP_BIAS", "secondary sampler mip bias")
+-        && crate::perf_flags::env_bool(&LEGACY_ON, "LARP_SECONDARY_LOD_BIAS", "legacy secondary sampler mip bias")
+-}
+-
+ /// The mode unless another is asked for.
+ const DEFAULT_UPSCALER_BIAS: UpscalerBias = UpscalerBias::Sharp;
+ 
+@@ -310,12 +300,6 @@ fn level_bias(primary: f32, secondary: f32, mode: UpscalerBias) -> f32 {
+     sum.clamp(D3D12_MIP_LOD_BIAS_MIN, D3D12_MIP_LOD_BIAS_MAX)
+ }
+ 
+-/// Used by the legacy peer mip policy to avoid adding a second auto bias.
+-pub(crate) fn secondary_lod_present(words: &[u32; 27]) -> bool {
+-    let secondary = f32::from_bits(words[12]);
+-    secondary_bias_enabled() && secondary.is_finite() && secondary != 0.0
+-}
+-
+ /// The console's 27-word sampler description.
+ pub(crate) fn console(words: &[u32; 27]) -> D3D12_SAMPLER_DESC {
+     console_with(words, upscaler_bias())
+diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
+index a0516296db18d80ff23065908693f75abaa6414e..d8e5720f510166e74911524ea09850b965c68117 100644
+--- a/crates/larp-hle/src/settings.rs
++++ b/crates/larp-hle/src/settings.rs
+@@ -358,7 +358,17 @@ fn parse_vendor_choice_env(s: &Setting, text: &str) -> Option<f64> {
+ /// The environment's value for `s`, if a variable fixes it.
+ fn env(s: &Setting) -> Option<(String, f64)> {
+     let var = s.env?;
+-    let text = std::env::var(var).ok()?;
++    // The pre-0.9 Legacy launcher/user scripts may still use the old
++    // boolean. Resolve it at the same point for preparation and gameplay;
++    // an explicit modern option, including soft, always takes precedence.
++    const LEGACY_SECONDARY_BIAS: &str = "LARP_SECONDARY_LOD_BIAS";
++    let (var, text) = match std::env::var(var) {
++        Ok(text) => (var, text),
++        Err(std::env::VarError::NotPresent) if s.target == Target::TextureSharpness => {
++            (LEGACY_SECONDARY_BIAS, std::env::var(LEGACY_SECONDARY_BIAS).ok()?)
++        }
++        Err(_) => return None,
++    };
+     let value = match s.target {
+         Target::UpscalerScale => parse_upscaler_scale_env(s, &text),
+         Target::Field { .. } => parse_frame_rate_env(&text),
+@@ -400,6 +410,9 @@ fn env(s: &Setting) -> Option<(String, f64)> {
+             "2" if s.target == Target::TextureDetail => Some(2.0),
+             t => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(t)).map(|c| c.value),
+         },
++        Target::TextureSharpness if var == LEGACY_SECONDARY_BIAS => {
++            switch_value(&text).map(|v| if v == 0.0 { 2.0 } else { 0.0 })
++        }
+         Target::TextureSharpness => larp_gpu::parse_texture_sharpness(&text).map(f64::from),
+         Target::RayReconstruction
+         | Target::ScreenEffect(_)
+@@ -472,7 +485,14 @@ fn env(s: &Setting) -> Option<(String, f64)> {
+         Target::ColorFilter => parse_color_filter_env(&text),
+     };
+     match value {
+-        Some(v) => Some((text.trim().to_owned(), v)),
++        Some(v) => {
++            if var == LEGACY_SECONDARY_BIAS {
++                tracing::info!(var, value = %text.trim(),
++                    mode = if v == 2.0 { "off" } else { "sharp" },
++                    "settings: legacy secondary bias alias; prefer LARP_SECONDARY_MIP_BIAS");
++            }
++            Some((text.trim().to_owned(), v))
++        }
+         None if var == "LARP_FRAME_RATE" => {
+             tracing::warn!(
+                 "settings: ignoring {var}={text}. Use an integer from 1 to 1000 FPS. \
+@@ -2362,16 +2382,20 @@ mod tests {
+     fn sampler_options_reach_the_first_sampler_and_stay_for_the_run() {
+         // They are fixed once per process: each case in a child of its own.
+         const CHILD: &str = "LARP_TEST_SAMPLER_OPTIONS";
+-        const NAMES: [&str; 2] = ["LARP_SECONDARY_MIP_BIAS", "LARP_ANISO_16"];
+-        let cases: [([Option<&str>; 2], &str, (u32, bool)); 6] = [
+-            ([None, None], "", (0, true)),
+-            ([None, None], "texture_sharpness = soft\nanisotropic_filtering = off\n", (1, false)),
+-            ([None, None], "texture_sharpness = sharp\nanisotropic_filtering = on\n", (0, true)),
++        const NAMES: [&str; 3] = ["LARP_SECONDARY_MIP_BIAS", "LARP_ANISO_16", "LARP_SECONDARY_LOD_BIAS"];
++        let cases: [([Option<&str>; 3], &str, (u32, bool)); 10] = [
++            ([None, None, None], "", (0, true)),
++            ([None, None, None], "texture_sharpness = soft\nanisotropic_filtering = off\n", (1, false)),
++            ([None, None, None], "texture_sharpness = sharp\nanisotropic_filtering = on\n", (0, true)),
+             // The variables win, by the words of earlier versions too.
+-            ([Some("1"), Some("1")], "texture_sharpness = off\nanisotropic_filtering = off\n", (0, true)),
+-            ([Some("0"), Some("0")], "anisotropic_filtering = on\n", (2, false)),
++            ([Some("1"), Some("1"), None], "texture_sharpness = off\nanisotropic_filtering = off\n", (0, true)),
++            ([Some("0"), Some("0"), None], "anisotropic_filtering = on\n", (2, false)),
+             // One that names nothing leaves the file's.
+-            ([Some("blurry"), Some("16x")], "texture_sharpness = off\nanisotropic_filtering = off\n", (2, false)),
++            ([Some("blurry"), Some("16x"), None], "texture_sharpness = off\nanisotropic_filtering = off\n", (2, false)),
++            ([None, None, Some("0")], "texture_sharpness = sharp\n", (2, true)),
++            ([None, None, Some("1")], "texture_sharpness = off\n", (0, true)),
++            ([Some("soft"), None, Some("0")], "", (1, true)),
++            ([None, None, Some("invalid")], "texture_sharpness = soft\n", (1, true)),
+         ];
+         let Ok(case) = std::env::var(CHILD) else {
+             for (n, (values, ..)) in cases.iter().enumerate() {
+@@ -2412,18 +2436,23 @@ mod tests {
+     #[test]
+     fn preparation_and_the_game_agree_on_the_upscaler_bias() {
+         const CHILD: &str = "LARP_TEST_WHOLE_BIAS";
+-        const NAMES: [&str; 2] = ["LARP_SECONDARY_MIP_BIAS", "LARP_MIP_BIAS"];
+-        let cases: [([Option<&str>; 2], &str, bool); 10] = [
+-            ([None, None], "", true),
+-            ([None, None], "texture_sharpness = sharp\n", true),
+-            ([None, None], "texture_sharpness = soft\n", false),
+-            ([None, None], "texture_sharpness = off\n", false),
+-            ([Some("soft"), None], "texture_sharpness = sharp\n", false),
+-            ([Some("off"), None], "", false),
+-            ([Some("sharp"), None], "texture_sharpness = off\n", true),
+-            ([None, None], "[untested]\nmanual_mip_bias = -0.5\n", false),
+-            ([None, None], "[untested]\nmanual_mip_bias = 0\n", true),
+-            ([None, Some("-0.5")], "", false),
++        const NAMES: [&str; 3] = ["LARP_SECONDARY_MIP_BIAS", "LARP_MIP_BIAS", "LARP_SECONDARY_LOD_BIAS"];
++        let cases: [([Option<&str>; 3], &str, bool); 15] = [
++            ([None, None, None], "", true),
++            ([None, None, None], "texture_sharpness = sharp\n", true),
++            ([None, None, None], "texture_sharpness = soft\n", false),
++            ([None, None, None], "texture_sharpness = off\n", false),
++            ([Some("soft"), None, None], "texture_sharpness = sharp\n", false),
++            ([Some("off"), None, None], "", false),
++            ([Some("sharp"), None, None], "texture_sharpness = off\n", true),
++            ([None, None, None], "[untested]\nmanual_mip_bias = -0.5\n", false),
++            ([None, None, None], "[untested]\nmanual_mip_bias = 0\n", true),
++            ([None, Some("-0.5"), None], "", false),
++            ([None, None, Some("0")], "", false),
++            ([None, None, Some("off")], "texture_sharpness = sharp\n", false),
++            ([None, None, Some("1")], "texture_sharpness = soft\n", true),
++            ([Some("sharp"), None, Some("0")], "texture_sharpness = off\n", true),
++            ([Some("blurry"), None, Some("0")], "texture_sharpness = sharp\n", true),
+         ];
+         let Ok(case) = std::env::var(CHILD) else {
+             for n in 0..cases.len() * 2 {

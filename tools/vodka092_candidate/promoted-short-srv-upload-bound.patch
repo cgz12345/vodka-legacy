@@ -1,0 +1,113 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 83c61e04b2ea67203e4f6eef77bb60033c15ddba..e0eba119e3ba568810fcb7fac189ec8f74f7d4f9 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -7891,7 +7891,14 @@ impl State {
+ 
+     /// Whether `address` lies in a block the list handed out.
+     fn in_upload_block(&self, address: u64) -> bool {
+-        self.upload_blocks.iter().any(|b| b.start <= address && address - b.start < b.len)
++        self.upload_block_left(address).is_some()
++    }
++
++    fn upload_block_left(&self, address: u64) -> Option<u64> {
++        self.upload_blocks.iter().find_map(|b| {
++            let offset = address.checked_sub(b.start)?;
++            (offset < b.len).then(|| b.len - offset)
++        })
+     }
+ 
+     /// For a root view at `address` inside a block the list handed out:
+@@ -14355,14 +14362,18 @@ impl State {
+                         0,
+                     ));
+                 }
+-                if let Some(shadow) = self.promoted_constant_shadow(list, address, u64::from(size))? {
+-                    let gpu = list.card_srv_padded(shadow, address, u64::from(size), need).ok_or(UploadUnavailable)?;
++                // A descriptor can overstate the bytes left in a title upload
++                // block. Bound both the CPU fill and GPU copy by that block,
++                // not just the declared constant size, then zero the tail.
++                let copy_len = u64::from(size).min(self.upload_block_left(address).unwrap_or(u64::MAX));
++                if let Some(shadow) = self.promoted_constant_shadow(list, address, copy_len)? {
++                    let gpu = list.card_srv_padded(shadow, address, copy_len, need).ok_or(UploadUnavailable)?;
+                     *steady_out = false;
+                     inc_promoted_srv(6);
+                     return Ok((gpu, 0));
+                 }
+                 if let Some((_, _, sg, to)) = list.scratch_view(need) {
+-                    let copy_len = size as usize;
++                    let copy_len = copy_len as usize;
+                     // SAFETY: `to` is mapped for `need` bytes on an upload heap.
+                     unsafe { std::ptr::write_bytes(to.add(copy_len), 0, need as usize - copy_len) };
+                     list.defer_fill(to, address as *const u8, copy_len, crate::host::StepFrom::FillTable);
+@@ -14440,8 +14451,13 @@ impl State {
+             && len > 0
+             && address.is_multiple_of(4)
+             && self.in_upload_block(address)
+-            && let Some((offset, gpu, block_left)) = self.upload_view_left(list, address)
+         {
++            // A known upload block must not fall through to the general
++            // buffer resolver if its scratch copy could not be allocated:
++            // that resolver does not know the title block's shorter bound.
++            let Some((offset, gpu, block_left)) = self.upload_view_left(list, address) else {
++                return zeros(PromotedNull::Missed);
++            };
+             let view_len = u64::from(len);
+             let bias = (offset & 15) as u32;
+             if view_len >= need && block_left >= need && offset >= u64::from(bias) && gpu >= u64::from(bias) {
+@@ -21264,6 +21280,55 @@ mod tests {
+         assert!(!cbv_upload_fits(0x1010, 512, 257));
+     }
+ 
++    #[test]
++    fn upload_block_bounds_are_half_open_and_ordered() {
++        let mut state = State::default();
++        state.upload_block(0x1000, 16);
++        state.upload_block(0x1008, 32);
++        for (address, left) in [(0xfff, None), (0x1000, Some(16)), (0x1004, Some(12)),
++            (0x1008, Some(8)), (0x100f, Some(1)), (0x1010, Some(24)), (0x1028, None), (u64::MAX, None)] {
++            assert_eq!(state.upload_block_left(address), left);
++            assert_eq!(state.in_upload_block(address), left.is_some());
++        }
++    }
++
++    #[cfg(windows)]
++    #[test]
++    fn promoted_short_constant_srv_cannot_read_past_upload_block() {
++        let thread = std::thread::current();
++        if crate::descriptor::stage::run_isolated(thread.name().unwrap()) { return; }
++        let host = crate::host::isolated_resource_test_host();
++        let list = host.new_list().unwrap();
++        let mut state = State::default();
++        // Distinct adjacent bytes (in legal CPU memory but outside the title
++        // allocation) expose the old over-read without causing an AV.
++        let bytes = [0x7755_3311u32, 0x1122_3344, 0x5566_7788, 0xdead_beef,
++            0xdead_beef, 0xdead_beef, 0xdead_beef, 0xdead_beef, 0xdead_beef,
++            0xdead_beef, 0xdead_beef, 0xdead_beef];
++        let base = bytes.as_ptr() as u64;
++        let address = base + 4;
++        state.upload_block(base, 12);
++        assert_eq!(state.upload_block_left(address), Some(8));
++        let input = ResolvedInput { decoded: Some(DecodedRecord::Constant(address, 32)), bytes: None };
++        let mut steady = true;
++        let (gpu, bias) = state.promoted_srv_gpu_with(&list, false, 0, 0, 64, Some(input), &mut steady).unwrap();
++        assert_ne!(gpu, 0);
++        assert_eq!(bias, 0);
++        assert!(!steady);
++        let fills = list.table_fill_destinations(address);
++        assert_eq!(fills.len(), 1);
++        list.close();
++        host.execute(&[&list]);
++        let mut actual = [0xffu8; 64];
++        assert!(crate::host::read_title(fills[0] as *const u8, &mut actual));
++        assert_eq!(&actual[..4], &bytes[1].to_le_bytes());
++        assert_eq!(&actual[4..8], &bytes[2].to_le_bytes());
++        assert_eq!(&actual[8..], &[0; 56]);
++        list.reset();
++        list.close();
++        list.release();
++    }
++
+     #[test]
+     fn promoted_cbv_scratch_expires_on_indirect_epoch_change() {
+         let mut state = State::default();
