@@ -59,7 +59,8 @@ jobs:
         working-directory: vodka-candidate
         shell: powershell
         run: ./scripts/tests/build-release.ps1
-      - name: Runtime and launcher regression checks
+      - name: Runtime regression checks
+        id: runtime
         working-directory: vodka-candidate
         env:
           LARP_D3D12_DEBUG: '1'
@@ -67,7 +68,11 @@ jobs:
           # expose individual assertion messages before any process crash.
           RUST_TEST_THREADS: '1'
           RUST_TEST_NOCAPTURE: '1'
-        run: ./scripts/check.ps1
+        run: ./scripts/check.ps1 -Scope Runtime -GpuBatches
+      - name: Launcher regression checks
+        if: ${{ !cancelled() && (steps.runtime.outcome == 'success' || steps.runtime.outcome == 'failure') }}
+        working-directory: vodka-candidate
+        run: ./scripts/check.ps1 -Scope Launcher
       - name: Compile paired portable development package
         working-directory: vodka-candidate
         run: ./scripts/build-release.ps1 -SkipInstaller -CpuBaseline x86-64

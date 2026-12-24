@@ -1,0 +1,474 @@
+diff --git a/crates/larp-gpu/src/rrraw.rs b/crates/larp-gpu/src/rrraw.rs
+index 3d383815f34ba9282b3ce54ce2eab74470faa752..b46aa5ef4b890ee86a318e65ef62fdc52d6c402b 100644
+--- a/crates/larp-gpu/src/rrraw.rs
++++ b/crates/larp-gpu/src/rrraw.rs
+@@ -561,7 +561,7 @@ pub(crate) fn made_once<T>(
+ fn stable_texture(extent: [u32; 2], format: DXGI_FORMAT) -> Result<ID3D12Resource, &'static str> {
+     energy::check_extent(extent)?;
+     let host = crate::host::host().ok_or("no host device for raw reflections")?;
+-    let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
++    let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, CreationNodeMask: 1, VisibleNodeMask: 1, ..Default::default() };
+     let desc = D3D12_RESOURCE_DESC {
+         Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+         Width: u64::from(extent[0]),
+diff --git a/crates/larp-gpu/src/rrraw/energy.rs b/crates/larp-gpu/src/rrraw/energy.rs
+index 558b70c3b50dfbde87e11fc9ec3681bfbf4516b8..abc39fcf26ec3169ea675609502fcc4e384c6cd6 100644
+--- a/crates/larp-gpu/src/rrraw/energy.rs
++++ b/crates/larp-gpu/src/rrraw/energy.rs
+@@ -954,6 +954,8 @@ impl WordBuffers {
+         let make = |heap, flags, state| {
+             let heap = D3D12_HEAP_PROPERTIES {
+                 Type: heap,
++                CreationNodeMask: 1,
++                VisibleNodeMask: 1,
+                 ..Default::default()
+             };
+             let desc = D3D12_RESOURCE_DESC {
+@@ -1349,6 +1351,7 @@ pub(super) mod tests {
+     use std::time::{Duration, Instant};
+ 
+     use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
++    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIAdapter1, IDXGIFactory4};
+     use windows::core::Interface;
+ 
+     use super::*;
+@@ -1390,7 +1393,12 @@ pub(super) mod tests {
+     impl Fixture {
+         pub fn new() -> Self {
+             let mut device = None;
+-            unsafe { D3D12CreateDevice(None, D3D_FEATURE_LEVEL_11_0, &mut device).unwrap() };
++            // WARP makes this shader/readback fixture independent of the default adapter.
++            unsafe {
++                let factory = CreateDXGIFactory1::<IDXGIFactory4>().unwrap();
++                let adapter = factory.EnumWarpAdapter::<IDXGIAdapter1>().unwrap();
++                D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_11_0, &mut device).unwrap();
++            }
+             Self::on_device(device.unwrap())
+         }
+ 
+@@ -1440,6 +1448,8 @@ pub(super) mod tests {
+         ) -> ID3D12Resource {
+             let heap = D3D12_HEAP_PROPERTIES {
+                 Type: heap,
++                CreationNodeMask: 1,
++                VisibleNodeMask: 1,
+                 ..Default::default()
+             };
+             let mut res = None;
+diff --git a/crates/larp-gpu/src/rrraw/guides/mod.rs b/crates/larp-gpu/src/rrraw/guides/mod.rs
+index b994eb5a9f4c9ac7af34df09c52aa3a82d78078a..f2ace5753da29f61b10f34aa9bd52cc4a7678c49 100644
+--- a/crates/larp-gpu/src/rrraw/guides/mod.rs
++++ b/crates/larp-gpu/src/rrraw/guides/mod.rs
+@@ -254,6 +254,8 @@ fn make_target(render: [u32; 2], format: DXGI_FORMAT) -> Result<ID3D12Resource,
+     };
+     let heap = D3D12_HEAP_PROPERTIES {
+         Type: D3D12_HEAP_TYPE_DEFAULT,
++        CreationNodeMask: 1,
++        VisibleNodeMask: 1,
+         ..Default::default()
+     };
+     let mut resource = None;
+diff --git a/crates/larp-gpu/src/rrraw/guides/surfaces.rs b/crates/larp-gpu/src/rrraw/guides/surfaces.rs
+index 9211692be32e3a6fab074c11431b362e4a884d85..9a316b0c6663ae7b12e5091ccc02c554868afbd6 100644
+--- a/crates/larp-gpu/src/rrraw/guides/surfaces.rs
++++ b/crates/larp-gpu/src/rrraw/guides/surfaces.rs
+@@ -590,7 +590,7 @@ fn make_snapshot(role: Role, size: [u32; 2], format: DXGI_FORMAT) -> Result<Snap
+         Role::GlassLayer => Some(DXGI_FORMAT_R32G32_UINT),
+         _ => None,
+     };
+-    let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
++    let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, CreationNodeMask: 1, VisibleNodeMask: 1, ..Default::default() };
+     let desc = D3D12_RESOURCE_DESC {
+         Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+         Width: u64::from(size[0]),
+@@ -2095,6 +2095,8 @@ mod tests {
+     fn buffer(device: &ID3D12Device, bytes: u64) -> ID3D12Resource {
+         let heap = D3D12_HEAP_PROPERTIES {
+             Type: D3D12_HEAP_TYPE_UPLOAD,
++            CreationNodeMask: 1,
++            VisibleNodeMask: 1,
+             ..Default::default()
+         };
+         let desc = D3D12_RESOURCE_DESC {
+diff --git a/crates/larp-gpu/src/rrraw/guides/water.rs b/crates/larp-gpu/src/rrraw/guides/water.rs
+index cfb666976fc4b7d51c0e8b5cd65a3b4fee5ed1c2..15ae4ca02cf67e86037ad786976ed58074fe21eb 100644
+--- a/crates/larp-gpu/src/rrraw/guides/water.rs
++++ b/crates/larp-gpu/src/rrraw/guides/water.rs
+@@ -330,6 +330,8 @@ mod tests {
+     fn frame_buffer(device: &ID3D12Device, bias: f32) -> ID3D12Resource {
+         let heap = D3D12_HEAP_PROPERTIES {
+             Type: D3D12_HEAP_TYPE_UPLOAD,
++            CreationNodeMask: 1,
++            VisibleNodeMask: 1,
+             ..Default::default()
+         };
+         let desc = D3D12_RESOURCE_DESC {
+diff --git a/crates/larp-gpu/src/rrraw/hit.rs b/crates/larp-gpu/src/rrraw/hit.rs
+index cdd42011218ad11d789bf0354efce57ce481509f..2032fb874b5704d80ca4de6889e552ee7f15e3a0 100644
+--- a/crates/larp-gpu/src/rrraw/hit.rs
++++ b/crates/larp-gpu/src/rrraw/hit.rs
+@@ -520,6 +520,8 @@ pub(super) fn make_buffer(
+     };
+     let heap = D3D12_HEAP_PROPERTIES {
+         Type: heap,
++        CreationNodeMask: 1,
++        VisibleNodeMask: 1,
+         ..Default::default()
+     };
+     let mut resource = None;
+diff --git a/launcher/src-tauri/src/updater.rs b/launcher/src-tauri/src/updater.rs
+index faecc64c1a867668f24dad5b35bf185d2a97c820..53e4c68e4f2feeefaf0dccbbf787c1cd79d8db15 100644
+--- a/launcher/src-tauri/src/updater.rs
++++ b/launcher/src-tauri/src/updater.rs
+@@ -518,7 +518,7 @@ fn allowed_release_entry(raw: &str) -> Option<PathBuf> {
+     let second = iter.next();
+     match (first, second) {
+         (
+-            "vodka.exe" | "larp.exe" | "vodka-launcher.exe" | "LICENSE" | "README.md"
++            "vodka.exe" | "larp.exe" | "vodka-launcher.exe" | "BUILD-ID.txt" | "LICENSE" | "README.md"
+             | "CHANGELOG.md",
+             None,
+         ) => Some(clean),
+diff --git a/launcher/src-tauri/src/updater/install.rs b/launcher/src-tauri/src/updater/install.rs
+index 2a8f8c322efe10b2dff76b777984d7aaef620303..f0c9ee4d04bebdf3664777556e73dbbecbeb7a71 100644
+--- a/launcher/src-tauri/src/updater/install.rs
++++ b/launcher/src-tauri/src/updater/install.rs
+@@ -78,6 +78,11 @@ pub(super) fn unpack(archive_file: File, rollback: Option<&str>) -> Result<Packa
+         "Downloaded VODKA release is missing vodka-launcher.exe"
+     );
+ 
++    // New Legacy packages explicitly include their build ID. Verify the
++    // package before moving any installed files. Older releases without this
++    // metadata keep the pre-existing rollback compatibility checks.
++    verify_recorded_package(&entries, launcher_bytes.as_deref())?;
++
+     // Replace vodka.exe first so if an external game process holds a lock we abort cleanly
+     // before touching shader-replace/ or the launcher executable.
+     let core = if installed_vodka_exe {
+@@ -104,6 +109,51 @@ pub(super) fn unpack(archive_file: File, rollback: Option<&str>) -> Result<Packa
+     })
+ }
+ 
++/// Check the runtime, launcher and exact compiled shader pack before a
++/// stamped archive is installed. The digest uses the same ordered
++/// name + NUL + raw file digest framing as scripts/build-release.ps1.
++fn verify_recorded_package(entries: &[(PathBuf, Vec<u8>)], launcher: Option<&[u8]>) -> Result<()> {
++    let get = |name: &str| entries.iter().find(|(path, _)| path == Path::new(name))
++        .map(|(_, bytes)| bytes.as_slice());
++    let Some(recorded) = get("BUILD-ID.txt") else { return Ok(()) };
++    ensure!(recorded.len() <= 128, "Invalid packaged BUILD-ID.txt");
++    let id = std::str::from_utf8(recorded).context("Invalid packaged BUILD-ID.txt")?.trim();
++    let expected = format!("{id};");
++    let core = get("vodka.exe").context("Stamped archive missing vodka.exe")?;
++    let launcher = launcher.context("Stamped archive missing vodka-launcher.exe")?;
++    ensure!(history::build_stamp(core)? == expected.as_bytes()
++        && history::build_stamp(launcher)? == expected.as_bytes(),
++        "Packaged runtime/launcher BUILD-ID.txt mismatch");
++
++    let prefix = b"VODKA-SHADER-PACK-SHA256:";
++    let mut pin: Option<&[u8]> = None;
++    for (offset, _) in launcher.iter().enumerate().filter(|(_, b)| **b == b'V') {
++        let Some(value) = launcher[offset..].strip_prefix(prefix).and_then(|tail| tail.get(..65)) else {
++            continue;
++        };
++        if value[64] == b';' && value[..64].iter().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(b)) {
++            ensure!(pin.is_none_or(|previous| previous == &value[..64]), "Conflicting launcher shader pack IDs");
++            pin = Some(&value[..64]);
++        }
++    }
++    let pin = pin.context("Stamped launcher is missing its shader pack fingerprint")?;
++    let mut shaders: Vec<(String, &[u8])> = entries.iter().filter_map(|(path, data)| {
++        path.to_str().and_then(|name| name.replace('\\', "/").strip_prefix("shader-replace/").map(str::to_owned))
++            .map(|name| (name, data.as_slice()))
++    }).collect();
++    ensure!(shaders.iter().any(|(name, _)| name.ends_with(".dxil")), "Stamped archive is missing shader replacements");
++    shaders.sort_unstable_by(|a, b| a.0.cmp(&b.0));
++    let mut hash = Sha256::new();
++    for (name, bytes) in shaders {
++        hash.update(name.as_bytes());
++        hash.update([0]);
++        hash.update(Sha256::digest(bytes));
++    }
++    let actual = format!("{:x}", hash.finalize());
++    ensure!(actual.as_bytes() == pin, "Packaged shader files disagree with launcher fingerprint");
++    Ok(())
++}
++
+ include!(concat!(
+     env!("CARGO_MANIFEST_DIR"),
+     "/../../crates/larp-gpu/src/retired_shaders.rs"
+@@ -522,6 +572,34 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn stamped_update_rejects_mismatched_runtime_or_shader_pack() {
++        const ID: &str = "123456789abc-20261212000000";
++        let core = format!("MZ VODKA-BUILD-ID:{ID};").into_bytes();
++        let name = "0123456789abcdef.compute.dxil";
++        let shader = b"shader fixture";
++        let mut digest = Sha256::new();
++        digest.update(name.as_bytes());
++        digest.update([0]);
++        digest.update(Sha256::digest(shader));
++        let stamp = format!("MZ VODKA-BUILD-ID:{ID}; VODKA-SHADER-PACK-SHA256:{:x};", digest.finalize());
++        let mut entries = vec![
++            (PathBuf::from("vodka.exe"), core),
++            (PathBuf::from("BUILD-ID.txt"), ID.as_bytes().to_vec()),
++            (PathBuf::from(format!("shader-replace/{name}")), shader.to_vec()),
++        ];
++        assert!(verify_recorded_package(&entries, Some(stamp.as_bytes())).is_ok());
++        assert!(verify_recorded_package(&entries, None).is_err());
++        entries[2].1.push(0);
++        assert!(verify_recorded_package(&entries, Some(stamp.as_bytes())).is_err());
++        entries[2].1.pop();
++        entries[1].1[0] = b'a';
++        assert!(verify_recorded_package(&entries, Some(stamp.as_bytes())).is_err());
++        // Original unstamped release formats remain accepted by this check.
++        entries.remove(1);
++        assert!(verify_recorded_package(&entries, None).is_ok());
++    }
++
+     #[test]
+     fn rollback_targets_the_configured_core_without_migrating_settings() {
+         let dir = tempfile::tempdir().unwrap();
+diff --git a/linux/package.py b/linux/package.py
+index aeaf1bf23ccfcf2d3abffa2890a60d6c3e5d4994..78502999904c08d661b93c081902dd70cef1b39a 100644
+--- a/linux/package.py
++++ b/linux/package.py
+@@ -16,7 +16,7 @@ import tempfile
+ # Keep this list in sync with scripts/build-release.ps1. Never archive an
+ # entire installation, which can contain saves, prefixes and downloaded DLLs.
+ REQUIRED = (
+-    "vodka.exe", "LICENSE", "README.md", "CHANGELOG.md",
++    "vodka.exe", "BUILD-ID.txt", "LICENSE", "README.md", "CHANGELOG.md",
+     "licenses/Archivo-OFL.txt",
+     "licenses/D3D12MA-LICENSE.txt", "licenses/D3D12MA-NOTICES.txt",
+     "licenses/NIS-LICENSE.txt", "licenses/VI-Ultrawide-CREDITS.txt",
+@@ -137,6 +137,8 @@ def package(root: Path, output: Path, native: Path, sha256: str,
+     native_digest(checked(native).read_bytes(), sha256, commit, version, build_id, launcher_commit)
+     files = payload(root)
+     check_identity(files["vodka.exe"].read_bytes(), build_id)
++    if files["BUILD-ID.txt"].read_text(encoding="utf-8-sig").strip() != build_id:
++        raise ValueError("Packaged BUILD-ID.txt disagrees with runtime")
+     files[LAUNCHER] = native
+     if native.resolve() == output.resolve():
+         raise ValueError("Choose a separate output for the Linux archive")
+@@ -154,6 +156,8 @@ def package(root: Path, output: Path, native: Path, sha256: str,
+             write_archive(archive, files)
+         # Verify the bytes that will ship, including a change during staging.
+         with tarfile.open(temp, mode="r:gz") as archive:
++            if archive.extractfile("vodka/BUILD-ID.txt").read().decode("utf-8-sig").strip() != build_id:
++                raise ValueError("Archived BUILD-ID.txt disagrees with runtime")
+             for name in ("vodka.exe", LAUNCHER):
+                 item = archive.getmember(f"vodka/{name}")
+                 if not item.isfile() or item.mode != (0o755 if name == LAUNCHER else 0o644):
+diff --git a/linux/tests/test_package.py b/linux/tests/test_package.py
+index 83fce39cba5c970145494f5c9bc3efbf926bfe8f..d04a8d077476c2443e69bc9fe01c3195905eda71 100644
+--- a/linux/tests/test_package.py
++++ b/linux/tests/test_package.py
+@@ -25,7 +25,7 @@ SHADERS = (
+     "shader-replace/0123456789abcdef.pixel.interface",
+ )
+ FILES = (
+-    "LICENSE", "CHANGELOG.md", "README.md", "vodka.exe",
++    "LICENSE", "CHANGELOG.md", "README.md", "vodka.exe", "BUILD-ID.txt",
+     "licenses/Archivo-OFL.txt",
+     "licenses/D3D12MA-LICENSE.txt", "licenses/D3D12MA-NOTICES.txt",
+     "licenses/NIS-LICENSE.txt", "licenses/VI-Ultrawide-CREDITS.txt", "linux/README.md",
+@@ -70,6 +70,7 @@ class PackageTests(unittest.TestCase):
+         build = commit[:12] + "-20260101000000"
+         marker = f"VODKA-BUILD-ID:{build};".encode()
+         (self.portable / "vodka.exe").write_bytes(marker)
++        (self.portable / "BUILD-ID.txt").write_text(build + "\n", encoding="utf-8")
+         header = b"\x7fELF\x02\x01\x01".ljust(16, b"\0") + b"\x03\x00\x3e\x00"
+         source = f"VODKA-SOURCE:{commit}:1.2.3;".encode()
+         path.write_bytes(header.ljust(64, b"\0") + marker + b"\r\n\0" + source)
+@@ -85,6 +86,12 @@ class PackageTests(unittest.TestCase):
+             self.assertEqual([n for n in archive.getnames() if "launcher" in n], [item.name])
+             self.assertNotIn("vodka/vodka-launcher.exe", archive.getnames())
+ 
++    def test_mismatched_build_id_preserves_previous_archive(self):
++        self.output.write_bytes(b"previous")
++        (self.portable / "BUILD-ID.txt").write_text("bbbbbbbbbbbb-20260101000000", encoding="utf-8")
++        self.package(success=False)
++        self.assertEqual(self.output.read_bytes(), b"previous")
++
+     def test_missing_launcher_arguments_preserve_previous_archive(self):
+         self.output.write_bytes(b"previous")
+         for args in ([], self.args[:2], self.args[2:]):
+diff --git a/scripts/check.ps1 b/scripts/check.ps1
+index 6e760e954f31beeae46a0c07c0e32a426ffc2547..a3603a522edcca931c56af6f1f53bf441a1d93f2 100644
+--- a/scripts/check.ps1
++++ b/scripts/check.ps1
+@@ -8,6 +8,8 @@ Runtime and Full check disk format compatibility and Legacy shader contracts aft
+ .PARAMETER Scope
+ Runtime runs the core library and CLI tests. Launcher builds the UI and tests
+ the Tauri workspace. Full (the default) runs both.
++.PARAMETER GpuBatches
++Run all GPU tests in isolated module batches and identify native crashes. Requires Python 3.
+ .EXAMPLE
+ .\scripts\check.ps1 -Scope Runtime
+ .EXAMPLE
+@@ -16,7 +18,8 @@ the Tauri workspace. Full (the default) runs both.
+ [CmdletBinding()]
+ param(
+     [ValidateSet('Runtime', 'Launcher', 'Full')]
+-    [string]$Scope = 'Full'
++    [string]$Scope = 'Full',
++    [switch]$GpuBatches
+ )
+ 
+ $ErrorActionPreference = 'Stop'
+@@ -39,18 +42,27 @@ $cargo = (Get-Command cargo -CommandType Application | Select-Object -First 1).S
+ Push-Location -LiteralPath $repo
+ try {
+     if ($Scope -ne 'Launcher') {
+-        Invoke-Check $cargo @(
++        $coreTests = @(
+             'test', '--locked', '--lib',
+             '-p', 'larp-core', '-p', 'larp-loader', '-p', 'larp-pipeline', '-p', 'larp-formats',
+             '-p', 'larp-deflate', '-p', 'larp-opus',
+-            '-p', 'larp-gpu', '-p', 'larp-shader', '-p', 'larp-hle', '-p', 'larp-game', '-p', 'larp-ultrawide'
++            '-p', 'larp-shader', '-p', 'larp-hle', '-p', 'larp-game', '-p', 'larp-ultrawide'
+         )
++        if (-not $GpuBatches) { $coreTests += @('-p', 'larp-gpu') }
++        Invoke-Check $cargo $coreTests
++        $gpuFailure = $null
++        if ($GpuBatches) {
++            $python = (Get-Command python -CommandType Application | Select-Object -First 1).Source
++            try { Invoke-Check $python @('tools/run-gpu-regression.py') }
++            catch { $gpuFailure = $_; Write-Warning "GPU regression failed; remaining CLI checks will still run: $_" }
++        }
+         Invoke-Check $cargo @('test', '--locked', '-p', 'larp')
+ 
+         # Legacy changed the translation inputs and shader pack. Test the
+         # stable disk format and Legacy contract rather than 0.7.2 shader hashes.
+         Invoke-Check $cargo @('test', '--locked', '-p', 'larp-gpu', '--test', 'v072_cache_compat')
+         Invoke-Check $cargo @('test', '--locked', '-p', 'larp-gpu', '--test', 'legacy_cache_compat')
++        if ($gpuFailure) { throw $gpuFailure }
+ 
+     }
+ 
+diff --git a/tools/run-gpu-regression.py b/tools/run-gpu-regression.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..5d4220cfbad7334a3c26479565f0567e749521fb
+--- /dev/null
++++ b/tools/run-gpu-regression.py
+@@ -0,0 +1,116 @@
++"""Run the complete larp-gpu unit suite in bounded subprocess batches.
++
++The GPU tests own process-wide D3D12/runtime state. A native access violation
++must not prevent the rest of the suite from running or conceal the culprit.
++No tests are filtered out; libtest's existing #[ignore] policy is preserved.
++"""
++import collections
++import json
++import os
++from pathlib import Path
++import re
++import subprocess
++import sys
++
++ROOT = Path(__file__).resolve().parents[1]
++RESULT = re.compile(r"test result: (?:ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored;")
++BATCH_SIZE = 48
++
++
++def build_test_executable():
++    cmd = ["cargo", "test", "--locked", "-p", "larp-gpu", "--lib", "--no-run", "--message-format=json"]
++    result = subprocess.run(cmd, cwd=ROOT, stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
++    artifacts = []
++    for line in result.stdout.splitlines():
++        try:
++            obj = json.loads(line)
++        except ValueError:
++            print(line, flush=True)
++            continue
++        if obj.get("reason") == "compiler-message":
++            message = obj.get("message", {}).get("rendered")
++            if message:
++                print(message, end="", flush=True)
++        if obj.get("reason") == "compiler-artifact" and obj.get("target", {}).get("name") == "larp_gpu"                 and obj.get("profile", {}).get("test") and obj.get("executable"):
++            artifacts.append(Path(obj["executable"]))
++    if result.returncode or len(artifacts) != 1 or not artifacts[0].is_file():
++        raise RuntimeError(f"Could not identify the single larp-gpu test executable: {artifacts}")
++    return artifacts[0]
++
++
++def run(exe, args, timeout=180):
++    return subprocess.run([str(exe), *args], cwd=ROOT, stdout=subprocess.PIPE,
++                          stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
++                          timeout=timeout, env=dict(os.environ, RUST_TEST_THREADS="1", RUST_TEST_NOCAPTURE="1"))
++
++
++def test_names(exe, names=()):
++    args = ["--list", "--format", "terse"]
++    if names:
++        args += ["--exact", *names]
++    result = run(exe, args)
++    if result.returncode != 0:
++        raise RuntimeError(f"Listing GPU tests failed: {result.stdout}")
++    return [line.rsplit(": test", 1)[0] for line in result.stdout.splitlines() if line.endswith(": test")]
++
++
++def batches(names):
++    # Split modules separately so unrelated process-wide fixtures cannot
++    # contaminate each other. Bound command-line size on Windows.
++    groups = collections.defaultdict(list)
++    for name in names:
++        module = "::".join(name.split("::")[:2])
++        groups[module].append(name)
++    for module, tests in groups.items():
++        for i in range(0, len(tests), BATCH_SIZE):
++            yield module, tests[i:i + BATCH_SIZE]
++
++
++def check_batch(exe, names):
++    selected = test_names(exe, names)
++    if sorted(selected) != sorted(names):
++        raise RuntimeError(f"Exact test selection differs: wanted {names}, got {selected}")
++    try:
++        result = run(exe, ["--exact", "--test-threads=1", "--nocapture", *names])
++    except subprocess.TimeoutExpired as error:
++        return False, None, f"timeout: {error.stdout}", -1
++    # Isolated child tests print their summaries too; the final harness
++    # summary is the one which accounts for the requested batch.
++    matches = list(RESULT.finditer(result.stdout))
++    summary = tuple(map(int, matches[-1].groups())) if matches else None
++    ok = result.returncode == 0 and summary is not None and sum(summary) == len(names) and summary[1] == 0
++    return ok, summary, result.stdout, result.returncode
++
++
++def main():
++    exe = build_test_executable()
++    names = test_names(exe)
++    if not names or len(set(names)) != len(names):
++        raise RuntimeError("GPU test list empty or duplicate")
++    total = [0, 0, 0]
++    failed = []
++    accounted = 0
++    for label, tests in batches(names):
++        ok, summary, output, code = check_batch(exe, tests)
++        if ok:
++            total = [a + b for a, b in zip(total, summary)]
++            accounted += len(tests)
++            print(f"PASS {label} ({accounted}/{len(names)} selected): {summary}", flush=True)
++            continue
++        failed.append((label, tests, code))
++        print(f"FAIL {label}: exit={code}, selected={tests!r}\n{output[-30000:]}", flush=True)
++        # Native crashes have no final libtest summary. Rerun each selected
++        # test in its own process to identify the exact failing test while
++        # retaining the original batch failure as an actual failure.
++        if summary is None or sum(summary) != len(tests):
++            for name in tests:
++                one, result, detail, status = check_batch(exe, [name])
++                if not one:
++                    print(f"ISOLATED FAILURE {name}: exit={status}\n{detail[-16000:]}", flush=True)
++    print(f"GPU regression: {len(names)} enumerated; {accounted} in passing batches; "
++          f"{total[0]} passed, {total[2]} ignored; {len(failed)} failed batches.", flush=True)
++    return int(bool(failed) or accounted != len(names))
++
++
++if __name__ == "__main__":
++    sys.exit(main())
