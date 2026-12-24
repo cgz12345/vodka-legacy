@@ -1,0 +1,294 @@
+diff --git a/crates/larp-gpu/src/rrraw.rs b/crates/larp-gpu/src/rrraw.rs
+index eaaa4a437e532abf2dc0f0a7c88f592f99d39f27..a60b56477ff8a03d58797096470395c52f355054 100644
+--- a/crates/larp-gpu/src/rrraw.rs
++++ b/crates/larp-gpu/src/rrraw.rs
+@@ -1923,6 +1923,7 @@ mod tests {
+ 
+     #[test]
+     fn an_input_is_the_first_subresource_and_nothing_that_was_written_through_an_alias() {
++        if crate::rrraw::isolate_host_test() { return; }
+         let texture = stable_texture([4, 4], DXGI_FORMAT_R32_UINT).unwrap();
+         let copy = Arc::new(HostTexture::new_for_test(texture, crate::barriers::LAYOUT_COMMON));
+         const TITLE: usize = 0x1000;
+diff --git a/crates/larp-gpu/src/rrraw/distance.rs b/crates/larp-gpu/src/rrraw/distance.rs
+index e0a2fe8c79f3b5d04bd7aa6e4edaf41d81cccdb4..6f07d437a96df8d28045b1b5d64e709a8118e4de 100644
+--- a/crates/larp-gpu/src/rrraw/distance.rs
++++ b/crates/larp-gpu/src/rrraw/distance.rs
+@@ -179,7 +179,8 @@ groupshared uint tile_need_halo;
+ groupshared uint valid_stamp;
+ groupshared float sm_hit[144];
+ groupshared float sm_z[144];
+-groupshared float3 sm_n[144];
++// Explicit 16-byte shared normal stride avoids driver-specific float3 packing.
++groupshared float4 sm_n[144];
+ 
+ [RootSignature(RS)]
+ [numthreads(8, 8, 1)]
+@@ -204,13 +205,10 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 id : SV_D
+     GroupMemoryBarrierWithGroupSync();
+ 
+     bool in_bounds = id.x < width && id.y < height;
+-    if (valid_stamp == 0u) {
+-        if (in_bounds) {
+-            float3 normal = normals_in[id.xy].xyz;
+-            hit_out[id.xy] = unwritten_normal(dot(normal, normal)) ? 65504.0 : 0.0;
+-        }
+-        return;
+-    }
++    // Keep every lane at the same group-sync sites, even for rejected
++    // stamps or partial edge tiles. Avoid a dynamically uniform early return
++    // ahead of subsequent groupshared work.
++    bool stamp_ok = valid_stamp != 0u;
+     bool is_unwritten = false;
+     float3 n = float3(0.0, 0.0, 1.0);
+     float depth_tol = 0.1;
+@@ -221,7 +219,7 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 id : SV_D
+     float4 trace_up = float4(up, scale_y);
+     float4 trace_back = float4(back, depth_scale);
+     float trace_bias = depth_bias;
+-    if (boot_trace) {
++    if (stamp_ok && boot_trace) {
+         trace_right = asfloat(tile_stamp.Load4(20));
+         trace_up = asfloat(tile_stamp.Load4(36));
+         trace_back = asfloat(tile_stamp.Load4(52));
+@@ -230,7 +228,7 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 id : SV_D
+     bool full = all(grid == uint2(width, height));
+     bool need_halo = false;
+ 
+-    if (in_bounds) {
++    if (in_bounds && stamp_ok) {
+         float3 normal = normals_in[id.xy].xyz;
+         float length_squared = dot(normal, normal);
+         is_unwritten = unwritten_normal(length_squared);
+@@ -293,14 +291,19 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 id : SV_D
+             }
+             sm_hit[ty * 12u + tx] = sh;
+             sm_z[ty * 12u + tx] = sz;
+-            sm_n[ty * 12u + tx] = sn;
++            sm_n[ty * 12u + tx] = float4(sn, 0.0);
+         }
+-        GroupMemoryBarrierWithGroupSync();
+     }
++    GroupMemoryBarrierWithGroupSync();
+ 
+     if (!in_bounds) {
+         return;
+     }
++    if (!stamp_ok) {
++        float3 normal = normals_in[id.xy].xyz;
++        hit_out[id.xy] = unwritten_normal(dot(normal, normal)) ? 65504.0 : 0.0;
++        return;
++    }
+     if (is_unwritten) {
+         hit_out[id.xy] = 65504.0;
+         return;
+@@ -333,7 +336,7 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 id : SV_D
+             if (separation >= best || abs(z - oz) > depth_tol * min(z, oz)) {
+                 continue;
+             }
+-            if (dot(n, sm_n[at.y * 12u + at.x]) > 0.95) {
++            if (dot(n, sm_n[at.y * 12u + at.x].xyz) > 0.95) {
+                 hit_distance = sh;
+                 best = separation;
+             }
+@@ -395,11 +398,46 @@ mod tests {
+     };
+     use std::sync::atomic::{AtomicU64, Ordering};
+ 
++    /// A GPU-only binding/control probe for the full distance fixture. Uses
++    /// the same root layout, typed textures, raw stamp buffers and outputs,
++    /// but no shared tile. A failure here is distinct from the halo algorithm.
++    #[test]
++    fn rrraw_distance_descriptor_control_without_shared_tile() {
++        let mut f = Fixture::new();
++        let pass = f.pass(ROOT, "", r#"
++            cbuffer Constants : register(b0) { uint width; uint height; };
++            Texture2D<float4> normals_in : register(t0);
++            Texture2D<float2> hit_in : register(t1);
++            Texture2D<uint> owner_in : register(t2);
++            Texture2D<float> depth_in : register(t3);
++            ByteAddressBuffer tile_stamp : register(t4);
++            ByteAddressBuffer present_stamp : register(t5);
++            RWTexture2D<float> hit_out : register(u0);
++            RWBuffer<uint> stamp_mismatch : register(u1);
++            [RootSignature(RS)]
++            [numthreads(8, 8, 1)]
++            void main(uint3 id : SV_DispatchThreadID) {
++                if (id.x >= width || id.y >= height) return;
++                bool same = tile_stamp.Load(0) == present_stamp.Load(0);
++                if (all(id.xy == 0)) stamp_mismatch[0] = same ? 0u : 1u;
++                hit_out[id.xy] = same && (owner_in[id.xy] & 0x80000000u)
++                    ? hit_in[id.xy].x + normals_in[id.xy].z + 2.0 * depth_in[id.xy] : 0.0;
++            }
++        "#);
++        let fixture = DistanceFixture::new(&mut f, [1, 1], [1, 1], &[0x4000],
++            &[0x80000000], &[[0, 0, 0x3c00, 0]]);
++        fixture.mark(&f, None);
++        fixture.dispatch(&mut f, &pass, [0.0; 2]);
++        let got = f.read(&fixture.output, 2, GUIDES_READ);
++        f.run();
++        assert_eq!(got.u16_words(), [0x4400]); // 2 + normal.z (1) + 2 * depth (0.5)
++    }
++
+     #[test]
+     fn rrraw_distance_fill_rejects_bad_normals_and_maps_sky() {
+         let mut f = Fixture::new();
+         let pass = f.pass(ROOT, "", SOURCE);
+-        let no_normal_gate = SOURCE.replace("dot(n, sm_n[at.y * 12u + at.x]) > 0.95", "true");
++        let no_normal_gate = SOURCE.replace("dot(n, sm_n[at.y * 12u + at.x].xyz) > 0.95", "true");
+         assert_ne!(no_normal_gate, SOURCE);
+         let control = f.pass(ROOT, "", &no_normal_gate);
+         let render = [7, 1];
+diff --git a/crates/larp-gpu/src/rrraw/guides/specular_motion.rs b/crates/larp-gpu/src/rrraw/guides/specular_motion.rs
+index 2122dc93b4db3a92000315d37992fde378f44234..82c10587abbef55b10f2e410ab60ad5b279ea52b 100644
+--- a/crates/larp-gpu/src/rrraw/guides/specular_motion.rs
++++ b/crates/larp-gpu/src/rrraw/guides/specular_motion.rs
+@@ -286,7 +286,8 @@ float2 virtual_motion(uint2 texel, float hardware_depth, float distance, float2
+ groupshared uint tile_has_specular;
+ groupshared float sm_d[144];
+ groupshared float sm_z[144];
+-groupshared float3 sm_n[144];
++// Explicit 16-byte shared normal stride avoids driver-specific float3 packing.
++groupshared float4 sm_n[144];
+ 
+ float neighbourhood_distance(uint2 texel, uint2 local, float hardware_depth, float3 n, float distance) {
+     float z = depth_scale / (hardware_depth + depth_bias);
+@@ -311,7 +312,7 @@ float neighbourhood_distance(uint2 texel, uint2 local, float hardware_depth, flo
+                 continue;
+             }
+             float zq = sm_z[ly * 12u + lx];
+-            float3 nq = sm_n[ly * 12u + lx];
++            float3 nq = sm_n[ly * 12u + lx].xyz;
+             if (!finite(zq) || abs(zq - z) > depth_tol || dot(n, nq) < 0.9 * sqrt(nn * dot(nq, nq))) {
+                 continue;
+             }
+@@ -362,32 +363,30 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 id : SV_D
+     }
+     GroupMemoryBarrierWithGroupSync();
+ 
+-    if (tile_has_specular == 0u) {
+-        if (in_bounds) {
+-            motion_out[id.xy] = surface_mv;
+-        }
+-        return;
+-    }
+-
+-    int2 tile_base = int2(gid.xy) * 8 - 2;
+-    for (uint idx = flat; idx < 144u; idx += 64u) {
+-        uint ty = idx / 12u;
+-        uint tx = idx - ty * 12u;
+-        int2 at = tile_base + int2(tx, ty);
+-        if (at.x >= 0 && at.y >= 0 && at.x < int(size.x) && at.y < int(size.y)) {
+-            float d = hit_distance_in.Load(int3(at, 0));
+-            sm_d[ty * 12u + tx] = d;
+-            if (d > 0.05) {
+-                sm_z[ty * 12u + tx] = depth_scale / (depth_in.Load(int3(at, 0)) + depth_bias);
+-                sm_n[ty * 12u + tx] = normal_in.Load(int3(at, 0)).xyz;
++    // All lanes must reach the final group-sync site. The shared decision
++    // still avoids fetching the halo when no pixel needs specular motion.
++    bool tile_needs_halo = tile_has_specular != 0u;
++    if (tile_needs_halo) {
++        int2 tile_base = int2(gid.xy) * 8 - 2;
++        for (uint idx = flat; idx < 144u; idx += 64u) {
++            uint ty = idx / 12u;
++            uint tx = idx - ty * 12u;
++            int2 at = tile_base + int2(tx, ty);
++            if (at.x >= 0 && at.y >= 0 && at.x < int(size.x) && at.y < int(size.y)) {
++                float d = hit_distance_in.Load(int3(at, 0));
++                sm_d[ty * 12u + tx] = d;
++                if (d > 0.05) {
++                    sm_z[ty * 12u + tx] = depth_scale / (depth_in.Load(int3(at, 0)) + depth_bias);
++                    sm_n[ty * 12u + tx] = float4(normal_in.Load(int3(at, 0)).xyz, 0.0);
++                } else {
++                    sm_z[ty * 12u + tx] = 0.0;
++                    sm_n[ty * 12u + tx] = 0.0;
++                }
+             } else {
++                sm_d[ty * 12u + tx] = 0.0;
+                 sm_z[ty * 12u + tx] = 0.0;
+                 sm_n[ty * 12u + tx] = 0.0;
+             }
+-        } else {
+-            sm_d[ty * 12u + tx] = 0.0;
+-            sm_z[ty * 12u + tx] = 0.0;
+-            sm_n[ty * 12u + tx] = 0.0;
+         }
+     }
+     GroupMemoryBarrierWithGroupSync();
+@@ -395,7 +394,7 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 id : SV_D
+     if (!in_bounds) {
+         return;
+     }
+-    if (!(surface < 1.0)) {
++    if (!tile_needs_halo || !(surface < 1.0)) {
+         motion_out[id.xy] = surface_mv;
+         return;
+     }
+@@ -414,6 +413,47 @@ mod tests {
+     };
+     use crate::rrraw::guides::tests::camera;
+ 
++    /// Bind the same five SRVs and output UAV without group-shared work.
++    #[test]
++    fn rrraw_specular_descriptor_control_without_shared_tile() {
++        let mut f = Fixture::new();
++        let pass = f.pass(ROOT, "", r#"
++            cbuffer Constants : register(b0) { uint2 size; };
++            Texture2D<float> depth_in : register(t0);
++            Texture2D<float2> motion_in : register(t1);
++            Texture2D<float> hit_distance_in : register(t2);
++            Texture2D<float4> normal_in : register(t3);
++            Texture2D<float> scene_depth_in : register(t4);
++            RWTexture2D<float2> motion_out : register(u0);
++            [RootSignature(RS)]
++            [numthreads(8, 8, 1)]
++            void main(uint3 id : SV_DispatchThreadID) {
++                if (any(id.xy >= size)) return;
++                float sum = depth_in[id.xy] + scene_depth_in[id.xy]
++                    + hit_distance_in[id.xy] + normal_in[id.xy].z;
++                motion_out[id.xy] = motion_in[id.xy] + sum;
++            }
++        "#);
++        let size = [1, 1];
++        let depth = f.texture(size, DXGI_FORMAT_R32_FLOAT, 4,
++            &bytes_u32([0.5f32.to_bits()]), READ, false);
++        let motion = f.texture(size, FORMAT, 8,
++            &bytes_u32([0.25f32.to_bits(), (-0.125f32).to_bits()]), READ, false);
++        let hit = f.texture(size, DXGI_FORMAT_R16_FLOAT, 2, &bytes_u16([0x4000]), READ, false);
++        let normal = f.texture(size, NORMALS, 8, &bytes_u16([0, 0, 0x3c00, 0]), READ, false);
++        let output = f.texture(size, FORMAT, 8, &bytes_u32([0; 2]), GUIDES_READ, true);
++        let reads = [depth_view(&depth, size).unwrap(), ReadView::texture(&motion, FORMAT),
++            ReadView::texture(&hit, DXGI_FORMAT_R16_FLOAT), ReadView::texture(&normal, NORMALS),
++            depth_view(&depth, size).unwrap()];
++        let writes = [WriteView::texture(&output, size, FORMAT).unwrap()];
++        let current = camera();
++        let words = constants(size, &current, &current, [1.0; 2]).unwrap();
++        f.dispatch(&pass, &reads, &writes, &words, [1, 1], OutputState::Read);
++        let got = f.read(&output, 8, GUIDES_READ);
++        f.run();
++        assert_eq!(got.u32_words(), [4.25f32.to_bits(), 3.875f32.to_bits()]);
++    }
++
+     #[test]
+     fn rrraw_camera_motion_reprojects_reflector_and_keeps_rough_primary_motion() {
+         eprintln!("raw RR specular test: creating device and queue");
+diff --git a/crates/larp-gpu/src/rrraw/guides/surfaces.rs b/crates/larp-gpu/src/rrraw/guides/surfaces.rs
+index fd1e4ccfe05351c11f7a91267361bd2159ee21ce..e7e86019364be3c06fcee5522564974c81bdb946 100644
+--- a/crates/larp-gpu/src/rrraw/guides/surfaces.rs
++++ b/crates/larp-gpu/src/rrraw/guides/surfaces.rs
+@@ -1559,6 +1559,7 @@ mod tests {
+         if !state::tests::alone("LARP_TEST_RR_RAW_RING", &[]) {
+             return;
+         }
++        if crate::rrraw::isolate_host_test() { return; }
+         let key = |sequence| FrameKey::Boot { generation: state::boot_generation(), sequence };
+         let view = || TitleView::of_copy(test_owners_copy(), Kind::Shader);
+         let glass = || Change::Glass(Some(GlassResolve { layer: view(), distance: view(), owners: None }));
+@@ -1664,6 +1665,7 @@ mod tests {
+ 
+     #[test]
+     fn a_list_the_title_called_for_first_is_ahead_whichever_is_translated_first() {
++        if crate::rrraw::isolate_host_test() { return; }
+         let place = |list, called| Place { list, called: Some(Arc::new(AtomicU64::new(called))) };
+         let evaluate = place(1, 5);
+         assert_eq!(place(2, 4).ahead_of(&evaluate), Some(4));
