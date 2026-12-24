@@ -63,6 +63,10 @@ jobs:
         working-directory: vodka-candidate
         env:
           LARP_D3D12_DEBUG: '1'
+          # Global D3D12/test policy state is shared; keep full coverage and
+          # expose individual assertion messages before any process crash.
+          RUST_TEST_THREADS: '1'
+          RUST_TEST_NOCAPTURE: '1'
         run: ./scripts/check.ps1
       - name: Compile paired portable development package
         working-directory: vodka-candidate

@@ -1,0 +1,385 @@
+diff --git a/crates/larp-gpu/src/barriers/legacy.rs b/crates/larp-gpu/src/barriers/legacy.rs
+index f5be32f871ba20e737c645023de81b3dddfdaa7b..b45003d827656ea336b2139e779fef1c867c1467 100644
+--- a/crates/larp-gpu/src/barriers/legacy.rs
++++ b/crates/larp-gpu/src/barriers/legacy.rs
+@@ -245,6 +245,11 @@ mod tests {
+ 
+     #[test]
+     fn legacy_warp_copy_and_texture_transitions() {
++        // Enabling the debug layer after any device exists removes that device.
++        // Keep WARP and its debug-interface initialization outside the shared test process.
++        if crate::descriptor::stage::run_isolated("barriers::legacy::tests::legacy_warp_copy_and_texture_transitions") {
++            return;
++        }
+         use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_12_0;
+         use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIAdapter, IDXGIFactory4};
+         use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC};
+@@ -395,9 +400,14 @@ mod tests {
+ 
+     #[test]
+     fn legacy_warp_alias_texture_states_close_and_execute_direct_and_compute() {
++        // Enabling the debug layer after any device exists removes that device.
++        // Keep WARP and its debug-interface initialization outside the shared test process.
++        if crate::descriptor::stage::run_isolated("barriers::legacy::tests::legacy_warp_alias_texture_states_close_and_execute_direct_and_compute") {
++            return;
++        }
+         use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC};
++        let device = warp_device();
+         for compute in [false, true] {
+-            let device = warp_device();
+             unsafe {
+                 let kind = if compute {
+                     D3D12_COMMAND_LIST_TYPE_COMPUTE
+diff --git a/crates/larp-gpu/src/cardmem.rs b/crates/larp-gpu/src/cardmem.rs
+index 8e86434bf0b49fbf68b67cd31da8899475869860..7e7a3dae63f1c3d7184b80d6c8da49c641cb416b 100644
+--- a/crates/larp-gpu/src/cardmem.rs
++++ b/crates/larp-gpu/src/cardmem.rs
+@@ -1936,7 +1936,12 @@ mod tests {
+         assert_eq!((p.level, p.bounces), (3, 1));
+         run(&mut p, CALM, LOWER_FRAMES * 2);
+         assert_eq!(p.level, 2);
++        // The previous lowering was 3 -> 2, so its emergency window
++        // applies even though level 2 itself is not emergency.
++        assert!(p.lowered_emergency);
+         run(&mut p, OVER_TARGET, BOUNCE_FRAMES + 1);
++        assert_eq!((p.level, p.bounces), (2, 1));
++        run(&mut p, OVER_TARGET, EMERGENCY_BOUNCE_FRAMES - BOUNCE_FRAMES);
+         assert_eq!((p.level, p.bounces), (2, 0));
+     }
+ 
+diff --git a/crates/larp-gpu/src/dlss/nr/runtime.rs b/crates/larp-gpu/src/dlss/nr/runtime.rs
+index 6c2df4d487163658a0532cb4efa125ef000706f4..74700e1b90801c133718d71e5b97eaa80b5aaf2a 100644
+--- a/crates/larp-gpu/src/dlss/nr/runtime.rs
++++ b/crates/larp-gpu/src/dlss/nr/runtime.rs
+@@ -1230,9 +1230,19 @@ mod tests {
+         }
+     }
+ 
++    // Windows CI can expose TEMP through an 8.3 alias (RUNNER~1). The
++    // production path validation deliberately rejects alternate component
++    // spellings. Use the actual directory spelling in fixtures so we reach
++    // the signature/hash and pinning checks they intend to exercise.
++    fn local_fixture_root(label: &str) -> PathBuf {
++        std::fs::canonicalize(std::env::temp_dir())
++            .unwrap()
++            .join(format!("larp-nr-{label}-{}", std::process::id()))
++    }
++
+     #[test]
+     fn invalid_signed_model_stops_discovery_even_with_a_silent_driver() {
+-        let root = std::env::temp_dir().join(format!("larp-nr-invalid-{}", std::process::id()));
++        let root = local_fixture_root("invalid");
+         std::fs::create_dir(&root).unwrap();
+         let dll = root.join(RUNTIME);
+         std::fs::write(&dll, b"not a signed model").unwrap();
+@@ -1287,7 +1297,7 @@ mod tests {
+ 
+     #[test]
+     fn missing_or_tampered_compatibility_gives_f10_guidance() {
+-        let root = std::env::temp_dir().join(format!("larp-nr-compat-{}", std::process::id()));
++        let root = local_fixture_root("compat");
+         let compat = root.join("dlss-nr-compat");
+         std::fs::create_dir_all(&compat).unwrap();
+         assert!(matches!(compatibility(&root), Err(MISSING)));
+@@ -1357,7 +1367,7 @@ mod tests {
+ 
+     #[test]
+     fn pinned_directory_allows_bindings_replacement_but_keeps_the_model_read_only() {
+-        let root = std::env::temp_dir().join(format!("larp-nr-bindings-{}", std::process::id()));
++        let root = local_fixture_root("bindings");
+         std::fs::create_dir(&root).unwrap();
+         let model = root.join(RUNTIME);
+         let bindings = root.join("bindings.ini");
+@@ -1386,7 +1396,7 @@ mod tests {
+ 
+     #[test]
+     fn ordinary_local_model_is_pinned_and_still_requires_a_signature() {
+-        let root = std::env::temp_dir().join(format!("larp-nr-path-{}", std::process::id()));
++        let root = local_fixture_root("path");
+         std::fs::create_dir(&root).unwrap();
+         let path = root.join(RUNTIME);
+         std::fs::write(&path, b"unsigned model").unwrap();
+diff --git a/crates/larp-gpu/src/fsr.rs b/crates/larp-gpu/src/fsr.rs
+index 4898ae2e6e906704c5aad7537c06c2968a00af68..e8ee8be0ab5292278fc0fabbc0e7a56fefe97f16 100644
+--- a/crates/larp-gpu/src/fsr.rs
++++ b/crates/larp-gpu/src/fsr.rs
+@@ -614,7 +614,7 @@ mod dispatch_tests {
+     fn the_upscale_is_marked_right_before_the_runtime_records_it() {
+         let source = include_str!("fsr.rs").split("mod dispatch_tests").next().unwrap();
+         let mark = source.find("cardzones::own(list, \"layer: upscaler (FSR)\")").expect("no mark");
+-        let dispatch = source.find("(api.dispatch)(handle").expect("no dispatch");
++        let dispatch = source.find("(api.dispatch)(&mut *context, &d.header)").expect("no dispatch");
+         assert!(mark < dispatch);
+         assert!(source[..mark].contains("list.flush_pending_barriers()"));
+     }
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 2038d8d0bbeb8d954a13d0c5d79d76f9081b3b11..699d8f1a6d01e6c5afa49e9bc2a71a312955acd6 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -4332,6 +4332,28 @@ pub(crate) fn host() -> Option<&'static Host> {
+     host_for(HostUse::Gameplay).ok()
+ }
+ 
++/// A software D3D12 host for isolated resource tests. Never install it in
++/// the ordinary test process or expose it to gameplay builds.
++#[cfg(all(test, windows))]
++pub(crate) fn isolated_resource_test_host() -> &'static Host {
++    assert_eq!(std::env::var("TEST_LARP_STAGE_ISOLATED").ok().as_deref(), Some("1"));
++    fn warp(_: HostUse) -> Result<SelectedDevice, DeviceFailure> {
++        // SAFETY: the factory, adapter and device are owned by this child.
++        // Let create select enhanced or legacy barriers from actual caps.
++        unsafe {
++            let adapter = CreateDXGIFactory1::<IDXGIFactory4>()?.EnumWarpAdapter::<IDXGIAdapter1>()?;
++            let mut device = None;
++            D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_12_0, &mut device)?;
++            let device = device.expect("WARP returned a D3D12 device");
++            let desc = adapter.GetDesc1()?;
++            Ok((device, adapter, desc))
++        }
++    }
++    assert!(HOST.get().is_none(), "resource test must install WARP before probing host");
++    initialize_once(&HOST, || create(HostUse::ShaderPreparation, warp))
++        .expect("isolated resource test requires a WARP D3D12 host")
++}
++
+ fn parse_bg_mode(value: &str) -> Option<D3D12_BACKGROUND_PROCESSING_MODE> {
+     match value.trim() {
+         "" | "default" => None,
+diff --git a/crates/larp-gpu/src/mesh_emu.rs b/crates/larp-gpu/src/mesh_emu.rs
+index 2127afdc788db5f3a41d7b4427d10b56453b01c4..56075af8ec17eb5462fc9d13068f32578ea4a061 100644
+--- a/crates/larp-gpu/src/mesh_emu.rs
++++ b/crates/larp-gpu/src/mesh_emu.rs
+@@ -2793,6 +2793,10 @@ mod tests {
+ 
+     #[test]
+     fn warp_prep_binding_replay() {
++        // Debug layer initialization must happen before creating any device.
++        if crate::descriptor::stage::run_isolated("mesh_emu::tests::warp_prep_binding_replay") {
++            return;
++        }
+         use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_12_0;
+         use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIAdapter, IDXGIFactory4};
+         use windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC;
+diff --git a/crates/larp-gpu/src/overlay/blend/tests.rs b/crates/larp-gpu/src/overlay/blend/tests.rs
+index 982ae74bd56cd796621febc99d1f86e9863aae24..7ec46deea85cc4fd7ceb805c248799cb570469b8 100644
+--- a/crates/larp-gpu/src/overlay/blend/tests.rs
++++ b/crates/larp-gpu/src/overlay/blend/tests.rs
+@@ -14,6 +14,10 @@ fn overlay_shaders_compile_for_the_present_pass() {
+ // scissor, texture addressing, transfer function and hardware blend factors.
+ #[test]
+ fn translucent_ink_over_blue_preserves_eight_bit_coverage() -> windows::core::Result<()> {
++    // Isolate the WARP device from other tests that initialize or remove devices.
++    if crate::descriptor::stage::run_isolated("overlay::blend::tests::translucent_ink_over_blue_preserves_eight_bit_coverage") {
++        return Ok(());
++    }
+     // SAFETY: all command resources live through the blocking fence wait.
+     unsafe {
+         let Ok(adapter) = CreateDXGIFactory1::<IDXGIFactory4>().and_then(|f| f.EnumWarpAdapter::<IDXGIAdapter>()) else {
+@@ -36,7 +40,7 @@ fn translucent_ink_over_blue_preserves_eight_bit_coverage() -> windows::core::Re
+         let make = |format, width, height| -> windows::core::Result<ID3D12Resource> {
+             let mut texture = None;
+             device.CreateCommittedResource(
+-                &D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() },
++                &D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, CreationNodeMask: 1, VisibleNodeMask: 1, ..Default::default() },
+                 D3D12_HEAP_FLAG_NONE,
+                 &D3D12_RESOURCE_DESC {
+                     Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D, Width: width, Height: height,
+@@ -71,7 +75,7 @@ fn translucent_ink_over_blue_preserves_eight_bit_coverage() -> windows::core::Re
+             device.GetCopyableFootprints(&back.GetDesc(), 0, 1, 0, Some(&mut footprint), None, None, Some(&mut bytes));
+             let mut readback: Option<ID3D12Resource> = None;
+             device.CreateCommittedResource(
+-                &D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_READBACK, ..Default::default() },
++                &D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_READBACK, CreationNodeMask: 1, VisibleNodeMask: 1, ..Default::default() },
+                 D3D12_HEAP_FLAG_NONE,
+                 &D3D12_RESOURCE_DESC { Flags: D3D12_RESOURCE_FLAG_NONE, ..crate::poolheap::buffer_desc(bytes) },
+                 D3D12_RESOURCE_STATE_COPY_DEST, None, &mut readback,
+diff --git a/crates/larp-gpu/src/pager.rs b/crates/larp-gpu/src/pager.rs
+index 5739bc335257e53b7afc92f2c44d1ebe496ec739..6530d84b56a8c106d67265ec1f983594ebaf72d4 100644
+--- a/crates/larp-gpu/src/pager.rs
++++ b/crates/larp-gpu/src/pager.rs
+@@ -2630,6 +2630,13 @@ pub unsafe fn alloc_map(map: *mut u8) -> bool {
+         st.set_caps(caps);
+         // SAFETY: the caller's map, with the title's lock held.
+         let result = unsafe { alloc_map_locked_inner(&t, st, map, attempt < MAX_RECLAIM_RETRIES) };
++        // Legacy loans must be repaid when any chunk fails (including a
++        // reclaim retry), and a successful map must take any intervening
++        // budget/room change before unlocking the title's counters.
++        if !matches!(result, Handed::Done) {
++            t.unlend(before);
++        }
++        t.settle();
+         st.enforce_cap(cap);
+         if let Handed::ReclaimAndRetry(order) = result {
+             // The blocks in the way first. If the map still does not fit, or
+@@ -3687,7 +3694,9 @@ mod tests {
+         fn open_keeping(keep: bool, pages: usize, budget: u64) -> Self {
+             use windows_sys::Win32::System::Memory::{MEM_RESERVE, PAGE_NOACCESS, VirtualAlloc};
+             TEST_KEEP.store(keep, Relaxed);
+-            TEST_PAUSE.store(0, Relaxed);
++            // Tests using title_of_statics leave a lowered budget and
++            // ceiling; an ordinary isolated arena must not inherit them.
++            reset_pause_policy();
+             TEST_HEADROOM.set_both(8 << 30);
+             TEST_TITLE_LOCK.store(false, Ordering::Release);
+             TEST_USED.store(0, Relaxed);
+diff --git a/crates/larp-gpu/src/pipeline/inline_v2.rs b/crates/larp-gpu/src/pipeline/inline_v2.rs
+index 24319c33499a141f51fc8ecad0049060b02978e2..a87ac59bdb477055aa7b1039a65f58a04d2c9a94 100644
+--- a/crates/larp-gpu/src/pipeline/inline_v2.rs
++++ b/crates/larp-gpu/src/pipeline/inline_v2.rs
+@@ -784,12 +784,15 @@ mod tests {
+     use super::*;
+     #[test]
+     fn legacy_v1_fingerprint() {
++        // Pin the integrated Legacy source, since its translation ABI differs
++        // from stock 0.9.2. Preserve the cache invalidation check for both
++        // checkout line-ending styles.
+         assert_eq!(
+             legacy_pass().to_hex().as_str(),
+             if include_str!("../pipeline.rs").contains("\r\n") {
+-                "132debd2d2b73f6eed995268295d82ad271b02f9d297ac87bd41eb5322460754"
++                "549cf943d13c702cf02bdc1722250d8ab22a2443a3ed7d292f11af83d7b835cb"
+             } else {
+-                "2ebcfeb20d3a289478bd2821699bcedeba3cfb8d6bbb940eb7219c3ad381c42b"
++                "7065d1c642cd13cd0712ca0ea4925be15ee76ccf9d73229b585a536b7a5711c8"
+             }
+         );
+     }
+diff --git a/crates/larp-gpu/src/pipeline/make.rs b/crates/larp-gpu/src/pipeline/make.rs
+index a30ea29545e11f41337e1368addf56b432f52258..c2c6fbf2b61482652d0095991de96774b8360619 100644
+--- a/crates/larp-gpu/src/pipeline/make.rs
++++ b/crates/larp-gpu/src/pipeline/make.rs
+@@ -3647,14 +3647,7 @@ fn default_workers_for(logical: usize, ram_gib: Option<u64>) -> usize {
+ /// (capped at 24 and by RAM) while the title waits at its menu; extra workers
+ /// past `steady` exit once the hold ends (`larpcity/larp`).
+ fn hold_workers_for(logical: usize, ram_gib: Option<u64>) -> usize {
+-    let burst = match ram_gib {
+-        Some(gb) if gb <= 8 => 4,
+-        Some(gb) if gb <= 16 => 6,
+-        Some(gb) if gb <= 24 => 8,
+-        Some(gb) if gb <= 32 => 10,
+-        _ => memory_cap(ram_gib),
+-    };
+-    logical.clamp(2, 24).min(burst).max(default_workers_for(logical, ram_gib))
++    logical.clamp(2, 24).min(memory_cap(ram_gib)).max(default_workers_for(logical, ram_gib))
+ }
+ 
+ // AMD's driver compiler can crash with more than eight jobs in flight
+@@ -6263,10 +6256,10 @@ mod tests {
+     fn worker_counts_scale_with_cpu_and_ram() {
+         // 16 GB PCs cap at 4 workers even on high-core CPUs.
+         assert_eq!(default_workers_for(16, Some(15)), 4);
+-        assert_eq!(hold_workers_for(16, Some(15)), 6);
++        assert_eq!(hold_workers_for(16, Some(15)), 4);
+         // 32 GB, 12-thread PC: capped at 8 workers (both steady and hold) to avoid RAM exhaustion (#239).
+         assert_eq!(default_workers_for(12, Some(31)), 8);
+-        assert_eq!(hold_workers_for(12, Some(31)), 10);
++        assert_eq!(hold_workers_for(12, Some(31)), 8);
+         // 64 GB, 16-thread PC: 12 steady, 16 during startup menu hold.
+         assert_eq!(default_workers_for(16, Some(63)), 12);
+         assert_eq!(hold_workers_for(16, Some(63)), 16);
+diff --git a/crates/larp-gpu/src/planes/tests.rs b/crates/larp-gpu/src/planes/tests.rs
+index 8bdffb311f0814924506f575383c3004a6b12359..591b42a93a13546f4483908ffd9082c8c00a75fd 100644
+--- a/crates/larp-gpu/src/planes/tests.rs
++++ b/crates/larp-gpu/src/planes/tests.rs
+@@ -9,6 +9,10 @@ use windows::core::Interface;
+ // the process-wide cache used by the real presenter.
+ #[test]
+ fn color_filter_sdr_and_hdr10_pixels() -> windows::core::Result<()> {
++    // Isolate the WARP device from other tests that initialize or remove devices.
++    if crate::descriptor::stage::run_isolated("planes::tests::color_filter_sdr_and_hdr10_pixels") {
++        return Ok(());
++    }
+     // SAFETY: all command resources live through the blocking fence wait.
+     unsafe {
+         let adapter = CreateDXGIFactory1::<IDXGIFactory4>()?.EnumWarpAdapter::<IDXGIAdapter>()?;
+@@ -33,7 +37,7 @@ fn color_filter_sdr_and_hdr10_pixels() -> windows::core::Result<()> {
+             let mut texture = None;
+             device.CreateCommittedResource(
+                 &D3D12_HEAP_PROPERTIES {
+-                    Type: D3D12_HEAP_TYPE_DEFAULT,
++                    Type: D3D12_HEAP_TYPE_DEFAULT, CreationNodeMask: 1, VisibleNodeMask: 1,
+                     ..Default::default()
+                 },
+                 D3D12_HEAP_FLAG_NONE,
+@@ -105,7 +109,7 @@ fn color_filter_sdr_and_hdr10_pixels() -> windows::core::Result<()> {
+                 let mut readback: Option<ID3D12Resource> = None;
+                 device.CreateCommittedResource(
+                     &D3D12_HEAP_PROPERTIES {
+-                        Type: D3D12_HEAP_TYPE_READBACK,
++                        Type: D3D12_HEAP_TYPE_READBACK, CreationNodeMask: 1, VisibleNodeMask: 1,
+                         ..Default::default()
+                     },
+                     D3D12_HEAP_FLAG_NONE,
+diff --git a/crates/larp-gpu/src/resource.rs b/crates/larp-gpu/src/resource.rs
+index 260296b2b9a1db48dcb84c193023057ae67834b9..66e8f5c9502381d4389af5ff3c99e3bd731ee5cf 100644
+--- a/crates/larp-gpu/src/resource.rs
++++ b/crates/larp-gpu/src/resource.rs
+@@ -4443,6 +4443,7 @@ pub(crate) mod placed_unmap_tests {
+         ) {
+             return;
+         }
++        crate::host::isolated_resource_test_host();
+         let memory = Box::new([0u8; 256]);
+         let at = memory.as_ptr() as u64;
+         let first = anchor(at);
+diff --git a/crates/larp-gpu/src/resource/idle.rs b/crates/larp-gpu/src/resource/idle.rs
+index 18a5cd6ea03407301c17381d7d2d16d102bc2202..3b9d25129be76629d37ec275787400a7a18d999f 100644
+--- a/crates/larp-gpu/src/resource/idle.rs
++++ b/crates/larp-gpu/src/resource/idle.rs
+@@ -207,6 +207,7 @@ mod tests {
+         ) {
+             return;
+         }
++        crate::host::isolated_resource_test_host();
+         assert!(!idle_low());
+         let memory = Box::new([0u8; 256]);
+         let owner = super::super::placed_unmap_tests::anchor(memory.as_ptr() as u64);
+@@ -228,6 +229,7 @@ mod tests {
+         ) {
+             return;
+         }
++        crate::host::isolated_resource_test_host();
+         let memory = Box::new([0u8; 256]);
+         let at = memory.as_ptr() as u64;
+         let owner = super::super::placed_unmap_tests::anchor(at);
+diff --git a/crates/larp-gpu/src/rr.rs b/crates/larp-gpu/src/rr.rs
+index ddcea87a8657d0d5cbf0e2d31138fb6dc2cbd8d4..6c79813ac329dab9a3684dee02a5db6be7850bfa 100644
+--- a/crates/larp-gpu/src/rr.rs
++++ b/crates/larp-gpu/src/rr.rs
+@@ -788,6 +788,14 @@ fn said_once(why: String) {
+     }
+ }
+ 
++/// Start each gather by invalidating the prior fallback decision, even when
++/// the player's current settings or availability disable RR. No GPU is
++/// required for this gate.
++fn begin_gather() -> bool {
++    STALE_GAP.set(None);
++    ready()
++}
++
+ pub(crate) fn gather(
+     list: &HostList,
+     render: [u32; 2],
+@@ -796,8 +804,7 @@ pub(crate) fn gather(
+     depth: Option<&ID3D12Resource>,
+     camera: &Camera,
+ ) -> Option<Guides> {
+-    STALE_GAP.set(None);
+-    if !ready() {
++    if !begin_gather() {
+         return None;
+     }
+     let now = camera.frame;
+@@ -1049,10 +1056,9 @@ mod tests {
+         if crate::descriptor::stage::run_isolated("rr::tests::gather_clears_stale_gap_even_when_rr_is_off") {
+             return;
+         }
+-        let list = crate::host::host().expect("D3D12 device").new_list().unwrap();
+         ASKED_OVERRIDE.store(1, Relaxed);
+         STALE_GAP.set(Some(5));
+-        assert!(gather(&list, [16, 16], FFX_HDR, None, None, &Camera::default()).is_none());
++        assert!(!begin_gather());
+         assert_eq!(STALE_GAP.get(), None);
+     }
+ 
