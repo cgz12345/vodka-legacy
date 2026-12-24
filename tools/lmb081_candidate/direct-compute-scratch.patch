@@ -1,0 +1,440 @@
+diff --git a/crates/larp-shader/build.rs b/crates/larp-shader/build.rs
+index 2c5eed81ac1e6c86ad03a3f005ac260ff4aa9902..008002babe8c091f9c573e2271c26eeaac4694b6 100644
+--- a/crates/larp-shader/build.rs
++++ b/crates/larp-shader/build.rs
+@@ -62,6 +62,7 @@ const SOURCES: &[&str] = &[
+     "emit/meshcounts.rs",
+     "emit/meshexact.rs",
+     "emit/mesh_layout.rs",
++    "emit/mesh_compute.rs",
+     "emit/mesh_unpack.rs",
+     "emit/mod.rs",
+     "emit/rect.rs",
+diff --git a/crates/larp-shader/src/emit/mesh_compute.rs b/crates/larp-shader/src/emit/mesh_compute.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..ded93b79c8b6c8aa3bd7cfee682bc59a8cb2304b
+--- /dev/null
++++ b/crates/larp-shader/src/emit/mesh_compute.rs
+@@ -0,0 +1,410 @@
++//! Scratch writer for direct NoMesh compute lowering.
++//! The compute stage and its unpack VS share the checked MeshEmu ABI.
++//! This first implementation owns only the D3D12 data layout and GPU
++//! stores; the title translator and GPU recorder are integrated separately.
++#![allow(dead_code)] // Integrated into Lower in the following port stage.
++
++use super::bitcode::{Attr, Bin, Term, V, pred};
++use super::mesh_layout::MeshEmu;
++use super::shader::Shader;
++use crate::ShaderError;
++
++const CULLED: u32 = 0x8000_0000;
++const INDEX_MASK: u32 = 0x1ff | (0x1ff << 10) | (0x1ff << 20);
++const UNWRITTEN_POSITION: u32 = 0x7fc0_0000; // scratch only; VS culls BEFORE rasterization.
++
++fn unsupported(what: &'static str) -> ShaderError {
++    ShaderError::Unsupported { offset: 0, what }
++}
++
++/// CPU reference for the packed index policy. LMB's pre-existing optional
++/// edge-flag convention is retained; neither route can name an unwritten lane.
++fn packed_indices(packed: u32, capacity: u32, corner_mask: u32) -> u32 {
++    if packed & CULLED != 0 || (0..3).any(|k| (packed >> (10*k) & corner_mask) >= capacity) {
++        CULLED
++    } else {
++        packed & INDEX_MASK
++    }
++}
++
++pub(super) struct MeshScratch {
++    layout: MeshEmu,
++    uav: V,
++    lane: V,
++    local_group: V,
++    base: V,
++    title_group: Option<V>,
++}
++
++impl MeshScratch {
++    /// Direct dispatch only. The future GPU recorder limits total bytes
++    /// and dispatch count, passes aligned output UAV base, and supplies the
++    /// title base-group constant. Every lane writes only its own record.
++    pub(super) fn new(s: &mut Shader, layout: &MeshEmu) -> Result<Self, ShaderError> {
++        let bytes = layout.checked_group_bytes().ok_or_else(|| unsupported("invalid mesh scratch layout"))?;
++        if s.pixel || s.mesh.is_some() || s.geometry.is_some()
++            || layout.max_vertices > layout.threads || layout.max_primitives > layout.threads
++            || layout.max_vertices > 256 || layout.max_primitives > 256
++            || layout.threads % 32 != 0
++            || u64::from(bytes) > super::container::MESH_OUTPUT_LIMIT + u64::from(layout.max_primitives)*4
++            || layout.position_guard_layout().is_none()
++            || layout.vertex_outputs.iter().filter(|o| o.kind == 3).count() != 1 {
++            return Err(unsupported("unsupported direct mesh scratch layout"));
++        }
++        let threads = [layout.threads, 1, 1];
++        if s.threads.is_some_and(|t| t != threads) {
++            return Err(unsupported("inconsistent mesh scratch compute group size"));
++        }
++        s.threads = Some(threads);
++        let uav = s.emu_raw_handle(0, true).expect("reserved mesh scratch UAV");
++        let entry = s.entry;
++        let zero = s.m.i32(0);
++        let lane = s.op(entry, "flattenedThreadIdInGroup.i32", Attr::ReadNone, s.t.i32, 96, &[]);
++        let local_group = s.op(entry, "groupId.i32", Attr::ReadNone, s.t.i32, 94, &[zero]);
++        let bytes = s.m.i32(bytes);
++        let base = s.m.bin(entry, Bin::Mul, local_group, bytes);
++        Ok(Self {layout: layout.clone(), uav, lane, local_group, base, title_group: None})
++    }
++
++    /// The title's group ID is not the scratch memory index. Direct
++    /// chunks rebase a title draw using b0 word 0; memory stays chunk local.
++    pub(super) fn title_group(&mut self, s: &mut Shader) -> V {
++        if let Some(group) = self.title_group { return group; }
++        let entry = s.entry;
++        let cbv = s.emu_cbv_handle();
++        let zero = s.m.i32(0);
++        let row = s.op(entry, "cbufferLoadLegacy.i32", Attr::ReadOnly, s.t.cbuf_ret, 59, &[cbv, zero]);
++        let first = s.m.extract(entry, row, 0);
++        let group = s.m.bin(entry, Bin::Add, self.local_group, first);
++        self.title_group = Some(group);
++        group
++    }
++
++    pub(super) fn lane(&self) -> V { self.lane }
++
++    fn guard(s: &mut Shader, current: usize, predicate: V) -> (usize, usize) {
++        let body = s.m.new_block();
++        let join = s.m.new_block();
++        s.m.terminate(current, Term::CondBr(predicate, body, join));
++        (body, join)
++    }
++
++    fn bounded(&self, s: &mut Shader, current: usize, capacity: u32, predicate: Option<V>) -> V {
++        let max = s.m.i32(capacity);
++        let inside = s.m.cmp(current, pred::IULT, self.lane, max);
++        match predicate { Some(p) => s.m.bin(current, Bin::And, inside, p), None => inside }
++    }
++
++    fn record_address(&self, s: &mut Shader, block: usize, primitive: bool, word: u32) -> V {
++        let (stride, start) = if primitive {
++            (self.layout.prim_stride_bytes(), self.layout.prim_offset_bytes())
++        } else {
++            (self.layout.vertex_stride_bytes(), self.layout.vertex_offset_bytes())
++        };
++        let stride = s.m.i32(stride);
++        let rel = s.m.bin(block, Bin::Mul, self.lane, stride);
++        let offset = s.m.i32(start + word * 4);
++        let rel = s.m.bin(block, Bin::Add, rel, offset);
++        s.m.bin(block, Bin::Add, self.base, rel)
++    }
++
++    fn raw_store(&self, s: &mut Shader, block: usize, address: V, words: &[V]) {
++        debug_assert!((1..=4).contains(&words.len()));
++        let undef = s.m.undef(s.t.i32);
++        let mut v = [undef; 4];
++        v[..words.len()].copy_from_slice(words);
++        let mask = s.m.i8((1u8 << words.len()) - 1);
++        let four = s.m.i32(4);
++        s.op(block, "rawBufferStore.i32", Attr::NoUnwind, s.t.void, 140,
++            &[self.uav, address, undef, v[0], v[1], v[2], v[3], mask, four]);
++    }
++
++    fn index_address(&self, s: &mut Shader, block: usize) -> V {
++        let four = s.m.i32(4);
++        let rel = s.m.bin(block, Bin::Mul, self.lane, four);
++        s.m.bin(block, Bin::Add, self.base, rel)
++    }
++
++    /// Initialise every writable index to culled, and every writable
++    /// record so no stale scratch data is observed by the unpack stage.
++    /// The four position components begin as a NaN bit sentinel in raw
++    /// scratch memory. The unpack VS checks all three positions and emits
++    /// finite culled positions, never the NaN sentinel, to rasterization.
++    pub(super) fn initialize(&self, s: &mut Shader, current: usize) -> usize {
++        let predicate = self.bounded(s, current, self.layout.max_primitives, None);
++        let (body, join) = Self::guard(s, current, predicate);
++        let address = self.index_address(s, body);
++        let culled = s.m.i32(CULLED);
++        self.raw_store(s, body, address, &[culled]);
++        self.clear_record(s, body, true);
++        s.m.terminate(body, Term::Br(join));
++
++        let predicate = self.bounded(s, join, self.layout.max_vertices, None);
++        let (body, join) = Self::guard(s, join, predicate);
++        self.clear_record(s, body, false);
++        s.m.terminate(body, Term::Br(join));
++        join
++    }
++
++    fn clear_record(&self, s: &mut Shader, block: usize, primitive: bool) {
++        let stride_words = if primitive { self.layout.prim_dwords } else { self.layout.vertex_dwords };
++        let position = if primitive { None } else {
++            self.layout.vertex_outputs.iter().find(|o| o.kind == 3).map(|o| o.dword_offset)
++        };
++        for start in (0..stride_words).step_by(4) {
++            let end = (start+4).min(stride_words);
++            let words: Vec<_> = (start..end).map(|word| s.m.i32(
++                if position.is_some_and(|p| (p..p+4).contains(&word)) { UNWRITTEN_POSITION } else { 0 }
++            )).collect();
++            let address = self.record_address(s, block, primitive, start);
++            self.raw_store(s, block, address, &words);
++        }
++    }
++
++    /// Write a contiguous attribute fragment of this lane's record. The
++    /// caller supplies already-lowered i32 bit values, with its own title
++    /// execution predicate. Never allow a store to reach another record.
++    pub(super) fn write_bits(&self, s: &mut Shader, current: usize, primitive: bool, word: u32,
++        values: &[V], predicate: Option<V>) -> Result<usize, ShaderError> {
++        let stride = if primitive { self.layout.prim_dwords } else { self.layout.vertex_dwords };
++        if !(1..=4).contains(&values.len()) || word.checked_add(values.len() as u32).is_none_or(|end| end > stride) {
++            return Err(unsupported("mesh scratch export outside its lane record"));
++        }
++        let max = if primitive { self.layout.max_primitives } else { self.layout.max_vertices };
++        let predicate = self.bounded(s, current, max, predicate);
++        let (body, join) = Self::guard(s, current, predicate);
++        let address = self.record_address(s, body, primitive, word);
++        self.raw_store(s, body, address, values);
++        s.m.terminate(body, Term::Br(join));
++        Ok(join)
++    }
++
++    /// Pack the title primitive without treating edge bits as extra
++    /// vertex bits when LMB's edge-flag mode is enabled. Invalid indices
++    /// are always culled, never used for raw-buffer addressing.
++    pub(super) fn write_indices(&self, s: &mut Shader, current: usize, packed: V, predicate: Option<V>, corner_mask: u32)
++        -> Result<usize, ShaderError> {
++        if !matches!(corner_mask, 0x1ff | 0x3ff) {
++            return Err(unsupported("invalid mesh corner index policy"));
++        }
++        let predicate = self.bounded(s, current, self.layout.max_primitives, predicate);
++        let (body, join) = Self::guard(s, current, predicate);
++        let zero = s.m.i32(0);
++        let mut invalid = s.m.cmp(body, pred::SLT, packed, zero);
++        let max = s.m.i32(self.layout.max_vertices);
++        let mask = s.m.i32(corner_mask);
++        for k in 0..3 {
++            let shift = s.m.i32(k*10);
++            let shifted = s.m.bin(body, Bin::LShr, packed, shift);
++            let index = s.m.bin(body, Bin::And, shifted, mask);
++            let past = s.m.cmp(body, pred::IUGE, index, max);
++            invalid = s.m.bin(body, Bin::Or, invalid, past);
++        }
++        let culled = s.m.i32(CULLED);
++        let mask = s.m.i32(INDEX_MASK);
++        let good = s.m.bin(body, Bin::And, packed, mask);
++        let value = s.m.select(body, invalid, culled, good);
++        let address = self.index_address(s, body);
++        self.raw_store(s, body, address, &[value]);
++        s.m.terminate(body, Term::Br(join));
++        Ok(join)
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use super::super::mesh_layout::{MeshOutput, MESH_EMU_SPACE};
++    use crate::{Container, FourCC};
++
++    fn layout() -> MeshEmu {
++        MeshEmu { threads: 32, max_vertices: 3, max_primitives: 1, vertex_dwords: 4,
++            prim_dwords: 1, reads_group_id: true,
++            vertex_outputs: vec![MeshOutput {
++                name: "SV_Position".into(), index: 0, kind: 3, comp: 9,
++                interp: 4, row: Some(0), col: 0, cols: 4, dword_offset: 0,
++            }],
++            prim_outputs: vec![MeshOutput {
++                name: "MATERIAL".into(), index: 0, kind: 0, comp: 5,
++                interp: 1, row: Some(0), col: 0, cols: 1, dword_offset: 0,
++            }],
++        }
++    }
++
++    #[cfg(windows)]
++    fn warp_scratch(bytes: &[u8]) {
++        use windows::Win32::Graphics::Direct3D::*;
++        use windows::Win32::Graphics::Direct3D12::*;
++        use windows::Win32::Graphics::Dxgi::Common::*;
++        use windows::Win32::Graphics::Dxgi::*;
++        use windows::core::Interface;
++
++        let _lock = super::super::host::GPU_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
++        // SAFETY: the fixture owns the queue, allocator, descriptors and
++        // resources, and waits for their fence before dropping any of them.
++        unsafe {
++            let factory: IDXGIFactory4 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0)).expect("DXGI factory");
++            let adapter: IDXGIAdapter = factory.EnumWarpAdapter().expect("WARP adapter");
++            let mut device: Option<ID3D12Device> = None;
++            if let Err(error) = D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_12_0, &mut device) {
++                if std::env::var_os("LMB_REQUIRE_DXIL_VALIDATOR").is_some() { panic!("WARP unavailable: {error}"); }
++                eprintln!("WARP unavailable (fixture skipped): {error}");
++                return;
++            }
++            let host = super::super::host::Host { device: device.expect("WARP device") };
++            let device = &host.device;
++            let params = [
++                D3D12_ROOT_PARAMETER1 {
++                    ParameterType: D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
++                    Anonymous: D3D12_ROOT_PARAMETER1_0 { Constants: D3D12_ROOT_CONSTANTS {
++                        ShaderRegister: 0, RegisterSpace: MESH_EMU_SPACE, Num32BitValues: 4,
++                    }},
++                    ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
++                },
++                D3D12_ROOT_PARAMETER1 {
++                    ParameterType: D3D12_ROOT_PARAMETER_TYPE_UAV,
++                    Anonymous: D3D12_ROOT_PARAMETER1_0 { Descriptor: D3D12_ROOT_DESCRIPTOR1 {
++                        ShaderRegister: 0, RegisterSpace: MESH_EMU_SPACE,
++                        Flags: D3D12_ROOT_DESCRIPTOR_FLAG_NONE,
++                    }},
++                    ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
++                },
++            ];
++            let root_desc = D3D12_VERSIONED_ROOT_SIGNATURE_DESC {
++                Version: D3D_ROOT_SIGNATURE_VERSION_1_1,
++                Anonymous: D3D12_VERSIONED_ROOT_SIGNATURE_DESC_0 { Desc_1_1: D3D12_ROOT_SIGNATURE_DESC1 {
++                    NumParameters: params.len() as u32, pParameters: params.as_ptr(),
++                    NumStaticSamplers: 0, pStaticSamplers: std::ptr::null(),
++                    Flags: D3D12_ROOT_SIGNATURE_FLAG_NONE,
++                }},
++            };
++            let mut blob = None;
++            let mut error = None;
++            D3D12SerializeVersionedRootSignature(&root_desc, &mut blob, Some(&mut error)).expect("mesh scratch root signature");
++            let blob: ID3DBlob = blob.expect("root signature blob");
++            let code = std::slice::from_raw_parts(blob.GetBufferPointer().cast::<u8>(), blob.GetBufferSize());
++            let root: ID3D12RootSignature = device.CreateRootSignature(0, code).expect("root signature");
++            let pso = host.compute_pipeline_with(&root, bytes).expect("WARP mesh scratch compute pipeline");
++            let size = u64::from(layout().group_bytes());
++            let buffer = |heap: D3D12_HEAP_TYPE, state: D3D12_RESOURCE_STATES, flags| {
++                let props = D3D12_HEAP_PROPERTIES { Type: heap, ..Default::default() };
++                let desc = D3D12_RESOURCE_DESC {
++                    Dimension: D3D12_RESOURCE_DIMENSION_BUFFER, Width: size, Height: 1,
++                    DepthOrArraySize: 1, MipLevels: 1,
++                    SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
++                    Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR, Flags: flags, ..Default::default()
++                };
++                let mut resource: Option<ID3D12Resource> = None;
++                device.CreateCommittedResource(&props, D3D12_HEAP_FLAG_NONE, &desc, state, None, &mut resource)
++                    .expect("fixture buffer");
++                resource.expect("resource")
++            };
++            let output = buffer(D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
++                D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
++            let readback = buffer(D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST,
++                D3D12_RESOURCE_FLAG_NONE);
++            let queue: ID3D12CommandQueue = device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC {
++                Type: D3D12_COMMAND_LIST_TYPE_DIRECT, ..Default::default()
++            }).expect("queue");
++            let alloc: ID3D12CommandAllocator = device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT).expect("allocator");
++            let list: ID3D12GraphicsCommandList = device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &alloc, None).expect("list");
++            list.SetComputeRootSignature(&root);
++            list.SetPipelineState(&pso);
++            let constants = [42u32,0,0,0];
++            list.SetComputeRoot32BitConstants(0, 4, constants.as_ptr().cast(), 0);
++            list.SetComputeRootUnorderedAccessView(1, output.GetGPUVirtualAddress());
++            list.Dispatch(1,1,1);
++            list.ResourceBarrier(&[D3D12_RESOURCE_BARRIER {
++                Type: D3D12_RESOURCE_BARRIER_TYPE_TRANSITION, Flags: D3D12_RESOURCE_BARRIER_FLAG_NONE,
++                Anonymous: D3D12_RESOURCE_BARRIER_0 { Transition: std::mem::ManuallyDrop::new(D3D12_RESOURCE_TRANSITION_BARRIER {
++                    pResource: std::mem::transmute_copy(&output),
++                    Subresource: D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
++                    StateBefore: D3D12_RESOURCE_STATE_UNORDERED_ACCESS, StateAfter: D3D12_RESOURCE_STATE_COPY_SOURCE,
++                })},
++            }]);
++            list.CopyBufferRegion(&readback, 0, &output, 0, size);
++            list.Close().expect("close");
++            queue.ExecuteCommandLists(&[Some(list.cast().expect("command list"))]);
++            let fence: ID3D12Fence = device.CreateFence(0, D3D12_FENCE_FLAG_NONE).expect("fence");
++            queue.Signal(&fence, 1).expect("signal");
++            let start = std::time::Instant::now();
++            loop {
++                let complete = fence.GetCompletedValue();
++                assert_ne!(complete, u64::MAX, "device removed while executing mesh scratch");
++                if complete >= 1 { break; }
++                device.GetDeviceRemovedReason().expect("WARP device");
++                assert!(start.elapsed().as_secs() < 60, "mesh scratch dispatch did not complete");
++                std::thread::yield_now();
++            }
++            device.GetDeviceRemovedReason().expect("WARP device");
++            let mut ptr = std::ptr::null_mut();
++            readback.Map(0, None, Some(&mut ptr)).expect("map readback");
++            let words = std::slice::from_raw_parts(ptr.cast::<u32>(), (size/4) as usize).to_vec();
++            readback.Unmap(0, None);
++            let mut expected = vec![(1u32<<10)|(2<<20)];
++            for _ in 0..3 {
++                expected.extend([(-0.5f32).to_bits(),0.5f32.to_bits(),0.0f32.to_bits(),1.0f32.to_bits()]);
++            }
++            expected.push(42);
++            assert_eq!(words, expected, "actual scratch words must match the unpack ABI and title group offset");
++        }
++    }
++
++    #[test]
++    fn console_corner_policy_preserves_indices_and_culls_unwritten_lanes() {
++        let triangle = (1 << 10) | (2 << 20);
++        assert_eq!(packed_indices(triangle, 3, 0x3ff), triangle);
++        assert_eq!(packed_indices(triangle | (1<<9), 3, 0x3ff), CULLED);
++        assert_eq!(packed_indices(triangle | (1<<9), 3, 0x1ff), triangle);
++        assert_eq!(packed_indices(triangle, 2, 0x1ff), CULLED);
++        assert_eq!(packed_indices(triangle | CULLED, 3, 0x1ff), CULLED);
++    }
++
++    #[test]
++    fn emits_real_compute_scratch_writer_with_bounds_and_initialized_geometry() {
++        let mut s = Shader::new(false);
++        let mut scratch = MeshScratch::new(&mut s, &layout()).unwrap();
++        let entry = s.entry;
++        let group = scratch.title_group(&mut s);
++        let block = scratch.initialize(&mut s, entry);
++        let x = s.m.i32((-0.5f32).to_bits());
++        let y = s.m.i32(0.5f32.to_bits());
++        let z = s.m.i32(0.0f32.to_bits());
++        let w = s.m.i32(1.0f32.to_bits());
++        assert!(scratch.write_bits(&mut s,block,false,3,&[x,y],None).is_err());
++        let block = scratch.write_bits(&mut s, block, false, 0, &[x,y,z,w], None).unwrap();
++        let block = scratch.write_bits(&mut s, block, true, 0, &[group], None).unwrap();
++        let tri = s.m.i32((1<<10)|(2<<20));
++        let block = scratch.write_indices(&mut s, block, tri, None, 0x3ff).unwrap();
++        s.m.terminate(block, Term::Ret);
++        let bytes = s.finish();
++        let c = Container::parse(&bytes).unwrap();
++        let psv = c.part(FourCC::PSV0).unwrap().data;
++        let word = |at| crate::dxbc::u32_at(psv,at).unwrap();
++        let start = 4 + word(0) as usize;
++        assert_eq!(word(start), 2);
++        let stride = word(start+4) as usize;
++        let mut bindings: Vec<_> = (0..2).map(|n| {
++            let at = start+8+n*stride;
++            [word(at),word(at+4),word(at+8),word(at+12),word(at+16)]
++        }).collect();
++        bindings.sort();
++        assert_eq!(bindings, [[2,MESH_EMU_SPACE,0,0,13],[7,MESH_EMU_SPACE,0,0,11]]);
++        if let Some(dir) = std::env::var_os("LMB_TEST_DXIL_OUT") {
++            std::fs::write(std::path::Path::new(&dir).join("lmb-mesh-compute.cs.dxil"), &bytes).expect("write fixture DXIL");
++        }
++        #[cfg(windows)]
++        {
++            use super::super::validator::Validator;
++            match Validator::load(Validator::default_path().as_deref()) {
++                Ok(mut v) => {
++                    let mut signed = bytes.clone();
++                    v.validate(&mut signed).expect("NoMesh compute writer failed validation");
++                    warp_scratch(&signed);
++                },
++                Err(error) if std::env::var_os("LMB_REQUIRE_DXIL_VALIDATOR").is_some() => panic!("{error}"),
++                Err(_) => {}
++            }
++        }
++    }
++}
+diff --git a/crates/larp-shader/src/emit/mod.rs b/crates/larp-shader/src/emit/mod.rs
+index ffb67cb2b500eeea64e2bd3d2621230cb4437723..dfd6a30bf004dd2629522c9ac49a250a8b270332 100644
+--- a/crates/larp-shader/src/emit/mod.rs
++++ b/crates/larp-shader/src/emit/mod.rs
+@@ -139,6 +139,7 @@ mod lower;
+ mod made;
+ mod meshexact;
+ mod mesh_layout;
++mod mesh_compute;
+ mod mesh_unpack;
+ mod own_bits;
+ mod rect;

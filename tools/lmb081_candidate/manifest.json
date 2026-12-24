@@ -1,7 +1,7 @@
 {
   "upstream_commit": "82a3657af3d76bd4daaa305663344a59ff32d8b5",
   "upstream_tree": "52cc80ae81eef6891def36861bb824ea835d0864",
-  "source_tree": "e3b960e7df5f531785b0af0a0a5e83db6fffb55d",
+  "source_tree": "65296ad309c37c26c3bad9907b99ed84acac65a7",
   "candidate": true,
   "production_ready": false,
   "post_patches": [
@@ -24,6 +24,11 @@
       "name": "direct-unpack-vs.patch",
       "sha256": "ddfbe2d9ef08fe553229b7e42e5d09ba2c725cd7e07404ddcca766b31e514597",
       "source_tree": "e3b960e7df5f531785b0af0a0a5e83db6fffb55d"
+    },
+    {
+      "name": "direct-compute-scratch.patch",
+      "sha256": "ed6ac91cfe47e30c95f7a02d08684b8dfb7d2147fa957fbcb8e68b89d95e2cb3",
+      "source_tree": "65296ad309c37c26c3bad9907b99ed84acac65a7"
     }
   ]
 }
