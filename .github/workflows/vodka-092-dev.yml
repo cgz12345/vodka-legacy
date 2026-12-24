@@ -8,6 +8,9 @@ on:
       - 'tools/vodka092_candidate/**'
       - 'tools/verify-vodka-package-coherence.py'
       - 'tools/test-verify-vodka-package-coherence.py'
+      - 'tools/build-compact-views.py'
+      - 'tools/test-build-compact-views-contract.py'
+      - 'tools/test-build-compact-views.py'
       - '.github/workflows/vodka-092-dev.yml'
 
 permissions:
@@ -20,6 +23,8 @@ jobs:
   windows:
     runs-on: windows-2025
     timeout-minutes: 120
+    outputs:
+      compact_experiment: ${{ steps.source.outputs.compact_experiment }}
     defaults:
       run:
         shell: pwsh
@@ -28,6 +33,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Reconstruct pinned source
+        id: source
         run: |
           git config --global core.autocrlf false
           git config --global core.longpaths true
@@ -38,6 +44,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tools/prepare-vodka092.py --vodka vodka-base --out vodka-candidate --ledger candidate092.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $ledger = Get-Content candidate092.json -Raw | ConvertFrom-Json
+          "compact_experiment=$(([bool]$ledger.compact_experiment).ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           python tools/test-verify-vodka-package-coherence.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -B -m unittest discover -s vodka-candidate/scripts/evidence -p test_package_guard.py
@@ -107,4 +115,95 @@ jobs:
             vodka-candidate/dist/vodka-win64.zip
             vodka-candidate/dist/SHA256SUMS.txt
             candidate092.json
+          if-no-files-found: error
+
+  compact-experiment:
+    needs: windows
+    if: ${{ github.ref == 'refs/heads/vodka-dev' && needs.windows.outputs.compact_experiment == 'true' }}
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reconstruct exact candidate for independent compact validation
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+          git init vodka-base
+          git -C vodka-base fetch --depth=1 https://git.gtahub.st/github/git.vodka.build--skuza--vodka.git refs/tags/v0.9.2:refs/tags/v0.9.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git -C vodka-base fetch --depth=1 https://git.gtahub.st/github/git.vodka.build--skuza--vodka.git refs/tags/v0.8.1:refs/tags/v0.8.1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/prepare-vodka092.py --vodka vodka-base --out vodka-candidate --ledger compact-source.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/test-build-compact-views.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/test-build-compact-views-contract.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/download-artifact@v4
+        with:
+          name: vodka-legacy-092-candidate-${{ github.sha }}
+          path: normal-artifact
+      - name: Compile isolated compact pack and validate all DXIL contracts
+        run: |
+          $zip = 'normal-artifact/vodka-candidate/dist/vodka-win64.zip'
+          $normalReceipt = Get-Content normal-artifact/candidate092.json -Raw | ConvertFrom-Json
+          $compactReceipt = Get-Content compact-source.json -Raw | ConvertFrom-Json
+          if ($normalReceipt.source_tree -ne $compactReceipt.source_tree) { throw 'Source identity differs from the normal package.' }
+          Expand-Archive -LiteralPath $zip -DestinationPath normal-paired
+          Copy-Item -LiteralPath normal-paired/shader-replace -Destination experimental-parent -Recurse
+          $dxc = if ($env:DXC) {
+            (Get-Command $env:DXC -ErrorAction Stop).Source
+          } else {
+            $kit = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin' -Directory |
+              Sort-Object Name -Descending | ForEach-Object { Join-Path $_.FullName 'x64\dxc.exe' } |
+              Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+            if ($kit) { $kit } else { (Get-Command dxc.exe -ErrorAction Stop).Source }
+          }
+          python tools/build-compact-views.py --source vodka-candidate --normal experimental-parent --dxc "$dxc"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Fetch pinned shader SDK for native loader fixture
+        working-directory: vodka-candidate
+        shell: powershell
+        run: ./tools/fetch-ffx.ps1
+      - name: Native compact shader pack loader validation
+        run: |
+          $env:LARP_COMPACT_TEST_PACK = (Resolve-Path experimental-parent).Path
+          $env:RUST_TEST_THREADS = '1'
+          Push-Location vodka-candidate
+          cargo test --locked -p larp-gpu --lib shader_replace::compact_generated_pack_is_complete_and_loadable -- --exact --nocapture 2>&1 |
+            Tee-Object -FilePath ../compact-loader.log
+          $result = $LASTEXITCODE
+          Pop-Location
+          if ($result -ne 0) { exit $result }
+          if (-not (Select-String -Path compact-loader.log -SimpleMatch '1 passed; 0 failed; 0 ignored')) { throw 'Compact loader fixture was not executed successfully.' }
+      - name: Package independent opt-in experiment (not install or release)
+        run: |
+          $build = (Get-Content normal-paired/BUILD-ID.txt -Raw).Trim()
+          @"
+          EXPERIMENTAL ONLY - NORMAL 0.9.2 PACKAGE IS NOT MODIFIED
+          Match the normal candidate build $build. Use a fresh copy of the normal package.
+          Extract the experiment to a separate folder; select experimental-parent as the
+          shader replacement override. Never copy compact-views into the shipped folder.
+          Enable LARP_COMPACT_VIEWS=1 for Play only. Do not run Prepare Shaders with this
+          flag (offline translation uses a different heap identity). Cold cache is expected.
+          Opt-in title slots: 901694, not a full solution for a title asking 1245184 slots.
+          On any issue remove the override and environment flag and return to normal.
+          This artifact has not been tested on actual hardware; not a release.
+          "@ | Set-Content COMPACT-README.txt -Encoding utf8
+          Compress-Archive -Path experimental-parent -DestinationPath compact-views-experiment.zip
+          Get-FileHash -Algorithm SHA256 compact-views-experiment.zip | Format-List | Out-File COMPACT-SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vodka-legacy-092-compact-experiment-${{ github.sha }}
+          path: |
+            compact-views-experiment.zip
+            compact-source.json
+            COMPACT-README.txt
+            COMPACT-SHA256.txt
+            compact-loader.log
           if-no-files-found: error

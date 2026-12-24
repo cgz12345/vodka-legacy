@@ -15,9 +15,9 @@ class CompactViews(unittest.TestCase):
     def test_manifest_and_inventory(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            for name in ("no-ray", "nvidia-od"):
+            for name in ("no-ray", "no-ray64", "nvidia-od"):
                 (root / name).mkdir()
-            for name in ("a.dxil", "no-ray/b.dxil", "nvidia-od/191ecaed66eea3b1.compute.dxil"):
+            for name in ("a.dxil", "no-ray/b.dxil", "no-ray64/b.dxil", "nvidia-od/191ecaed66eea3b1.compute.dxil"):
                 (root / name).write_bytes(b"DXBC" + bytes(28))
             (root / "a.views").write_bytes(b"heap\n")
             normal = inventory(root)
@@ -29,6 +29,35 @@ class CompactViews(unittest.TestCase):
             del other["a.views"]
             with self.assertRaises(ValueError):
                 manifest(normal, other)
+
+    def test_required_and_optional_variant_inventory_fails_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for name in ("no-ray", "nvidia-od"):
+                (root / name).mkdir()
+            with self.assertRaisesRegex(ValueError, "no-ray64"):
+                inventory(root)
+            (root / "no-ray64").mkdir()
+            for name in ("no-ray/b.dxil", "no-ray64/b.dxil",
+                         "nvidia-od/191ecaed66eea3b1.compute.dxil"):
+                (root / name).write_bytes(b"DXBC" + bytes(28))
+            normal = inventory(root)
+            self.assertIn("no-ray64/b.dxil", manifest(normal, normal))
+            (root / "no-ray64/b.dxil").rename(root / "no-ray64/c.dxil")
+            unpaired = inventory(root)
+            with self.assertRaisesRegex(ValueError, "unpaired"):
+                manifest(unpaired, unpaired)
+            (root / "no-ray64/c.dxil").rename(root / "no-ray64/b.dxil")
+            (root / "wave64").mkdir()
+            with self.assertRaisesRegex(ValueError, "Wave64"):
+                inventory(root)
+            for name in sorted(tool["WAVE64_GI"]):
+                (root / name).write_bytes(b"DXBC" + bytes(28))
+            complete = inventory(root)
+            self.assertIn("wave64/", manifest(complete, complete))
+            (root / "wave64/aaaaaaaaaaaaaaaa.compute.dxil").write_bytes(b"DXBC" + bytes(28))
+            with self.assertRaisesRegex(ValueError, "Wave64"):
+                inventory(root)
 
 
 if __name__ == "__main__":

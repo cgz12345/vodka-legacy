@@ -1,0 +1,111 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 1fa6892f7d1821f5e31cd22b2e69318c39c4954b..cf76cd45b6df86e9967e71d590947c70be7e51b1 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -6874,6 +6874,22 @@ enum Arg {
+     Constants,
+ }
+ 
++// Issue #312 names the ordinary direct mesh CS in the DRED breadcrumb,
++// not a GI replacement. Record its descriptors when DRED is explicitly enabled.
++// Additional shaders can be selected by exact hash (or "1" for all immediate
++// mesh dispatches). No behavior/default/performance change for regular play.
++fn mesh_dred_roots_for(hash: &str, value: Option<&str>) -> bool {
++    hash.eq_ignore_ascii_case("c7ede3ef60c9fa72") || value.is_some_and(|v| {
++        v == "1" || v.split(|c: char| c == ',' || c.is_ascii_whitespace())
++            .any(|h| !h.is_empty() && h.eq_ignore_ascii_case(hash))
++    })
++}
++
++fn mesh_dred_roots_requested(hash: &str) -> bool {
++    static VALUE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
++    mesh_dred_roots_for(hash, VALUE.get_or_init(|| std::env::var("LARP_MESH_DRED_ROOTS").ok()).as_deref())
++}
++
+ const HAD_INLINE_WORDS: usize = 32;
+ 
+ /// Dense 16-byte root parameter slot (4 params per 64-byte cache line) for
+@@ -6970,6 +6986,26 @@ impl Default for Sent {
+ }
+ 
+ impl Sent {
++    /// DRED evidence for this bind only: retain the actual CBV/SRV/UAV VAs
++    /// and GPU table handles, including arguments reused from the cache.
++    /// Do not include root-constant payloads or previously visited stale slots.
++    fn dred_descriptor_snapshot(&self, compute: bool) -> String {
++        use std::fmt::Write as _;
++        let bp = usize::from(compute);
++        let mut mask = self.visited & self.valid[bp];
++        let mut result = String::new();
++        while mask != 0 {
++            let param = mask.trailing_zeros() as usize;
++            mask &= mask - 1;
++            let slot = self.slots[bp][param];
++            if let Some(kind) = slot.kind.filter(|k| *k != Arg::Constants) {
++                if !result.is_empty() { result.push(','); }
++                let _ = write!(result, "p{param}:{kind:?}={:#x}", slot.value);
++            }
++        }
++        result
++    }
++
+     /// A root signature was set at the bind point: none of its arguments is
+     /// known.
+     #[inline]
+@@ -12557,10 +12593,23 @@ impl State {
+                 if let Some(map_param) = emu.cs_map_param {
+                     l.SetComputeRootShaderResourceView(map_param, bufs.dummy_srv_va);
+                 }
+-                crate::mesh_emu::note_dred(list, || format!(
+-                    "mesh_emu cs immediate direct slot={} out={:#x} groups={} base={} {}",
+-                    slot.index, arena.output_va, count, base, p.name
+-                ));
++                crate::mesh_emu::note_dred(list, || {
++                    let mut label = format!(
++                        "mesh_emu cs immediate direct slot={} out={:#x} groups={} base={} {}",
++                        slot.index, arena.output_va, count, base, p.name
++                    );
++                    if crate::host::dred_on()
++                        && mesh_dred_roots_requested(&emu.cs_stage.shader.hash)
++                    {
++                        use std::fmt::Write as _;
++                        let _ = write!(label,
++                            " arena={arena_idx} group_bytes={} max_vertices={} max_primitives={} scratch_uav=p{} base_param={:?} map_param={:?} dummy_map={:#x} roots=[{}]",
++                            emu.info.group_bytes(), emu.info.max_vertices, emu.info.max_primitives,
++                            emu.cs_uav_param, emu.cs_base_param, emu.cs_map_param, bufs.dummy_srv_va,
++                            self.sent.dred_descriptor_snapshot(true));
++                    }
++                    label
++                });
+                 l.Dispatch(count, 1, 1);
+             }
+             crate::mesh_emu::transition(
+@@ -19752,6 +19801,28 @@ mod tests {
+         assert!(!sent.known_zero(6, 1));
+     }
+ 
++    #[test]
++    fn mesh_dred_snapshot_prints_only_current_descriptor_arguments() {
++        let mut sent = Sent::default();
++        sent.begin(true, (1, 0, 0, 0));
++        assert!(sent.update(true, 2, Arg::Srv, 0x43e8000));
++        assert!(sent.update(true, 7, Arg::Cbv, 0x123400));
++        assert!(sent.update(true, 9, Arg::Table, 0x8900));
++        assert!(sent.update(true, 10, Arg::Uav, 0x9000));
++        assert!(sent.update(true, 12, Arg::Constants, 0xdeadbeef));
++        assert!(sent.update(false, 3, Arg::Srv, 0x7777));
++        sent.visited = 1 << 2 | 1 << 7 | 1 << 9 | 1 << 12;
++        assert_eq!(sent.dred_descriptor_snapshot(true),
++            "p2:Srv=0x43e8000,p7:Cbv=0x123400,p9:Table=0x8900");
++        sent.begin(true, (2, 0, 0, 0));
++        assert!(sent.dred_descriptor_snapshot(true).is_empty());
++        assert!(mesh_dred_roots_for("c7ede3ef60c9fa72", None));
++        assert!(!mesh_dred_roots_for("0000000000000000", None));
++        assert!(mesh_dred_roots_for("ABCD1234ABCD1234", Some("abcd1234abcd1234, other")));
++        assert!(mesh_dred_roots_for("0000000000000000", Some("1")));
++        assert!(!mesh_dred_roots_for("0000000000000000", Some("0")));
++    }
++
+     #[test]
+     fn sent_static_masks_are_consumed_once_and_isolated_by_bind_point() {
+         // CBV, SRV, RTAS, static table, volatile SRV/UAV tables, sampler, UAV.

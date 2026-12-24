@@ -1,0 +1,142 @@
+diff --git a/crates/larp-gpu/src/descriptor/host.rs b/crates/larp-gpu/src/descriptor/host.rs
+index 0b69e2bb5628068efed5d9a48bdc04744083df4c..09f9906cd740884065833e722a603914370b4d39 100644
+--- a/crates/larp-gpu/src/descriptor/host.rs
++++ b/crates/larp-gpu/src/descriptor/host.rs
+@@ -734,7 +734,7 @@ static SINGLES_PEAK_EIGHTH: std::sync::atomic::AtomicU32 = std::sync::atomic::At
+ 
+ /// The lifetime peak of single slots in use, and the capacity per heap.
+ pub(crate) fn singles_peak() -> (u32, u32) {
+-    (SINGLES_PEAK.load(std::sync::atomic::Ordering::Relaxed), SINGLES)
++    (SINGLES_PEAK.load(std::sync::atomic::Ordering::Relaxed), view_reservations().0)
+ }
+ 
+ /// A view heap reached a new peak of `used` of its `capacity` single slots.
+@@ -743,7 +743,7 @@ pub(crate) fn singles_peak() -> (u32, u32) {
+ #[cold]
+ fn note_singles_peak(used: u32, capacity: u32) {
+     use std::sync::atomic::Ordering::Relaxed;
+-    if SINGLES_PEAK.fetch_max(used, Relaxed) >= used || capacity == 0 {
++    if capacity == 0 || SINGLES_PEAK.fetch_max(used, Relaxed) >= used {
+         return;
+     }
+     let eighth = (u64::from(used) * 8 / u64::from(capacity)) as u32;
+@@ -751,7 +751,7 @@ fn note_singles_peak(used: u32, capacity: u32) {
+         tracing::info!(
+             used,
+             capacity,
+-            staged = STAGED,
++            staged = view_reservations().1,
+             "dynamic descriptor slots: new peak, {}% of the single slots in use",
+             u64::from(used) * 100 / u64::from(capacity),
+         );
+@@ -6877,11 +6877,11 @@ mod tests {
+     fn singles_peak_only_rises() {
+         // Process-wide: other tests may raise it concurrently, never lower it.
+         let (before, capacity) = singles_peak();
+-        assert_eq!(capacity, SINGLES);
+-        note_singles_peak(before.saturating_sub(1), SINGLES);
++        assert_eq!(capacity, view_reservations().0);
++        note_singles_peak(before.saturating_sub(1), capacity);
+         assert!(singles_peak().0 >= before);
+-        note_singles_peak(SINGLES / 2 + 1, SINGLES);
+-        assert!(singles_peak().0 >= SINGLES / 2 + 1);
++        note_singles_peak(capacity / 2 + 1, capacity);
++        assert!(singles_peak().0 >= capacity / 2 + 1);
+         assert!(SINGLES_PEAK_EIGHTH.load(std::sync::atomic::Ordering::Relaxed) >= 4);
+     }
+ 
+diff --git a/crates/larp-gpu/src/shader_replace.rs b/crates/larp-gpu/src/shader_replace.rs
+index ca49fcc1fd45716c757d484a9d7a8668d56f97b8..e8f8927dc821fb9ab110f825159c80f0aa842670 100644
+--- a/crates/larp-gpu/src/shader_replace.rs
++++ b/crates/larp-gpu/src/shader_replace.rs
+@@ -593,12 +593,17 @@ fn open_for(gameplay: bool) -> Result<(), String> {
+ 
+ fn compact_inventory(dir: &Path) -> Result<Vec<(String, String)>, String> {
+     let mut entries = Vec::new();
+-    for sub in ["", "no-ray", "nvidia-od"] {
++    let mut folders = vec!["", "no-ray", "no-ray64", "nvidia-od"];
++    if dir.join("wave64").is_dir() { folders.push("wave64"); }
++    for sub in folders {
+         let at = dir.join(sub);
+         for entry in std::fs::read_dir(&at).map_err(|e| format!("{}: {e}", at.display()))? {
+             let path = entry.map_err(|e| e.to_string())?.path();
+             let ext = path.extension().and_then(|v| v.to_str());
+-            if !path.is_file() || !matches!(ext, Some("dxil" | "views" | "interface")) { continue; }
++            if !path.is_file() || !matches!(ext, Some("dxil" | "views" | "interface" | "cbvs" | "srvs" | "tsrvs" | "tuavs")) { continue; }
++            if !sub.is_empty() && ext != Some("dxil") {
++                return Err(format!("{}: unexpected compact variant sidecar", path.display()));
++            }
+             let name = path.file_name().and_then(|v| v.to_str()).ok_or("non-UTF8 shader name")?;
+             let name = if sub.is_empty() { name.to_owned() } else { format!("{sub}/{name}") };
+             let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+@@ -623,8 +628,14 @@ fn compact_manifest(normal: &[(String, String)], compact: &[(String, String)]) -
+         return Err("compact-views and normal pack have different files or binding metadata".into());
+     }
+     if !normal.iter().any(|(name, _)| name.starts_with("no-ray/") && name.ends_with(".dxil")) ||
++        !normal.iter().any(|(name, _)| name.starts_with("no-ray64/") && name.ends_with(".dxil")) ||
+         !normal.iter().any(|(name, _)| name == "nvidia-od/191ecaed66eea3b1.compute.dxil") {
+-        return Err("compact-views needs no-ray and NVIDIA shadow variants".into());
++        return Err("compact-views needs no-ray, Wave64 no-ray and NVIDIA shadow variants".into());
++    }
++    let wave64: Vec<_> = normal.iter().filter_map(|(name, _)| name.strip_prefix("wave64/")).collect();
++    if !wave64.is_empty() && (wave64.len() != WAVE64_GI_NAMES.len()
++        || WAVE64_GI_NAMES.iter().any(|name| !wave64.contains(name))) {
++        return Err("compact-views has incomplete or unknown Wave64 GI variants".into());
+     }
+     let mut result = format!("{COMPACT_LAYOUT}\n");
+     for ((name, normal), (_, compact)) in normal.iter().zip(compact) {
+@@ -635,7 +646,7 @@ fn compact_manifest(normal: &[(String, String)], compact: &[(String, String)]) -
+ }
+ 
+ fn validate_compact_pack(normal: &Path, compact: &Path) -> Result<(), String> {
+-    if ["heap-2097152", "no-ray/heap-2097152", "nvidia-od/heap-2097152"].iter().any(|name| compact.join(name).exists()) {
++    if ["heap-2097152", "no-ray/heap-2097152", "no-ray64/heap-2097152", "wave64/heap-2097152", "nvidia-od/heap-2097152"].iter().any(|name| compact.join(name).exists()) {
+         return Err("compact-views must not contain wide-heap variants".into());
+     }
+     let marker = compact.join(COMPACT_MARKER);
+@@ -657,7 +668,13 @@ fn compact_generated_pack_is_complete_and_loadable() {
+     let files = read(&compact, true).unwrap();
+     assert!(!files.files.is_empty());
+     assert!(files.files.values().any(|f| f.no_ray.is_some()));
+-    assert!(files.files.values().all(|f| f.wide.is_none() && f.no_ray_wide.is_none()));
++    assert!(files.files.values().any(|f| f.no_ray64[0].is_some()));
++    assert!(files.files.values().all(|f| f.wide.is_none() && f.no_ray_wide.is_none() && f.no_ray64[1].is_none()));
++    if root.join("wave64").is_dir() {
++        assert_eq!(files.files.values().filter(|f| f.wave64_gi[0].is_some()).count(), WAVE64_GI_NAMES.len());
++    }
++    assert!(files.files.values().all(|f| f.wave64_gi[1].is_none()));
++
+     assert_eq!(REFUSED.load(Relaxed), before);
+ }
+ 
+@@ -666,14 +683,29 @@ fn compact_manifest_rejects_missing_and_modified_binding_metadata() {
+     let normal = vec![
+         ("a.dxil".into(), "a".into()),
+         ("a.views".into(), "01".into()),
++        ("a.cbvs".into(), "0200".into()),
+         ("no-ray/b.dxil".into(), "b".into()),
+-        ("nvidia-od/191ecaed66eea3b1.compute.dxil".into(), "c".into()),
++        ("no-ray64/b.dxil".into(), "c".into()),
++        ("nvidia-od/191ecaed66eea3b1.compute.dxil".into(), "d".into()),
+     ];
+     let mut compact = normal.clone();
+     compact[0].1 = "d".into();
+     assert!(compact_manifest(&normal, &compact).is_ok());
++    let mut incomplete_wave = normal.clone();
++    incomplete_wave.push((format!("wave64/{}", WAVE64_GI_NAMES[0]), "f".into()));
++    incomplete_wave.sort_unstable();
++    assert!(compact_manifest(&incomplete_wave, &incomplete_wave).is_err());
++    for name in &WAVE64_GI_NAMES[1..] {
++        incomplete_wave.push((format!("wave64/{name}"), "f".into()));
++    }
++    incomplete_wave.sort_unstable();
++    assert!(compact_manifest(&incomplete_wave, &incomplete_wave).is_ok());
++
+     compact[1].1 = "02".into();
+     assert!(compact_manifest(&normal, &compact).is_err());
++    compact[1].1 = normal[1].1.clone();
++    compact[2].1 = "0300".into();
++    assert!(compact_manifest(&normal, &compact).is_err());
+     assert!(compact_manifest(&normal, &normal[..3]).is_err());
+     assert_ne!(compact_manifest(&normal, &normal).unwrap(), compact_manifest(&normal, &{
+         let mut other = normal.clone(); other[0].1 = "e".into(); other
