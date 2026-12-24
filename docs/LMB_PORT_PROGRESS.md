@@ -14,3 +14,11 @@ The header is present in the exact tagged LMB source tree and matches official [
 The first candidate patch uses Cargo's absolute manifest-directory parents to construct the Opus path without adding a Windows verbatim prefix. This is a targeted hypothesis for the include failure, not a confirmed Windows fix until the next CI. Fresh local reconstruction passed at source tree f68404d3d70bfcc79e2747600d2c8fced01c817c (synthetic source 2378e1e5853cf1966bc8af8686f9a0823d712056). The CI now verifies the header digest independently, typechecks the reconstructed candidate, runs HLE/shader and launcher fixtures, and attempts optimized builds. No package or release is published.
 
 Reconstruct with `python tools/prepare-lmb081.py --lmb /path/to/pinned-checkout --out /path/to/new-worktree --ledger lmb-ledger.json`. Each patch's SHA-256 and intermediate Git tree are verified. Next: establish green native baseline and port translation plus GPU mesh emulation with separate LMB cache identities.
+
+## First NoMesh geometry ABI stage
+
+The latest unchanged LMB plus Opus path repair has passed the complete Windows workspace typecheck in [CI 51647064467](https://github.com/cgz12345/vodka-legacy/actions/runs/51647064467); remaining tests and optimized build are still running at this checkpoint.
+
+The first shader port introduces a checked geometry-record layout, conversion of real translation signature metadata to packed vertex/per-primitive records, and validation of the packed primitive-index optimization. Real mesh lowering and GPU submission still require integration; this stage does not claim NoMesh gameplay support.
+
+**Important:** LMB already uses register space 3 for `FLAT_TABLE_SPACE` root CBVs. Vodka Legacy's old NoMesh space 3 would collide. The new LMB-specific scratch ABI reserves **space 52**, independent of LMB spaces 0–4, existing layer constants 50, native rect draw constants 51 and NVAPI space 99. Every future shader and runtime binding must use the same exported constant. Added unit tests check non-collision, record bounds/overflow, native signature conversion and packing. The fresh source replay passed, but the new Rust fixtures require native CI before claims. No change to actual native mesh routing or feature detection.

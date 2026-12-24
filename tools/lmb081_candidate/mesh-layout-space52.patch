@@ -1,0 +1,311 @@
+diff --git a/crates/larp-shader/build.rs b/crates/larp-shader/build.rs
+index c136a6889fa288ed1045dfd2a47ce316b608b20d..d804b5df7895b69351d41fbe728565a2b6480362 100644
+--- a/crates/larp-shader/build.rs
++++ b/crates/larp-shader/build.rs
+@@ -61,6 +61,7 @@ const SOURCES: &[&str] = &[
+     "emit/made.rs",
+     "emit/meshcounts.rs",
+     "emit/meshexact.rs",
++    "emit/mesh_layout.rs",
+     "emit/mod.rs",
+     "emit/rect.rs",
+     "emit/sampler.rs",
+diff --git a/crates/larp-shader/src/emit/mesh_layout.rs b/crates/larp-shader/src/emit/mesh_layout.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..f65f741f281fe9dde462d288fb6a4107b949a939
+--- /dev/null
++++ b/crates/larp-shader/src/emit/mesh_layout.rs
+@@ -0,0 +1,273 @@
++//! Intermediate geometry layout for the LMB NoMesh port.
++//!
++//! Ported from Vodka Legacy source tree 212ae65ba8a76632a19e78897ca7087b0a120441
++//! (GPL-3.0-or-later). This module contains the shared compute-to-raster
++//! ABI only; native LMB dispatch/translation remains unchanged until
++//! the lowering, unpack vertex shader and GPU recorder are integrated.
++//! The byte layout is indices, vertex records, then primitive records.
++
++use super::container::SigElement;
++use crate::native::MeshIo;
++use crate::ShaderError;
++
++/// LMB-private mesh scratch bindings (u0/t0/b0 in space 52).
++/// Vodka's space 3 is NOT usable here: LMB owns it for flat-table root CBVs.
++/// Keep 50/51 for layer constants/native rect draws and 99 for NVAPI.
++pub const MESH_EMU_SPACE: u32 = 52;
++
++/// Sentinel `base_group` value in `b0, space 52` telling an emulated mesh
++/// compute shader that reads `SV_GroupID` to look up its per-record group ID
++/// in the `slot_map` raw SRV (`t0, space 52`).
++pub const INDIRECT_SLOT_MAP_FLAG: u32 = u32::MAX;
++
++/// One vertex or per-primitive attribute stored in the emulated mesh buffer.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct MeshOutput {
++    pub name: String,
++    pub index: u32,
++    pub kind: u8,
++    pub comp: u8,
++    pub interp: u8,
++    pub row: Option<u32>,
++    pub col: u8,
++    pub cols: u8,
++    /// Dword offset of channel 0 from the start of a vertex or primitive record.
++    pub dword_offset: u32,
++}
++
++/// Memory layout and metadata emitted by an emulated mesh compute shader.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct MeshEmu {
++    pub threads: u32,
++    pub max_vertices: u32,
++    pub max_primitives: u32,
++    pub vertex_dwords: u32,
++    pub prim_dwords: u32,
++    pub reads_group_id: bool,
++    pub vertex_outputs: Vec<MeshOutput>,
++    pub prim_outputs: Vec<MeshOutput>,
++}
++
++impl MeshEmu {
++    /// Bytes reserved per group for packed primitive index words.
++    pub fn index_bytes(&self) -> u32 {
++        self.max_primitives * 4
++    }
++
++    /// Byte offset of vertex attribute records within one group slice.
++    pub fn vertex_offset_bytes(&self) -> u32 {
++        self.index_bytes()
++    }
++
++    /// Stride in bytes of one vertex record.
++    pub fn vertex_stride_bytes(&self) -> u32 {
++        self.vertex_dwords * 4
++    }
++
++    /// Byte offset of per-primitive attribute records within one group slice.
++    pub fn prim_offset_bytes(&self) -> u32 {
++        self.index_bytes() + self.max_vertices * self.vertex_stride_bytes()
++    }
++
++    /// Stride in bytes of one per-primitive record.
++    pub fn prim_stride_bytes(&self) -> u32 {
++        self.prim_dwords * 4
++    }
++
++    /// Total bytes occupied by one threadgroup in the intermediate buffer.
++    pub fn group_bytes(&self) -> u32 {
++        self.prim_offset_bytes() + self.max_primitives * self.prim_stride_bytes()
++    }
++
++    pub fn position_guard_layout(&self) -> Option<(u32, u32)> {
++        let pos = self.vertex_outputs.iter().find(|o| o.kind == 3 && o.cols == 4 && o.comp == 9)?;
++        (pos.dword_offset.checked_add(4)? <= self.vertex_dwords)
++            .then(|| (self.vertex_stride_bytes(), self.vertex_offset_bytes() + pos.dword_offset * 4))
++    }
++
++    pub fn fast_group_bytes(&self) -> u32 {
++        compact_mesh_group_bytes(self.max_primitives, self.prim_dwords)
++    }
++}
++
++pub(super) fn compact_mesh_group_bytes(max_primitives: u32, prim_dwords: u32) -> u32 {
++    max_primitives * (1 + prim_dwords) * 4
++}
++
++
++impl MeshEmu {
++    /// Validate fields before allocating or encoding any GPU addresses.
++    /// This is deliberately independent of native hardware capability.
++    /// A non-power-of-two maximum is valid for the general unpack route;
++    /// the packed invalid-index optimization has its own stricter guard.
++    pub fn checked_group_bytes(&self) -> Option<u32> {
++        if self.threads == 0 || self.threads > 1024
++            || self.max_vertices == 0 || self.max_vertices > 512
++            || self.max_primitives == 0
++        { return None; }
++        let fits = |out: &MeshOutput, words: u32| {
++            (1..=4).contains(&out.cols)
++                && out.col.checked_add(out.cols).is_some_and(|n| n <= 4)
++                && out.dword_offset.checked_add(u32::from(out.cols)).is_some_and(|n| n <= words)
++        };
++        if self.vertex_outputs.iter().any(|out| !fits(out, self.vertex_dwords))
++            || self.prim_outputs.iter().any(|out| !fits(out, self.prim_dwords))
++        { return None; }
++        self.max_primitives.checked_mul(4)?
++            .checked_add(self.max_vertices.checked_mul(self.vertex_dwords.checked_mul(4)?)?)?
++            .checked_add(self.max_primitives.checked_mul(self.prim_dwords.checked_mul(4)?)?)
++    }
++}
++
++/// Pack the native shader's actual OSG1/PSG1 signature rows into distinct
++/// dword records, preserving semantic indices, component and interpolation.
++/// Called by the upcoming NoMesh lowering; no native path opts in yet.
++#[allow(dead_code)]
++pub(super) fn from_native(
++    mesh: &MeshIo, wave64: bool, vertex: &[SigElement], primitive: &[SigElement],
++    reads_group_id: bool,
++) -> Result<MeshEmu, ShaderError> {
++    let bad = || ShaderError::Unsupported { offset: 0, what: "invalid NoMesh triangle layout" };
++    fn pack(sigs: &[SigElement]) -> Option<(Vec<MeshOutput>, u32)> {
++        let mut next = 0u32;
++        let mut outputs = Vec::with_capacity(sigs.len());
++        for sig in sigs {
++            if !(1..=4).contains(&sig.cols) || sig.col.checked_add(sig.cols)? > 4 {
++                return None;
++            }
++            outputs.push(MeshOutput {
++                name: sig.name.clone(), index: sig.index, kind: sig.kind, comp: sig.comp,
++                interp: sig.interp, row: sig.row, col: sig.col, cols: sig.cols, dword_offset: next,
++            });
++            next = next.checked_add(u32::from(sig.cols))?;
++        }
++        Some((outputs, next))
++    }
++    if mesh.topology != 2 || mesh.threads == 0 { return Err(bad()); }
++    let wave = if wave64 { 64 } else { 32 };
++    let threads = mesh.threads.checked_add(wave - 1).ok_or_else(bad)? / wave * wave;
++    let (vertex_outputs, vertex_dwords) = pack(vertex).ok_or_else(bad)?;
++    let (prim_outputs, prim_dwords) = pack(primitive).ok_or_else(bad)?;
++    let layout = MeshEmu {
++        threads, max_vertices: mesh.max_vertices, max_primitives: mesh.max_primitives,
++        vertex_dwords, prim_dwords, reads_group_id, vertex_outputs, prim_outputs,
++    };
++    layout.checked_group_bytes().ok_or_else(bad)?;
++    Ok(layout)
++}
++
++/// Invalid packed indices with bit 31 set, and high bits not addressable by
++/// this emission layout. Only defined for power-of-two vertex capacities.
++pub fn packed_invalid_mask(max_vertices: u32) -> Option<u32> {
++    if !max_vertices.is_power_of_two() || max_vertices > 512 {
++        return None;
++    }
++    let lane = 0x1ff & !(max_vertices - 1);
++    Some(0x8000_0000 | lane | (lane << 10) | (lane << 20))
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn sample() -> MeshEmu {
++        MeshEmu {
++            threads: 64, max_vertices: 64, max_primitives: 64,
++            vertex_dwords: 4, prim_dwords: 0, reads_group_id: false,
++            vertex_outputs: vec![MeshOutput {
++                name: "SV_Position".into(), index: 0, kind: 3, comp: 9,
++                interp: 4, row: Some(0), col: 0, cols: 4, dword_offset: 0,
++            }],
++            prim_outputs: vec![],
++        }
++    }
++
++    #[test]
++    fn scratch_register_space_does_not_alias_lmb_native_bindings() {
++        use super::super::{shader, sites};
++        let reserved = [shader::USER_DATA_SPACE, shader::SAMPLER_SPACE, shader::ROOT_CBV_SPACE,
++            shader::PROMO_CBV_SPACE, shader::FLAT_TABLE_SPACE, shader::STATIC_VIEW_SPACE,
++            shader::LAYER_CONSTANTS_SPACE, shader::RECT_DRAW_SPACE, sites::NVAPI_SPACE];
++        assert_eq!(shader::FLAT_TABLE_SPACE, 3);
++        assert_eq!(MESH_EMU_SPACE, 52);
++        assert!(!reserved.contains(&MESH_EMU_SPACE));
++    }
++
++    #[test]
++    fn native_signature_rows_pack_without_aliasing_across_records() {
++        let mut native = MeshIo { outputs: vec![], clip_cntl: 0, threads: 33,
++            max_vertices: 64, max_primitives: 32, topology: 2, lds_bytes: 0 };
++        let position = SigElement { name: "SV_Position".into(), index: 0, kind: 3, comp: 9,
++            interp: 4, row: Some(0), col: 0, cols: 4, usage: 15, half: false };
++        let tex = SigElement { name: "TEXCOORD".into(), index: 7, kind: 0,
++            comp: 9, interp: 2, row: Some(1), col: 1, cols: 2, usage: 3, half: false };
++        let mat = SigElement { name: "MATERIAL".into(), index: 2, kind: 0,
++            comp: 5, interp: 1, row: Some(0), col: 0, cols: 1, usage: 1, half: false };
++        let emu = from_native(&native, false, &[position.clone(), tex], &[mat], true).unwrap();
++        assert_eq!(emu.threads, 64);
++        assert_eq!(emu.vertex_dwords, 6);
++        assert_eq!(emu.vertex_outputs[1].dword_offset, 4);
++        assert_eq!(emu.vertex_outputs[1].index, 7);
++        assert_eq!(emu.prim_outputs[0].dword_offset, 0);
++        assert_eq!(emu.prim_dwords, 1);
++        assert_eq!(emu.checked_group_bytes(), Some(32*4 + 64*6*4 + 32*4));
++        assert!(emu.reads_group_id);
++        native.topology = 1;
++        assert!(from_native(&native, true, &[position], &[], false).is_err());
++    }
++
++    #[test]
++    fn legacy_layout_offsets_and_guard_match() {
++        let mut emu = sample();
++        assert_eq!(emu.index_bytes(), 256);
++        assert_eq!(emu.vertex_offset_bytes(), 256);
++        assert_eq!(emu.vertex_stride_bytes(), 16);
++        assert_eq!(emu.position_guard_layout(), Some((16, 256)));
++        assert_eq!(emu.prim_offset_bytes(), 1280);
++        assert_eq!(emu.group_bytes(), 1280);
++        assert_eq!(emu.checked_group_bytes(), Some(1280));
++        assert_eq!(emu.fast_group_bytes(), 256);
++        emu.prim_dwords = 3;
++        assert_eq!(emu.checked_group_bytes(), Some(2048));
++        assert_eq!(emu.group_bytes(), 2048);
++        assert_eq!(emu.fast_group_bytes(), 1024);
++    }
++
++    #[test]
++    fn malformed_bounds_and_overflow_rejected() {
++        let mut emu = sample();
++        emu.vertex_outputs[0].dword_offset = 1;
++        assert_eq!(emu.checked_group_bytes(), None);
++        emu = sample();
++        emu.max_primitives = u32::MAX;
++        assert_eq!(emu.checked_group_bytes(), None);
++        emu = sample();
++        emu.vertex_dwords = u32::MAX;
++        assert_eq!(emu.checked_group_bytes(), None);
++        emu = sample();
++        emu.max_vertices = 513;
++        assert_eq!(emu.checked_group_bytes(), None);
++        emu = sample();
++        emu.threads = 0;
++        assert_eq!(emu.checked_group_bytes(), None);
++    }
++
++    #[test]
++    fn packed_indices_are_bounded_and_general_layout_remains_available() {
++        for capacity in [1, 2, 32, 64, 128, 256, 512] {
++            let mask = packed_invalid_mask(capacity).unwrap();
++            assert_ne!(mask & 0x8000_0000, 0);
++            let high = (mask & 0x1ff) as u32;
++            assert_eq!(high & (capacity - 1), 0);
++            let v = capacity - 1;
++            let packed = v | (v << 10) | (v << 20);
++            assert_eq!(packed & mask, 0);
++        }
++        assert_eq!(packed_invalid_mask(0), None);
++        assert_eq!(packed_invalid_mask(63), None);
++        assert_eq!(packed_invalid_mask(1024), None);
++        let mut emu = sample();
++        emu.max_vertices = 63;
++        assert!(emu.checked_group_bytes().is_some());
++    }
++}
+diff --git a/crates/larp-shader/src/emit/mod.rs b/crates/larp-shader/src/emit/mod.rs
+index 83c2a051353f685c9805ca29b132e25cbc9c2150..f7fb1d5c847a52edcf68fe3613220bb5cbaee3ab 100644
+--- a/crates/larp-shader/src/emit/mod.rs
++++ b/crates/larp-shader/src/emit/mod.rs
+@@ -138,6 +138,7 @@ mod join;
+ mod lower;
+ mod made;
+ mod meshexact;
++mod mesh_layout;
+ mod own_bits;
+ mod rect;
+ mod sampler;
+@@ -155,6 +156,7 @@ pub use sampler::{SamplerWords, StaticSampler, TITLE_SAMPLERS};
+ pub use interphigh::{
+     InterpHigh, interp_high_half, interp_high_half_setting, summary as interp_high_half_summary,
+ };
++pub use mesh_layout::{INDIRECT_SLOT_MAP_FLAG, MESH_EMU_SPACE, MeshEmu, MeshOutput, packed_invalid_mask};
+ pub use meshexact::{MeshExact, mesh_exact, mesh_exact_setting, summary as mesh_exact_summary};
+ pub use lower::{
+     host_float_bits,
