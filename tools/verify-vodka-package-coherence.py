@@ -7,6 +7,7 @@ from pathlib import Path
 
 MARKER = re.compile(rb"VODKA-BUILD-ID:([0-9a-f]{12}-\d{14});")
 VALID_ID = re.compile(r"[0-9a-f]{12}-\d{14}")
+CACHE_MODE = re.compile(rb"VODKA-SHADER-CACHE-MODE:([a-z-]+);")
 
 def verify_identity(data, expected, label):
     if not VALID_ID.fullmatch(expected):
@@ -54,14 +55,19 @@ def verify_shader_maps(fresh, packaged):
     if missing or extra or changed:
         raise ValueError(f"shader pack differs: missing={missing}, extra={extra}, changed={changed}")
 
-def verify_package(stage, fresh_shader_dir, expected):
+def verify_package(stage, fresh_shader_dir, expected, source_keys_only=False):
     if (stage / "shader-replace").resolve() == fresh_shader_dir.resolve():
         raise ValueError("fresh shader directory must not be the packaged shader directory")
     recorded = (stage / "BUILD-ID.txt").read_text(encoding="utf-8-sig").strip()
     if recorded != expected:
         raise ValueError(f"BUILD-ID.txt differs: {recorded}")
     for name in ("vodka.exe", "vodka-launcher.exe"):
-        verify_identity((stage / name).read_bytes(), expected, name)
+        data = (stage / name).read_bytes()
+        verify_identity(data, expected, name)
+        if name == "vodka.exe" and source_keys_only:
+            modes = set(CACHE_MODE.findall(data))
+            if modes != {b"source-only"}:
+                raise ValueError("runtime source-only cache mode marker missing or conflicting")
     fresh = tree_hashes(fresh_shader_dir)
     packaged = tree_hashes(stage / "shader-replace")
     verify_shader_maps(fresh, packaged)
@@ -73,11 +79,12 @@ if __name__ == "__main__":
     p.add_argument("--fresh-shaders", type=Path, required=True)
     p.add_argument("--build-id", required=True)
     p.add_argument("--zip", type=Path, help="also reject colliding archive entries")
+    p.add_argument("--source-keys-only", action="store_true", help="require the explicitly verified developer runtime cache-mode marker")
     a = p.parse_args()
     try:
         if a.zip:
             verify_zip_names(a.zip)
-        count = verify_package(a.stage, a.fresh_shaders, a.build_id)
+        count = verify_package(a.stage, a.fresh_shaders, a.build_id, a.source_keys_only)
     except (OSError, ValueError, zipfile.BadZipFile) as err:
         p.exit(1, f"Package coherence check failed: {err}\n")
     print(f"Verified matching launcher/runtime build {a.build_id} and {count} shader files")

@@ -77,7 +77,7 @@ jobs:
         run: ./scripts/check.ps1 -Scope Launcher
       - name: Compile paired portable development package
         working-directory: vodka-candidate
-        run: ./scripts/build-release.ps1 -SkipInstaller -CpuBaseline x86-64
+        run: ./scripts/build-release.ps1 -SkipInstaller -CpuBaseline x86-64 -DeveloperSourceKeysOnly
       - name: Verify packaged identities and shader bytes
         run: |
           $stage = 'vodka-candidate/dist/vodka-win64'
@@ -94,8 +94,11 @@ jobs:
             New-Item -ItemType Directory -Path (Split-Path -Parent $dest) -Force | Out-Null
             Copy-Item -LiteralPath (Join-Path 'vodka-candidate/target/shader-replace' $relative) -Destination $dest
           }
-          python tools/verify-vodka-package-coherence.py --stage unpacked --fresh-shaders $fresh --build-id $build --zip $zip
+          python tools/verify-vodka-package-coherence.py --stage unpacked --fresh-shaders $fresh --build-id $build --zip $zip --source-keys-only
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $ledger = Get-Content candidate092.json -Raw | ConvertFrom-Json
+          $ledger | Add-Member -NotePropertyName shader_cache_identity -NotePropertyValue 'source-only'
+          $ledger | ConvertTo-Json -Depth 20 | Set-Content candidate092.json -Encoding utf8
           Get-FileHash $zip -Algorithm SHA256
       - uses: actions/upload-artifact@v4
         with:

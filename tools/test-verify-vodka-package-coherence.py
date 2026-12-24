@@ -54,6 +54,16 @@ class PackageTests(unittest.TestCase):
     def test_valid_330(self):
         self.assertEqual(self.verify(), 330)
 
+    def test_source_keys_development_package(self):
+        runtime = self.stage / "vodka.exe"
+        for mode in (b"", b"VODKA-SHADER-CACHE-MODE:profile-table;",
+                     b"VODKA-SHADER-CACHE-MODE:source-only;VODKA-SHADER-CACHE-MODE:profile-table;"):
+            runtime.write_bytes(binary(ID) + mode)
+            with self.assertRaisesRegex(ValueError, "source-only cache mode"):
+                coherence.verify_package(self.stage, self.fresh, ID, True)
+        runtime.write_bytes(binary(ID) + b"VODKA-SHADER-CACHE-MODE:source-only;")
+        self.assertEqual(coherence.verify_package(self.stage, self.fresh, ID, True), 330)
+
     def test_legacy_311_shader_files(self):
         for i in range(311,330):
             (self.pack / f"sidecar-{i}.txt").unlink()

@@ -1,0 +1,212 @@
+diff --git a/apps/larp/src/main.rs b/apps/larp/src/main.rs
+index e21637a0dc93bd1c770eda959e2c87da96a856f3..a24f1614334c84c6c30601a99f5d27b40b43f72f 100644
+--- a/apps/larp/src/main.rs
++++ b/apps/larp/src/main.rs
+@@ -218,6 +218,9 @@ enum Command {
+         diff: Option<PathBuf>,
+         #[arg(long, requires = "diff")]
+         require_equal: bool,
++        /// Verify an explicitly built developer runtime with no embedded corpus.
++        #[arg(long, conflicts_with_all = ["diff", "require_equal"])]
++        source_only: bool,
+     },
+     /// Pre-warm the gameplay disk shader cache (`LARP_CACHE_DIR/shaders`)
+     /// using the exact same host device limits and cache key as `vodka run`.
+@@ -433,7 +436,7 @@ fn main() -> Result<()> {
+             });
+             shader_manifest::run(paths, out, check, jobs, validation_cache)
+         }
+-        Command::ShaderKey { diff, require_equal } => shader_manifest::key(diff, require_equal),
++        Command::ShaderKey { diff, require_equal, source_only } => shader_manifest::key(diff, require_equal, source_only),
+         Command::PrepareShaders {
+             paths,
+             console,
+diff --git a/apps/larp/src/shader_manifest.rs b/apps/larp/src/shader_manifest.rs
+index d5e6c3b4b000c48722ecf48588a20d5a0a6e4d78..2ec51ecd8ae6115be592eea1259e8d1116e07261 100644
+--- a/apps/larp/src/shader_manifest.rs
++++ b/apps/larp/src/shader_manifest.rs
+@@ -395,7 +395,32 @@ fn compare(old: &Manifest, new: &Manifest) -> bool {
+     old == new
+ }
+ 
+-pub(crate) fn key(diff: Option<PathBuf>, require_equal: bool) -> Result<()> {
++fn verify_source_only(explicit: bool, table_empty: bool, manifest_missing: bool, sources: &str) -> Result<()> {
++    ensure!(explicit, "not an explicitly built source-only runtime");
++    ensure!(table_empty && manifest_missing, "source-only runtime contains a translation table");
++    ensure!(key::unhex::<32>(sources).is_ok(), "invalid translation source digest");
++    Ok(())
++}
++
++#[test]
++fn source_only_verifier_rejects_stale_or_malformed_tables() {
++    let digest = "12".repeat(32);
++    assert!(verify_source_only(true, true, true, &digest).is_ok());
++    assert!(verify_source_only(false, true, true, &digest).is_err());
++    assert!(verify_source_only(true, false, true, &digest).is_err());
++    assert!(verify_source_only(true, true, false, &digest).is_err());
++    assert!(verify_source_only(true, true, true, "bad").is_err());
++}
++
++pub(crate) fn key(diff: Option<PathBuf>, require_equal: bool, source_only: bool) -> Result<()> {
++    if source_only {
++        release_environment()?;
++        verify_source_only(key::source_only_build(), key::embedded_manifest_empty(),
++            key::manifest().is_none(), key::SOURCES_DIGEST)?;
++        println!("{} sources {}", std::hint::black_box(key::CACHE_MODE_MARKER), key::SOURCES_DIGEST);
++        return Ok(());
++    }
++    ensure!(!key::source_only_build(), "source-only developer runtime is not a checked manifest release");
+     let table = key::manifest().context("missing or invalid embedded translation manifest")?;
+     ensure!(
+         table.sources == key::SOURCES_DIGEST,
+diff --git a/crates/larp-shader/build.rs b/crates/larp-shader/build.rs
+index 1aa1c8add27ea8177bcc127a716970434fd4a112..4f821b629ada3d286cd615abc7ea2cd2cdb2e07e 100644
+--- a/crates/larp-shader/build.rs
++++ b/crates/larp-shader/build.rs
+@@ -20,10 +20,27 @@ fn main() {
+         && env::var_os("CARGO_FEATURE_HOST").is_some()
+         && env::var_os("CARGO_FEATURE_DIAGNOSTICS").is_none();
+     println!("cargo:rustc-env=LARP_SHADER_RELEASE={}", u8::from(release));
+-    let (text, packed, ids) = format::read_directory(&root.join("translation")).unwrap_or_else(|err| {
+-        println!("cargo:warning=translation table unavailable ({err}), using source keys");
++    println!("cargo:rerun-if-env-changed=LARP_SHADER_SOURCE_ONLY");
++    let source_only = match env::var("LARP_SHADER_SOURCE_ONLY").as_deref() {
++        Ok("1") => true,
++        Ok("0") | Err(env::VarError::NotPresent) => false,
++        _ => panic!("LARP_SHADER_SOURCE_ONLY must be 0 or 1"),
++    };
++    assert!(!source_only || release, "source-only packaging requires a release Windows host build");
++    println!("cargo:rustc-env=LARP_SHADER_SOURCE_ONLY_BUILD={}", u8::from(source_only));
++    println!("cargo:rustc-env=LARP_SHADER_CACHE_MODE=VODKA-SHADER-CACHE-MODE:{};",
++        if source_only { "source-only" } else { "profile-table" });
++    let (text, packed, ids) = if source_only {
++        // An unpublished developer build must use its exact source/settings
++        // cache identity, not claim an upstream corpus validated our changes.
++        println!("cargo:warning=developer build explicitly uses source-only shader keys");
+         Default::default()
+-    });
++    } else {
++        format::read_directory(&root.join("translation")).unwrap_or_else(|err| {
++            println!("cargo:warning=translation table unavailable ({err}), using source keys");
++            Default::default()
++        })
++    };
+     fs::write(out.join("translation-manifest.txt"), text).unwrap();
+     fs::write(out.join("translation-digests.bin"), packed).unwrap();
+     fs::write(out.join("translation-ids.bin"), ids).unwrap();
+diff --git a/crates/larp-shader/src/emit/key.rs b/crates/larp-shader/src/emit/key.rs
+index 9a212de1674465d79c2e135009882f26217c8143..da534e8a6c9cdd7e3d10664872add949e8442f7e 100644
+--- a/crates/larp-shader/src/emit/key.rs
++++ b/crates/larp-shader/src/emit/key.rs
+@@ -11,6 +11,24 @@ pub mod translation_format;
+ pub use translation_format::*;
+ 
+ pub const SOURCES_DIGEST: &str = env!("LARP_SHADER_SOURCES_DIGEST");
++pub const CACHE_MODE_MARKER: &str = env!("LARP_SHADER_CACHE_MODE");
++pub fn source_only_build() -> bool {
++    env!("LARP_SHADER_SOURCE_ONLY_BUILD") == "1"
++}
++pub fn embedded_manifest_empty() -> bool {
++    include_str!(concat!(env!("OUT_DIR"), "/translation-manifest.txt")).is_empty()
++        && include_bytes!(concat!(env!("OUT_DIR"), "/translation-digests.bin")).is_empty()
++        && include_bytes!(concat!(env!("OUT_DIR"), "/translation-ids.bin")).is_empty()
++}
++
++#[test]
++fn an_explicit_source_only_build_contains_no_translation_table() {
++    if source_only_build() {
++        assert!(embedded_manifest_empty());
++        assert!(manifest().is_none());
++    }
++}
++
+ pub fn release_build() -> bool {
+     env!("LARP_SHADER_RELEASE") == "1" && !cfg!(debug_assertions)
+ }
+diff --git a/scripts/build-release.ps1 b/scripts/build-release.ps1
+index bfda4433b7e0880645336ca899fcbdae1c90be2d..ca3beec8f0dbc7e88850f1dd2765cdf30a01a729 100644
+--- a/scripts/build-release.ps1
++++ b/scripts/build-release.ps1
+@@ -28,6 +28,10 @@ of this script.
+ For packaging tests with dummy executables only. Requires -SkipBuild.
+ .PARAMETER SkipInstaller
+ Builds only portable packages and removes any previous installer from dist.
++.PARAMETER DeveloperSourceKeysOnly
++Builds an unpublished Windows portable test package with no translation corpus.
++Uses the exact source/settings cache key and verifies the absence of the table.
++Requires a fresh -SkipInstaller build; never use for ordinary release packaging.
+ .PARAMETER WithLinux
+ Also package vodka-linux-x86_64.tar.gz for Wine or Proton using Python 3.10+ on PATH.
+ Omitting this switch removes any previous Linux archive from dist.
+@@ -61,6 +65,7 @@ param(
+     [switch]$AllowSlowToolchain,
+     [string]$Toolchain,
+     [switch]$SkipManifestCheck,
++    [switch]$DeveloperSourceKeysOnly,
+     [switch]$Help
+ )
+ 
+@@ -72,6 +77,9 @@ if ($Help) {
+ if ($SkipManifestCheck -and -not $SkipBuild) {
+     throw '-SkipManifestCheck requires -SkipBuild and is only for packaging tests.'
+ }
++if ($DeveloperSourceKeysOnly -and (-not $SkipInstaller -or $SkipBuild -or $WithLinux -or $SkipManifestCheck -or $AllowDirty)) {
++    throw '-DeveloperSourceKeysOnly requires a fresh, clean Windows -SkipInstaller build with manifest-mode verification.'
++}
+ if ($SkipBuild -and ($PSBoundParameters.ContainsKey('Toolchain') -or $PSBoundParameters.ContainsKey('PgoProfdata'))) {
+     throw '-Toolchain and -PgoProfdata cannot be used with -SkipBuild.'
+ }
+@@ -438,6 +446,7 @@ if ($SkipBuild) {
+         CARGO_PROFILE_RELEASE_LTO = 'fat'
+         CARGO_PROFILE_RELEASE_CODEGEN_UNITS = '1'
+         VODKA_BUILD_ID = $buildId
++        LARP_SHADER_SOURCE_ONLY = if ($DeveloperSourceKeysOnly) { '1' } else { '0' }
+     }
+     # Cargo splits RUSTFLAGS on whitespace, even inside quotes.
+     if ($PgoProfdata -match '\s') {
+@@ -471,9 +480,14 @@ if (-not $SkipManifestCheck) {
+     }
+     Invoke-Build $repo $cleanEnv {
+         $PSNativeCommandUseErrorActionPreference = $false
+-        & $exe shader-key
+-        if ($LASTEXITCODE -ne 0) {
+-            throw "vodka.exe shader-key failed (exit $LASTEXITCODE). The embedded translation manifest is stale or invalid. Regenerate it with shader-manifest and rebuild vodka.exe before packaging."
++        if ($DeveloperSourceKeysOnly) {
++            & $exe shader-key --source-only
++            if ($LASTEXITCODE -ne 0) { throw "vodka.exe source-only identity verification failed (exit $LASTEXITCODE)." }
++        } else {
++            & $exe shader-key
++            if ($LASTEXITCODE -ne 0) {
++                throw "vodka.exe shader-key failed (exit $LASTEXITCODE). The embedded translation manifest is stale or invalid. Regenerate it with shader-manifest and rebuild vodka.exe before packaging."
++            }
+         }
+     }
+ }
+diff --git a/scripts/lib/Proof.psm1 b/scripts/lib/Proof.psm1
+index d2c7f68bede29af644497c16bd347ea6e17c2009..2a6f266df698dc0546bd54e660abb11f542e212d 100644
+--- a/scripts/lib/Proof.psm1
++++ b/scripts/lib/Proof.psm1
+@@ -147,6 +147,8 @@ def inspect_package(path, revision, version, release=False):
+     sums(path.parent, release)
+     with zipfile.ZipFile(path) as z:
+         ids = {build_id(z.read(name)) for name in TOOLS}
++        require(not release or b"VODKA-SHADER-CACHE-MODE:source-only;" not in z.read("vodka.exe"),
++                "source-only developer package is not a checked manifest release")
+     require(len(ids) == 1, "mixed build IDs")
+     marker = ids.pop()
+     require(marker.startswith(revision[:12] + "-"), "candidate commit mismatch")
+diff --git a/scripts/tests/build-release.ps1 b/scripts/tests/build-release.ps1
+index ba0333223e8daf55ada4496ba57e42c767f7b54f..ff90b8b882b722dc96d0abd80ba07eb3c83727ee 100644
+--- a/scripts/tests/build-release.ps1
++++ b/scripts/tests/build-release.ps1
+@@ -185,6 +185,10 @@ version = "1.2.3"
+     Set-FixtureFile 'dist/valid.profdata' 'profile'
+     Assert-PackageFailure 'cannot be used with -SkipBuild' @{ PgoProfdata = (Join-Path $fixture 'dist/valid.profdata') }
+     Assert-PackageFailure 'cannot be used with -SkipBuild' @{ Toolchain = 'stable' }
++    Assert-PackageFailure 'DeveloperSourceKeysOnly requires' @{ DeveloperSourceKeysOnly = $true }
++    Assert-PackageFailure 'DeveloperSourceKeysOnly requires' @{ DeveloperSourceKeysOnly = $true; WithLinux = $true } -Fresh
++    Assert-PackageFailure 'DeveloperSourceKeysOnly requires' @{ DeveloperSourceKeysOnly = $true; AllowDirty = $true } -Fresh
++
+     Remove-Item -LiteralPath (Join-Path $fixture 'dist/valid.profdata')
+ 
+     # Exercise an actual native exit code, not a failure to launch a text file.
