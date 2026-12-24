@@ -1,0 +1,594 @@
+diff --git a/crates/larp-gpu/src/indirect.rs b/crates/larp-gpu/src/indirect.rs
+index 630902cbe49c2790bad0b10f8a3de153b9a57cf4..4d8bcd2ae9f3ef87bed344e8e8c4ec27538055fb 100644
+--- a/crates/larp-gpu/src/indirect.rs
++++ b/crates/larp-gpu/src/indirect.rs
+@@ -34,6 +34,10 @@
+ //! one-dimensional mesh dispatches, the budget) cut legitimate work beyond them; raise them if
+ //! the title needs more.
+ 
++mod nomesh_window;
++#[allow(unused_imports)]
++pub(crate) use nomesh_window::{NOMESH_WINDOW_RECORDS, NomeshWindow, NomeshWindowScratch, NomeshWindowOutput};
++
+ use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
+ use windows::Win32::Graphics::Direct3D::ID3DBlob;
+ use windows::Win32::Graphics::Direct3D12::*;
+diff --git a/crates/larp-gpu/src/indirect/nomesh_window.rs b/crates/larp-gpu/src/indirect/nomesh_window.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..869bddb0d59711ce79192a95dfc87a1ef8259a9b
+--- /dev/null
++++ b/crates/larp-gpu/src/indirect/nomesh_window.rs
+@@ -0,0 +1,573 @@
++//! GPU-native bounded multi-record mesh argument preparation. This private
++//! component is deliberately not routed from title execution until the
++//! recorder can preserve binding/side-effect and scratch lifetime rules.
++//! A window consumes original records in order. Prefix ends preserve the
++//! logical DispatchMesh GroupID reset even when adjacent records are packed.
++#![allow(dead_code)]
++
++use super::{Clamp, make_from, record_passes};
++use windows::Win32::Graphics::Direct3D12::*;
++
++pub(crate) const NOMESH_WINDOW_RECORDS: u32 = 1024;
++const GROUP_BUDGET: u32 = (1 << 27) / 128;
++const HEADER_WORDS: u32 = 4;
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) struct NomeshWindow {
++    pub first: u32,
++    pub records: u32,
++    pub stride: u32,
++    pub cap: u32,
++    pub vertices: u32,
++    pub groups_bound: u32,
++    pub packets: u32,
++    pub packets_offset: u64,
++    pub output_bytes: u64,
++    // Every private raw-SRV address must be 16-byte aligned, including
++    // a new chunk after an odd number of groups.
++    pub map_stride: u32,
++    pub map_bytes: u64,
++    pub source_bytes: u64,
++}
++
++impl NomeshWindow {
++    pub(crate) fn new(first: u32, records: u32, stride: u32, cap: u32, vertices: u32) -> Option<Self> {
++        if records == 0 || records > NOMESH_WINDOW_RECORDS || stride < 12 || !stride.is_multiple_of(4)
++            || cap == 0 || cap > 65535 || vertices == 0 || vertices > 768 {
++            return None;
++        }
++        first.checked_add(records)?;
++        cap.checked_mul(vertices)?;
++        let source_bytes = u64::from(records - 1).checked_mul(u64::from(stride))?.checked_add(12)?;
++        // Source index in the shader is a 32-bit word index.
++        u32::try_from(source_bytes / 4).ok()?;
++        let groups_bound = records.checked_mul(65535)?.min(GROUP_BUDGET);
++        let packets = groups_bound.div_ceil(cap);
++        let packets_offset = u64::from((HEADER_WORDS + records).next_multiple_of(4)) * 4;
++        let output_bytes = packets_offset.checked_add(u64::from(packets) * 32)?;
++        let map_stride = cap.next_multiple_of(4);
++        let map_bytes = u64::from(packets).checked_mul(u64::from(map_stride))?.checked_mul(4)?;
++        Some(Self { first, records, stride, cap, vertices, groups_bound, packets,
++            packets_offset, output_bytes, map_stride, map_bytes, source_bytes })
++    }
++
++    /// Rebase a root SRV to this window only after checking the actual
++    /// source buffer's complete byte span. A global count is independent.
++    pub(crate) fn source_at(self, arguments_at: u64, buffer_bytes: u64) -> Option<u64> {
++        if !arguments_at.is_multiple_of(4) { return None; }
++        let at = arguments_at.checked_add(u64::from(self.first).checked_mul(u64::from(self.stride))?)?;
++        (at.checked_add(self.source_bytes)? <= buffer_bytes).then_some(at)
++    }
++
++    pub(crate) fn packet_at(self, part: u32) -> Option<u64> {
++        (part < self.packets).then(|| self.packets_offset + u64::from(part) * 32)
++    }
++
++    pub(crate) fn map_at(self, part: u32) -> Option<u64> {
++        (part < self.packets).then(|| u64::from(part) * u64::from(self.map_stride) * 4)
++    }
++
++    fn prefix_constants(self, counted: bool) -> [u32; 6] {
++        [self.records, self.stride / 4, self.first, u32::from(counted), 0, 0]
++    }
++
++    fn packet_constants(self) -> [u32; 6] {
++        [self.cap, self.vertices, self.records, self.packets, 0, 0]
++    }
++
++    fn map_constants(self) -> [u32; 6] {
++        [self.cap, self.records, self.map_stride, 0, 0, 0]
++    }
++}
++
++// One thread per bounded record window. Budget reservation is the same
++// saturating whole-record rule as the native argument clamp. Only active
++// title records are read, including when max is much larger than count.
++// Prefix[record] is the EXCLUSIVE end; equal ends mark empty records.
++const PREFIX: &str = r#"
++cbuffer Record : register(b0) {
++    uint records;
++    uint stride_words;
++    uint first;
++    uint counted;
++    uint unused0;
++    uint unused1;
++};
++StructuredBuffer<uint> src_args : register(t0);
++StructuredBuffer<uint> count_buf : register(t1);
++RWStructuredBuffer<uint> dst : register(u0);
++RWStructuredBuffer<uint> budget : register(u1);
++static const uint BUDGET = 1u << 27;
++[numthreads(1,1,1)]
++void main() {
++    uint active = records;
++    if (counted != 0u) {
++        uint count = count_buf[0];
++        active = count > first ? min(records, count - first) : 0u;
++    }
++    uint total = 0;
++    for (uint i = 0; i < records; i++) {
++        if (i < active) {
++            uint at = i * stride_words;
++            uint3 g = uint3(src_args[at], src_args[at + 1u], src_args[at + 2u]);
++            uint asked = g.x <= 65535u ? g.x : 0u;
++            uint n = g.y != 0u && g.z != 0u ? asked : 0u;
++            uint cost = n * 128u;
++            if (cost != 0u) {
++                uint before;
++                InterlockedOr(budget[0], 0u, before);
++                bool fit = false;
++                while (before < BUDGET) {
++                    uint next = before + min(cost, BUDGET - before);
++                    uint prev;
++                    InterlockedCompareExchange(budget[0], before, next, prev);
++                    if (prev == before) {
++                        fit = cost <= BUDGET - before;
++                        break;
++                    }
++                    before = prev;
++                }
++                if (!fit) n = 0u;
++            }
++            total += n;
++            uint old;
++            InterlockedMax(budget[1], asked, old);
++            InterlockedAdd(budget[2], asked, old);
++            InterlockedAdd(budget[6], 1u, old);
++            if (n != g.x || g.y != 1u || g.z != 1u)
++                InterlockedAdd(budget[5], 1u, old);
++        }
++        dst[4u + i] = total;
++    }
++    // Actual GPU-generated dispatch arguments for the parallel map.
++    dst[0] = (total + 63u) / 64u;
++    dst[1] = 1u;
++    dst[2] = 1u;
++    dst[3] = total;
++}
++"#;
++
++// All worst-case packet slots are initialized in parallel, including
++// inactive ones; both ExecuteIndirect count and vertex/dispatch X are zero.
++const PACKETS: &str = r#"
++cbuffer Record : register(b0) {
++    uint cap;
++    uint vertices;
++    uint records;
++    uint packets;
++    uint unused0;
++    uint unused1;
++};
++RWStructuredBuffer<uint> dst : register(u0);
++[numthreads(64,1,1)]
++void main(uint3 id : SV_DispatchThreadID) {
++    if (id.x >= packets) return;
++    uint base = id.x * cap;
++    uint total = dst[3];
++    uint n = total > base ? min(total - base, cap) : 0u;
++    uint at = ((4u + records + 3u) & ~3u) + id.x * 8u;
++    dst[at] = n;
++    dst[at+1u] = 1u;
++    dst[at+2u] = 1u;
++    dst[at+3u] = n != 0u ? 1u : 0u;
++    dst[at+4u] = n * vertices;
++    dst[at+5u] = 1u;
++    dst[at+6u] = 0u;
++    dst[at+7u] = 0u;
++}
++"#;
++
++// Map only the actual packed groups. The upper-bound lookup skips repeated
++// (empty) prefix ends, so every surviving original record resets GroupID.
++// Map storage uses a distinct allocation from the indirect argument buffer.
++const MAP: &str = r#"
++cbuffer Record : register(b0) {
++    uint cap;
++    uint records;
++    uint map_stride;
++    uint unused0;
++    uint unused1;
++    uint unused2;
++};
++StructuredBuffer<uint> prefix : register(t0);
++RWStructuredBuffer<uint> map_out : register(u0);
++[numthreads(64,1,1)]
++void main(uint3 id : SV_DispatchThreadID) {
++    if (id.x >= prefix[3]) return;
++    uint lo = 0u;
++    uint hi = records;
++    while (lo < hi) {
++        uint mid = lo + (hi - lo) / 2u;
++        if (prefix[4u + mid] <= id.x) lo = mid + 1u;
++        else hi = mid;
++    }
++    uint start = lo == 0u ? 0u : prefix[4u + lo - 1u];
++    uint part = id.x / cap;
++    uint local = id.x % cap;
++    map_out[part * map_stride + local] = id.x - start;
++}
++"#;
++
++pub(crate) struct NomeshWindowPipelines {
++    prefix: Clamp,
++    packets: Clamp,
++    map: Clamp,
++}
++
++impl NomeshWindowPipelines {
++    pub(crate) fn new(device: &ID3D12Device) -> windows::core::Result<Self> {
++        Ok(Self { prefix: make_from(device, PREFIX)?, packets: make_from(device, PACKETS)?, map: make_from(device, MAP)? })
++    }
++
++    // Caller validates/retains the complete source span and optional
++    // count, and orders the title's producer before this private dispatch.
++    pub(crate) fn prefix(&self, l: &ID3D12GraphicsCommandList, plan: NomeshWindow,
++        src: u64, count: Option<u64>, output: u64, budget: u64) {
++        record_passes(&self.prefix, l, budget, &[(src, count.unwrap_or(src), output,
++            plan.prefix_constants(count.is_some()), 1)]);
++    }
++
++    // After a UAV dependency on the prefix buffer. No title memory read.
++    pub(crate) fn packets(&self, l: &ID3D12GraphicsCommandList, plan: NomeshWindow,
++        output: u64, dummy_srv: u64, budget: u64) {
++        record_passes(&self.packets, l, budget, &[(dummy_srv, dummy_srv, output,
++            plan.packet_constants(), plan.packets)]);
++    }
++
++    // Output is now read-only SRV|INDIRECT_ARGUMENT, map is a separate UAV.
++    // The prefix header is the map's actual dispatch arguments.
++    pub(crate) fn map(&self, l: &ID3D12GraphicsCommandList, plan: NomeshWindow,
++        output: &ID3D12Resource, output_at: u64, map_gpu: u64, sig: &ID3D12CommandSignature) {
++        let prefix_gpu = unsafe { output.GetGPUVirtualAddress() } + output_at;
++        let constants = plan.map_constants();
++        unsafe {
++            l.SetComputeRootSignature(&self.map.root);
++            l.SetPipelineState(&self.map.pso);
++            l.SetComputeRoot32BitConstants(0, 6, constants.as_ptr().cast(), 0);
++            l.SetComputeRootShaderResourceView(1, prefix_gpu);
++            l.SetComputeRootUnorderedAccessView(3, map_gpu);
++            l.ExecuteIndirect(sig, 1, output, output_at, None::<&ID3D12Resource>, 0);
++        }
++    }
++}
++
++fn args_read_state() -> D3D12_RESOURCE_STATES {
++    D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT
++}
++
++fn uav_wait(buffer: &ID3D12Resource) -> D3D12_RESOURCE_BARRIER {
++    D3D12_RESOURCE_BARRIER {
++        Type: D3D12_RESOURCE_BARRIER_TYPE_UAV, Flags: D3D12_RESOURCE_BARRIER_FLAG_NONE,
++        Anonymous: D3D12_RESOURCE_BARRIER_0 { UAV: std::mem::ManuallyDrop::new(
++            D3D12_RESOURCE_UAV_BARRIER { pResource: unsafe { std::mem::transmute_copy(buffer) } }
++        ) },
++    }
++}
++
++/// Two independently state-tracked device-local allocations. The argument
++/// buffer is read as both indirect arguments and a prefix SRV. The map
++/// is written while those reads occur, then becomes a private raw SRV.
++/// The title's buffers never participate in these private transitions.
++pub(crate) struct NomeshWindowScratch {
++    list_id: u64,
++    output: ID3D12Resource,
++    output_bytes: u64,
++    output_state: D3D12_RESOURCE_STATES,
++    map: ID3D12Resource,
++    map_bytes: u64,
++    map_state: D3D12_RESOURCE_STATES,
++}
++
++impl NomeshWindowScratch {
++    fn allocate(list: &crate::host::HostList, plan: NomeshWindow) -> Option<Self> {
++        let host = crate::host::host()?;
++        let output = host.uav_buffer(crate::hostmem::Pool::Bind, plan.output_bytes)?;
++        let map = host.uav_buffer(crate::hostmem::Pool::Bind, plan.map_bytes)?;
++        list.keep(&output);
++        list.keep(&map);
++        Some(Self { list_id: list.id(), output, output_bytes: plan.output_bytes,
++            output_state: D3D12_RESOURCE_STATE_COMMON, map, map_bytes: plan.map_bytes,
++            map_state: D3D12_RESOURCE_STATE_COMMON })
++    }
++
++    /// Grow only as needed for this list, holding older resources until its
++    /// reset (the already-recorded GPU commands may still refer to them).
++    pub(crate) fn ensure(slot: &mut Option<Self>, list: &crate::host::HostList, plan: NomeshWindow) -> Option<()> {
++        if slot.as_ref().is_none_or(|s| s.list_id != list.id()
++            || s.output_bytes < plan.output_bytes || s.map_bytes < plan.map_bytes) {
++            *slot = Some(Self::allocate(list, plan)?);
++        }
++        Some(())
++    }
++
++    fn transition(l: &ID3D12GraphicsCommandList, buffer: &ID3D12Resource,
++        state: &mut D3D12_RESOURCE_STATES, next: D3D12_RESOURCE_STATES) {
++        if *state == next { return; }
++        unsafe { l.ResourceBarrier(&[crate::host::transition(buffer, *state, next)]) };
++        *state = next;
++    }
++
++    // Shared by native WARP fixture and real-list recorder; all ranges and
++    // root VAs are validated before this function emits commands.
++    fn record_on(&mut self, l: &ID3D12GraphicsCommandList, prep: &NomeshWindowPipelines,
++        plan: NomeshWindow, src: u64, count: Option<u64>, budget: u64,
++        dispatch_sig: &ID3D12CommandSignature) {
++        Self::transition(l, &self.output, &mut self.output_state, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
++        Self::transition(l, &self.map, &mut self.map_state, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
++        let output_va = unsafe { self.output.GetGPUVirtualAddress() };
++        prep.prefix(l, plan, src, count, output_va, budget);
++        unsafe { l.ResourceBarrier(&[uav_wait(&self.output)]) };
++        prep.packets(l, plan, output_va, src, budget);
++        Self::transition(l, &self.output, &mut self.output_state, args_read_state());
++        prep.map(l, plan, &self.output, 0, unsafe { self.map.GetGPUVirtualAddress() }, dispatch_sig);
++        Self::transition(l, &self.map, &mut self.map_state, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
++    }
++
++    /// Actual list-recording entry point, not yet selected by title draws.
++    /// Source offset names the ORIGINAL argument array, not the rebased
++    /// window. The caller refreshes the title's source/count before this
++    /// call and invalidates its host compute-binding cache afterwards.
++    pub(crate) fn record(&mut self, list: &crate::host::HostList, plan: NomeshWindow,
++        src: (&ID3D12Resource, u64), count: Option<(&ID3D12Resource, u64)>,
++        dispatch_sig: &ID3D12CommandSignature) -> Option<NomeshWindowOutput> {
++        if self.list_id != list.id() || self.output_bytes < plan.output_bytes
++            || self.map_bytes < plan.map_bytes
++            || unsafe { list.list.GetType() } != D3D12_COMMAND_LIST_TYPE_DIRECT { return None; }
++        let desc = unsafe { src.0.GetDesc() };
++        if desc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER { return None; }
++        let src_at = plan.source_at(src.1, desc.Width)?;
++        let src_va = checked_va(src.0, src_at, plan.source_bytes, 4)?;
++        let count_va = match count {
++            Some((buf, at)) => Some(checked_va(buf, at, 4, 4)?),
++            None => None,
++        };
++        checked_va(&self.output, 0, plan.output_bytes, 16)?;
++        checked_va(&self.map, 0, plan.map_bytes, 16)?;
++        static PREP: std::sync::OnceLock<Option<NomeshWindowPipelines>> = std::sync::OnceLock::new();
++        let prep = PREP.get_or_init(|| NomeshWindowPipelines::new(&crate::host::host()?.device).ok()).as_ref()?;
++        let budget = list.budget().filter(|va| *va != 0 && va.is_multiple_of(4))?;
++        list.keep(src.0);
++        if let Some((buf, _)) = count { list.keep(buf); }
++        crate::barriers::flush_for_dispatch(list);
++        list.mark_work();
++        self.record_on(&list.list, prep, plan, src_va, count_va, budget, dispatch_sig);
++        list.budget_charged();
++        Some(NomeshWindowOutput { plan, packets: self.output.clone(), groups_map: self.map.clone() })
++    }
++}
++
++fn checked_va(buffer: &ID3D12Resource, at: u64, bytes: u64, align: u64) -> Option<u64> {
++    let desc = unsafe { buffer.GetDesc() };
++    if desc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER || !at.is_multiple_of(align)
++        || at.checked_add(bytes)? > desc.Width { return None; }
++    let va = unsafe { buffer.GetGPUVirtualAddress() }.checked_add(at)?;
++    (va != 0 && va.is_multiple_of(align)).then_some(va)
++}
++
++/// Read-only until the next window reuses the scratch, after this window's
++/// last raster packet. Both references stay live through list reset.
++pub(crate) struct NomeshWindowOutput {
++    pub plan: NomeshWindow,
++    pub packets: ID3D12Resource,
++    pub groups_map: ID3D12Resource,
++}
++
++impl NomeshWindowOutput {
++    pub(crate) fn map_gpu(&self, part: u32) -> Option<u64> {
++        checked_va(&self.groups_map, self.plan.map_at(part)?, u64::from(self.plan.map_stride) * 4, 16)
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn nomesh_window_plan_bounds_every_packet_map_and_source_word() {
++        for records in [1, 2, 16, 17, 1024] {
++            for cap in [1, 3, 4, 127, 16381, 65535] {
++                let p = NomeshWindow::new(7, records, 16, cap, 768).unwrap();
++                assert_eq!(p.source_bytes, u64::from(records - 1) * 16 + 12);
++                let at = 64 + 7 * 16;
++                assert_eq!(p.source_at(64, at + p.source_bytes), Some(at));
++                assert_eq!(p.source_at(64, at + p.source_bytes - 1), None);
++                assert_eq!(p.source_at(65, u64::MAX), None);
++                assert_eq!(p.source_at(u64::MAX - 3, u64::MAX), None);
++                assert_eq!(p.groups_bound, (records * 65535).min(GROUP_BUDGET));
++                assert!(p.packets * cap >= p.groups_bound);
++                assert!((p.packets - 1) * cap < p.groups_bound);
++                assert_eq!(p.packets_offset % 16, 0);
++                assert_eq!(p.packet_at(p.packets - 1).unwrap() + 32, p.output_bytes);
++                assert_eq!(p.map_at(p.packets - 1).unwrap() % 16, 0);
++                assert_eq!(p.map_at(p.packets - 1).unwrap() + u64::from(p.map_stride) * 4, p.map_bytes);
++                assert!(p.map_at(p.packets).is_none() && p.packet_at(p.packets).is_none());
++            }
++        }
++        for (first,records,stride,cap,vertices) in [
++            (0,0,12,1,3),(0,1025,12,1,3),(0,2,8,1,3),(0,2,13,1,3),
++            (u32::MAX,1,12,1,3),(0,2,12,0,3),(0,2,12,65536,3),
++            (0,2,12,1,0),(0,2,12,1,769),(0,1024,u32::MAX-3,1,3),
++        ] {
++            assert!(NomeshWindow::new(first,records,stride,cap,vertices).is_none());
++        }
++    }
++    /// Real Windows D3D12: original args/count are GPU-local, the three
++    /// production programs generate prefix, packet and padded GroupID map,
++    /// and the actual indirect dispatch consumes the generated header.
++    #[test]
++    fn nomesh_window_multi_records_warp_exact_map_and_packets() {
++        crate::host::verify_nomesh_system_test_runtime();
++        use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_12_0;
++        use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory4, IDXGIAdapter};
++        use windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC;
++        use windows::core::Interface;
++        const BUDGET: u32 = 1 << 27;
++        const SENTINEL: u32 = 0xcafe_babe;
++        let given = [[16380,1,1], [5,2,3], [u32::MAX,1,1], [1,0,1], [2,1,1], [65535,1,1]];
++        let plan = NomeshWindow::new(7, given.len() as u32, 16, 16381, 12).unwrap();
++        let cases = [(None,0u32), (Some(9),0), (Some(7),0), (Some(0),0),
++            (None, BUDGET - 16381 * 128), (Some(u32::MAX), 0)];
++        unsafe {
++            let factory: IDXGIFactory4 = CreateDXGIFactory1().unwrap();
++            let adapter: IDXGIAdapter = factory.EnumWarpAdapter().unwrap();
++            let mut device: Option<ID3D12Device> = None;
++            D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_12_0, &mut device).expect("WARP device");
++            let device = device.unwrap();
++            let prep = NomeshWindowPipelines::new(&device).expect("three NoMesh window PSOs");
++            let marker = make_from(&device, r#"
++RWStructuredBuffer<uint> budget : register(u1);
++[numthreads(1,1,1)]
++void main() { uint old; InterlockedAdd(budget[10], 1u, old); }
++"#).expect("packet indirect marker");
++            let argument = D3D12_INDIRECT_ARGUMENT_DESC {
++                Type: D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH, ..Default::default()
++            };
++            let mut sig: Option<ID3D12CommandSignature> = None;
++            device.CreateCommandSignature(&D3D12_COMMAND_SIGNATURE_DESC {
++                ByteStride: 12, NumArgumentDescs: 1, pArgumentDescs: &argument, NodeMask: 0,
++            }, None::<&ID3D12RootSignature>, &mut sig).unwrap();
++            let sig = sig.unwrap();
++            let queue: ID3D12CommandQueue = device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC {
++                Type: D3D12_COMMAND_LIST_TYPE_DIRECT, ..Default::default()
++            }).unwrap();
++            let make = |heap_type, width, flags, state| {
++                let heap = D3D12_HEAP_PROPERTIES { Type: heap_type, CreationNodeMask: 1, VisibleNodeMask: 1, ..Default::default() };
++                let desc = D3D12_RESOURCE_DESC {
++                    Dimension: D3D12_RESOURCE_DIMENSION_BUFFER, Width: width, Height: 1,
++                    DepthOrArraySize: 1, MipLevels: 1, SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
++                    Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR, Flags: flags, ..Default::default()
++                };
++                let mut out: Option<ID3D12Resource> = None;
++                device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, state, None, &mut out).unwrap();
++                out.unwrap()
++            };
++            for (count, initial_budget) in cases {
++                // Native budget whole-record policy, in title order.
++                let active = count.map_or(plan.records, |c| c.saturating_sub(plan.first).min(plan.records));
++                let mut expected_budget = initial_budget;
++                let mut expected_prefix = Vec::new();
++                let mut expected_map = vec![SENTINEL; (plan.map_bytes / 4) as usize];
++                let mut total = 0u32;
++                for (i,g) in given.iter().enumerate() {
++                    let n = if i < active as usize && g[0] <= 65535 && g[1] != 0 && g[2] != 0 { g[0] } else { 0 };
++                    let cost = n * 128;
++                    let fit = cost <= BUDGET - expected_budget;
++                    expected_budget += cost.min(BUDGET - expected_budget);
++                    let n = if fit { n } else { 0 };
++                    for group in 0..n {
++                        let packed = total + group;
++                        let at = packed / plan.cap * plan.map_stride + packed % plan.cap;
++                        expected_map[at as usize] = group;
++                    }
++                    total += n;
++                    expected_prefix.push(total);
++                }
++                let upload = make(D3D12_HEAP_TYPE_UPLOAD, 256 + plan.map_bytes, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_GENERIC_READ);
++                let mut ptr: *mut core::ffi::c_void = std::ptr::null_mut();
++                upload.Map(0, None, Some(&mut ptr)).unwrap();
++                let words = std::slice::from_raw_parts_mut(ptr.cast::<u32>(), (64 + plan.map_bytes / 4) as usize);
++                words.fill(SENTINEL);
++                for (i,g) in given.iter().enumerate() {
++                    words[i*4..i*4+3].copy_from_slice(g);
++                }
++                words[32] = count.unwrap_or(0);
++                words[40..51].fill(0);
++                words[40] = initial_budget;
++                upload.Unmap(0, None);
++                let src = make(D3D12_HEAP_TYPE_DEFAULT, 256, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST);
++                let budget = make(D3D12_HEAP_TYPE_DEFAULT, 256, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_DEST);
++                let output = make(D3D12_HEAP_TYPE_DEFAULT, plan.output_bytes, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
++                let map = make(D3D12_HEAP_TYPE_DEFAULT, plan.map_bytes, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_DEST);
++                let back = make(D3D12_HEAP_TYPE_READBACK, plan.output_bytes + plan.map_bytes + 256, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST);
++                let alloc: ID3D12CommandAllocator = device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT).unwrap();
++                let list: ID3D12GraphicsCommandList = device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &alloc, None).unwrap();
++                list.CopyBufferRegion(&src, 0, &upload, 0, 132);
++                list.CopyBufferRegion(&budget, 0, &upload, 160, 44);
++                list.CopyBufferRegion(&map, 0, &upload, 256, plan.map_bytes);
++                list.ResourceBarrier(&[
++                    crate::host::transition(&src, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE),
++                    crate::host::transition(&budget, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS),
++                    crate::host::transition(&map, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS),
++                ]);
++                let source = src.GetGPUVirtualAddress();
++                let budget_va = budget.GetGPUVirtualAddress();
++                let mut scratch = NomeshWindowScratch { list_id: 0,
++                    output: output.clone(), output_bytes: plan.output_bytes, output_state: D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
++                    map: map.clone(), map_bytes: plan.map_bytes, map_state: D3D12_RESOURCE_STATE_UNORDERED_ACCESS };
++                scratch.record_on(&list, &prep, plan, source, count.map(|_| source + 128), budget_va, &sig);
++                assert_eq!(scratch.output_state, args_read_state());
++                assert_eq!(scratch.map_state, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
++                list.ResourceBarrier(&[uav_wait(&budget)]);
++                // Independent actual ExecuteIndirect consumes every bounded
++                // packet's count; marker groups must equal the packed total.
++                list.SetComputeRootSignature(&marker.root);
++                list.SetPipelineState(&marker.pso);
++                list.SetComputeRootUnorderedAccessView(4, budget_va);
++                for part in 0..plan.packets {
++                    let at = plan.packet_at(part).unwrap();
++                    list.ExecuteIndirect(&sig, 1, &output, at, Some(&output), at + super::super::NOMESH_COUNT_OFFSET);
++                }
++                list.ResourceBarrier(&[
++                    crate::host::transition(&output, scratch.output_state, D3D12_RESOURCE_STATE_COPY_SOURCE),
++                    crate::host::transition(&map, scratch.map_state, D3D12_RESOURCE_STATE_COPY_SOURCE),
++                    crate::host::transition(&budget, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE),
++                ]);
++                list.CopyBufferRegion(&back, 0, &output, 0, plan.output_bytes);
++                list.CopyBufferRegion(&back, plan.output_bytes, &map, 0, plan.map_bytes);
++                list.CopyBufferRegion(&back, plan.output_bytes + plan.map_bytes, &budget, 0, 44);
++                list.Close().unwrap();
++                queue.ExecuteCommandLists(&[Some(list.cast::<ID3D12CommandList>().unwrap())]);
++                let fence: ID3D12Fence = device.CreateFence(0, D3D12_FENCE_FLAG_NONE).unwrap();
++                queue.Signal(&fence, 1).unwrap();
++                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
++                while fence.GetCompletedValue() < 1 {
++                    device.GetDeviceRemovedReason().unwrap();
++                    assert!(std::time::Instant::now() < deadline, "NoMesh window WARP timeout");
++                    std::thread::yield_now();
++                }
++                device.GetDeviceRemovedReason().unwrap();
++                let mut ptr: *mut core::ffi::c_void = std::ptr::null_mut();
++                back.Map(0, None, Some(&mut ptr)).unwrap();
++                let actual = std::slice::from_raw_parts(ptr.cast::<u32>(), ((plan.output_bytes + plan.map_bytes) / 4 + 11) as usize);
++                assert_eq!(&actual[..4], &[total.div_ceil(64),1,1,total], "count={count:?}");
++                assert_eq!(&actual[4..4+given.len()], &expected_prefix);
++                for part in 0..plan.packets {
++                    let at = (plan.packet_at(part).unwrap()/4) as usize;
++                    let n = total.saturating_sub(part * plan.cap).min(plan.cap);
++                    assert_eq!(&actual[at..at+8], &[n,1,1,u32::from(n != 0),n*plan.vertices,1,0,0]);
++                }
++                let map_start = (plan.output_bytes/4) as usize;
++                let budget_start = map_start + (plan.map_bytes/4) as usize;
++                if let Some((i, (got, want))) = actual[map_start..budget_start].iter().zip(&expected_map)
++                    .enumerate().find(|(_, (got, want))| got != want) {
++                    panic!("map[{i}] = {got:#x}, expected {want:#x}; count={count:?}, budget={initial_budget}");
++                }
++                assert_eq!(actual[budget_start], expected_budget);
++                assert_eq!(actual[budget_start+6], active);
++                assert_eq!(actual[budget_start+10], total, "actual packet dispatch group count");
++                back.Unmap(0, None);
++            }
++        }
++    }
++
++}

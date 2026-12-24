@@ -66,11 +66,14 @@ jobs:
         run: |
           cargo test --locked -p larp-gpu --lib nomesh_ -- --test-threads=1 2>&1 | Tee-Object -FilePath nomesh-tests.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (-not (Select-String -LiteralPath nomesh-tests.log -Pattern 'test result: ok\. 5 passed; 0 failed' -Quiet)) {
-            throw 'Expected all five actual NoMesh root/bank/indirect tests'
+          if (-not (Select-String -LiteralPath nomesh-tests.log -Pattern 'test result: ok\. 7 passed; 0 failed; 0 ignored' -Quiet)) {
+            throw 'Expected all seven actual NoMesh root/bank/indirect/window tests'
           }
           if (-not (Select-String -LiteralPath nomesh-tests.log -Pattern 'nomesh_single_indirect_packets_warp_exact_readback.*ok' -Quiet)) {
             throw 'NoMesh actual WARP indirect dispatch/readback was not executed'
+          }
+          if (-not (Select-String -LiteralPath nomesh-tests.log -Pattern 'nomesh_window_multi_records_warp_exact_map_and_packets.*ok' -Quiet)) {
+            throw 'NoMesh actual multi-record prefix/packet/map WARP fixture was not executed'
           }
       - name: Runtime HLE fixtures
         if: ${{ !cancelled() && steps.runtime.outcome == 'success' }}
