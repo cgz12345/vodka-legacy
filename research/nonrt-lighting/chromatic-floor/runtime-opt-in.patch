@@ -1,0 +1,192 @@
+diff --git a/crates/larp-gpu/src/ambient.rs b/crates/larp-gpu/src/ambient.rs
+index 6b5ede0..fa4189e 100644
+--- a/crates/larp-gpu/src/ambient.rs
++++ b/crates/larp-gpu/src/ambient.rs
+@@ -721,10 +721,58 @@ float3 cap_luma(float3 value, float ceiling) {
+     return has > max(ceiling, 0.0) ? value * (max(ceiling, 0.0) / has) : value;
+ }
+ 
++#ifdef CHROMATIC_LUMA
++// Experimental linear-RGB energy contract. Retain sufficient base color,
++// add only missing luminance, and preserve old probe/reflection energy.
++float3 chromatic_radiance(float3 v) {return finite3(v)?max(v,0.0):0.0;}
++float3 chromatic_luma_fill(float3 base_rgb,float3 floor_rgb) {
++    base_rgb=chromatic_radiance(base_rgb);floor_rgb=chromatic_radiance(floor_rgb);
++    float target=dot(floor_rgb,LUMA),have=dot(base_rgb,LUMA);
++    if(!finite1(target)||!finite1(have)||target<=0.0||have>=target)return base_rgb;
++    return base_rgb+floor_rgb*saturate((target-have)/target);
++}
++float3 chromatic_probe_limit(float3 title,float3 found,float ceiling) {
++    title=chromatic_radiance(title);found=chromatic_radiance(found);
++    if(!finite1(ceiling)||ceiling<=0.0)return 0.0;
++    float3 old=min(title,found*min(ceiling,1.5));
++    float title_y=dot(title,LUMA),old_y=dot(old,LUMA);
++    if(!finite1(title_y)||!finite1(old_y)||title_y<=0.0)return old;
++    // Individual channels may differ but the old luminance cap is exact.
++    return lerp(old,title*saturate(old_y/title_y),.65);
++}
++float3 chromatic_stable_miss(float4 room,float4 recent,float share) {
++    if(!finite1(share)||share<=0.0||!finite1(room.a)||!finite1(recent.a)
++       ||room.a<=0.0||recent.a<=0.0||!finite3(room.rgb)||!finite3(recent.rgb))return 0.0;
++    float3 r=max(room.rgb,0.0),t=max(recent.rgb,0.0);
++    float yr=dot(r,LUMA),yt=dot(t,LUMA);
++    if(!finite1(yr)||!finite1(yt))return 0.0;
++    float energy=max(min(yr,yt),0.0)*share;
++    if(!finite1(energy))return 0.0;
++    if(yr<=1e-6||yt<=1e-6)return energy;
++    float3 a=r/yr,b=t/yt;
++    float3 diff=abs(a-b),delta=.5*(a+b)-1.0;
++    float agreement=saturate(1.0-max(diff.x,max(diff.y,diff.z))/.5);
++    float3 abs_delta=abs(delta);
++    float max_delta=max(abs_delta.x,max(abs_delta.y,abs_delta.z));
++    float weight=min(.35*agreement,.25/max(max_delta,1e-10));
++    return energy*(1.0+weight*delta);
++}
++float3 chromatic_hold(float3 value,float target) {
++    value=chromatic_radiance(value);
++    float have=dot(value,LUMA);
++    if(!finite1(target)||!finite1(have)||have<=0.0||target<=have)return value;
++    return value*(target/have);
++}
++#endif
++
+ float3 limit_probe_light(float3 was, float3 found, float ceiling, uint no_ray) {
+     was = finite3(was) ? max(was, 0.0) : 0.0;
+     if (no_ray != 0) {
++#ifdef CHROMATIC_LUMA
++        return chromatic_probe_limit(was,found,ceiling);
++#else
+         return min(was, max(found, 0.0) * min(ceiling, 1.5));
++#endif
+     }
+     float top = max(dot(found, LUMA) * ceiling, 1e-6);
+     return was * min(1.0, top / max(dot(was, LUMA), 1e-6));
+@@ -783,6 +831,9 @@ uint2 probe_grid() {
+ }
+ 
+ float3 stable_miss(float4 room, float4 recent, float share) {
++#ifdef CHROMATIC_LUMA
++    if(no_ray!=0)return chromatic_stable_miss(room,recent,share);
++#endif
+     if (room.a <= 0.0 || recent.a <= 0.0 || !finite3(room.rgb) || !finite3(recent.rgb))
+         return 0.0;
+     float luma = min(dot(max(room.rgb, 0.0), LUMA), dot(max(recent.rgb, 0.0), LUMA));
+@@ -1755,6 +1806,10 @@ void reflect_light(uint3 at : SV_DispatchThreadID) {
+     // next to a bright window), but cannot light the surface up.
+     float3 baseline=stable_miss(cells[CELLS],cells[MEAN_META+2],level);
+     float held=visible_turn_hold();
++#ifdef CHROMATIC_LUMA
++    if(no_ray!=0)baseline=chromatic_hold(baseline,min(held*max(level,0.0),dot(baseline,LUMA)*1.25));
++    else
++#endif
+     baseline=max(baseline,min(held*max(level,0.0),dot(baseline,LUMA)*1.25));
+     float3 found=baseline;
+     if(points[POINTS_READY].x>0.0&&c.z<999.0&&finite3(c)&&c.z>0.0) {
+@@ -1843,7 +1898,11 @@ void bound_light(uint3 at : SV_DispatchThreadID, uint tid : SV_GroupIndex) {
+     float3 found = stable_miss(cells[CELLS], cells[MEAN_META + 2], level);
+     if (no_ray != 0) {
+         float limit = dot(found, LUMA) * 1.25;
++#ifdef CHROMATIC_LUMA
++        found = chromatic_hold(found,min(bound_held*max(level,0.0),limit));
++#else
+         found = max(found, min(bound_held * max(level, 0.0), limit));
++#endif
+     } else {
+         found = max(found, bound_held * max(level, 0.0));
+     }
+@@ -1970,10 +2029,18 @@ void raise_without_depth(uint3 at : SV_DispatchThreadID) {
+     float3 observed = min(max(room.rgb, 0.0), max(recent.rgb, 0.0));
+     float luminance = dot(observed, LUMA);
+     float adaptive = FLOOR > 0.0 ? min(FLOOR, max(min(FLOOR, 0.01), luminance * 0.25)) : 0.0;
++#ifdef CHROMATIC_LUMA
++    float3 estimate=cap_luma(chromatic_luma_fill(observed*(.35*level),adaptive*float3(1.0,.96,.92)),.15);
++#else
+     float3 estimate = cap_luma(max(observed * (0.35 * level), adaptive * float3(1.0, 0.96, 0.92)), 0.15);
++#endif
+     int2 p = int2(at.xy);
+     float3 was = unpack(light[p]);
++#ifdef CHROMATIC_LUMA
++    light[p]=pack(chromatic_luma_fill(was,estimate));
++#else
+     light[p] = pack(max(was, estimate));
++#endif
+ }
+ 
+ [RootSignature(RS)]
+@@ -2109,6 +2176,9 @@ void raise(uint3 at : SV_DispatchThreadID) {
+         : 0.0;
+     float3 floor_light = floor_tint * (adaptive_floor * open);
+     if (no_ray != 0) floor_light = max(floor_light, points[POINTS_READY].w * level * open);
++#ifdef CHROMATIC_LUMA
++    if(no_ray!=0){found=chromatic_luma_fill(found,floor_light);}else
++#endif
+ #ifdef TINTED_FILL
+     // Keep the safety floor in luminance without whitening warm or cool bounce.
+     if (no_ray != 0 && !any(isnan(found)) && !any(isinf(found))) {
+@@ -2150,7 +2220,11 @@ void raise(uint3 at : SV_DispatchThreadID) {
+     // outdoors, not the blocks of other memory.
+     was = limit_probe_light(was, unoccluded_estimate, most, no_ray);
+     // Never under `least` times the estimate (1 without rays; the band's with them).
++#ifdef CHROMATIC_LUMA
++    float3 now=no_ray!=0?chromatic_luma_fill(was,found*least):max(was,found*least);
++#else
+     float3 now = max(was, found * least);
++#endif
+     light[p] = pack(now);
+ #ifdef FEEDBACK_GUARD
+     if (feedback_receipt) {
+@@ -2449,7 +2523,7 @@ fn turn_hold_enabled() -> bool {
+     })
+ }
+ 
+-fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>, feedback_guard: bool) -> windows::core::Result<Pass> {
++fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>, feedback_guard: bool, chromatic_luma:bool) -> windows::core::Result<Pass> {
+     let mut root: Option<ID3D12RootSignature> = None;
+     let tint = if std::env::var("LARP_AMBIENT_TINTED_FILL").as_deref() == Ok("1") {
+         "#define TINTED_FILL\n"
+@@ -2459,9 +2533,10 @@ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>, f
+     } else { "" };
+     let turn_hold_def = if turn_hold_enabled() { "#define TURN_HOLD\n" } else { "" };
+     let feedback_def = if feedback_guard { "#define FEEDBACK_GUARD\n" } else { "" };
++    let chromatic_def=if chromatic_luma{"#define CHROMATIC_LUMA\n"}else{""};
+     let mut pipeline = |part: &str, entry| -> windows::core::Result<ID3D12PipelineState> {
+         let code = crate::host::compile(
+-            &format!("#define {part}\n{stable}{tint}{turn_hold_def}{feedback_def}#define HOLD {:?}\n#define FLOOR {:?}\n{SOURCE}", hold(), floor_level()),
++            &format!("#define {part}\n{stable}{tint}{turn_hold_def}{feedback_def}{chromatic_def}#define HOLD {:?}\n#define FLOOR {:?}\n{SOURCE}", hold(), floor_level()),
+             entry,
+             s!("cs_5_1"),
+         )?;
+@@ -2652,12 +2727,19 @@ fn build() -> Option<Pass> {
+     let host = host()?;
+     // Readiness starts at zero in fresh committed buffers.
+     let requested = feedback_asked();
+-    let make_pass = |guard| make(&host.device, |bytes| host.uav_buffer_now(bytes), guard);
+-    make_pass(requested)
++    let chromatic=!crate::rt::on()&&std::env::var_os("LARP_AMBIENT_CHROMATIC_LUMA").is_some_and(|v|v=="1");
++    let make_pass=|guard,chroma|make(&host.device,|bytes|host.uav_buffer_now(bytes),guard,chroma);
++    make_pass(requested,chromatic)
++        .inspect(|_|{if chromatic{tracing::info!("non-RT experimental chromatic luminance floor and stable reflection tint active");}})
++        .or_else(|error|{
++            if !chromatic{return Err(error)}
++            tracing::warn!(%error,"ambient chromatic experiment unavailable; keeping previous shader policy");
++            make_pass(requested,false)
++        })
+         .or_else(|error| {
+             if !requested { return Err(error); }
+             tracing::warn!(%error, "ambient guarded feedback unavailable; keeping the ordinary spatial fallback");
+-            make_pass(false)
++            make_pass(false,false)
+         })
+         .inspect_err(|e| tracing::warn!(error = %e, "no stand-in for the indirect light"))
+         .ok()
+@@ -3447,6 +3529,10 @@ mod tests {
+             ("TRACE_DIFFUSE\n#define SSGI_VISIBILITY_BITMASK", s!("trace_diffuse")),
+             ("TRACE_DIFFUSE\n#define SSGI_VISIBILITY_BITMASK\n#define SSGI_BVH_REQUESTS", s!("trace_diffuse")),
+             ("RAISE\n#define TINTED_FILL\n#define STABLE_AMBIENT", s!("raise")),
++            ("RAISE\n#define CHROMATIC_LUMA\n#define TINTED_FILL\n#define STABLE_AMBIENT\n#define FEEDBACK_GUARD", s!("raise")),
++            ("RAISE\n#define CHROMATIC_LUMA", s!("raise_without_depth")),
++            ("BOUND\n#define CHROMATIC_LUMA", s!("bound_light")),
++            ("REFLECT\n#define REFLECT_NEUTRAL_CONFIDENCE\n#define CHROMATIC_LUMA", s!("reflect_light")),
+             ("RAISE", s!("raise")),
+             ("RAISE", s!("raise_without_depth")),
+             ("AIR", s!("clear_air")),

@@ -181,6 +181,34 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tools/frame-pipeline-report.py --baseline baseline-neutral.csv --candidate diffuse-neutral.csv --output neutral-report.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: WARP actual-source chromatic prototype (fixed base, no package mutation)
+        shell: pwsh
+        run: |
+          $ledger = Get-Content candidate092.json -Raw | ConvertFrom-Json
+          if ($ledger.source_tree -ne '2a0348b98be14bae03a85ac560e6e0e6fec7fd49') {
+            Write-Host 'Prototype is pinned to 48781ba source; skip on other source trees.'
+            exit 0
+          }
+          $patch = (Resolve-Path research/nonrt-lighting/chromatic-floor/runtime-opt-in.patch).Path
+          git -C vodka-candidate apply --check $patch
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git -C vodka-candidate apply $patch
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "import pathlib,re; p=pathlib.Path; p('chromatic-candidate.hlsl').write_text(re.search(r'const SOURCE: &str = r#\x22(.*?)\x22#;',p('vodka-candidate/crates/larp-gpu/src/ambient.rs').read_text(encoding='utf-8'),re.S)[1],encoding='utf-8')"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git -C vodka-candidate apply -R $patch
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (git -C vodka-candidate status --porcelain) { throw 'prototype changed reconstructed source' }
+          $env:LARP_FIXTURE_TINTED_FILL = '1'
+          & .\frame_pipeline.exe --frame candidate.hlsl chromatic-baseline 256 144 warp
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:LARP_FIXTURE_CHROMATIC_LUMA = '1'
+          & .\frame_pipeline.exe --frame chromatic-candidate.hlsl chromatic-prototype 256 144 warp
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/frame-pipeline-report.py --baseline chromatic-baseline.csv --candidate chromatic-prototype.csv --output chromatic-report.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item Env:LARP_FIXTURE_CHROMATIC_LUMA
+          Remove-Item Env:LARP_FIXTURE_TINTED_FILL
       - uses: actions/upload-artifact@v4
         if: always()
         with:

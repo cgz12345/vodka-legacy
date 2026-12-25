@@ -29,6 +29,8 @@ static int frame_pipeline_test(ID3D12Device* dev, ID3D12InfoQueue* info, const c
     bool fast=GetEnvironmentVariableA("LARP_FIXTURE_FAST_RESOLVE",nullptr,0)!=0;
     bool complex_scene=GetEnvironmentVariableA("LARP_FIXTURE_COMPLEX",nullptr,0)!=0;
     bool feedback=GetEnvironmentVariableA("LARP_FIXTURE_FEEDBACK",nullptr,0)!=0;
+    bool chromatic=GetEnvironmentVariableA("LARP_FIXTURE_CHROMATIC_LUMA",nullptr,0)!=0;
+    bool tinted=chromatic||GetEnvironmentVariableA("LARP_FIXTURE_TINTED_FILL",nullptr,0)!=0;
     if(feedback&&(w<320||h<180||world||fast||coherent))throw std::runtime_error("feedback fixture geometry/profile");
     char grid_text[16]{};
     GetEnvironmentVariableA("LARP_FIXTURE_PROBES",grid_text,sizeof(grid_text));
@@ -40,8 +42,11 @@ static int frame_pipeline_test(ID3D12Device* dev, ID3D12InfoQueue* info, const c
     if(fast)raise_def+="\n#define PROBE_Z_CACHE\n#define FAST_RESOLVE";
     if(world_diffuse)raise_def+="\n#define WORLD_DIFFUSE_RAISE";
     if(feedback)raise_def+="\n#define FEEDBACK_GUARD";
+    if(tinted)raise_def+="\n#define TINTED_FILL\n#define STABLE_AMBIENT";
+    if(chromatic)raise_def+="\n#define CHROMATIC_LUMA";
     std::string bound_def=world?"BOUND\n#define WORLD_BOUND":"BOUND";
     if(world_visibility)bound_def+="\n#define WORLD_VISIBILITY";
+    if(chromatic)bound_def+="\n#define CHROMATIC_LUMA";
     if(complex_scene)fixture="#define COMPLEX_SCENE\n"+fixture;
     if(GetEnvironmentVariableA("LARP_FIXTURE_NEUTRAL_LAMP",nullptr,0)!=0)
         fixture="#define NEUTRAL_LAMP\n"+fixture;
@@ -66,6 +71,13 @@ static int frame_pipeline_test(ID3D12Device* dev, ID3D12InfoQueue* info, const c
     ComPtr<ID3D12PipelineState> world_update, world_reflect, world_diffuse_pso, compact;
     ComPtr<ID3D12PipelineState> depth_free;
     if(feedback)depth_free=compile(ambient,"RAISE\n#define FEEDBACK_GUARD","raise_without_depth",root);
+    if(chromatic){
+        // Compile other actual entry points too, even if this frame scenario
+        // does not bind the depth-free/reflect-confidence paths.
+        auto chromatic_depth_free=compile(ambient,"RAISE\n#define CHROMATIC_LUMA","raise_without_depth",root);
+        auto chromatic_reflect=compile(ambient,"REFLECT\n#define REFLECT_NEUTRAL_CONFIDENCE\n#define CHROMATIC_LUMA","reflect_light",root);
+        (void)chromatic_depth_free;(void)chromatic_reflect;
+    }
     if(coherent)compact=compile(ambient,"COMPACT_CELLS","compact_cells",root);
     if(world){
         world_update=compile(ambient,world_diffuse?"WORLD_UPDATE\n#define WORLD_NEUTRAL_ANCHORS":"WORLD_UPDATE","world_update",root);

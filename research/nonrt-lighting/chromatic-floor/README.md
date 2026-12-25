@@ -69,3 +69,31 @@ The 4,096 source-extracted C++ arithmetic checks also passed locally
 under g++ C++17 with warnings treated as errors. Full Windows compilation
 and GPU execution are tracked by the separate research workflow; neither
 this shader nor the runner is wired into the game package under test.
+
+## Opt-in prototype against the fixed 48781ba source
+
+`runtime-opt-in.patch` is a separately stored, **unapplied** experimental
+patch for source tree 2a0348b98be14bae03a85ac560e6e0e6fec7fd49 only.
+It defines a potential developer switch `LARP_AMBIENT_CHROMATIC_LUMA=1`
+(non-RT only), applies the tested arithmetic to diffuse floors/merge,
+probe limits, depth-free safety floor, and stable miss/hold, while
+retaining the old policy when the switch is off or compilation fails.
+The runtime switch is **not** present in the current game download:
+the patch is intentionally outside the source manifest pending validation.
+
+The research workflow temporarily applies the patch to the pinned
+reconstruction, extracts the actual optional ambient shader, immediately
+reverses the patch and verifies the source is clean. It compiles the actual
+CS 5.1 raise/reflect/bound/depth-free entry points and compares a
+same-sequence synthetic lamp scene with the old tinted-fill/stable
+profile. Other source trees skip this pinned experiment instead of
+applying unreviewed changes. Changes to real-game quality, speed, HDR
+color or art direction are not established by this fixture.
+
+The standalone Windows [research CI 51820050681](https://github.com/cgz12345/vodka-legacy/actions/runs/51820050681)
+completed successfully on 2026-12-25: **4,104 synthetic GPU arithmetic
+contracts passed** with WARP; the same run also passed the current
+candidate's native-format BLAS, software-BVH and exact guarded feedback
+fixtures (69,120 channel checks). This is evidence for the standalone
+math and pinned source fixtures, not the new runtime opt-in patch or
+actual hardware/game rendering.
