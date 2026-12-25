@@ -1,0 +1,24 @@
+d3d12	WARP depth-step SSGI and stale history rejection	﻿2026-12-25T12:51:53.4652789Z ##[group]Run Copy-Item candidate.hlsl ambient_source.hlsl
+d3d12	WARP depth-step SSGI and stale history rejection	2026-12-25T12:51:53.4653346Z ^[[36;1mCopy-Item candidate.hlsl ambient_source.hlsl^[[0m
+d3d12	WARP depth-step SSGI and stale history rejection	2026-12-25T12:51:53.4653702Z ^[[36;1m& .\frame_pipeline.exe --ambient^[[0m
+d3d12	WARP depth-step SSGI and stale history rejection	2026-12-25T12:51:53.4654046Z ^[[36;1mif ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }^[[0m
+d3d12	WARP depth-step SSGI and stale history rejection	2026-12-25T12:51:53.4654412Z ^[[36;1m$env:LARP_FIXTURE_SSGI_BITMASK = '1'^[[0m
+d3d12	WARP depth-step SSGI and stale history rejection	2026-12-25T12:51:53.4654722Z ^[[36;1m& .\frame_pipeline.exe --ambient^[[0m
+d3d12	WARP depth-step SSGI and stale history rejection	2026-12-25T12:51:53.4655060Z ^[[36;1mif ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }^[[0m
+d3d12	WARP depth-step SSGI and stale history rejection	2026-12-25T12:51:53.4655409Z ^[[36;1mRemove-Item Env:LARP_FIXTURE_SSGI_BITMASK^[[0m
+d3d12	WARP depth-step SSGI and stale history rejection	2026-12-25T12:51:53.4728490Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+d3d12	WARP depth-step SSGI and stale history rejection	2026-12-25T12:51:53.4728902Z ##[endgroup]
+d3d12	WARP depth-step SSGI and stale history rejection	2026-12-25T12:51:54.0071264Z D:\a\vodka-legacy\vodka-legacy\snapshot(118,75): warning X4000: use of potentially uninitialized variable (camera_seen)
+d3d12	WARP depth-step SSGI and stale history rejection	2026-12-25T12:51:54.3597572Z D:\a\vodka-legacy\vodka-legacy\trace_diffuse(118,75): warning X4000: use of potentially uninitialized variable (camera_seen)
+d3d12	WARP depth-step SSGI and stale history rejection	2026-12-25T12:51:54.4875246Z D:\a\vodka-legacy\vodka-legacy\gather(138,42): warning X4000: use of potentially uninitialized variable (probe_grid)
+d3d12	WARP depth-step SSGI and stale history rejection	2026-12-25T12:51:54.4876289Z D:\a\vodka-legacy\vodka-legacy\gather(166,53): warning X4000: use of potentially uninitialized variable (visible_turn_hold)
+d3d12	WARP depth-step SSGI and stale history rejection	2026-12-25T12:51:54.7759261Z D:\a\vodka-legacy\vodka-legacy\raise(1219,12-22): warning X3577: value cannot be NaN, isnan() may not be necessary.  /Gis may force isnan() to be performed
+d3d12	WARP depth-step SSGI and stale history rejection	2026-12-25T12:51:54.7760688Z D:\a\vodka-legacy\vodka-legacy\raise(1219,27-37): warning X3577: value cannot be infinity, isinf() may not be necessary.  /Gis may force isinf() to be performed
+d3d12	WARP depth-step SSGI and stale history rejection	2026-12-25T12:51:54.7762684Z D:\a\vodka-legacy\vodka-legacy\raise(1306,18-29): warning X3577: value cannot be NaN, isnan() may not be necessary.  /Gis may force isnan() to be performed
+d3d12	WARP depth-step SSGI and stale history rejection	2026-12-25T12:51:54.7763885Z D:\a\vodka-legacy\vodka-legacy\raise(1309,12-21): warning X3577: value cannot be NaN, isnan() may not be necessary.  /Gis may force isnan() to be performed
+d3d12	WARP depth-step SSGI and stale history rejection	2026-12-25T12:51:54.7783221Z D:\a\vodka-legacy\vodka-legacy\raise(1309,26-35): warning X3577: value cannot be infinity, isinf() may not be necessary.  /Gis may force isinf() to be performed
+d3d12	WARP depth-step SSGI and stale history rejection	2026-12-25T12:51:54.7784633Z D:\a\vodka-legacy\vodka-legacy\raise(48,55): warning X4000: use of potentially uninitialized variable (ready_grid)
+d3d12	WARP depth-step SSGI and stale history rejection	2026-12-25T12:51:54.7785843Z D:\a\vodka-legacy\vodka-legacy\raise(180,58): warning X4000: use of potentially uninitialized variable (blend_trace)
+d3d12	WARP depth-step SSGI and stale history rejection	2026-12-25T12:51:54.7787151Z D:\a\vodka-legacy\vodka-legacy\raise(88,5): warning X4000: use of potentially uninitialized variable (limit_probe_light)
+d3d12	WARP depth-step SSGI and stale history rejection	2026-12-25T12:51:55.1198542Z ambient turning hold bounds
+d3d12	WARP depth-step SSGI and stale history rejection	2026-12-25T12:51:55.1819413Z ##[error]Process completed with exit code 1.

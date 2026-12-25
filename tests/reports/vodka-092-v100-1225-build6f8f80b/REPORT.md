@@ -66,3 +66,12 @@ GPU 等待口径同前：`LARP_BENCH_CSV` 的 `submission_wait_us / present_call
 - `REPORT.md`、`build-info.json`、`candidate092.json`
 - `v2-r1/`：`bench.csv`、`gpu.csv`、`gpu-procs.txt`、`timeline.json`、`out.txt`、`err.txt`、`analysis.json`
 - `logs/`：`21-build-release.log`（UTF-8 转写）、`v2-r1-harness.log`
+
+## 4. 附录：非 RT 研究产物 —— 软件 BVH 独立测试本机复跑（2026-12-25 20:56）
+
+- 来源：GitHub Actions run 51787720606（workflow `Non-RT lighting research fixtures`，head `vodka-dev`/`40f4897`），artifact `17849219411`（`nonrt-lighting-research-results`）。
+- 本机 V100 运行 `.\software_bvh_warp.exe software-bvh.dxil V100`（显式匹配硬件适配器，不回落到 WARP）：
+  - `Adapter: NVIDIA Tesla V100-SXM2-16GB (RainCandy Technology)`
+  - `WARP software BVH E2E PASS: 4109 GPU results, analytic + random closest/occlusion + refit + invalid metadata; SM6.0 compute only.`，`exit=0`
+- 该测试只覆盖合成几何（4,109 项求交/遮挡/refit/元数据校验），**不是游戏集成，也不是本候选（6f8f80b）的性能或画质证据**；同一 run 的 SSGI/stale history 步骤（`frame_pipeline.exe --ambient`）在 CI 失败，`reflection-confidence.dxil` 无独立测试程序，本机未能复跑。
+- 完整说明与原始日志见 `../vodka-092-v100-1225-software-bvh/`。
