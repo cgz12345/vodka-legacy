@@ -1,0 +1,397 @@
+diff --git a/crates/larp-gpu/src/barriers.rs b/crates/larp-gpu/src/barriers.rs
+index 1cd90b6..ca97a6b 100644
+--- a/crates/larp-gpu/src/barriers.rs
++++ b/crates/larp-gpu/src/barriers.rs
+@@ -102,7 +102,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
+ mod legacy_state;
+ #[allow(dead_code)]
+ mod legacy;
+-pub(crate) use legacy::{ResourceDevice, JournaledTexture as LegacyJournaledTexture, TitleBuffers as LegacyTitleBuffers, TitleTextures as LegacyTitleTextures, TitleTextureSubmission as LegacyTitleTextureSubmission, prepare_title_texture_copy_brackets as legacy_title_texture_copy_brackets, validate_texture_transfer_buffer as legacy_validate_texture_transfer_buffer, TitleTextureRequest as LegacyTitleTextureRequest, TitleTextureUse as LegacyTitleTextureUse, LocalTextureCopyBracket as LegacyLocalTextureCopyBracket, TitleBarrierRequest as LegacyTitleBarrierRequest, desc1 as texture_desc1};
++pub(crate) use legacy::{ResourceDevice, JournaledTexture as LegacyJournaledTexture, TitleBuffers as LegacyTitleBuffers, TitleTextures as LegacyTitleTextures, TitleTextureSubmission as LegacyTitleTextureSubmission, prepare_title_texture_copy_brackets as legacy_title_texture_copy_brackets, validate_texture_transfer_buffer as legacy_validate_texture_transfer_buffer, TitleTextureRequest as LegacyTitleTextureRequest, TitleTextureUse as LegacyTitleTextureUse, LocalTextureCopyBracket as LegacyLocalTextureCopyBracket, TitleBarrierRequest as LegacyTitleBarrierRequest, present_read_brackets as legacy_present_read_brackets, desc1 as texture_desc1};
+ 
+ use crate::host::HostList;
+ 
+@@ -165,7 +165,7 @@ const LAYOUT_RENDER_TARGET: u32 = 2;
+ pub(crate) const LAYOUT_UNORDERED_ACCESS: u32 = 3;
+ const LAYOUT_DEPTH_STENCIL_WRITE: u32 = 4;
+ const LAYOUT_DEPTH_STENCIL_READ: u32 = 5;
+-const LAYOUT_SHADER_RESOURCE: u32 = 6;
++pub(crate) const LAYOUT_SHADER_RESOURCE: u32 = 6;
+ pub(crate) const LAYOUT_COPY_SOURCE: u32 = 7;
+ pub(crate) const LAYOUT_COPY_DEST: u32 = 8;
+ const LAYOUT_RESOLVE_SOURCE: u32 = 9;
+diff --git a/crates/larp-gpu/src/barriers/legacy.rs b/crates/larp-gpu/src/barriers/legacy.rs
+index 9abbf19..449b56e 100644
+--- a/crates/larp-gpu/src/barriers/legacy.rs
++++ b/crates/larp-gpu/src/barriers/legacy.rs
+@@ -431,6 +431,48 @@ pub(crate) enum TitleBarrierRequest {
+     GlobalUav,
+ }
+ 
++/// The title hands its display planes to Present in COMMON. Construct
++/// actual ordinary transitions for that exact contract: never use the
++/// enhanced layout cache and never pretend an unknown state was COMMON.
++/// Repeated planes may share one physical resource; combine their read
++/// requirements into one bracket, retaining the eligible native owner.
++pub(crate) fn present_read_brackets(
++    planes:&[(std::sync::Arc<crate::resource::HostTexture>,bool)],
++)->windows::core::Result<(Vec<TitleBarrierRequest>,Vec<TitleBarrierRequest>)> {
++    use super::{ACCESS_COPY_SOURCE,ACCESS_SHADER_RESOURCE,LAYOUT_COMMON,LAYOUT_COPY_SOURCE,LAYOUT_SHADER_RESOURCE,WHOLE};
++    let mut unique=std::collections::BTreeMap::<usize,(std::sync::Arc<crate::resource::HostTexture>,u32)>::new();
++    for (copy,copied) in planes {
++        let desc=unsafe {copy.texture.GetDesc()};
++        if !copy.has_legacy_journal() || copy.rest().is_some() || copy.in_alias_pool()
++            || copy.shape()!=[1,1,1] || desc.Dimension!=D3D12_RESOURCE_DIMENSION_TEXTURE2D
++            || desc.SampleDesc.Count!=1 || desc.SampleDesc.Quality!=0 {
++            return Err(invalid("ordinary display plane has no supported native state/shape owner"));
++        }
++        let access=if *copied {ACCESS_COPY_SOURCE} else {ACCESS_SHADER_RESOURCE};
++        if !*copied && desc.Flags.0&D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE.0!=0 {
++            return Err(invalid("ordinary display plane denies shader reads"));
++        }
++        let key=copy.texture.as_raw() as usize;
++        let e=unique.entry(key).or_insert_with(||(copy.clone(),0));
++        if !std::sync::Arc::ptr_eq(&e.0,copy) {
++            return Err(invalid("ordinary display plane has conflicting resource owners"));
++        }
++        e.1|=access;
++    }
++    let mut enter=Vec::with_capacity(unique.len());
++    let mut leave=Vec::with_capacity(unique.len());
++    for (_,(copy,access)) in unique {
++        // Shader-read layout on ordinary D3D12 includes COPY_SOURCE too,
++        // so a repeated base/overlay plane can legitimately have both.
++        let target=if access==ACCESS_COPY_SOURCE {LAYOUT_COPY_SOURCE} else {LAYOUT_SHADER_RESOURCE};
++        enter.push(TitleBarrierRequest::Texture(TitleTextureRequest{
++            copy:copy.clone(),layout:[LAYOUT_COMMON,target],access:[0,access],sub:WHOLE}));
++        leave.push(TitleBarrierRequest::Texture(TitleTextureRequest{
++            copy,layout:[target,LAYOUT_COMMON],access:[access,0],sub:WHOLE}));
++    }
++    Ok((enter,leave))
++}
++
+ #[derive(Clone,Default)]
+ pub(crate) struct TitleTextures {
+     batch:TextureRecordingBatch,
+@@ -1580,6 +1622,34 @@ mod tests {
+             assert!(actual_a.lock_legacy_journal().unwrap().submitted.copy_bracket(0,false).unwrap().0.len()==1);
+             assert!(actual_b.lock_legacy_journal().unwrap().submitted.copy_bracket(0,false).unwrap().0.is_empty());
+             assert!(TitleTextureSubmission::prepare(&other_queue,&[last_snapshot]).is_err());
++            // Use the same ordinary Present plane bracket on an actual native list.
++            // A ended in COMMON; B did not. Never silently coerce B to COMMON.
++            let present_back=make_buffer(D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_NONE);
++            let present_alloc:ID3D12CommandAllocator=device.CreateCommandAllocator(kind).unwrap();
++            let present_list:ID3D12GraphicsCommandList=device.CreateCommandList(0,kind,&present_alloc,None).unwrap();
++            let (enter,leave)=present_read_brackets(&[(actual_a.clone(),true),(actual_a.clone(),false)]).unwrap();
++            assert_eq!(enter.len(),1);assert_eq!(leave.len(),1);
++            let TitleBarrierRequest::Texture(read)=&enter[0] else {panic!("presentation read");};
++            assert_eq!(read.access[1],super::super::ACCESS_COPY_SOURCE|super::super::ACCESS_SHADER_RESOURCE);
++            let mut present_snapshot=TitleTextures::default();
++            present_snapshot.record_barriers(&present_list,&enter).unwrap();
++            present_list.CopyTextureRegion(&rows(present_back.resource()),0,0,0,&sub(&actual_a.texture),None);
++            present_snapshot.record_barriers(&present_list,&leave).unwrap();
++            present_list.Close().unwrap();
++            let present_plan=TitleTextureSubmission::prepare(&queue,&[present_snapshot]).unwrap();
++            assert!(!present_plan.needs_prologue(0).unwrap());
++            queue.ExecuteCommandLists(&[Some(present_list.cast().unwrap())]);
++            queue.Signal(&accepted,2).unwrap();
++            assert_eq!(present_plan.commit().unwrap().len(),1);
++            assert!(actual_a.lock_legacy_journal().unwrap().submitted.copy_bracket(0,false).unwrap().0.len()==1);
++            let wrong_alloc:ID3D12CommandAllocator=device.CreateCommandAllocator(kind).unwrap();
++            let wrong_list:ID3D12GraphicsCommandList=device.CreateCommandList(0,kind,&wrong_alloc,None).unwrap();
++            let (wrong_enter,wrong_leave)=present_read_brackets(&[(actual_b.clone(),true)]).unwrap();
++            let mut wrong_snapshot=TitleTextures::default();
++            wrong_snapshot.record_barriers(&wrong_list,&wrong_enter).unwrap();
++            wrong_snapshot.record_barriers(&wrong_list,&wrong_leave).unwrap();
++            wrong_list.Close().unwrap();
++            assert!(TitleTextureSubmission::prepare(&queue,&[wrong_snapshot]).is_err());
+             let fence:ID3D12Fence=device.CreateFence(0,D3D12_FENCE_FLAG_NONE).unwrap();
+             queue.Signal(&fence,1).unwrap();
+             let deadline=std::time::Instant::now()+std::time::Duration::from_secs(20);
+@@ -1588,7 +1658,7 @@ mod tests {
+                 std::thread::yield_now();
+             }
+             device.GetDeviceRemovedReason().unwrap();
+-            for (r,n) in [(buffer_back.resource(),PITCH),(tex_back.resource(),ROW_BYTES),(ordered_back.resource(),ROW_BYTES),(aux_back.resource(),ROW_BYTES),(actual_back.resource(),ROW_BYTES),(actual_aux_back.resource(),ROW_BYTES),(actual_tail_back.resource(),ROW_BYTES),(actual_use_back.resource(),ROW_BYTES)] {
++            for (r,n) in [(buffer_back.resource(),PITCH),(tex_back.resource(),ROW_BYTES),(ordered_back.resource(),ROW_BYTES),(aux_back.resource(),ROW_BYTES),(actual_back.resource(),ROW_BYTES),(actual_aux_back.resource(),ROW_BYTES),(actual_tail_back.resource(),ROW_BYTES),(actual_use_back.resource(),ROW_BYTES),(present_back.resource(),ROW_BYTES)] {
+                 p=std::ptr::null_mut();r.Map(0,None,Some(&mut p)).unwrap();
+                 for y in 0..ROWS {
+                     let row=std::slice::from_raw_parts(p.cast::<u8>().add(y*PITCH),n);
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 0c88b03..a89f51a 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -21485,6 +21485,29 @@ pub(crate) fn swap_format(format: DXGI_FORMAT) -> Option<DXGI_FORMAT> {
+     })
+ }
+ 
++/// Ordinary D3D12 cannot use Device10's fully typed cast list. A
++/// sampled display plane must actually have that typed format or its
++/// typeless family; a compatible CopyResource family alone is not proof
++/// that CreateShaderResourceView may reinterpret the typed allocation.
++fn ordinary_present_view(actual:DXGI_FORMAT,viewed:DXGI_FORMAT)->bool {
++    actual==viewed || matches!((actual,viewed),
++        (DXGI_FORMAT_R8G8B8A8_TYPELESS,DXGI_FORMAT_R8G8B8A8_UNORM) |
++        (DXGI_FORMAT_B8G8R8A8_TYPELESS,DXGI_FORMAT_B8G8R8A8_UNORM) |
++        (DXGI_FORMAT_R10G10B10A2_TYPELESS,DXGI_FORMAT_R10G10B10A2_UNORM) |
++        (DXGI_FORMAT_R16G16B16A16_TYPELESS,DXGI_FORMAT_R16G16B16A16_FLOAT))
++}
++
++#[test]
++fn legacy_adapter_present_view_format_is_not_copy_family() {
++    assert!(ordinary_present_view(DXGI_FORMAT_R8G8B8A8_TYPELESS,DXGI_FORMAT_R8G8B8A8_UNORM));
++    assert!(ordinary_present_view(DXGI_FORMAT_R8G8B8A8_UNORM,DXGI_FORMAT_R8G8B8A8_UNORM));
++    assert!(ordinary_present_view(DXGI_FORMAT_R16G16B16A16_TYPELESS,DXGI_FORMAT_R16G16B16A16_FLOAT));
++    assert!(!ordinary_present_view(DXGI_FORMAT_R8G8B8A8_UINT,DXGI_FORMAT_R8G8B8A8_UNORM));
++    assert!(!ordinary_present_view(DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,DXGI_FORMAT_R8G8B8A8_UNORM));
++    assert!(!ordinary_present_view(DXGI_FORMAT_R10G10B10A2_TYPELESS,DXGI_FORMAT_R8G8B8A8_UNORM));
++    assert_eq!(swap_format(DXGI_FORMAT_R8G8B8A8_UINT),Some(DXGI_FORMAT_R8G8B8A8_UNORM));
++}
++
+ const BUFFERS: u32 = 2;
+ /// Native FG (`dlssfg` / `mvfg` / `fsr` + `framewarp`) uses 3 swap-chain buffers
+ /// (matching AMER v5.2.5) while keeping `slfg::buffers() == 2` for Streamline.
+@@ -21499,6 +21522,7 @@ fn native_buffer_count(frame_generation: bool, frame_warp: bool, asked: u32) ->
+ }
+ 
+ fn buffers() -> u32 {
++    if legacy_active() { return asked_buffers(); }
+     if crate::slfg::ready() {
+         crate::slfg::buffers()
+     } else {
+@@ -22050,7 +22074,7 @@ pub(crate) enum OwnRun {
+     SignalFailed(windows::core::Error),
+ }
+ 
+-type PresentPlane<'a> = (&'a crate::resource::HostTexture, DXGI_FORMAT, u32, u32);
++type PresentPlane<'a> = (&'a std::sync::Arc<crate::resource::HostTexture>, DXGI_FORMAT, u32, u32);
+ 
+ impl Drop for Presenter {
+     fn drop(&mut self) {
+@@ -24150,11 +24174,13 @@ impl Host {
+     fn resize_presenter(&self, p: &mut Presenter, width: u32, height: u32, format: DXGI_FORMAT, frame: u64) -> Option<()> {
+         // Presents sent ahead hold back buffers until they have run.
+         settle_now(WHY_SYNC);
+-        if !drained(crate::dlssfg::before_resize(self, p.present_queue.as_deref(), false), frame, Some((width, height))) {
+-            return None;
++        if self.barrier_mode!=BarrierMode::Legacy {
++            if !drained(crate::dlssfg::before_resize(self, p.present_queue.as_deref(), false), frame, Some((width, height))) {
++                return None;
++            }
++            crate::slfg::resizing();
++            crate::xefg::resizing();
+         }
+-        crate::slfg::resizing();
+-        crate::xefg::resizing();
+         // SAFETY: no back buffer is held; every submission was waited for.
+         let resized = unsafe {
+             p.swap_chain
+@@ -24194,7 +24220,7 @@ impl Host {
+     #[inline(never)]
+     pub(crate) fn present(
+         &self,
+-        shown: &crate::resource::HostTexture,
++        shown: &std::sync::Arc<crate::resource::HostTexture>,
+         over: &[std::sync::Arc<crate::resource::HostTexture>],
+         frame: u64,
+     ) -> Option<bool> {
+@@ -24209,6 +24235,7 @@ impl Host {
+         };
+         // The planes laid over the first, each with the format it is read
+         // in: its own as the window has it.
++        let plane_count=over.len();
+         let over: Vec<PresentPlane<'_>> = over
+             .iter()
+             .filter_map(|plane| {
+@@ -24221,9 +24248,12 @@ impl Host {
+                     }
+                     return None;
+                 };
+-                Some((&**plane, viewed, of.Width as u32, of.Height))
++                Some((plane, viewed, of.Width as u32, of.Height))
+             })
+             .collect();
++        if self.barrier_mode==BarrierMode::Legacy && over.len()!=plane_count {
++            fail(format_args!("ordinary Present has an unsupported overlay plane"));
++        }
+         let own = (desc.Width as u32, desc.Height);
+         let (width, height) = crate::output_mode::for_planes(own, over.iter().map(|p| (p.2, p.3)));
+         if larp_core::NATIVE_OUTPUT.get() == Some(&own) {
+@@ -24258,11 +24288,13 @@ impl Host {
+             say_window_gone(p.hwnd, frame);
+             // As before a resize: nothing of ours still holds a back buffer.
+             settle_now(WHY_SYNC);
+-            if !drained(crate::dlssfg::before_resize(self, p.present_queue.as_deref(), true), frame, None) {
+-                return None;
++            if self.barrier_mode!=BarrierMode::Legacy {
++                if !drained(crate::dlssfg::before_resize(self, p.present_queue.as_deref(), true), frame, None) {
++                    return None;
++                }
++                crate::slfg::resizing();
++                crate::xefg::resizing();
+             }
+-            crate::slfg::resizing();
+-            crate::xefg::resizing();
+             // Not the window shown in any more: until a swap chain is made
+             // for another, the helpers that read it find none.
+             SHOWN_IN.store(0, Ordering::Release);
+@@ -24281,10 +24313,18 @@ impl Host {
+         if (p.width, p.height, p.format) != (width, height, format) {
+             self.resize_presenter(p, width, height, format, frame)?;
+         }
++        // Ordinary presentation has no List7 or private FG queue. Execute
++        // only the established native direct-copy/composite route. Other
++        // optional presentation passes need their own state adapters.
++        if self.barrier_mode==BarrierMode::Legacy {
++            crate::outputrate::note_window(p.hwnd.0 as usize);
++            crate::hdr::refresh_metadata_if_needed(&p.swap_chain);
++            return self.present_ordinary(p,shown,&over,whole);
++        }
+         // Frame generation shows the frame itself, behind the frames it
+         // generates before it, unless the frame is read back at once.
+         let shots = read_now(frame);
+-        let laid: Vec<crate::dlssfg::Over> = over.iter().map(|plane| (plane.0, plane.1)).collect();
++        let laid: Vec<crate::dlssfg::Over> = over.iter().map(|plane| (plane.0.as_ref(), plane.1)).collect();
+         // Streamline's frame generation (`crate::slfg`): the swap chain is
+         // its own and generates at our present; larp's own stays out.
+         let streamline = crate::slfg::live();
+@@ -24331,6 +24371,98 @@ impl Host {
+         self.present_plain(p, shown, &over, frame, (whole, shots), (streamline, xefg))
+     }
+ 
++    /// Initial ordinary display route: no enhanced layout metadata,
++    /// no async plane descriptors, and no proxy or dedicated present queue.
++    /// The title's real COMMON handoff is verified by the submission
++    /// journal; each plane returns to that state before the list closes.
++    #[inline(never)]
++    fn present_ordinary(
++        &self,p:&mut Presenter,shown:&std::sync::Arc<crate::resource::HostTexture>,
++        over:&[PresentPlane<'_>],whole:bool,
++    )->Option<bool> {
++        if p.present_queue.is_some() || !p.copy.legacy_barriers() {
++            fail(format_args!("ordinary Present requires native GRAPHICS and ordinary command list"));
++        }
++        let (width,height,format)=(p.width,p.height,p.format);
++        if over.len()+usize::from(!whole)>crate::planes::VIEWS as usize {
++            fail(format_args!("ordinary Present exceeds native plane descriptor ring"));
++        }
++        if (!whole && !ordinary_present_view(unsafe{shown.texture.GetDesc()}.Format,format))
++            || over.iter().any(|plane|!ordinary_present_view(unsafe{plane.0.texture.GetDesc()}.Format,plane.1)) {
++            fail(format_args!("ordinary Present has an incompatible native sampled plane format"));
++        }
++        static ONCE:std::sync::Once=std::sync::Once::new();
++        ONCE.call_once(||tracing::info!("ordinary Present: native synchronous copy/composite; enhanced FG, overlay and capture not attached"));
++        let mut reads=Vec::with_capacity(1+over.len());
++        reads.push((shown.clone(),whole));
++        reads.extend(over.iter().map(|plane|(plane.0.clone(),false)));
++        let (enter,leave)=crate::barriers::legacy_present_read_brackets(&reads)
++            .unwrap_or_else(|e|fail(format_args!("ordinary Present plane preflight refused ({e})")));
++        // The actual source native formats and dimensions have already
++        // selected the picture/plane views. Reject an incompatible copy.
++        unsafe {
++            let index=p.swap_chain.GetCurrentBackBufferIndex();
++            let back=p.swap_chain.GetBuffer::<ID3D12Resource>(index)
++                .unwrap_or_else(|e|fail(format_args!("ordinary Present backbuffer unavailable ({e})")));
++            let source=shown.texture.GetDesc();
++            let dest=back.GetDesc();
++            if whole && (source.Width!=dest.Width || source.Height!=dest.Height
++                || source.Dimension!=dest.Dimension || source.SampleDesc!=dest.SampleDesc
++                || source.MipLevels!=dest.MipLevels || source.DepthOrArraySize!=dest.DepthOrArraySize
++                || swap_format(source.Format)!=Some(dest.Format)) {
++                fail(format_args!("ordinary Present incompatible native CopyResource"));
++            }
++            let copy=&p.copy;
++            copy.reset();
++            copy.mark_work();
++            copy.legacy_title_barrier_group(&enter)
++                .unwrap_or_else(|e|fail(format_args!("ordinary Present source entry refused ({e})")));
++            let list=&copy.list;
++            let mut state=D3D12_RESOURCE_STATE_PRESENT;
++            let to=|state:&mut D3D12_RESOURCE_STATES,next:D3D12_RESOURCE_STATES| {
++                if *state!=next {
++                    list.ResourceBarrier(&[transition(&back,*state,next)]);
++                    *state=next;
++                }
++            };
++            if whole {
++                to(&mut state,D3D12_RESOURCE_STATE_COPY_DEST);
++                list.CopyResource(&back,&shown.texture);
++            } else {
++                to(&mut state,D3D12_RESOURCE_STATE_RENDER_TARGET);
++                if !crate::planes::record(self,list,&back,[width,height],format,&shown.texture,format,false) {
++                    fail(format_args!("ordinary Present primary composition failed"));
++                }
++            }
++            if !over.is_empty() {
++                to(&mut state,D3D12_RESOURCE_STATE_RENDER_TARGET);
++                for plane in over {
++                    if !crate::planes::record(self,list,&back,[width,height],format,&plane.0.texture,plane.1,true) {
++                        fail(format_args!("ordinary Present overlay composition failed"));
++                    }
++                }
++            }
++            copy.legacy_title_barrier_group(&leave)
++                .unwrap_or_else(|e|fail(format_args!("ordinary Present source restoration refused ({e})")));
++            to(&mut state,D3D12_RESOURCE_STATE_PRESENT);
++            copy.close();
++            // Synchronous submission retains the actual journal owners
++            // and the plane descriptor ring until native execution ends.
++            // This is a correctness baseline, not an FPS optimization.
++            self.execute(&[copy]);
++            let explicit_sync=explicit_sync_interval();
++            let (base_sync,base_flags)=present_sync_and_flags_with(false,explicit_sync);
++            let held=present_vblanks(p.hwnd,false,explicit_sync);
++            let (sync,flags,held)=resolve_present_sync(base_sync,base_flags,held,explicit_sync);
++            larp_core::flight::note_present_call();
++            let hr=self.with_present(||p.swap_chain.Present(sync,flags));
++            presented(hr);
++            drain_flips(&p.swap_chain,held);
++            p.meter.frame(p.hwnd);
++            Some(false)
++        }
++    }
++
+     #[inline(never)]
+     fn present_plain(
+         &self,
+@@ -24762,11 +24894,12 @@ impl Host {
+                 ..Default::default()
+             };
+             let native_swap_chain = || -> windows::core::Result<(IDXGISwapChain3, Option<std::sync::Arc<crate::present_queue::PresentQueue>>)> {
+-                let frame_generation = !frame_generation_off();
+-                let frame_warp = crate::framewarp::wanted();
+-                let own_pq = crate::present_queue::create(
++                let ordinary=self.barrier_mode==BarrierMode::Legacy;
++                let frame_generation = !ordinary && !frame_generation_off();
++                let frame_warp = !ordinary && crate::framewarp::wanted();
++                let own_pq = if ordinary {None} else {crate::present_queue::create(
+                     &self.device, self.adapter_memory(), frame_generation, frame_warp,
+-                );
++                )};
+                 let mut native_desc = desc;
+                 native_desc.BufferCount = native_buffer_count(frame_generation, frame_warp, asked_buffers());
+                 let chain: IDXGISwapChain3 = {
+@@ -24790,7 +24923,9 @@ impl Host {
+             // Intel XeSS FG swap chain when LARP_XESS_FG=2..4, else Streamline
+             // proxy swap chain, else plain swap chain. Dedicated PresentQueue
+             // ownership is recorded strictly on the native swap-chain instance.
+-            let (swap_chain, present_queue) = if let Some(intel) =
++            let (swap_chain, present_queue) = if self.barrier_mode==BarrierMode::Legacy {
++                native_swap_chain()?
++            } else if let Some(intel) =
+                 crate::xefg::swap_chain(&factory, &self.device, &self.queues[crate::queues::GRAPHICS], hwnd, &desc)
+             {
+                 (intel, None)
+diff --git a/crates/larp-gpu/src/planes.rs b/crates/larp-gpu/src/planes.rs
+index ecd9055..c4c0944 100644
+--- a/crates/larp-gpu/src/planes.rs
++++ b/crates/larp-gpu/src/planes.rs
+@@ -165,7 +165,7 @@ pub fn exposure_status() -> String {
+ 
+ /// Views of planes, in a heap of ours used as a ring: a view lasts until
+ /// its list has run, and a present records one for each plane it draws.
+-const VIEWS: u32 = 64;
++pub(crate) const VIEWS: u32 = 64;
+ 
+ /// What the planes are drawn with: the heap of their views, the root
+ /// signature, and a pipeline for each back buffer format, blending or not
