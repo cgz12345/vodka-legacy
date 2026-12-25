@@ -1,0 +1,73 @@
+name: LMB Legacy exact Stage 41 development package retry
+on:
+  workflow_dispatch:
+  push:
+    branches: [lmb-dev]
+    paths:
+      - '.github/workflows/lmb-stage41-package-retry.yml'
+      - 'tools/package-lmb081.py'
+      - 'tools/test-package-lmb081.py'
+permissions:
+  contents: read
+concurrency:
+  group: lmb-package-retry-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  package:
+    if: github.ref == 'refs/heads/lmb-dev'
+    runs-on: windows-2025
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reconstruct precisely the already validated Stage 41 runtime
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+          git init lmb-upstream
+          $pin = 'eb5ba05611369b495a6cdffde0dd7fe9fd794485'
+          $expectedTree = '4b863d2063202f433da9562c2b8867e6fc76dc2d'
+          $expectedCommit = 'c019538480e906eef261c8962c27140c22bc9bef'
+          $manifest = Get-Content -Raw tools/lmb081_candidate/manifest.json | ConvertFrom-Json
+          if ($manifest.upstream_commit -ne $pin -or $manifest.source_tree -ne $expectedTree) {
+            throw 'Runtime changed: only the full baseline CI may certify a different source tree.'
+          }
+          git -C lmb-upstream fetch --depth=1 https://github.com/larp-more-better/larp-more-better.git $pin
+          if ($LASTEXITCODE -ne 0) {
+            git -C lmb-upstream fetch --depth=1 https://git.gtahub.st/larp-more-better/larp-more-better $pin
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          python tools/prepare-lmb081.py --lmb lmb-upstream --out lmb-candidate --ledger lmb-candidate.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $ledger = Get-Content -Raw lmb-candidate.json | ConvertFrom-Json
+          if ($ledger.source_tree -ne $expectedTree -or $ledger.source_commit -ne $expectedCommit) {
+            throw 'Reconstructed source does not match the prior full native regression gate.'
+          }
+          # Native shader/WARP/HLE/launcher regressions and release build
+          # all passed for this exact source in runs 51770567604 and
+          # 51773072275. The latter failed only in the packaging guard.
+          python tools/test-package-lmb081.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build optimized native engine and launcher for exact validated source
+        working-directory: lmb-candidate
+        run: |
+          cargo build --locked --release -p larp
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Push-Location launcher
+          cargo build --locked --release -p larp-launcher
+          $result = $LASTEXITCODE
+          Pop-Location
+          if ($result -ne 0) { exit $result }
+      - name: Test and package actual extracted engine and launcher
+        run: python tools/package-lmb081.py --source lmb-candidate --ledger lmb-candidate.json --out lmb-dev-dist --wrapper-sha ${{ github.sha }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lmb-legacy-dev-${{ github.sha }}
+          path: lmb-dev-dist/*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14

@@ -27,8 +27,15 @@ def shader_files(source):
     for p in (source / "shaders/replace").iterdir():
         if p.is_file() and p.suffix in {".hlsl", ".views", ".interface"}:
             expected[p.with_suffix(".dxil").name if p.suffix == ".hlsl" else p.name] = p
-    if not expected or not any(p.endswith(".dxil") for p in expected):
-        raise ValueError("no replacements in pinned source")
+    if not expected:
+        # Pinned LMB 0.8.1 ships the translator, not external replacements.
+        # Its tracked README explicitly states this contract. A missing
+        # source directory or an unexpected empty replacement set still fails.
+        readme = source / "shaders/replace/README.md"
+        if not readme.is_file() or "zero shipped `.hlsl` replacements" not in readme.read_text(encoding="utf-8"):
+            raise ValueError("empty replacement set not declared by source")
+    elif not any(p.endswith(".dxil") for p in expected):
+        raise ValueError("replacement sidecars without HLSL source")
     files = {}
     for p in sorted(generated.rglob("*")):
         if not p.is_file():
@@ -89,10 +96,12 @@ def package(source, ledger_file, out, wrapper_sha):
         with files[name].open("rb") as f:
             if f.read(2) != b"MZ":
                 raise ValueError(f"not a native Windows executable: {name}")
+    shader_count = sum(name.startswith("bin/shader-replace/") and name.endswith(".dxil") for name in files)
     build = {
         "wrapper_commit": wrapper_sha, "source_commit": commit,
         "source_tree": ledger["source_tree"], "upstream_commit": ledger["upstream_commit"],
         "production_ready": False, "includes_game_assets": False,
+        "compiled_override_count": shader_count, "uses_built_in_shader_translation": True,
         "variant": "minimal Windows x64; no optional vendor DLLs",
     }
     readme = """LMB Legacy 0.8.1 - DEVELOPMENT TEST ONLY
@@ -103,6 +112,9 @@ Actual game and physical GPU compatibility have NOT been certified.
 Uses Windows' own D3D12 runtime; optional vendor DLLs, SDL3 and Agility SDK
 are not included. Keyboard/XInput fallback remains available; optional
 upscaling/FG requiring vendor DLLs is outside this baseline test.
+The pinned LMB source uses built-in shader translation and ships no external
+HLSL replacements. A zero override count is expected; do not copy other
+versions' shader replacements into this test.
 No game content is packaged. Corresponding exact GPL source is provided
 in the companion source ZIP. See BUILD.json and SHA256SUMS.txt.
 """

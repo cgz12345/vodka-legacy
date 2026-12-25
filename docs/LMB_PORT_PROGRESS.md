@@ -481,3 +481,20 @@ test on Windows with its existing D3D12 runtime. Optional vendor
 features are not part of this minimal artifact. The real-world GPU
 test remains outstanding; this is not a release. Local packaging
 guard test passed, full Windows packaging/smoke awaits CI.
+
+### Stage 42 packaging correction
+
+Windows CI 51773072275 passed the entire native runtime, WARP, HLE,
+launcher and optimized engine/launcher build; the package guard alone
+failed because it incorrectly assumed that LMB ships HLSL overrides.
+The pinned 0.8.1 source has only `shaders/replace/README.md`, explicitly
+declaring zero shipped HLSL replacements and built-in shader translation.
+The corrected packager verifies this declared empty set, refuses stale
+foreign generated binaries and orphan sidecars, and records the actual
+override count in BUILD.json. Both strict nonempty and declared-empty
+fixtures passed locally, and the real reconstructed tree returns an empty
+override set. No runtime changes or validation skip. The exact Stage 41
+package retry is restricted to source tree
+4b863d2063202f433da9562c2b8867e6fc76dc2d and synthetic commit
+c019538480e906eef261c8962c27140c22bc9bef, both already passed full native
+gates; the regular full validation also runs independently. No release.

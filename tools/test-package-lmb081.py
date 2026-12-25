@@ -9,6 +9,26 @@ spec.loader.exec_module(module)
 
 
 class ShaderPackageTests(unittest.TestCase):
+    def test_declared_builtin_translation_rejects_foreign_outputs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "shaders/replace"
+            dst = root / "target/shader-replace"
+            src.mkdir(parents=True)
+            with self.assertRaisesRegex(ValueError, "empty replacement set not declared"):
+                module.shader_files(root)
+            (src / "README.md").write_text("zero shipped `.hlsl` replacements")
+            self.assertEqual(module.shader_files(root), {})
+            dst.mkdir(parents=True)
+            self.assertEqual(module.shader_files(root), {})
+            (dst / "1234567890abcdef.compute.dxil").write_bytes(b"DXBCstale")
+            with self.assertRaisesRegex(ValueError, "orphan/empty replacement"):
+                module.shader_files(root)
+            (dst / "1234567890abcdef.compute.dxil").unlink()
+            (src / "1234567890abcdef.compute.views").write_bytes(b"sidecar")
+            with self.assertRaisesRegex(ValueError, "sidecars without HLSL"):
+                module.shader_files(root)
+
     def test_exact_sidecars_and_required_variants(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
