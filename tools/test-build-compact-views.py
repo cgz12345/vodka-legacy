@@ -30,6 +30,25 @@ class CompactViews(unittest.TestCase):
             with self.assertRaises(ValueError):
                 manifest(normal, other)
 
+    def test_explicit_shared_wave_water_only(self):
+        water = next(iter(tool["NO_RAY_SHARED_WAVE"]))
+        common = {"no-ray/base.dxil": "a", "no-ray64/base.dxil": "b",
+                  "nvidia-od/191ecaed66eea3b1.compute.dxil": "c"}
+        normal = dict(common, **{f"no-ray/{water}": "d"})
+        self.assertIn(f"no-ray/{water}", manifest(normal, normal))
+        unpaired = dict(normal, **{"no-ray/other.dxil": "e"})
+        with self.assertRaisesRegex(ValueError, "unpaired"):
+            manifest(unpaired, unpaired)
+        orphan = dict(normal, **{"no-ray64/other.dxil": "e"})
+        with self.assertRaisesRegex(ValueError, "unpaired"):
+            manifest(orphan, orphan)
+        missing = {k:v for k,v in normal.items() if k != "no-ray64/base.dxil"}
+        with self.assertRaisesRegex(ValueError, "unpaired"):
+            manifest(missing, missing)
+        missing_compact = {k:v for k,v in normal.items() if k != f"no-ray/{water}"}
+        with self.assertRaisesRegex(ValueError, "Different shader inventory"):
+            manifest(normal, missing_compact)
+
     def test_required_and_optional_variant_inventory_fails_closed(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

@@ -10,6 +10,9 @@ MARKER = "compact-layout-v1.txt"
 LAYOUT = "1000000,901694,901695,32768,65536"
 PROFILES = {"compute": "cs_6_6", "pixel": "ps_6_6", "vertex": "vs_6_6", "mesh": "ms_6_6"}
 SHADOW = "191ecaed66eea3b1.compute"
+# #281's reviewed water tuning uses the original group meetings and is
+# deliberately shared by both wave sizes. It has no fixed-Wave64 sibling.
+NO_RAY_SHARED_WAVE = {"6f225b641c5b0708.compute.dxil"}
 LITERALS = re.compile(r"\b(606782|606783)([uU]?)\b")
 FORMULA = "(1u << 17u) - (1u << 18u)"
 SIDECARS = (".views", ".interface", ".cbvs", ".srvs", ".tsrvs", ".tuavs")
@@ -110,8 +113,11 @@ def manifest(normal, compact):
         raise ValueError("Different binding metadata")
     no_ray = {k.removeprefix("no-ray/") for k in normal if k.startswith("no-ray/") and k.endswith(".dxil")}
     no_ray64 = {k.removeprefix("no-ray64/") for k in normal if k.startswith("no-ray64/") and k.endswith(".dxil")}
-    if not no_ray or no_ray != no_ray64 or f"nvidia-od/{SHADOW}.dxil" not in normal:
-        raise ValueError("Missing or unpaired required variant")
+    missing64 = no_ray - no_ray64 - NO_RAY_SHARED_WAVE
+    orphan64 = no_ray64 - no_ray
+    if not no_ray or not no_ray64 or missing64 or orphan64 or f"nvidia-od/{SHADOW}.dxil" not in normal:
+        raise ValueError(f"Missing or unpaired required variant: missing Wave64={sorted(missing64)}, "
+                         f"orphan Wave64={sorted(orphan64)}, NVIDIA shadow={f'nvidia-od/{SHADOW}.dxil' in normal}")
     wave64 = {k for k in normal if k.startswith("wave64/")}
     if wave64 and wave64 != WAVE64_GI:
         raise ValueError("Incomplete or foreign Wave64 GI variant inventory")
