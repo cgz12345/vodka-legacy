@@ -1,0 +1,287 @@
+diff --git a/crates/larp-gpu/src/barriers.rs b/crates/larp-gpu/src/barriers.rs
+index 45d747cd400cf194e96141de5c60e009e4e83375..1ac4045da679e912ea6efc05a9e263bbd76f1260 100644
+--- a/crates/larp-gpu/src/barriers.rs
++++ b/crates/larp-gpu/src/barriers.rs
+@@ -776,6 +776,9 @@ pub(crate) struct Read {
+     /// (`crate::host::HostList::stated`): its place in `copies`, and
+     /// whether the entry goes to a layout the title writes it in.
+     says: Vec<(usize, bool)>,
++    /// Pure memory-only twin UAV dependencies are recorded as globals,
++    /// but must still retain/name the parent without stating a layout.
++    memory_named: Vec<(usize,bool)>,
+     /// The entries that take a depth texture with a colour twin into
+     /// UNORDERED_ACCESS (true) or out of it: the texture's place in
+     /// `copies`, its twin and the entry's subresource range. The twin is
+@@ -810,6 +813,7 @@ pub(crate) fn read(count: u32, groups: *const u8, read: &mut Read) {
+     read.textures.clear();
+     read.copies.clear();
+     read.says.clear();
++    read.memory_named.clear();
+     read.twins.clear();
+     read.twin_waits.clear();
+     read.refused = 0;
+@@ -893,9 +897,29 @@ pub(crate) fn read(count: u32, groups: *const u8, read: &mut Read) {
+ /// the layout transition.
+ const BARRIER_FLAG_DISCARD: u32 = 1;
+ 
++/// D3D12 defines dual UNDEFINED with no discard as memory-access-only:
++/// the resource retains its actual layout and existing contents. Single
++/// UNDEFINED remains a real undefined-layout boundary.
++fn memory_only(layout:[u32;2],flags:u32)->bool {
++    flags==0 && layout==[LAYOUT_UNDEFINED;2]
++}
++
++fn memory_only_writes(access:[u32;2])->bool {
++    const WRITES:u32=ACCESS_RENDER_TARGET|ACCESS_UNORDERED_ACCESS|ACCESS_DEPTH_STENCIL_WRITE|
++        ACCESS_COPY_DEST|ACCESS_RESOLVE_DEST;
++    access.iter().any(|&a| a==ACCESS_COMMON || (a!=ACCESS_NO_ACCESS && a&WRITES!=0))
++}
++
+ impl Texture {
++    fn memory_only(&self)->bool {memory_only(self.layout,self.flags)}
++
+     fn discards_contents(&self) -> bool {
+-        self.flags & BARRIER_FLAG_DISCARD != 0 || self.layout.contains(&LAYOUT_UNDEFINED)
++        self.flags & BARRIER_FLAG_DISCARD != 0 ||
++            (self.layout.contains(&LAYOUT_UNDEFINED) && !self.memory_only())
++    }
++
++    fn published_layout(&self)->Option<u32> {
++        (!self.memory_only()).then_some(self.layout[1])
+     }
+ 
+     fn ordering_boundary(&self) -> bool {
+@@ -1188,6 +1212,14 @@ impl Read {
+         }
+         let at = self.copies.len() - 1;
+         if let Some(twin) = twin {
++            if memory_only(r.layout,r.flags) && r.access==[ACCESS_UNORDERED_ACCESS;2] {
++                // The application's UAV is the actual twin, not the
++                // depth resource named in the title record. The global
++                // orders that memory without a bogus depth-layout change.
++                self.take(Global{sync:r.sync,access:r.access});
++                self.memory_named.push((at,true));
++                return;
++            }
+             let [from, to] = r.layout;
+             let (emit_global, copy) = twin_barrier_actions(from, to, r.flags);
+             let scoped_wait = emit_global && scoped_barriers() && pure_twin_wait(r);
+@@ -1219,10 +1251,12 @@ impl Read {
+     fn push_texture(&mut self, at: usize, resource: *mut core::ffi::c_void, r: &TextureRecord, depth_unordered: bool) {
+         let [before, after] = [0, 1].map(|i| side(r.layout[i], r.access[i], r.sync[i], depth_unordered));
+         #[cfg(feature = "diagnostics")]
+-        if r.sub[1] != 0 || r.sub[0] != ALL_SUBRESOURCES {
+-            self.ranged_named.push(r.resource);
+-        } else {
+-            self.told.push((r.resource, self.textures.len()));
++        if !memory_only(r.layout,r.flags) {
++            if r.sub[1] != 0 || r.sub[0] != ALL_SUBRESOURCES {
++                self.ranged_named.push(r.resource);
++            } else {
++                self.told.push((r.resource, self.textures.len()));
++            }
+         }
+         self.textures.push(Texture {
+             sync: [before.2, after.2],
+@@ -1234,7 +1268,8 @@ impl Read {
+         });
+         // Preserve the title's write intent even when a depth twin or a
+         // graphics-only layout is represented by COMMON on the host.
+-        self.says.push((at, written_layout(r.layout[1])));
++        self.says.push((at,written_layout(r.layout[1]) ||
++            (memory_only(r.layout,r.flags) && memory_only_writes(r.access))));
+     }
+ 
+     /// Finalize the reusable buffers before publishing any layout. The list,
+@@ -1260,17 +1295,20 @@ impl Read {
+     /// Publish adjacent rectangles together to avoid a named-table update,
+     /// Arc clone and submission layout lock per mip. The native barriers
+     /// and twin actions still use every original entry, in order.
+-    fn publish_layouts(&self, mut publish: impl FnMut(usize, [u32; 6], u32, bool)) -> bool {
++    fn publish_layouts(&self, mut publish: impl FnMut(usize, [u32; 6], Option<u32>, bool)) -> bool {
++        for &(at,written) in &self.memory_named {
++            publish(at,WHOLE,None,written);
++        }
+         let mut entries = self.statements();
+         let Some((mut at, first, mut written)) = entries.next() else {
+             return false;
+         };
+         let mut discard = first.discards_contents();
+         let mut sub = first.sub;
+-        let mut layout = first.layout[1];
++        let mut layout = first.published_layout();
+         for (next_at, next, next_written) in entries {
+             discard |= next.discards_contents();
+-            if at == next_at && layout == next.layout[1] {
++            if at == next_at && layout == next.published_layout() {
+                 if sub == next.sub {
+                     written |= next_written;
+                     continue;
+@@ -1282,7 +1320,7 @@ impl Read {
+                 }
+             }
+             publish(at, sub, layout, written);
+-            (at, sub, layout, written) = (next_at, next.sub, next.layout[1], next_written);
++            (at, sub, layout, written) = (next_at, next.sub, next.published_layout(), next_written);
+         }
+         publish(at, sub, layout, written);
+         discard
+@@ -2113,6 +2151,17 @@ fn sanitize_compute_global(b: &Global) -> Global {
+ }
+ 
+ fn sanitize_compute_texture(b: &Texture) -> Texture {
++    if b.memory_only() {
++        const VALID:u32=ACCESS_UNORDERED_ACCESS|ACCESS_SHADER_RESOURCE|ACCESS_COPY_SOURCE|ACCESS_COPY_DEST;
++        let side=|sync,access| {
++            if access==ACCESS_NO_ACCESS || access==ACCESS_COMMON {return compute_global_side(sync,access);}
++            let kept=access&VALID;
++            if kept==0 {(SYNC_NONE,ACCESS_NO_ACCESS)} else {compute_global_side(sync,kept)}
++        };
++        let (sb,ab)=side(b.sync[0],b.access[0]);
++        let (sa,aa)=side(b.sync[1],b.access[1]);
++        return Texture{sync:[sb,sa],access:[ab,aa],..*b};
++    }
+     let (sb, ab, lb) = compute_texture_side(b.sync[0], b.access[0], b.layout[0]);
+     let (sa, aa, la) = compute_texture_side(b.sync[1], b.access[1], b.layout[1]);
+     Texture { sync: [sb, sa], access: [ab, aa], layout: [lb, la], ..*b }
+@@ -2247,7 +2296,7 @@ pub(crate) struct Batch {
+ }
+ 
+ // SAFETY: texture pointers reference free-threaded D3D12 resources. The
+-// originating host list's layout entries hold them until the batch runs.
++// originating host list's named resources/layout entries hold them until the batch runs.
+ unsafe impl Send for Batch {}
+ 
+ pub(crate) fn coalesce_list_barriers() -> bool {
+@@ -2444,7 +2493,11 @@ pub(crate) fn title_groups(list: &HostList, count: u32, groups: *const u8) -> bo
+         #[cfg(feature = "diagnostics")]
+         stated(list, read);
+         let invalidates_twin = read.publish_layouts(|at, sub, layout, written| {
+-            list.stated(&read.copies[at], sub, layout, written);
++            if let Some(layout)=layout {
++                list.stated(&read.copies[at],sub,layout,written);
++            } else {
++                list.memory_stated(&read.copies[at],written);
++            }
+         });
+         if invalidates_twin {
+             list.invalidate_twin_contents();
+@@ -3496,7 +3549,7 @@ mod tests {
+                 assert!(published.iter().any(|&(i, _, _, write)| i == at && write));
+                 for sub in 0..8 {
+                     let before = read.statements().filter(|e| e.0 == at).map(|(_, t, _)| (t.sub, t.layout[1]));
+-                    let after = published.iter().filter(|e| e.0 == at).map(|e| (e.1, e.2));
++                    let after = published.iter().filter(|e| e.0 == at).filter_map(|e|e.2.map(|layout|(e.1,layout)));
+                     assert_eq!(
+                         resolve_subresource_layout([4, 2, 1], LAYOUT_COMMON, before, sub),
+                         resolve_subresource_layout([4, 2, 1], LAYOUT_COMMON, after, sub),
+@@ -3506,6 +3559,43 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn dual_undefined_preserves_layout_write_intent_and_compute_access() {
++        let memory=Texture{sync:[SYNC_COPY;2],access:[ACCESS_COPY_DEST;2],
++            layout:[LAYOUT_UNDEFINED;2],resource:std::ptr::null_mut(),sub:WHOLE,flags:0};
++        assert!(memory.memory_only());
++        assert!(!memory.discards_contents());
++        assert_eq!(memory.published_layout(),None);
++        assert!(memory_only_writes(memory.access));
++        assert!(!memory_only_writes([ACCESS_SHADER_RESOURCE;2]));
++        assert!(memory_only_writes([ACCESS_COMMON,ACCESS_SHADER_RESOURCE]));
++        assert!(Texture{flags:BARRIER_FLAG_DISCARD,..memory}.discards_contents());
++        let mut read=Read::default();
++        let initial=Texture{layout:[LAYOUT_COMMON,LAYOUT_COPY_DEST],..memory};
++        read.textures.extend([initial,memory]);
++        read.says.extend([(0,true),(0,true)]);
++        for compute in [false,true] {
++            read.prepare_for_list(compute);
++            assert_eq!(read.textures[1].sync,[SYNC_COPY;2]);
++            assert_eq!(read.textures[1].access,[ACCESS_COPY_DEST;2]);
++            let mut published=Vec::new();
++            assert!(!read.publish_layouts(|at,sub,layout,write|published.push((at,sub,layout,write))));
++            assert_eq!(published,vec![(0,WHOLE,Some(LAYOUT_COPY_DEST),true),(0,WHOLE,None,true)]);
++            assert_eq!(resolve_subresource_layout([1,1,1],LAYOUT_COMMON,
++                published.iter().filter_map(|e|e.2.map(|l|(e.1,l))),0),Some(LAYOUT_COPY_DEST));
++        }
++        let uav=Texture{sync:[SYNC_COMPUTE_SHADING;2],access:[ACCESS_UNORDERED_ACCESS;2],..memory};
++        let uav=sanitize_compute_texture(&uav);
++        assert_eq!(uav.sync,[SYNC_COMPUTE_SHADING;2]);
++        assert_eq!(uav.access,[ACCESS_UNORDERED_ACCESS;2]);
++        // A globally ordered depth-twin UAV publishes write intent only.
++        let mut twin=Read::default();
++        twin.memory_named.push((2,true));
++        let mut published=Vec::new();
++        assert!(!twin.publish_layouts(|a,s,l,w|published.push((a,s,l,w))));
++        assert_eq!(published,vec![(2,WHOLE,None,true)]);
++    }
++
+     #[test]
+     fn only_discard_or_undefined_layout_invalidates_twin_contents_at_a_barrier() {
+         let barrier = Texture {
+diff --git a/crates/larp-gpu/src/barriers/legacy.rs b/crates/larp-gpu/src/barriers/legacy.rs
+index 386b3cbe0cccad1bd2cbc4d650dd1d1d3bd38d3b..d9eb4caa0501999c64c6bd495da4799bccb901f9 100644
+--- a/crates/larp-gpu/src/barriers/legacy.rs
++++ b/crates/larp-gpu/src/barriers/legacy.rs
+@@ -202,6 +202,19 @@ fn record_ordered(globals: &[Global], textures: &[Texture], enabled: bool, mut e
+         batch.add([uav()], false, &mut emit);
+     }
+     for t in textures {
++        if t.memory_only() {
++            // Dual UNDEFINED is a memory-only barrier, not an alias
++            // activation or a transition to COMMON. An ordinary UAV wait
++            // safely represents the pure UAV dependency. Other write
++            // scopes need the actual prior layout; never guess it.
++            if t.access==[super::ACCESS_UNORDERED_ACCESS;2] {
++                batch.add([uav()],false,&mut emit);
++            } else if super::memory_only_writes(t.access) {
++                static SAID:std::sync::Once=std::sync::Once::new();
++                SAID.call_once(||tracing::warn!("legacy barriers: non-UAV memory-only texture dependency requires tracked state; preserving layout without invented alias/transition"));
++            }
++            continue;
++        }
+         let Some(resource) = (unsafe { ID3D12Resource::from_raw_borrowed(&t.resource) }) else { continue };
+         let desc = unsafe { resource.GetDesc() };
+         let from = state(t.layout[0], desc.Flags.0 as u32);
+@@ -510,6 +523,20 @@ mod tests {
+             assert!(alias(&src).is_none());
+             assert!(alias(&dst).is_none());
+             assert_eq!(alias(&placed).unwrap().Type, D3D12_RESOURCE_BARRIER_TYPE_ALIASING);
++            let memory=Texture{sync:[super::super::SYNC_COPY;2],access:[super::super::ACCESS_COPY_DEST;2],
++                ..barrier(&placed,LAYOUT_UNDEFINED,LAYOUT_UNDEFINED)};
++            record_ordered(&[],&[memory],true,|_|panic!("memory-only must not activate a placed resource"));
++            // A true UAV memory-only dependency is a real ordinary UAV
++            // barrier with no state transition or alias activation.
++            let uav_desc=D3D12_RESOURCE_DESC {Flags:D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,..texture_desc};
++            let uav_texture=make(&uav_desc,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
++            let uav_memory=Texture{sync:[super::super::SYNC_COMPUTE_SHADING;2],access:[super::super::ACCESS_UNORDERED_ACCESS;2],
++                ..barrier(&uav_texture,LAYOUT_UNDEFINED,LAYOUT_UNDEFINED)};
++            record_ordered(&[],&[uav_memory],true,|b| {
++                assert_eq!(b.len(),1);assert_eq!(b[0].Type,D3D12_RESOURCE_BARRIER_TYPE_UAV);
++                list.ResourceBarrier(b);
++            });
++            record(&list,&[],&[barrier(&uav_texture,3,0)]);
+             // All three declarations look like alias activations at the
+             // title boundary. Only the resource in the shared host heap
+             // should get an aliasing barrier; all still get transitions.
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index b82776f07c73317b36fc7157390024f885966de2..6c8490d798c6dc44be9b31f403fdec6bfcf4fd3b 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -20657,6 +20657,16 @@ impl HostList {
+         session.entries(|entries| entries.push((copy.clone(), sub, layout)));
+     }
+ 
++    /// A memory-access-only title barrier keeps the real texture alive and
++    /// preserves its write intent for queue hazards without stamping any
++    /// new per-list or submitted layout.
++    pub(crate) fn memory_stated(&self,copy:&std::sync::Arc<crate::resource::HostTexture>,written:bool) {
++        self.mark_dirty(DIRTY_NAMED);
++        self.record.session().named(|named| {
++            named.entry(std::sync::Arc::as_ptr(copy) as usize).or_insert_with(||Named::of(copy)).write|=written;
++        });
++    }
++
+     /// The list is submitted, in the title's order: its textures are in
+     /// the layouts its barriers leave them in
+     /// (`crate::resource::HostTexture::stated`).
