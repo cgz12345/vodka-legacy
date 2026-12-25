@@ -1,0 +1,493 @@
+diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
+index a96a6a7edfaf57c847d4e1f9636c8ea20fdd7c9b..7bfcd94f37b25d523fab52df1b89a5c4ef327c20 100644
+--- a/apps/larp/src/run.rs
++++ b/apps/larp/src/run.rs
+@@ -388,6 +388,10 @@ pub fn run(
+     crate::hooks::global_tables(&hash, image.base());
+     crate::hooks::descriptor_tables(&hash, image.base());
+     crate::hooks::wcheap_final(&hash, image.base());
++    if larp_gpu::ambient_camera_requested() {
++        let available = crate::hooks::camera_source(&hash, image.base());
++        tracing::info!(available, "ambient lighting title viewport source (independent of upscaler)");
++    }
+     let rr_at_start = dlss(&hash, &image)?;
+     // The upscaler is optional. The GPU is required for CPU-addressed
+     // textures, including the first water readback. Stop before spawn_main
+diff --git a/crates/larp-gpu/src/ambient.rs b/crates/larp-gpu/src/ambient.rs
+index 504a88367548833ebbd0a2d8cbedb79dfec20ef0..f0702dd9f9ed5678d140a1fb0b707113051d0c59 100644
+--- a/crates/larp-gpu/src/ambient.rs
++++ b/crates/larp-gpu/src/ambient.rs
+@@ -75,6 +75,87 @@ use windows::core::s;
+ 
+ use crate::host::{HostList, host};
+ 
++/// The title's viewport source uses its calling thread's TLS and volatile
++/// viewport records. A deferred translator must not query those records
++/// after the title has advanced, nor invent a camera for a missing receipt.
++#[derive(Clone, Copy, Debug)]
++pub(crate) struct RecordedView {
++    frame: u64,
++    time: u64,
++    camera: Option<crate::dlssfg::Camera>,
++}
++
++thread_local! {
++    static RECORDED_VIEW: std::cell::Cell<Option<RecordedView>> = const { std::cell::Cell::new(None) };
++}
++
++pub(crate) struct RecordedViewScope(Option<RecordedView>);
++impl Drop for RecordedViewScope {
++    fn drop(&mut self) { RECORDED_VIEW.set(self.0); }
++}
++
++impl RecordedView {
++    pub(crate) const WORDS: usize = 23;
++
++    fn capture_with(frame: impl Fn() -> u64, time: u64, camera: impl FnOnce() -> Option<crate::dlssfg::Camera>) -> Self {
++        let before = frame();
++        let camera = camera();
++        Self { frame: before, time, camera: if frame() == before { camera } else { None } }
++    }
++
++    pub(crate) fn capture() -> Self {
++        Self::capture_with(crate::frame::current, crate::host::now_ms(), crate::dlssfg::title_camera)
++    }
++
++    pub(crate) fn missing() -> Self {
++        Self { frame: crate::frame::current(), time: crate::host::now_ms(), camera: None }
++    }
++
++    fn active() -> Self { RECORDED_VIEW.get().unwrap_or_else(Self::capture) }
++
++    pub(crate) fn enter(self) -> RecordedViewScope {
++        RecordedViewScope(RECORDED_VIEW.replace(Some(self)))
++    }
++
++    pub(crate) fn encode(self) -> [u64; Self::WORDS] {
++        let mut words = [0; Self::WORDS];
++        words[0] = self.frame;
++        words[1] = self.time;
++        if let Some(c) = self.camera {
++            words[2] = 1;
++            for (out, v) in words[3..].iter_mut().zip(c.matrix.into_iter().flatten()
++                .chain([c.near, c.far, c.fov_degrees, c.aspect])) {
++                *out = u64::from(v.to_bits());
++            }
++        }
++        words
++    }
++
++    pub(crate) fn decode(words: &[u64]) -> Option<Self> {
++        if words.len() != Self::WORDS || words[2] > 1 ||
++            words[3..].iter().any(|&w| w > u64::from(u32::MAX)) { return None; }
++        let camera = if words[2] == 1 {
++            let mut m = [[0.0; 4]; 4];
++            for (out, &w) in m.iter_mut().flatten().zip(&words[3..19]) {
++                *out = f32::from_bits(w as u32);
++            }
++            let f = |i: usize| f32::from_bits(words[i] as u32);
++            Some(crate::dlssfg::Camera { matrix: m, near: f(19), far: f(20), fov_degrees: f(21), aspect: f(22) })
++        } else { None };
++        Some(Self { frame: words[0], time: words[1], camera })
++    }
++}
++
++/// Only the explicitly requested camera-dependent non-RT modes need the
++/// extra title-thread capture. No global disabling of deferred translation.
++pub(crate) fn recorded_views_asked() -> bool {
++    static ASKED: OnceLock<bool> = OnceLock::new();
++    *ASKED.get_or_init(|| ssgi_bitmask_asked() || world_cache_asked() || once() ||
++        turn_hold_enabled() || ["LARP_AMBIENT_HISTORY", "LARP_AMBIENT_STABLE",
++            "LARP_AMBIENT_REFLECTION_CONFIDENCE"].iter()
++            .any(|&key| std::env::var_os(key).is_some_and(|v| v == "1")))
++}
++
+ /// Programs of the title the stand-in follows.
+ #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+ pub(crate) enum Role {
+@@ -2333,6 +2414,7 @@ struct Pass {
+     bound: Option<ID3D12PipelineState>,
+     cells: ID3D12Resource,
+     points: ID3D12Resource,
++    feedback_guard: bool,
+ }
+ // SAFETY: D3D12 objects are free-threaded.
+ unsafe impl Send for Pass {}
+@@ -2347,7 +2429,7 @@ fn turn_hold_enabled() -> bool {
+     })
+ }
+ 
+-fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>) -> windows::core::Result<Pass> {
++fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>, feedback_guard: bool) -> windows::core::Result<Pass> {
+     let mut root: Option<ID3D12RootSignature> = None;
+     let tint = if std::env::var("LARP_AMBIENT_TINTED_FILL").as_deref() == Ok("1") {
+         "#define TINTED_FILL\n"
+@@ -2356,7 +2438,7 @@ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>) -
+         "#define STABLE_AMBIENT\n"
+     } else { "" };
+     let turn_hold_def = if turn_hold_enabled() { "#define TURN_HOLD\n" } else { "" };
+-    let feedback_def = if feedback_asked() { "#define FEEDBACK_GUARD\n" } else { "" };
++    let feedback_def = if feedback_guard { "#define FEEDBACK_GUARD\n" } else { "" };
+     let mut pipeline = |part: &str, entry| -> windows::core::Result<ID3D12PipelineState> {
+         let code = crate::host::compile(
+             &format!("#define {part}\n{stable}{tint}{turn_hold_def}{feedback_def}#define HOLD {:?}\n#define FLOOR {:?}\n{SOURCE}", hold(), floor_level()),
+@@ -2488,6 +2570,7 @@ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>) -
+         bound,
+         cells: made(CELL_BYTES)?,
+         points: made(POINT_BYTES)?,
++        feedback_guard,
+     })
+ }
+ 
+@@ -2548,7 +2631,14 @@ static PASS: OnceLock<Option<Pass>> = OnceLock::new();
+ fn build() -> Option<Pass> {
+     let host = host()?;
+     // Readiness starts at zero in fresh committed buffers.
+-    make(&host.device, |bytes| host.uav_buffer_now(bytes))
++    let requested = feedback_asked();
++    let make_pass = |guard| make(&host.device, |bytes| host.uav_buffer_now(bytes), guard);
++    make_pass(requested)
++        .or_else(|error| {
++            if !requested { return Err(error); }
++            tracing::warn!(%error, "ambient guarded feedback unavailable; keeping the ordinary spatial fallback");
++            make_pass(false)
++        })
+         .inspect_err(|e| tracing::warn!(error = %e, "no stand-in for the indirect light"))
+         .ok()
+ }
+@@ -2910,7 +3000,7 @@ pub(crate) fn reflection_fill(list: &HostList, views: &Views, world_depth: bool)
+         let size = if world_depth { views.depth_size } else { views.size };
+         words[6] = size[0];
+         words[7] = size[1];
+-        camera_words(&mut words, size, crate::frame::current(), crate::dlssfg::current_camera());
++        recorded_camera_words(&mut words, size, true);
+     }
+     let world = pass.world.as_ref().filter(|_| world_depth && words[17] != 0 && words[38] != 0);
+     if world.is_some() {
+@@ -2945,10 +3035,31 @@ pub(crate) fn reflection_fill(list: &HostList, views: &Views, world_depth: bool)
+ }
+ 
+ fn camera_words(words: &mut [u32; WORDS], size: [u32; 2], frame: u64, camera: Option<crate::dlssfg::Camera>) {
++    camera_words_at(words, size, frame, crate::host::now_ms(), camera);
++}
++
++fn recorded_camera_words(words: &mut [u32; WORDS], size: [u32; 2], allow_camera: bool) {
++    let replayed = RECORDED_VIEW.get().is_some();
++    let view = RecordedView::active();
++    camera_words_at(words, size, view.frame, view.time, if allow_camera { view.camera } else { None });
++    if recorded_views_asked() && allow_camera {
++        if words[17] != 0 {
++            static VALID: std::sync::Once = std::sync::Once::new();
++            VALID.call_once(|| tracing::info!(frame=view.frame,replayed,?size,
++                "ambient: validated title-recorded camera receipt"));
++        } else {
++            static MISSING: std::sync::Once = std::sync::Once::new();
++            MISSING.call_once(|| tracing::info!(frame=view.frame,replayed,?size,
++                "ambient: camera receipt unavailable or invalid; preserving spatial fallback"));
++        }
++    }
++}
++
++fn camera_words_at(words: &mut [u32; WORDS], size: [u32; 2], frame: u64, time: u64, camera: Option<crate::dlssfg::Camera>) {
+     words[15] = frame as u32;
+     words[16] = (frame >> 32) as u32;
+     words[17] = 0;
+-    words[39] = crate::host::now_ms() as u32;
++    words[39] = time as u32;
+     let Some(c) = camera else { return };
+     if frame == 0 || size.contains(&0) || !c.matrix.iter().flatten().all(|v| v.is_finite()) {
+         return;
+@@ -3038,9 +3149,9 @@ pub(crate) fn resolve_without_depth(list: &HostList, image: D3D12_GPU_DESCRIPTOR
+     words[0] = level.to_bits();
+     words[6] = size[0];
+     words[7] = size[1];
+-    words[11] = if once() { 1.0f32 } else { 0.0 }.to_bits();
++    words[11] = if pass.feedback_guard { 1.0f32 } else { 0.0 }.to_bits();
+     words[38] = 1;
+-    camera_words(&mut words, size, crate::frame::current(), None);
++    recorded_camera_words(&mut words, size, false);
+     list.ambient_used();
+     list.keep(&pass.cells);
+     crate::cardzones::own(list, "layer: ambient depth-free diffuse");
+@@ -3104,19 +3215,14 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
+     words[8] = 0.04f32.to_bits();
+     words[MOST] = most.to_bits();
+     words[10] = if role == Role::Alpha { alpha() } else { air() }.to_bits();
+-    words[11] = if once() { 1.0f32 } else { 0.0 }.to_bits();
++    words[11] = if pass.feedback_guard || (crate::rt::on() && once()) { 1.0f32 } else { 0.0 }.to_bits();
+     words[12] = u32::from(chroma_scrub());
+     words[LEAST] = least.to_bits();
+     words[38] = u32::from(!crate::rt::on());
+     let hybrid = pass.hybrid.as_ref().filter(|_| !crate::rt::on());
+     if !crate::rt::on() && matches!(role, Role::Resolve | Role::Radiance) {
+         words[14] = u32::from(hybrid.is_some() && role == Role::Resolve && constant == 0.0);
+-        let camera = if role == Role::Radiance || views.history_depth {
+-            crate::dlssfg::current_camera()
+-        } else {
+-            None
+-        };
+-        camera_words(&mut words, views.depth_size, crate::frame::current(), camera);
++        recorded_camera_words(&mut words, views.depth_size, role == Role::Radiance || views.history_depth);
+         if role == Role::Resolve {
+             static CAMERA_SAID: std::sync::Once = std::sync::Once::new();
+             if words[14] != 0 && words[17] != 0 {
+@@ -3126,9 +3232,11 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
+     }
+     if role == Role::Miss && pass.reflect.is_none() { return false; }
+     if role == Role::Miss && reflection_confidence_asked() && fill_asked() && views.history_depth {
+-        camera_words(&mut words,views.depth_size,crate::frame::current(),crate::dlssfg::current_camera());
++        recorded_camera_words(&mut words,views.depth_size,true);
+         static SAID:std::sync::Once=std::sync::Once::new();
+-        SAID.call_once(||tracing::info!("depth-compatible bounded neutral reflection on verified opaque half-resolution depth"));
++        if words[17] != 0 {
++            SAID.call_once(||tracing::info!("depth-compatible bounded neutral reflection on verified opaque half-resolution depth"));
++        }
+     }
+     let world_diffuse = pass.world.as_ref().and_then(|w|w.diffuse.as_ref())
+         .filter(|_|role==Role::Resolve && words[17]!=0 && words[38]!=0 && constant==0.0 && views.history_depth);
+@@ -3235,6 +3343,43 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn deferred_view_receipt_preserves_camera_time_and_frame_without_worker_lookup() {
++        let camera = crate::dlssfg::Camera {
++            matrix: [[1.,0.,0.,0.],[0.,1.,0.,0.],[0.,0.,1.,0.],[2.,3.,4.,1.]],
++            near: 0.1, far: 900., fov_degrees: 60., aspect: 16./9.,
++        };
++        let frame = std::cell::Cell::new(0x1_0000_0007);
++        let captured = RecordedView::capture_with(|| frame.get(), 0x1_0000_0020, || Some(camera));
++        let original = captured.encode();
++        frame.set(0x1_0000_0008);
++        let decoded = RecordedView::decode(&original).unwrap();
++        assert_eq!(decoded.encode(), original);
++        let _missing = RecordedView::missing().enter();
++        {
++            let _scope = decoded.enter();
++            let mut words = [0; WORDS];
++            recorded_camera_words(&mut words, [1920,1080], true);
++            assert_eq!((words[15], words[16], words[17], words[39]), (7,1,1,32));
++            assert_eq!(f32::from_bits(words[32]), 2.);
++            recorded_camera_words(&mut words, [1920,1080], false);
++            assert_eq!(words[17], 0);
++        }
++        assert!(RecordedView::active().camera.is_none());
++        let changed = RecordedView::capture_with(|| frame.get(), 3, || {
++            frame.set(frame.get()+1);
++            Some(camera)
++        });
++        assert!(changed.camera.is_none());
++        let mut malformed = original;
++        malformed[2] = 2;
++        assert!(RecordedView::decode(&malformed).is_none());
++        assert!(RecordedView::decode(&original[..22]).is_none());
++        // An explicit absent title camera is not replaced by a worker lookup.
++        let missing = RecordedView::decode(&changed.encode()).unwrap();
++        assert!(missing.camera.is_none());
++    }
++
+     /// Every pass compiles: one that did not would take the stand-in away
+     /// at the first frame (and the one without a depth, itself alone).
+     #[test]
+diff --git a/crates/larp-gpu/src/dlssfg.rs b/crates/larp-gpu/src/dlssfg.rs
+index 983534bbee6d8558c0061b09a22d5d6457dace26..b9f6be02a993e7b4520e609a89212a95bbe55a60 100644
+--- a/crates/larp-gpu/src/dlssfg.rs
++++ b/crates/larp-gpu/src/dlssfg.rs
+@@ -532,7 +532,7 @@ impl TitleFrameInputs {
+ pub(crate) fn title_camera() -> Option<Camera> {
+     match TITLE_FRAME_INPUTS.get() {
+         Some(inputs) => inputs.camera,
+-        None => CAMERA_SOURCE.get().and_then(|read| read()),
++        None => current_camera(),
+     }
+ }
+ 
+diff --git a/crates/larp-gpu/src/lib.rs b/crates/larp-gpu/src/lib.rs
+index d7609c671a6e6242382981cdd6a7845ce825184f..c8ed7fd248bdbea08ea164cf8cd61e90ec59e111 100644
+--- a/crates/larp-gpu/src/lib.rs
++++ b/crates/larp-gpu/src/lib.rs
+@@ -140,6 +140,9 @@ mod shadow;
+ mod safecopy;
+ mod staging;
+ mod ambient;
++/// The optional non-RT lighting paths need the same known title viewport
++/// even if the title's native upscaler is selected.
++pub fn ambient_camera_requested() -> bool { ambient::recorded_views_asked() }
+ mod mesh_emu;
+ mod benchmark;
+ #[cfg(feature = "diagnostics")]
+diff --git a/crates/larp-gpu/src/list/thin.rs b/crates/larp-gpu/src/list/thin.rs
+index c4d0dbb9ed4787e414b884bd917f4131de805636..0808c04922e759103d23ceab77c192b98543ede6 100644
+--- a/crates/larp-gpu/src/list/thin.rs
++++ b/crates/larp-gpu/src/list/thin.rs
+@@ -495,6 +495,9 @@ pub(super) struct Front {
+     /// The words not handed over yet begin with an evaluate that waits for
+     /// the submission ([`defer_rr_evaluate`]), and are kept until then.
+     deferred_rr: bool,
++    /// True only for a title compute pipeline whose ambient pass needs
++    /// a recording-time camera. No host PSO readiness wait is involved.
++    ambient_view: bool,
+     closed: bool,
+     submitted: bool,
+     /// Blocks [`allocate_upload`] handed out while nothing was recorded (the
+@@ -558,6 +561,7 @@ impl Front {
+         }
+         self.words.clear();
+         self.deferred_rr = false;
++        self.ambient_view = false;
+         self.clear_refs();
+     }
+ 
+@@ -584,6 +588,10 @@ impl Front {
+         if self.closed || self.recording.is_none() {
+             return;
+         }
++        if matches!(command[0], RESET | plain_op::SET_PIPELINE) {
++            self.ambient_view = crate::ambient::recorded_views_asked() &&
++                command.get(1).is_some_and(|&p| crate::pipeline::host::records_ambient_view(p as This));
++        }
+         self.has_work |= !is_pure_state_op(command[0]);
+         if carrier_breaker(command[0], &command[1..], write_waited)
+             && let Some(recording) = &self.recording
+@@ -598,6 +606,24 @@ impl Front {
+         }
+     }
+ 
++    /// Only the three compute call shapes can carry the optional camera.
++    /// Retain their existing RR epoch slot, followed by the inline receipt.
++    fn put_ambient_view(&mut self, op: u64, args: &[u64]) {
++        if self.closed || self.recording.is_none() { return; }
++        let view = crate::ambient::RecordedView::capture();
++        let epoch = if crate::rr::ready() { crate::rr::next_upscale() } else { 0 };
++        let mut payload = [0; 7 + crate::ambient::RecordedView::WORDS];
++        let n = args.len();
++        assert!(n <= 6);
++        payload[..n].copy_from_slice(args);
++        payload[n] = epoch;
++        let end = n + 1 + crate::ambient::RecordedView::WORDS;
++        payload[n+1..end].copy_from_slice(&view.encode());
++        // These three opcodes do not break a carrier; the ordinary length
++        // prefix and retained references keep the same stream semantics.
++        self.put_with(op, &payload[..end], &[]);
++    }
++
+     /// [`Self::put`] of some words and then the bytes of some things.
+     fn put_with(&mut self, op: u64, args: &[u64], blobs: &[&[u8]]) {
+         if self.closed || self.recording.is_none() {
+@@ -4593,6 +4619,10 @@ macro_rules! plain {
+             // Preserve the title's recording epoch across deferred translation.
+             // Plain calls have a length prefix, so other paths keep their old payload.
+             if matches!(plain_op::$op, plain_op::DISPATCH | plain_op::DISPATCH_X | plain_op::EXECUTE_INDIRECT)
++                && f.ambient_view
++            {
++                f.put_ambient_view(Plain::$op as u64, &[$(Word::word($a)),*]);
++            } else if matches!(plain_op::$op, plain_op::DISPATCH | plain_op::DISPATCH_X | plain_op::EXECUTE_INDIRECT)
+                 && crate::rr::ready()
+             {
+                 f.put([Plain::$op as u64, $(Word::word($a),)* crate::rr::next_upscale()]);
+@@ -5146,6 +5176,14 @@ fn word(w: &[u64], i: usize) -> u64 {
+     w.get(i).copied().unwrap_or(0)
+ }
+ 
++#[inline]
++fn recorded_ambient_view(w: &[u64], from: usize) -> Option<crate::ambient::RecordedViewScope> {
++    // Legacy stream layouts end at the RR slot or before it. Missing or
++    // malformed receipts leave translate's explicit missing-camera scope.
++    if w.len() != from + crate::ambient::RecordedView::WORDS { return None; }
++    crate::ambient::RecordedView::decode(&w[from..]).map(crate::ambient::RecordedView::enter)
++}
++
+ /// Typed slice of `count` values packed into `w[from..]` (alignment <= 8).
+ #[inline]
+ fn at_slice<T>(w: &[u64], from: usize, count: usize) -> &[T] {
+@@ -5168,6 +5206,10 @@ fn at_slice<T>(w: &[u64], from: usize, count: usize) -> &[T] {
+ /// one closed it. A recording let go of passes its calls over (all but
+ /// its reset and close, and the upload blocks it took).
+ fn translate(list: This, stream: &[u64], recording: &Recording) -> (u64, bool) {
++    // Even when translation runs inline on a title thread, a command
++    // without a receipt must not use the camera of the submitting thread.
++    let _ambient_scope = crate::ambient::recorded_views_asked()
++        .then(|| crate::ambient::RecordedView::missing().enter());
+     let mut progress = Progress { calls: 0, skip: recording.abandoned.load(Acquire), counts: ChunkCounts::default() };
+     let mut commands = commands(stream);
+     let mut closed = false;
+@@ -5312,6 +5354,7 @@ fn translate_run<'a>(
+                 let _zone = larp_tracy::zone_fine!("list: dispatch");
+                 counts.dispatches += 1;
+                 let (x, y, z) = (word(w, 0) as u32, word(w, 1) as u32, word(w, 2) as u32);
++                let _view = recorded_ambient_view(w, 4);
+                 super::with_back_state(back, |host, s| { host.flush_mesh_emu(); s.dispatch(host, x, y, z, false, word(w, 3)) });
+             }
+             plain_op::DISPATCH_X => {
+@@ -5326,6 +5369,7 @@ fn translate_run<'a>(
+                 #[cfg(feature = "diagnostics")]
+                 super::note_dispatch_x_flags(flags);
+                 let threads = flags & super::USE_THREAD_DIMENSIONS != 0;
++                let _view = recorded_ambient_view(w, 5);
+                 super::with_back_state(back, |host, s| { host.flush_mesh_emu(); s.dispatch(host, x, y, z, threads, word(w, 4)) });
+             }
+             plain_op::DISPATCH_MESH => {
+@@ -5353,6 +5397,7 @@ fn translate_run<'a>(
+             }
+             plain_op::EXECUTE_INDIRECT => {
+                 counts.draws += 1;
++                let _view = recorded_ambient_view(w, 7);
+                 super::execute_indirect_back(
+                     Some(&mut *back),
+                     word(w, 0) as This,
+@@ -9317,6 +9362,33 @@ mod elision_tests {
+ mod chunk_tests {
+     use super::*;
+ 
++    #[test]
++    fn ambient_receipt_is_inline_after_rr_epoch_and_unknown_old_layout_is_safe() {
++        let mut front = Front::default();
++        front.begin(0, std::ptr::null());
++        for (op, args, rr) in [
++            (plain_op::DISPATCH, vec![8,4,1], 3),
++            (plain_op::DISPATCH_X, vec![8,4,1,0], 4),
++            (plain_op::EXECUTE_INDIRECT, vec![0,1,0,0,0,0], 6),
++        ] {
++            assert!(recorded_ambient_view(&args, rr+1).is_none());
++            let mut payload = args;
++            payload.push(71);
++            let mut receipt = [0; crate::ambient::RecordedView::WORDS];
++            receipt[0] = 0x1_0000_0011;
++            receipt[1] = 91;
++            payload.extend_from_slice(&receipt);
++            front.put_with(op, &payload, &[]);
++        }
++        for ((_, words), rr) in commands(&front.words).skip(1).zip([3,4,6]) {
++            assert_eq!(word(words, rr), 71);
++            assert!(recorded_ambient_view(words, rr+1).is_some());
++            assert_eq!(crate::ambient::RecordedView::decode(&words[rr+1..]).unwrap().encode()[0], 0x1_0000_0011);
++            assert!(recorded_ambient_view(&words[..words.len()-1], rr+1).is_none());
++        }
++        assert!(!front.ambient_view);
++    }
++
+     #[test]
+     fn resolve_translated_after_present_keeps_recording_upscale() {
+         let mut front = Front::default();
+diff --git a/crates/larp-gpu/src/pipeline/host.rs b/crates/larp-gpu/src/pipeline/host.rs
+index 0d36faba819c591e68e981884f2cc25cec5e766c..c1c66a48443928315da2fa0c732f8a99ca23541e 100644
+--- a/crates/larp-gpu/src/pipeline/host.rs
++++ b/crates/larp-gpu/src/pipeline/host.rs
+@@ -23,6 +23,17 @@ use super::inline_v2::diagnostics as tracing;
+ 
+ pub(crate) use super::make::{QuadVariant, quad_variant};
+ 
++/// Classification from the retained title pipeline, not a blocking host
++/// PSO lookup. Shader::ambient_role caches the container scan per shader.
++pub(crate) fn records_ambient_view(this: super::This) -> bool {
++    if this.is_null() { return false; }
++    // The front retains the live reference; reject non-pipeline objects
++    // before casting (including placeholder or test object tables).
++    if unsafe { &*this }.table() != super::FUNCTIONS.0.as_ptr() { return false; }
++    matches!(super::pipeline(this).shaders.first().and_then(|s| s.ambient_role()),
++        Some(crate::ambient::Role::Resolve | crate::ambient::Role::Radiance | crate::ambient::Role::Miss))
++}
++
+ #[path = "compiler_guard.rs"]
+ pub(crate) mod compiler_guard;
+ 

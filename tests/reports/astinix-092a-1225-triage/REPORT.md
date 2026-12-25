@@ -68,3 +68,37 @@ the research CI's exact RAISE/KEEP test for matching vs stale camera,
 two-part frame token, extent, age, missing individual receipt, disabled
 switch and depth-free invalidation. Windows and hardware results are
 tracked separately.
+
+The feedback receipt CPU and actual WARP checks passed on the exact
+development wrapper `5f2ec85` ([research CI 51808503184](https://github.com/cgz12345/vodka-legacy/actions/runs/51808503184)).
+This includes 5,500 unique FP32 sample-axis mappings and the 69,120
+channel checks across ten production RAISE/KEEP cases. A hardware image
+comparison remains necessary.
+
+### Deferred title camera identity
+
+Further source audit found that the optional lighting passes used the
+viewport source while translating compute command lists. That source uses
+title-thread TLS and mutable viewport records, but thin-list translation
+can happen on another thread after the title has advanced. The old
+worker-side camera was therefore not reliable. This is a concrete
+integration defect, not proof that it caused a given screenshot.
+
+The follow-up records immutable camera/frame/time words only on title
+DISPATCH, DispatchX and ExecuteIndirect calls with a recognized ambient
+resolve, radiance or reflection-miss pipeline. Other commands keep the
+existing deferred path and RR epoch layout. The receipt is replayed in a
+scoped context, with missing/invalid data selecting the spatial fallback.
+The title viewport source is now also registered for optional lighting
+without depending on FSR/DLSS/XeSS startup success. Failed optional
+feedback PSO creation retries the ordinary spatial pipeline instead of
+removing ambient compensation. Actual shader selection still requires
+verified resource views and camera geometry. The runtime logs a first
+validated title camera receipt or an unavailable receipt; this is useful
+for a developer's next hardware test.
+
+The source-level unit tests cover frame advancement during capture, full
+64-bit frame/time identity, explicit missing camera, replay-scope
+restoration and legacy/new thin stream layout. A local isolated Rust
+receipt test passed on 1.98.1; the full Windows typecheck and game run
+remain separate gates.
