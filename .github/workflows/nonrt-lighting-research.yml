@@ -10,6 +10,7 @@ on:
       - 'tools/vodka092_candidate/nonrt-software-bvh-metadata.patch'
       - 'tools/vodka092_candidate/nonrt-native-builder-probe.patch'
       - 'tools/vodka092_candidate/nonrt-native-header-ssgi-ray-planner.patch'
+      - 'tools/vodka092_candidate/nonrt-integrated-title-bvh-ssgi.patch'
       - 'tests/d3d12-repro/render_compare.cpp'
       - 'tests/d3d12-repro/frame_pipeline.inc'
       - 'tests/d3d12-repro/frame_scene.hlsl'
@@ -40,6 +41,8 @@ jobs:
           /tmp/bvh-test
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic native-node/native_node_fixture.cpp -o /tmp/native-node-test
           /tmp/native-node-test
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic native-instance/native_instance_cpu_test.cpp -o /tmp/native-instance-test
+          /tmp/native-instance-test
   d3d12:
     runs-on: windows-2025
     timeout-minutes: 35
@@ -73,6 +76,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $dxc.FullName -T cs_6_0 -E main -Fo native-node-walk.dxil research/nonrt-lighting/software-bvh/native-node/native_node_walk.hlsl
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $dxc.FullName -T cs_6_0 -E main -Fo native-instance-walk.dxil research/nonrt-lighting/software-bvh/native-instance/native_instance_walk.hlsl
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build native D3D12 synthetic frame harness
         shell: pwsh
         run: |
@@ -95,12 +100,20 @@ jobs:
           $command = 'call "{0}\Common7\Tools\VsDevCmd.bat" -arch=x64 && cl /nologo /O2 /std:c++17 /EHsc /W4 /I"{1}\include" research\nonrt-lighting\reflection-confidence\warp_test.cpp /Fe:reflection_confidence_warp.exe /link d3d12.lib dxgi.lib' -f $vs,$sdk
           cmd /d /c $command
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $command = 'call "{0}\Common7\Tools\VsDevCmd.bat" -arch=x64 && cl /nologo /O2 /std:c++17 /EHsc /W4 /I"{1}\include" research\nonrt-lighting\software-bvh\native-instance\native_instance_warp.cpp /Fe:native_instance_warp.exe /link d3d12.lib dxgi.lib d3dcompiler.lib' -f $vs,$sdk
+          cmd /d /c $command
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $command = 'call "{0}\Common7\Tools\VsDevCmd.bat" -arch=x64 && cl /nologo /O2 /std:c++17 /EHsc /W4 /I"{1}\include" research\nonrt-lighting\software-bvh\runtime-native-query\runtime_native_warp.cpp /Fe:runtime_native_warp.exe /link d3d12.lib dxgi.lib d3dcompiler.lib' -f $vs,$sdk
+          cmd /d /c $command
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: WARP native-format node traversal and reflection confidence
         shell: pwsh
         run: |
           & .\native_node_warp.exe native-node-walk.dxil
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & .\reflection_confidence_warp.exe reflection-confidence.dxil
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\native_instance_warp.exe native-instance-walk.dxil
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: WARP standalone software BVH vs exhaustive CPU
         shell: pwsh
@@ -125,6 +138,8 @@ jobs:
         shell: pwsh
         run: |
           & .\native_node_warp.exe native-node-walk.dxil --requests ssgi-bvh-requests.bin
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\runtime_native_warp.exe vodka-candidate/crates/larp-gpu/src/ambient_native_bvh.hlsl --requests ssgi-bvh-requests.bin
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: WARP exact ambient path, lamp leaves the view
         shell: pwsh
@@ -159,6 +174,9 @@ jobs:
             native_node_warp.exe
             reflection_confidence_warp.exe
             ssgi-bvh-requests.bin
+            native_instance_warp.exe
+            runtime_native_warp.exe
+            vodka-candidate/crates/larp-gpu/src/ambient_native_bvh.hlsl
           if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         if: always()

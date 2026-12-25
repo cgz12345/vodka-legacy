@@ -256,17 +256,23 @@ void trace_blend_test() {
         turn_hold(.04, .5, .1, .1, .2, .05, true),
         turn_hold(.04, .5, .1, .1, .98, .05, false),
         turn_hold(0, .1, .5, .1, .98, .05, true));
+#ifdef RUNTIME_NATIVE_BVH_SCALE_TEST
+    cells[TRACE + 17] = float4(native_bvh_scale(0,1),native_bvh_scale(1,1),
+        native_bvh_scale(.5,1),native_bvh_scale(10,1));
+#endif
 }
 #endif
 )";
-    auto blend = compile("TRACE_BLEND_TEST\n#define TURN_HOLD","trace_blend_test");
+    const bool native_scale=body.find("float native_bvh_scale(")!=std::string::npos;
+    auto blend = compile(native_scale?"TRACE_BLEND_TEST\n#define TURN_HOLD\n#define RUNTIME_NATIVE_BVH_SCALE_TEST":
+        "TRACE_BLEND_TEST\n#define TURN_HOLD","trace_blend_test");
     auto uav = [](UINT64 n) { auto x = buffer(n); x.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS; return x; };
     auto cells = make(dev,D3D12_HEAP_TYPE_DEFAULT,uav(bytes),D3D12_RESOURCE_STATE_COPY_DEST);
     auto points = make(dev,D3D12_HEAP_TYPE_DEFAULT,uav(pbytes),D3D12_RESOURCE_STATE_COPY_DEST);
     auto input = make(dev,D3D12_HEAP_TYPE_UPLOAD,buffer(bytes+pbytes+16),D3D12_RESOURCE_STATE_GENERIC_READ);
     auto output = make(dev,D3D12_HEAP_TYPE_READBACK,buffer(2*bytes+2*pbytes),D3D12_RESOURCE_STATE_COPY_DEST);
     auto mean_output = make(dev,D3D12_HEAP_TYPE_READBACK,buffer(4*32),D3D12_RESOURCE_STATE_COPY_DEST);
-    auto blend_output = make(dev,D3D12_HEAP_TYPE_READBACK,buffer(272),D3D12_RESOURCE_STATE_COPY_DEST);
+    auto blend_output = make(dev,D3D12_HEAP_TYPE_READBACK,buffer(288),D3D12_RESOURCE_STATE_COPY_DEST);
     void* mapped = nullptr;
     check(input->Map(0,nullptr,&mapped),"ambient input");
     std::memset(mapped,0,size_t(bytes+pbytes));
@@ -390,7 +396,7 @@ void trace_blend_test() {
     mean_sample(3);
     dispatch(blend.Get(),1,1);
     transition(cells.Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);
-    list->CopyBufferRegion(blend_output.Get(),0,cells.Get(),UINT64(traced)*16,272);
+    list->CopyBufferRegion(blend_output.Get(),0,cells.Get(),UINT64(traced)*16,native_scale?288:272);
     check(list->Close(),"ambient close");
     ID3D12CommandList* lists[]={list.Get()}; queue->ExecuteCommandLists(1,lists);
     ComPtr<ID3D12Fence> fence; check(dev->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&fence)),"ambient fence");
@@ -497,6 +503,12 @@ void trace_blend_test() {
     for (UINT i=0;i<8;++i)
         if (!std::isfinite(mixed[60+i]) || std::abs(mixed[60+i]-turn_expected[i])>1e-5f)
             throw std::runtime_error("ambient turning hold bounds");
+    if(native_scale) {
+        const float expected_scale[]={1.f,.88f,.94f,.88f};
+        for(UINT i=0;i<4;++i)
+            if(!std::isfinite(mixed[68+i])||std::abs(mixed[68+i]-expected_scale[i])>1e-5f)
+                throw std::runtime_error("partial opaque BVH ambient attenuation bounded");
+    }
     blend_output->Unmap(0,nullptr);
     check(light_readback->Map(0,nullptr,&mapped),"ambient light readback");
     for (UINT y=0;y<36;++y) for (UINT x=0;x<64;++x) {
