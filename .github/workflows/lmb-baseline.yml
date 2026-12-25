@@ -102,8 +102,17 @@ jobs:
         run: |
           cargo test --locked -p larp-gpu --lib legacy_adapter_ -- --test-threads=1 2>&1 | Tee-Object -FilePath legacy-adapter-tests.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (-not (Select-String -LiteralPath legacy-adapter-tests.log -Pattern 'test result: ok\. 20 passed; 0 failed; 0 ignored' -Quiet)) {
-            throw 'Expected nineteen actual Legacy adapter tests'
+          # Nested WARP runners print their own one-test summaries. Require
+          # the entire outer suite, zero failures/ignored, and the actual
+          # fixture names; future added tests must not fail a stale equality.
+          $counts = @(Select-String -LiteralPath legacy-adapter-tests.log -Pattern 'test result: ok\. (\d+) passed; 0 failed; 0 ignored' | ForEach-Object { [int]$_.Matches[0].Groups[1].Value })
+          if ($counts.Count -eq 0 -or ($counts | Measure-Object -Maximum).Maximum -lt 23) {
+            throw 'Expected at least 23 actual Legacy adapter tests with none failed or ignored'
+          }
+          foreach ($fixture in @('legacy_adapter_ordinary_root_texture_resolves_actual_title_bank_and_rejects_missing', 'legacy_adapter_scalar_buffer_spec_and_native_window_keep_exact_class_and_range', 'legacy_adapter_padded_upload_cbv_exact_native_bytes')) {
+            if (-not (Select-String -LiteralPath legacy-adapter-tests.log -Pattern "$fixture.*ok" -Quiet)) {
+              throw "Required Legacy adapter fixture not executed: $fixture"
+            }
           }
           if (-not (Select-String -LiteralPath legacy-adapter-tests.log -Pattern 'legacy_adapter_warp_exact_texture_and_buffer_readback.*ok' -Quiet)) {
             throw 'Legacy WARP actual texture and buffer readback was not executed'
