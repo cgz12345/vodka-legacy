@@ -556,3 +556,23 @@ the unavailable Windows C++ SDK build step was omitted only in the
 disposable copy. Native CI remains authoritative. Exact source replay
 matched. This targets the long cold compile, not the 0.1 FPS world
 frame-rate problem; that requires reducing recorded mesh packets.
+
+### Stage 45: adaptive private indirect mesh scratch
+
+The existing recorder prepares potential packets spanning the complete 65,535-group
+envelope even when the real GPU count is small or zero. Preserve the envelope,
+layout, group mapping and raster ordering; increase the private per-list scratch
+slice only if both translated programs are proven read-only with no static view,
+root UAV, replacement, or sibling. A dedicated 12+ GiB GPU with adequate
+DXGI local headroom may select 64 MiB; 8 GiB selects 32 MiB and 6 GiB selects
+16 MiB. Low/unknown budget, integrated devices and unproven programs retain
+8 MiB; failed growth falls back before recording title commands. Direct draws
+retain the earlier 8 MiB chunking even when an existing buffer is larger.
+
+The extracted actual budget/planning unit fixture passed; the illustrative
+32 KiB/group layout uses 256 versus 32 packets across the same 65,535 groups
+on 8 versus 64 MiB. Windows-target Rust typechecks for normal and diagnostics
+tests passed (disposable SDK-free copy, pure BLAKE3). This is a static
+command-count reduction, not measured gameplay FPS. Full native validation
+and real V100 retest remain required. Further work must eliminate inactive
+packets rather than infer or truncate the GPU-generated group count.

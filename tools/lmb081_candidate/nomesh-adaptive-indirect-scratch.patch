@@ -1,0 +1,159 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 60c77ab..5e942ee 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -690,6 +690,56 @@ impl<R: Clone> RectIndirectCache<R> {
+ 
+ type RawBinding = (crate::rrraw::state::Token, Option<crate::rrraw::state::BootFrame>);
+ 
++const NOMESH_BASE_SCRATCH: u64 = 8 << 20;
++const NOMESH_MAX_SCRATCH: u64 = 64 << 20;
++
++/// Larger private, transient geometry ranges reduce worst-case packet
++/// recording without dropping groups. Limit growth by dedicated VRAM and
++/// freshly queried local headroom; unknown, integrated and pressured
++/// devices retain the original 8 MiB route.
++fn nomesh_scratch_preference(dedicated:u64,budget:u64,used:u64,read_only:bool)->u64 {
++    if !read_only {return NOMESH_BASE_SCRATCH;}
++    let headroom=budget.saturating_sub(used);
++    for (gib,mib) in [(12u64,64u64),(8,32),(6,16)] {
++        if dedicated>=gib<<30 && headroom>=(1u64<<30).max(mib<<23) {
++            return mib<<20;
++        }
++    }
++    NOMESH_BASE_SCRATCH
++}
++
++/// Both private programs must have proven no title writes before changing
++/// how many original mesh groups share a compute/raster packet.
++fn nomesh_read_only_pair(compute:&HostPipeline,raster:&HostPipeline)->bool {
++    [compute,raster].into_iter().all(|p|p.sibling.is_none() && p.stages.iter().all(|s|{
++        let t=s.translated();
++        !t.replaced && !t.stores && !t.stores_images && !t.stores_by_address
++            && t.host.store_provenance.is_read_only() && t.host.root_uavs.is_empty()
++            && t.host.static_views.is_empty()
++    }))
++}
++
++#[test]
++fn nomesh_scratch_growth_respects_budget_and_reduces_exact_packet_count() {
++    let gib=1u64<<30;
++    assert_eq!(nomesh_scratch_preference(16*gib,14*gib,6*gib,true),64<<20);
++    assert_eq!(nomesh_scratch_preference(8*gib,7*gib,3*gib,true),32<<20);
++    assert_eq!(nomesh_scratch_preference(6*gib,5*gib,2*gib,true),16<<20);
++    for (v,b,u,read) in [(16*gib,10*gib,10*gib,true),(16*gib,8*gib,9*gib,true),
++        (4*gib,3*gib,gib,true),(0,16*gib,0,true),(16*gib,14*gib,1*gib,false)] {
++        assert_eq!(nomesh_scratch_preference(v,b,u,read),NOMESH_BASE_SCRATCH);
++    }
++    // 32 KiB per group: preserve all 65,535 groups on both layouts.
++    let base=(NOMESH_BASE_SCRATCH/(32<<10)) as u32;
++    let grown=(NOMESH_MAX_SCRATCH/(32<<10)) as u32;
++    assert_eq!(65535u32.div_ceil(base),256);
++    assert_eq!(65535u32.div_ceil(grown),32);
++    for cap in [base,grown] {
++        let groups:Vec<_>=(0..65535u32.div_ceil(cap)).map(|p|(65535-p*cap).min(cap)).collect();
++        assert_eq!(groups.iter().sum::<u32>(),65535);
++    }
++}
++
+ /// One bounded scratch allocation for this title command list. If the
+ /// list changes or grows, its recorded commands retain the previous
+ /// resource separately. Private scratch never enters title alias tracking.
+@@ -10069,7 +10119,7 @@ impl State {
+     }
+ 
+     fn ensure_nomesh_scratch(&mut self, list: &HostList, needed: u64) -> bool {
+-        if needed == 0 || needed > (8 << 20) { return false; }
++        if needed == 0 || needed > NOMESH_MAX_SCRATCH { return false; }
+         if self.nomesh_scratch.as_ref().is_none_or(|s| s.list_id != list.id() || s.bytes < needed) {
+             let Some(buffer) = crate::host::host().and_then(|h| h.uav_buffer(crate::hostmem::Pool::Bind, needed)) else {
+                 once!("NoMesh scratch allocation unavailable");
+@@ -10082,6 +10132,36 @@ impl State {
+         true
+     }
+ 
++    /// One adaptive slice per recording state. No retries once a usable
++    /// allocation has been chosen for this list; allocation failures step
++    /// down before recording any commands, preserving the old fallback.
++    fn ensure_nomesh_indirect_scratch(&mut self,list:&HostList,read_only:bool)->Option<u64> {
++        if let Some(s)=self.nomesh_scratch.as_ref().filter(|s|
++            s.list_id==list.id() && s.bytes>=NOMESH_BASE_SCRATCH) {
++            return Some(if read_only{s.bytes}else{NOMESH_BASE_SCRATCH});
++        }
++        // Serialize only the rare allocation/growth decision, not draws.
++        // DXGI includes old resources held by submitted command lists.
++        static GROW:std::sync::Mutex<()>=std::sync::Mutex::new(());
++        let _grow=GROW.lock().unwrap_or_else(|e|e.into_inner());
++        let mut size=if read_only {
++            crate::host::made_host().and_then(|h|{
++                let dedicated=h.dedicated_video_memory()?;
++                let [budget,used,..]=h.video_memory()?;
++                Some(nomesh_scratch_preference(dedicated,budget,used,true))
++            }).unwrap_or(NOMESH_BASE_SCRATCH)
++        }else{NOMESH_BASE_SCRATCH};
++        loop {
++            if self.ensure_nomesh_scratch(list,size) {
++                let actual=self.nomesh_scratch.as_ref()?.bytes;
++                once!(actual, "LMB NoMesh private indirect scratch selected");
++                return Some(if read_only{actual}else{NOMESH_BASE_SCRATCH});
++            }
++            if size==NOMESH_BASE_SCRATCH {return None;}
++            size=(size/2).max(NOMESH_BASE_SCRATCH);
++        }
++    }
++
+     /// Runs a mesh dispatch of `x` groups on the host (the title's mesh
+     /// programs are one-dimensional).
+     /// Direct-only developer path. A title mesh draw becomes a bounded
+@@ -10111,7 +10191,7 @@ impl State {
+         if !self.ensure_nomesh_scratch(list, needed) { return false; }
+         let mut scratch = self.nomesh_scratch.take().expect("scratch allocated");
+         let ran = (|| {
+-            let Some(chunks) = larp_shader::emit::MeshDirectChunks::new(&emu.layout, 0, groups, scratch.bytes) else { return false; };
++            let Some(chunks) = larp_shader::emit::MeshDirectChunks::new(&emu.layout, 0, groups, scratch.bytes.min(NOMESH_BASE_SCRATCH)) else { return false; };
+             // SAFETY: the allocation is held by both this recording state
+             // and the host list. Only this direct queue uses its private VA.
+             let gpu = unsafe { scratch.buffer.GetGPUVirtualAddress() };
+@@ -10212,13 +10292,13 @@ impl State {
+         };
+         let dispatch_sig = host_signature(2, 12).ok_or(Reason::NoHostSignature)?;
+         let draw_sig = host_signature(0, 16).ok_or(Reason::NoHostSignature)?;
+-        const SCRATCH_MAX: u64 = 8 << 20;
+-        if !self.ensure_nomesh_scratch(list, SCRATCH_MAX) {
+-            return Err(Reason::BindFailed);
+-        }
+-        // Plan for the native LMB maximum; GPU prep selects the actual
+-        // active subrange (possibly zero) without ever staging CPU data.
+-        let bytes = self.nomesh_scratch.as_ref().ok_or(Reason::BindFailed)?.bytes;
++        // Larger geometry slices retain the exact 65,535-group envelope,
++        // shader layout and GPU-prepared count. They merely reduce its
++        // number of packets, root binds and scratch transitions.
++        let bytes=self.ensure_nomesh_indirect_scratch(list,nomesh_read_only_pair(&emu.compute,p))
++            .ok_or(Reason::BindFailed)?;
++        // GPU prep selects the actual active subrange (possibly zero).
++
+         let mut chunks = larp_shader::emit::MeshDirectChunks::new(&emu.layout, 0, 65535, bytes)
+             .ok_or(Reason::BindFailed)?.peekable();
+         let cap = chunks.peek().ok_or(Reason::BindFailed)?.groups;
+@@ -10322,8 +10402,9 @@ impl State {
+             || cs_binding.group_param.is_some() || vs_binding.map_param.is_some() || vs_binding.group_param.is_some() {
+             return Err(Reason::BindFailed);
+         }
+-        const SCRATCH_MAX: u64 = 8 << 20;
+-        let cap = larp_shader::emit::MeshDirectChunks::new(&pair.layout, 0, 65535, SCRATCH_MAX)
++        let bytes=self.ensure_nomesh_indirect_scratch(list,nomesh_read_only_pair(&pair.compute,&pair.raster))
++            .ok_or(Reason::BindFailed)?;
++        let cap = larp_shader::emit::MeshDirectChunks::new(&pair.layout, 0, 65535, bytes)
+             .and_then(|mut chunks| chunks.next()).ok_or(Reason::BindFailed)?.groups;
+         let verts = pair.layout.max_primitives.checked_mul(3).ok_or(Reason::BindFailed)?;
+         let Some((plans, span)) = crate::indirect::nomesh_window_plans(max, stride, cap, verts) else {
+@@ -10342,9 +10423,6 @@ impl State {
+         // Largest window first, so no late growth is required. A rejected
+         // allocation here has not emitted any part of the title command.
+         let largest = *plans.first().ok_or(Reason::ClampFailed)?;
+-        if !self.ensure_nomesh_scratch(list, SCRATCH_MAX) {
+-            return Err(Reason::BindFailed);
+-        }
+         crate::indirect::NomeshWindowScratch::ensure(&mut self.nomesh_window_scratch, list, largest)
+             .ok_or(Reason::ClampFailed)?;
+         args.refresh(list, arguments, span, Ask::sized(Who::Indirect, span));

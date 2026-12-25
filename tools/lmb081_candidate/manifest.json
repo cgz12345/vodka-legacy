@@ -1,7 +1,7 @@
 {
   "upstream_commit": "eb5ba05611369b495a6cdffde0dd7fe9fd794485",
   "upstream_tree": "52cc80ae81eef6891def36861bb824ea835d0864",
-  "source_tree": "70f609f5aad6e0939aaff7523f40a9566720bf47",
+  "source_tree": "233e3377bd00bef205dab4673081cb12f0686c66",
   "candidate": true,
   "production_ready": false,
   "post_patches": [
@@ -319,6 +319,11 @@
       "name": "nomesh-private-translation-cache.patch",
       "sha256": "d2e7ad4f422118e1674d4aecb1e5b52e1fe3fcaa7efcbdb49a04e7156b5e513e",
       "source_tree": "70f609f5aad6e0939aaff7523f40a9566720bf47"
+    },
+    {
+      "name": "nomesh-adaptive-indirect-scratch.patch",
+      "sha256": "42576b1907ab7988824b3866e7506b3b75b59605998d239025a3a345ef2dac0a",
+      "source_tree": "233e3377bd00bef205dab4673081cb12f0686c66"
     }
   ]
 }
