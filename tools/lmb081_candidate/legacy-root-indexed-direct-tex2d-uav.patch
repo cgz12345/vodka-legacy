@@ -1,0 +1,255 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index cac308b..3cc88ea 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -7062,12 +7062,12 @@ impl State {
+                     use crate::pipeline::host::UserDataStep;
+                     let (index,title,uav,array,uint)=match *step {
+                         UserDataStep::FixedHeapTex2d{index,dword,uav,array,uint}=>(index,dword,uav,array,uint),
+-                        UserDataStep::RootHeapTex2d{index,packed,slot,array,uint}=>{
++                        UserDataStep::RootHeapTex2d{index,packed,slot,flags}=>{
+                             let Some(title)=self.ordinary_root_texture_index(title_compute,slot,packed) else {
+                                 once!("ordinary root-indexed texture has missing root or overflowing address");
+                                 return false;
+                             };
+-                            (index,title,false,array,uint)
++                            (index,title,flags&1!=0,flags&2!=0,flags&4!=0)
+                         },
+                         _=>continue,
+                     };
+diff --git a/crates/larp-gpu/src/pipeline/host.rs b/crates/larp-gpu/src/pipeline/host.rs
+index 9b9a184..b78cc6f 100644
+--- a/crates/larp-gpu/src/pipeline/host.rs
++++ b/crates/larp-gpu/src/pipeline/host.rs
+@@ -604,7 +604,7 @@ pub(crate) enum UserDataStep {
+     /// Fixed direct title heap slot lowered to a fresh ordinary private SRV or UAV.
+     FixedHeapTex2d { index:u32, dword:u32, uav:bool, array:bool, uint:bool },
+     /// A title root constant and displacement evaluated at the actual bind.
+-    RootHeapTex2d {index:u32,packed:u32,slot:u8,array:bool,uint:bool},
++    RootHeapTex2d {index:u32,packed:u32,slot:u8,flags:u8},
+     /// Any other `RootType::Other(kind)` (delegates to `host_word` warning + `0`).
+     UnknownHost { index: u32, kind: u32, slot: u8 },
+     /// Any remaining `RootType` (`Descriptor`, `ImmediateSampler`, `ResourceHeap`, `SamplerHeap`).
+@@ -636,8 +636,9 @@ impl UserDataStep {
+                     Self::FixedHeapTex2d{index,dword:u.dword,uav,array,uint}
+                 },
+                 k if ordinary_root_texture_kind(k).is_some()=>{
+-                    let (array,uint)=ordinary_root_texture_kind(k).unwrap();
+-                    Self::RootHeapTex2d{index,packed:u.dword,slot:u.slot,array,uint}
++                    let (uav,array,uint)=ordinary_root_texture_kind(k).unwrap();
++                    let flags=u8::from(uav)|(u8::from(array)<<1)|(u8::from(uint)<<2);
++                    Self::RootHeapTex2d{index,packed:u.dword,slot:u.slot,flags}
+                 },
+                 USER_VIEW_BIAS => Self::ViewBias { index, slot: u.slot },
+                 USER_PROMO_DELTAS => Self::PromoDeltas { index },
+diff --git a/crates/larp-gpu/src/shader_cache.rs b/crates/larp-gpu/src/shader_cache.rs
+index f33ef67..db31b97 100644
+--- a/crates/larp-gpu/src/shader_cache.rs
++++ b/crates/larp-gpu/src/shader_cache.rs
+@@ -257,7 +257,7 @@ pub fn host_profile() -> &'static [u8; 32] {
+         // An ordinary backend's list-based binding ABI must not consume
+         // an enhanced translation/certificate even with the same GPU.
+         if larp_shader::emit::host_ordinary_bindings() {
+-            hash.update(b"ordinary-list-bindings-root-tex2d-v6");
++            hash.update(b"ordinary-list-bindings-root-tex2d-uav-v7");
+         }
+         let bank0 = crate::pipeline::cs_canon::cs_bank0();
+         hash.update(&[
+diff --git a/crates/larp-shader/src/emit/lower.rs b/crates/larp-shader/src/emit/lower.rs
+index aa59a9a..7c43b4d 100644
+--- a/crates/larp-shader/src/emit/lower.rs
++++ b/crates/larp-shader/src/emit/lower.rs
+@@ -1013,7 +1013,7 @@ struct Lower<'a> {
+     scalar: &'a HashMap<Site, Address>,
+     /// The table entries some `image_load` reads as integer
+     /// ([`Self::image_read_as_int`]), found on first use.
+-    int_entries: Option<HashSet<(usize, u32)>>,
++    int_entries: Option<HashSet<ImageEntry>>,
+     exports: &'a HashMap<Site, &'a Export>,
+     /// DXIL output element per hardware color export slot ([`color_outputs`]).
+     color_outputs: [Option<usize>; 8],
+@@ -5262,6 +5262,19 @@ fn static_table_entry_of(
+     Some((rp.slot, entry as u16))
+ }
+ 
++/// Exact ordinary direct title index identity, independent of which load or
++/// global heap root supplied it. Dynamic GPU expressions are never keys.
++#[derive(Clone,Copy,PartialEq,Eq,Hash)]
++enum OrdinaryTextureIndex {
++    Fixed(u32),
++    RootConstant(u8,u32),
++}
++#[derive(Clone,Copy,PartialEq,Eq,Hash)]
++enum ImageEntry {
++    Plain(usize,u32),
++    Ordinary(OrdinaryTextureIndex),
++}
++
+ fn used_kind_of<'a>(
+     native: &'a NativeProgram,
+     scalar: &HashMap<Site, Address>,
+@@ -14730,14 +14743,18 @@ impl<'a> Lower<'a> {
+                     self.handles.insert(key,h);
+                     return Ok(h);
+                 }
+-                // Only a scalar direct SRV with a proved
++                // Only a scalar direct typed SRV/UAV with a proved
+                 // root-constant-times-32 expression gets this private ABI.
+-                // GPU/lane-dependent indices and UAV expressions remain refused.
++                // GPU/lane-dependent indices and ROVs remain refused.
+                 let root_kind=match props {
+                     (2,0x409)=>Some(super::USER_ORDINARY_ROOT_FLOAT_TEX2D),
+                     (7,0x409)=>Some(super::USER_ORDINARY_ROOT_FLOAT_TEX2D_ARRAY),
+                     (2,0x405)=>Some(super::USER_ORDINARY_ROOT_UINT_TEX2D),
+                     (7,0x405)=>Some(super::USER_ORDINARY_ROOT_UINT_TEX2D_ARRAY),
++                    (0x1002,0x409) if !self.s.ordered_views=>Some(super::USER_ORDINARY_ROOT_FLOAT_TEX2D_UAV),
++                    (0x1007,0x409) if !self.s.ordered_views=>Some(super::USER_ORDINARY_ROOT_FLOAT_TEX2D_ARRAY_UAV),
++                    (0x1002,0x405) if !self.s.ordered_views=>Some(super::USER_ORDINARY_ROOT_UINT_TEX2D_UAV),
++                    (0x1007,0x405) if !self.s.ordered_views=>Some(super::USER_ORDINARY_ROOT_UINT_TEX2D_ARRAY_UAV),
+                     _=>None,
+                 };
+                 if super::host_ordinary_bindings() && !sampler && let Some(kind)=root_kind
+@@ -20519,31 +20536,39 @@ impl<'a> Lower<'a> {
+     }
+ 
+     /// Direct heap entries have no authoritative used-resource kind. If the
+-    /// same proved fixed descriptor is stored through anywhere in this
++    /// same proved direct descriptor is stored through anywhere in this
+     /// shader, its loads must use its UAV too, not a second SRV interpretation.
+-    /// Do not use this heuristic in enhanced mode or for dynamic addresses.
+-    fn ordinary_direct_image_written(&self,src:&Source)->bool {
+-        if !super::host_ordinary_bindings() {return false;}
+-        let key=|src:&Source| {
+-            let Source::Loaded{load,first}=src else{return None;};
+-            let a=self.scalar.get(load)?;
+-            if a.dynamic.is_some() || self.x.native.layout.get(a.param)?.root!=RootType::ResourceHeap
+-                || self.x.res.waterfall.loads.contains(load) {return None;}
++    /// Do not use this heuristic in enhanced mode or for unproved dynamic addresses.
++    fn ordinary_direct_image_key(&self,src:&Source)->Option<OrdinaryTextureIndex> {
++        if !super::host_ordinary_bindings() {return None;}
++        let Source::Loaded{load,first}=src else{return None;};
++        let a=self.scalar.get(load)?;
++        if self.x.native.layout.get(a.param)?.root!=RootType::ResourceHeap
++            || self.x.res.waterfall.loads.contains(load) {return None;}
++        if a.dynamic.is_none() {
+             let offset=a.offset.checked_add(4*u32::from(*first))?;
+-            (offset%32==0).then_some(offset/32)
+-        };
+-        let Some(index)=key(src) else{return false;};
++            return (offset%32==0).then_some(OrdinaryTextureIndex::Fixed(offset/32));
++        }
++        let index=self.x.res.direct_root_indices.iter().find(|i|i.load==*load&&i.first==*first)?;
++        let packed=super::pack_ordinary_root_texture(index.constant_dword,index.byte_offset)?;
++        Some(OrdinaryTextureIndex::RootConstant(index.constant_slot,packed))
++    }
++    fn ordinary_direct_image_written(&self,src:&Source)->bool {
++        let Some(index)=self.ordinary_direct_image_key(src) else{return false;};
+         self.descriptors.iter().any(|(&(site,sampler),other)| {
+             if sampler {return false;}
+             let name=self.x.p.blocks[site.0].insts[site.1].name();
+-            (name.starts_with("image_store")||name.starts_with("image_atomic_")) && key(other)==Some(index)
++            (name.starts_with("image_store")||name.starts_with("image_atomic_"))
++                && self.ordinary_direct_image_key(other)==Some(index)
+         })
+     }
+ 
+-    /// The table entry an image's descriptor is read from, when the program
+-    /// reads it at a constant place: the root parameter and the byte of the
+-    /// descriptor's first dword there.
+-    fn image_entry(&self, src: &Source) -> Option<(usize, u32)> {
++    /// Descriptor identity used for numeric load/store type inference.
++    /// Keep ordinary direct root expressions separate from plain tables.
++    fn image_entry(&self, src: &Source) -> Option<ImageEntry> {
++        if let Some(index)=self.ordinary_direct_image_key(src) {
++            return Some(ImageEntry::Ordinary(index));
++        }
+         let Source::Loaded { load, first } = src else {
+             return None;
+         };
+@@ -20551,7 +20576,7 @@ impl<'a> Lower<'a> {
+         if a.dynamic.is_some() || a.param == CODE || a.param == MEMORY {
+             return None;
+         }
+-        Some((a.param, a.offset.wrapping_add(4 * u32::from(*first))))
++        Some(ImageEntry::Plain(a.param, a.offset.wrapping_add(4 * u32::from(*first))))
+     }
+ 
+     /// Whether `inst` reads its view as integer: its own uses say so
+@@ -23333,6 +23358,33 @@ pub(super) mod int_image_load_tests {
+         assert!(!enhanced.user_data.iter().any(|u|matches!(u.root,RootType::Other(k) if super::super::ordinary_texture_word(k))));
+     }
+ 
++    #[test]
++    fn ordinary_root_indexed_uav_keeps_exact_expression_and_numeric_class() {
++        let array=|mut ins:[u32;2]|{ins[0]=(ins[0]&!(7<<3))|(5<<3);ins};
++        let load=image_load_2d(5,1,16,1);
++        let mut store=image_load_2d(1,1,16,0xF);store[0]|=0x08<<18;
++        for (load,store,int,code) in [
++            (load,store,false,super::super::USER_ORDINARY_ROOT_FLOAT_TEX2D_UAV),
++            (load,store,true,super::super::USER_ORDINARY_ROOT_UINT_TEX2D_UAV),
++            (array(load),array(store),false,super::super::USER_ORDINARY_ROOT_FLOAT_TEX2D_ARRAY_UAV),
++            (array(load),array(store),true,super::super::USER_ORDINARY_ROOT_UINT_TEX2D_ARRAY_UAV),
++        ] {
++            let op=if int {vop1(0x006,0,256+5)} else {vop2(0x03,0,3,256+5)};
++            let body=[op,store[0],store[1]];
++            let out=super::super::with_test_ordinary_bindings(true,||
++                lower_image_cs_with_index(load,&body,false,ResourceType::Uav,RootType::ResourceHeap,Some((1,5,64)))).unwrap();
++            let words=out.user_data.iter().filter(|u|matches!(u.root,RootType::Other(k) if super::super::ordinary_texture_word(k)))
++                .map(|u|(u.root,u.slot,u.dword)).collect::<Vec<_>>();
++            assert_eq!(words,[(RootType::Other(code),0,513)]);
++            let names=dxil_names(&out.dxil);
++            let suffix=if int {"i32"}else{"f32"};
++            assert!(names.contains(&format!("dx.op.textureLoad.{suffix}")));
++            assert!(names.contains(&format!("dx.op.textureStore.{suffix}")));
++            assert!(super::super::with_test_ordinary_bindings(true,||
++                lower_image_cs_with_index(load,&body,false,ResourceType::Uav,RootType::ResourceHeap,Some((1,4,64)))).is_err());
++        }
++    }
++
+     #[test]
+     fn ordinary_fixed_direct_float4_uav_uses_distinct_private_handle() {
+         let load=image_load_2d(5,1,16,1);
+diff --git a/crates/larp-shader/src/emit/mod.rs b/crates/larp-shader/src/emit/mod.rs
+index 6bf0e6b..769372b 100644
+--- a/crates/larp-shader/src/emit/mod.rs
++++ b/crates/larp-shader/src/emit/mod.rs
+@@ -179,7 +179,7 @@ pub use shader::{
+     FLAT_TABLE_MAX_ENTRIES, FLAT_TABLE_SPACE, MAX_FLAT_TABLES_COMPUTE, MAX_FLAT_TABLES_GRAPHICS,
+     MAX_STATIC_SRVS, MAX_STATIC_SRVS_CS, MAX_STATIC_SRVS_MAX, MAX_STATIC_SRVS_PS, MAX_STATIC_UAVS,
+     PROMO_CBV_MAX_BYTES, PROMO_CBV_SPACE, PromoCbv, STATIC_VIEW_SPACE, StaticView,
+-    TABLE_SLOT_MASK, USER_PROMO_DELTAS, USER_PROMO_DELTAS_WIDE, USER_ORDINARY_FIXED_TEX2D, USER_ORDINARY_FIXED_TEX2D_UAV, USER_ORDINARY_FIXED_TEX2D_ARRAY, USER_ORDINARY_FIXED_TEX2D_ARRAY_UAV, USER_ORDINARY_FIXED_UINT_TEX2D, USER_ORDINARY_FIXED_UINT_TEX2D_UAV, USER_ORDINARY_FIXED_UINT_TEX2D_ARRAY, USER_ORDINARY_FIXED_UINT_TEX2D_ARRAY_UAV, ordinary_fixed_texture_kind, USER_ORDINARY_ROOT_FLOAT_TEX2D, USER_ORDINARY_ROOT_FLOAT_TEX2D_ARRAY, USER_ORDINARY_ROOT_UINT_TEX2D, USER_ORDINARY_ROOT_UINT_TEX2D_ARRAY, ordinary_root_texture_kind, ordinary_texture_word, pack_ordinary_root_texture, ordinary_root_texture_index, stage_max_promo,
++    TABLE_SLOT_MASK, USER_PROMO_DELTAS, USER_PROMO_DELTAS_WIDE, USER_ORDINARY_FIXED_TEX2D, USER_ORDINARY_FIXED_TEX2D_UAV, USER_ORDINARY_FIXED_TEX2D_ARRAY, USER_ORDINARY_FIXED_TEX2D_ARRAY_UAV, USER_ORDINARY_FIXED_UINT_TEX2D, USER_ORDINARY_FIXED_UINT_TEX2D_UAV, USER_ORDINARY_FIXED_UINT_TEX2D_ARRAY, USER_ORDINARY_FIXED_UINT_TEX2D_ARRAY_UAV, ordinary_fixed_texture_kind, USER_ORDINARY_ROOT_FLOAT_TEX2D, USER_ORDINARY_ROOT_FLOAT_TEX2D_ARRAY, USER_ORDINARY_ROOT_UINT_TEX2D, USER_ORDINARY_ROOT_UINT_TEX2D_ARRAY, USER_ORDINARY_ROOT_FLOAT_TEX2D_UAV, USER_ORDINARY_ROOT_FLOAT_TEX2D_ARRAY_UAV, USER_ORDINARY_ROOT_UINT_TEX2D_UAV, USER_ORDINARY_ROOT_UINT_TEX2D_ARRAY_UAV, ordinary_root_texture_kind, ordinary_texture_word, pack_ordinary_root_texture, ordinary_root_texture_index, stage_max_promo,
+     stage_max_static_srvs,
+     BYTES_IN_HEAP, CONSTANTS_IN_HEAP, CONSTANTS_REACH, MEMORY_FAULTS, MEMORY_PAGES, ROOT_CBV_SPACE, SAMPLER_SPACE, SLOT_FAULTS, SLOT_MEMORY, SHIFT_STRUCTURE, SLOT_SHIFTS, SLOT_STRIDES,
+     SLOT_STRIDES_COUNT, SLOT_TABLES, USER_DATA_SPACE, USER_GROUP_BASE, USER_MEMORY_BASE, USER_QUAD_MASK, USER_ZERO,
+diff --git a/crates/larp-shader/src/emit/shader.rs b/crates/larp-shader/src/emit/shader.rs
+index 969403b..1290a9a 100644
+--- a/crates/larp-shader/src/emit/shader.rs
++++ b/crates/larp-shader/src/emit/shader.rs
+@@ -400,13 +400,21 @@ pub const USER_ORDINARY_ROOT_FLOAT_TEX2D:u32=0x130;
+ pub const USER_ORDINARY_ROOT_FLOAT_TEX2D_ARRAY:u32=0x131;
+ pub const USER_ORDINARY_ROOT_UINT_TEX2D:u32=0x132;
+ pub const USER_ORDINARY_ROOT_UINT_TEX2D_ARRAY:u32=0x133;
++pub const USER_ORDINARY_ROOT_FLOAT_TEX2D_UAV:u32=0x134;
++pub const USER_ORDINARY_ROOT_FLOAT_TEX2D_ARRAY_UAV:u32=0x135;
++pub const USER_ORDINARY_ROOT_UINT_TEX2D_UAV:u32=0x136;
++pub const USER_ORDINARY_ROOT_UINT_TEX2D_ARRAY_UAV:u32=0x137;
+ 
+-pub fn ordinary_root_texture_kind(kind:u32)->Option<(bool,bool)> {
++pub fn ordinary_root_texture_kind(kind:u32)->Option<(bool,bool,bool)> {
+     Some(match kind {
+-        USER_ORDINARY_ROOT_FLOAT_TEX2D=>(false,false),
+-        USER_ORDINARY_ROOT_FLOAT_TEX2D_ARRAY=>(true,false),
+-        USER_ORDINARY_ROOT_UINT_TEX2D=>(false,true),
+-        USER_ORDINARY_ROOT_UINT_TEX2D_ARRAY=>(true,true),
++        USER_ORDINARY_ROOT_FLOAT_TEX2D=>(false,false,false),
++        USER_ORDINARY_ROOT_FLOAT_TEX2D_ARRAY=>(false,true,false),
++        USER_ORDINARY_ROOT_UINT_TEX2D=>(false,false,true),
++        USER_ORDINARY_ROOT_UINT_TEX2D_ARRAY=>(false,true,true),
++        USER_ORDINARY_ROOT_FLOAT_TEX2D_UAV=>(true,false,false),
++        USER_ORDINARY_ROOT_FLOAT_TEX2D_ARRAY_UAV=>(true,true,false),
++        USER_ORDINARY_ROOT_UINT_TEX2D_UAV=>(true,false,true),
++        USER_ORDINARY_ROOT_UINT_TEX2D_ARRAY_UAV=>(true,true,true),
+         _=>return None,
+     })
+ }
