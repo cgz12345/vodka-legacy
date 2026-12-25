@@ -1,0 +1,113 @@
+diff --git a/crates/virage/src/flight.rs b/crates/virage/src/flight.rs
+index f016ba5..679ba2a 100644
+--- a/crates/virage/src/flight.rs
++++ b/crates/virage/src/flight.rs
+@@ -895,6 +895,9 @@ pub fn run() {
+     let Some(anchor) = wait_for_player(&events) else {
+         return;
+     };
++    // Every readiness native ran on the final story-arming thread. The
++    // ordinary repin/frame-paced policy can resume only in the ready world.
++    crate::script::finish_preflight();
+     let ped = n::player::ped_id();
+     if !ped.exists() {
+         events.emit("error", "player_unavailable", Vec3::ZERO);
+diff --git a/crates/virage/src/lib.rs b/crates/virage/src/lib.rs
+index 3b8afff..6a269d8 100644
+--- a/crates/virage/src/lib.rs
++++ b/crates/virage/src/lib.rs
+@@ -93,9 +93,9 @@ fn activate(base: usize) -> bool {
+     }
+     // The route scout (record.py --scout) takes the tick instead of the flight.
+     if scout_mode() && tick::install(base) {
+-        script::start(base, scout::run);
++        script::start(base, scout::run, false);
+     } else if flight_mode() && tick::install(base) {
+-        script::start(base, flight::run);
++        script::start(base, flight::run, true);
+         // Frames and process counters.
+         std::thread::spawn(present::install);
+         stats::start();
+diff --git a/crates/virage/src/script.rs b/crates/virage/src/script.rs
+index 0ebdfc7..0226ddc 100644
+--- a/crates/virage/src/script.rs
++++ b/crates/virage/src/script.rs
+@@ -12,7 +12,8 @@
+ //! threads and may run scripts on the pinned one only every few frames, and the flight
+ //! places its camera once per tick, so the camera would hold still for those frames and
+ //! jump. Before the world is up (loading screens) natives called after some of those
+-//! threads' calls crash, so everything else keeps the pinned tick.
++//! threads' calls crash. Once story arming completes, preflight must keep
++//! the armed thread even across a stall until the player is ready.
+ //! A scripted camera needs a tick that follows a script able to own it: `owner_tick` asks
+ //! for one, and the next outermost call where the game's owner check (RVA 0x4F61E80)
+ //! answers yes ticks too.
+@@ -48,6 +49,8 @@ static STORY_STREAK: AtomicU32 = AtomicU32::new(0);
+ static LAST_US: AtomicU64 = AtomicU64::new(0);
+ /// The flight is on: one tick per presented frame, on any thread.
+ static BY_FRAMES: AtomicBool = AtomicBool::new(false);
++/// Hold the final story-arming thread until wait_for_player completes.
++static PREFLIGHT: AtomicBool = AtomicBool::new(false);
+ /// Frames presented at the last tick.
+ static LAST_PRESENTS: AtomicUsize = AtomicUsize::new(0);
+ 
+@@ -65,7 +68,8 @@ fn now_us() -> u64 {
+ }
+ 
+ /// Starts `entry` as the script, from the next tick.
+-pub fn start(base: usize, entry: fn()) {
++pub fn start(base: usize, entry: fn(), protect_preflight: bool) {
++    PREFLIGHT.store(protect_preflight, Ordering::Relaxed);
+     BASE.store(base, Ordering::Release);
+     ENTRY.store(entry as usize, Ordering::Release);
+ }
+@@ -116,8 +120,22 @@ fn frame_due(presents: usize, last_presents: usize, now: u64, last: u64) -> bool
+     }
+ }
+ 
++/// Once armed, the script may execute loading-screen natives. A stalled
++/// pinned script is not evidence another thread is a safe native caller.
++fn preflight_thread_allowed(armed: bool, preflight: bool, pinned: u32, thread: u32) -> bool {
++    !armed || !preflight || pinned == 0 || pinned == thread
++}
++
++pub fn finish_preflight() {
++    PREFLIGHT.store(false, Ordering::Relaxed);
++}
++
+ fn gate_allows(thread: u32, now: u64) -> bool {
+     let pinned = PINNED.load(Ordering::Relaxed);
++    if !preflight_thread_allowed(STORY_STREAK.load(Ordering::Relaxed) >= ARM_TICKS,
++        PREFLIGHT.load(Ordering::Relaxed), pinned, thread) {
++        return false;
++    }
+     let last = LAST_US.load(Ordering::Relaxed);
+     let presents = crate::present::PRESENTS.load(Ordering::Relaxed);
+     if BY_FRAMES.load(Ordering::Relaxed) {
+@@ -181,7 +199,9 @@ pub fn tick() {
+         BUSY.store(false, Ordering::Release);
+         return;
+     }
+-    let owner = WANT_OWNER.load(Ordering::Relaxed)
++    // Before the scene is ready the owner exception must not bypass the
++    // pinned-thread gate. The flight only requests it after preflight.
++    let owner = !PREFLIGHT.load(Ordering::Relaxed) && WANT_OWNER.load(Ordering::Relaxed)
+         && owner_may_create()
+         && WANT_OWNER.swap(false, Ordering::Relaxed);
+     if (gate_allows(thread, now) || owner) && (owner || now >= RESUME_AT_US.load(Ordering::Relaxed))
+@@ -241,6 +261,15 @@ pub fn owner_tick() -> bool {
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn preflight_keeps_the_armed_thread_even_during_loading_stalls() {
++        assert!(preflight_thread_allowed(false, true, 10, 11));
++        assert!(!preflight_thread_allowed(true, true, 10, 11));
++        assert!(preflight_thread_allowed(true, true, 10, 10));
++        assert!(preflight_thread_allowed(true, true, 0, 11));
++        assert!(preflight_thread_allowed(true, false, 10, 11));
++    }
++
+     #[test]
+     fn paced_by_frames_one_tick_per_presented_frame() {
+         // Frame 7 ticked at 0 ms: more calls in the same frame wait, the next frame ticks

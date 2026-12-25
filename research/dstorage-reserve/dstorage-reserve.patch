@@ -1,0 +1,647 @@
+diff --git a/crates/larp-gpu/src/pipeline/manifest.rs b/crates/larp-gpu/src/pipeline/manifest.rs
+index 95870a9..d74b7f2 100644
+--- a/crates/larp-gpu/src/pipeline/manifest.rs
++++ b/crates/larp-gpu/src/pipeline/manifest.rs
+@@ -230,7 +230,7 @@ const RUNTIME_ONLY: &[&str] = &[
+     "LARP_PREPARE_FORCE_PIPELINES",
+     "LARP_PRELOAD",
+     "LARP_KEEP_GRAPHICS_PIPELINES",
+-    "LARP_DRIVER_CACHE_TRIM", "LARP_DRIVER_CACHE_WARM", "LARP_KEEP_MIN_FREE_MB",
++    "LARP_DRIVER_CACHE_TRIM", "LARP_DRIVER_CACHE_WARM", "LARP_KEEP_MIN_FREE_MB", "LARP_DSTORAGE_MIN_FREE_MB",
+     "LARP_TILES_AFTER_COPIES", "LARP_COMPILER_GUARD",
+     "LARP_GUARD_RT_DISPATCH",
+     // Resource placement and which thread records the same command lists.
+@@ -1466,7 +1466,7 @@ mod tests {
+             "LARP_COMPUTE_RUN",
+             "LARP_POOL_PACK", "LARP_UHD_PACK", "LARP_SWAP_BUFFERS", "LARP_BUFFER_SEQ_ISOLATE", "LARP_PLACED_UNMAP_EVICT",
+             "LARP_THIN_STREAM_YIELD", "LARP_THIN_THREADS", "LARP_THIN_EARLY_PRIORITY", "LARP_THIN_LARGEST_FIRST", "LARP_THIN_TRACE_MS",
+-            "LARP_DRIVER_CACHE_TRIM", "LARP_DRIVER_CACHE_WARM", "LARP_KEEP_MIN_FREE_MB", "LARP_INFLATE_CACHE_MB", "LARP_INFLATE_STATS", "LARP_ARENA_KEEP",
++            "LARP_DRIVER_CACHE_TRIM", "LARP_DRIVER_CACHE_WARM", "LARP_KEEP_MIN_FREE_MB", "LARP_DSTORAGE_MIN_FREE_MB", "LARP_INFLATE_CACHE_MB", "LARP_INFLATE_STATS", "LARP_ARENA_KEEP",
+             "LARP_CAPTURE", "LARP_CAPTURE_FULLRES", "LARP_CAPTURE_WORLD", "LARP_CAPTURE_WORLD_EVERY",
+             "LARP_CAPTURE_FRAMES",
+             "LARP_REPLAY_CAPTURE", "LARP_REPLAY_AFTER", "LARP_REPLAY_LIVE", "LARP_REPLAY_UNPACED",
+diff --git a/crates/larp-hle/src/modules/dstorage/store.rs b/crates/larp-hle/src/modules/dstorage/store.rs
+index c171db0..c3052c9 100644
+--- a/crates/larp-hle/src/modules/dstorage/store.rs
++++ b/crates/larp-hle/src/modules/dstorage/store.rs
+@@ -31,7 +31,7 @@
+ //! used closed pairs. Recency starts in generation order on each launch.
+ //! With plain zlib on, hosts with 16 GiB of RAM or less stop new records at
+ //! the budget. `LARP_DSTORAGE_ZLIB_ROTATE=0/1` forces stop/rotate.
+-//! Both leave `LARP_KEEP_MIN_FREE_MB` free on the cache volume (default 10%
++//! Both leave `LARP_DSTORAGE_MIN_FREE_MB` (or legacy `LARP_KEEP_MIN_FREE_MB`) free on the cache volume (default 10%
+ //! of capacity, clamped to 12-16 GiB, minimum override 2 GiB).
+ 
+ use std::cell::RefCell;
+@@ -439,6 +439,12 @@ fn retention_floor(raw: Option<&str>, volume: u64) -> u64 {
+         .unwrap_or_else(|| (volume / 10).clamp(12 << 30, 16 << 30))
+ }
+ 
++// The legacy knob is also read by the graphics pipeline retention policy.
++// An explicit disk-only value must not lower that unrelated memory floor.
++fn cache_retention_floor(disk: Option<&str>, legacy: Option<&str>, volume: u64) -> u64 {
++    retention_floor(disk.or(legacy), volume)
++}
++
+ fn disk_budget(free: u64, floor: u64) -> u64 {
+     // storage::disk_free returns u64::MAX when GetDiskFreeSpaceExW fails.
+     if free == u64::MAX {
+@@ -459,7 +465,11 @@ pub(crate) fn open(dir: PathBuf) {
+         parse_zlib_cap_bytes(std::env::var("LARP_DSTORAGE_ZLIB_CAP_MB").ok().as_deref()),
+         std::env::var("LARP_DSTORAGE_ZLIB_ROTATE").ok().as_deref(),
+     );
+-    store.free_floor = retention_floor(std::env::var("LARP_KEEP_MIN_FREE_MB").ok().as_deref(), volume_size(&dir));
++    store.free_floor = cache_retention_floor(
++        std::env::var("LARP_DSTORAGE_MIN_FREE_MB").ok().as_deref(),
++        std::env::var("LARP_KEEP_MIN_FREE_MB").ok().as_deref(), volume_size(&dir));
++    tracing::info!(floor_mb = store.free_floor >> 20,
++        "DirectStorage cache disk free-space reserve");
+     if STORE.set(store).is_err() {
+         return;
+     }
+@@ -2314,6 +2324,24 @@ mod tests {
+         entry
+     }
+ 
++    #[test]
++    fn disk_only_free_space_floor_preserves_legacy_default_and_minimum() {
++        let volume = 1024u64 << 30;
++        assert_eq!(cache_retention_floor(None, None, volume), 16 << 30);
++        assert_eq!(cache_retention_floor(None, Some("4096"), volume), 4 << 30);
++        assert_eq!(cache_retention_floor(Some("8192"), Some("12288"), volume), 8 << 30);
++        assert_eq!(cache_retention_floor(Some("2048"), None, volume), 2 << 30);
++        for invalid in ["0", "2047", "oops", "18446744073709551615"] {
++            assert_eq!(cache_retention_floor(Some(invalid), Some("2048"), volume), 16 << 30);
++        }
++        let reported_free = 13_100u64 << 20;
++        assert_eq!(disk_budget(reported_free, cache_retention_floor(None, None, volume)), 0);
++        let floor = cache_retention_floor(Some("8192"), None, volume);
++        assert_eq!(disk_budget(reported_free, floor), (13_100u64 - 8192 - 4) << 20);
++        assert_eq!(disk_budget(u64::MAX, floor), 0);
++        assert_eq!(disk_budget(floor + DISK_MARGIN, floor), 0);
++    }
++
+     #[test]
+     fn automatic_limits_and_explicit_budgets_are_independent() {
+         assert_eq!(DEFAULT_CAP_GB, 16);
+diff --git a/launcher/src-tauri/src/config.rs b/launcher/src-tauri/src/config.rs
+index 43788d9..78cab76 100644
+--- a/launcher/src-tauri/src/config.rs
++++ b/launcher/src-tauri/src/config.rs
+@@ -125,6 +125,8 @@ pub struct LaunchOptions {
+     pub ds_lightbar: String,
+     pub ds_haptics: bool,
+     pub dstorage_cache_gb: Option<u64>,
++    /// Machine-local disk reserve for DirectStorage, independent of PSO retention.
++    pub dstorage_min_free_mb: Option<u64>,
+     pub use_mfg_unlocker: bool,
+     pub mfg_unlocker: PathBuf,
+     /// `last`, `primary` or the id of a display ([`crate::displays`]).
+@@ -161,6 +163,7 @@ impl LaunchOptions {
+             gpu_crash_auto: defaults.gpu_crash_auto,
+             game_display: defaults.game_display,
+             game_display_name: defaults.game_display_name,
++            dstorage_min_free_mb: defaults.dstorage_min_free_mb,
+             ..self.clone()
+         }
+     }
+@@ -183,6 +186,7 @@ impl LaunchOptions {
+             gpu_crash_auto: local.gpu_crash_auto,
+             game_display: local.game_display.clone(),
+             game_display_name: local.game_display_name.clone(),
++            dstorage_min_free_mb: local.dstorage_min_free_mb,
+             ..self.clone()
+         }
+     }
+@@ -230,6 +234,7 @@ impl Default for LaunchOptions {
+             ds_lightbar: "dynamic".into(),
+             ds_haptics: true,
+             dstorage_cache_gb: None,
++            dstorage_min_free_mb: None,
+             use_mfg_unlocker: false,
+             mfg_unlocker: PathBuf::new(),
+             game_display: crate::displays::LAST.into(),
+@@ -270,6 +275,8 @@ pub(crate) const PREPARE_MODES: &[&str] = &["full", "balanced", "fast"];
+ pub(crate) const MIN_MEMORY_BUDGET_MB: u64 = 512;
+ pub(crate) const MAX_BUDGET_MB: u64 = u64::MAX >> 20;
+ pub(crate) const MAX_CACHE_GB: u64 = u64::MAX >> 30;
++pub(crate) const MIN_DSTORAGE_FREE_MB: u64 = 2048;
++pub(crate) const MAX_DSTORAGE_FREE_MB: u64 = 1 << 20;
+ 
+ pub const SUPPORTED_LANGUAGES: &[&str] = &[
+     "auto", "ar", "en", "zh-CN", "zh-TW", "es", "pt-BR", "fr", "de", "ru", "it", "pl", "tr", "ja", "ko", "vi",
+@@ -606,6 +613,11 @@ impl Config {
+             launch.dstorage_cache_gb = None;
+             dirty = true;
+         }
++        if !dstorage_free_supported(launch.dstorage_min_free_mb) {
++            eprintln!("Repaired invalid launcher config ({scope}): dstorage_min_free_mb {:?} -> None", launch.dstorage_min_free_mb);
++            launch.dstorage_min_free_mb = None;
++            dirty = true;
++        }
+         if !TRIGGER_STRENGTHS.contains(&launch.ds_trigger_strength.as_str()) {
+             eprintln!(
+                 "Repaired invalid launcher config ({scope}): ds_trigger_strength {:?} -> {:?}",
+@@ -779,6 +791,8 @@ impl Config {
+             dstorage_supported(options.dstorage_cache_gb),
+             "DirectStorage cache cap is too large"
+         );
++        ensure!(dstorage_free_supported(options.dstorage_min_free_mb),
++            "DirectStorage free-space reserve must be 2048–1048576 MiB");
+         ensure!(theme_preset_supported(&self.theme.preset), "Unknown theme");
+         for (key, value) in &self.theme.colors {
+             ensure!(valid_theme_color(key, value), "Invalid theme color {key}");
+@@ -816,6 +830,18 @@ fn dstorage_supported(amount: Option<u64>) -> bool {
+     amount.is_none_or(|amount| amount <= MAX_CACHE_GB)
+ }
+ 
++fn dstorage_free_supported(amount: Option<u64>) -> bool {
++    amount.is_none_or(|mb| (MIN_DSTORAGE_FREE_MB..=MAX_DSTORAGE_FREE_MB).contains(&mb))
++}
++
++#[test]
++fn dstorage_disk_reserve_bounds_and_default() {
++    assert_eq!(LaunchOptions::default().dstorage_min_free_mb, None);
++    for mb in [2048, 8192, 1 << 20] { assert!(dstorage_free_supported(Some(mb))); }
++    for mb in [0, 2047, (1 << 20) + 1, u64::MAX] { assert!(!dstorage_free_supported(Some(mb))); }
++    assert!(dstorage_free_supported(None));
++}
++
+ fn read_existing(path: &Path) -> Result<Option<Vec<u8>>> {
+     // A scanner can briefly hold the file open, as persist_staged already
+     // allows for on replace; give reads the same bounded retry so a save
+@@ -1400,7 +1426,7 @@ mod tests {
+         let path = dir.path().join("launcher-config.json");
+         fs::write(
+             &path,
+-            r##"{"language":"obsolete","launch":{"console":"series-z","resolution":"9999x9999","prepareMode":"weird","nvShaderHeapMib":"1536","dlssPreset":"Q","dlssInt8":"m-int4","mipBias":1e39,"streamBudget":511,"cardBudget":18446744073709551615,"dstorageCacheGb":18446744073709551615},"theme":{"preset":"neon","colors":{"accent":"#xyzxyz","bg":"#123abc","obsolete":"#abcdef"}}}"##,
++            r##"{"language":"obsolete","launch":{"console":"series-z","resolution":"9999x9999","prepareMode":"weird","nvShaderHeapMib":"1536","dlssPreset":"Q","dlssInt8":"m-int4","mipBias":1e39,"streamBudget":511,"cardBudget":18446744073709551615,"dstorageCacheGb":18446744073709551615,"dstorageMinFreeMb":1},"theme":{"preset":"neon","colors":{"accent":"#xyzxyz","bg":"#123abc","obsolete":"#abcdef"}}}"##,
+         )
+         .unwrap();
+         let loaded = Config::load(dir.path()).unwrap();
+@@ -1416,6 +1442,7 @@ mod tests {
+         assert_eq!(loaded.launch.mip_bias, None);
+         assert_eq!(loaded.launch.card_budget, None);
+         assert_eq!(loaded.launch.dstorage_cache_gb, None);
++        assert_eq!(loaded.launch.dstorage_min_free_mb, None);
+         assert_eq!(loaded.theme.preset, "ember");
+         assert_eq!(loaded.theme.colors.len(), 1);
+         assert_eq!(loaded.theme.colors["bg"], "#123abc");
+@@ -1443,7 +1470,7 @@ mod tests {
+         let path = dir.path().join("launcher-config.json");
+         fs::write(
+             &path,
+-            r##"{"launch":{"resolution":"9999x9999"},"profiles":{"Old":{"launch":{"resolution":"8888x8888","dlssPreset":"Q","streamBudget":18446744073709551615,"cardBudget":511,"dstorageCacheGb":18446744073709551615,"dsTriggerStrength":"max","dsLightbar":"strobe","keptMipsMb":0},"settings":{}}}}"##,
++            r##"{"launch":{"resolution":"9999x9999"},"profiles":{"Old":{"launch":{"resolution":"8888x8888","dlssPreset":"Q","streamBudget":18446744073709551615,"cardBudget":511,"dstorageCacheGb":18446744073709551615,"dstorageMinFreeMb":1,"dsTriggerStrength":"max","dsLightbar":"strobe","keptMipsMb":0},"settings":{}}}}"##,
+         )
+         .unwrap();
+         let loaded = Config::load(dir.path()).unwrap();
+@@ -1458,6 +1485,7 @@ mod tests {
+         assert_eq!(old.launch.stream_budget, None);
+         assert_eq!(old.launch.card_budget, None);
+         assert_eq!(old.launch.dstorage_cache_gb, None);
++        assert_eq!(old.launch.dstorage_min_free_mb, None);
+         assert_eq!(old.launch.ds_trigger_strength, "strong");
+         assert_eq!(old.launch.ds_lightbar, "dynamic");
+         assert_eq!(old.launch.kept_mips_mb, None);
+diff --git a/launcher/src-tauri/src/process/environment.rs b/launcher/src-tauri/src/process/environment.rs
+index be8d7d6..688e0b3 100644
+--- a/launcher/src-tauri/src/process/environment.rs
++++ b/launcher/src-tauri/src/process/environment.rs
+@@ -108,6 +108,7 @@ pub(super) const MANAGED_LARP_ENV_KEYS: &[&str] = &[
+     "LARP_MIP_BIAS",
+     "LARP_KEPT_MIPS_MB",
+     "LARP_DSTORAGE_CACHE_GB",
++    "LARP_DSTORAGE_MIN_FREE_MB",
+     "LARP_DISPLAY",
+ ];
+ 
+@@ -584,6 +585,10 @@ fn build_for_adapter(
+         child.env("LARP_DSTORAGE_CACHE_GB", cap.to_string());
+     }
+ 
++    if let Some(mb) = launch.dstorage_min_free_mb {
++        child.env("LARP_DSTORAGE_MIN_FREE_MB", mb.to_string());
++    }
++
+     if kind == Kind::Shaders {
+         return Ok(child);
+     }
+diff --git a/launcher/src-tauri/src/process/tests_contract.rs b/launcher/src-tauri/src/process/tests_contract.rs
+index 43e2cd4..da74d89 100644
+--- a/launcher/src-tauri/src/process/tests_contract.rs
++++ b/launcher/src-tauri/src/process/tests_contract.rs
+@@ -211,6 +211,7 @@ fn configured_play_and_balanced_have_distinct_environment_contracts() {
+         ds_lightbar: "amber".into(),
+         ds_haptics: false,
+         dstorage_cache_gb: Some(0),
++        dstorage_min_free_mb: Some(8192),
+         ..Default::default()
+     };
+     config
+@@ -278,6 +279,7 @@ fn configured_play_and_balanced_have_distinct_environment_contracts() {
+         ("LARP_DLSS_PRESET", "K"),
+         ("LARP_RR_PRESET", "F"),
+         ("LARP_DSTORAGE_CACHE_GB", "0"),
++        ("LARP_DSTORAGE_MIN_FREE_MB", "8192"),
+         ("LARP_DS_HAPTICS", "0"),
+         ("LARP_DS_LIGHTBAR", "amber"),
+         ("LARP_DS_TRIGGERS", "0"),
+@@ -549,7 +551,7 @@ const MANAGED: &str = "
+     HIDE_PIPELINE_BANNER GAME_LANGUAGE ULTRAWIDE MODS_DIR NO_LETTERBOX NO_TEARING VSYNC ASYNC_COMPUTE
+     WEATHER_FIX RAIN_FIX DS_TRIGGERS DS_HAPTICS DS_TRIGGER_STRENGTH DS_LIGHTBAR MIP_BIAS
+     SECONDARY_MIP_BIAS ANISO_16 FULL_REFLECTIONS
+-    KEPT_MIPS_MB DSTORAGE_CACHE_GB DISPLAY RESOLUTION DISPLAY_MODE HDR HDR_PAPER_WHITE HDR_MAX_NITS FRAME_RATE FRAME_PACING UPSCALER
++    KEPT_MIPS_MB DSTORAGE_CACHE_GB DSTORAGE_MIN_FREE_MB DISPLAY RESOLUTION DISPLAY_MODE HDR HDR_PAPER_WHITE HDR_MAX_NITS FRAME_RATE FRAME_PACING UPSCALER
+     UPSCALER_SCALE SHARPENING SHARPENER RR RR_RAW FRAME_GENERATION FRAME_GENERATOR REFLEX
+     FRAME_WARP_MAX_DEG TEXTURE_DETAIL DEPTH_OF_FIELD FIRST_PERSON VIGNETTE AIM_VIGNETTE DARK_EDGES
+     HEAT_HAZE DRAW_SCALE CROWD_DENSITY TRAFFIC_DENSITY PANEL_SCALE PANEL_KEY COLOR_FILTER";
+diff --git a/launcher/src-tauri/src/process/tests_launch.rs b/launcher/src-tauri/src/process/tests_launch.rs
+index 64e6c8c..5b0452f 100644
+--- a/launcher/src-tauri/src/process/tests_launch.rs
++++ b/launcher/src-tauri/src/process/tests_launch.rs
+@@ -1001,6 +1001,7 @@ fn every_key_prepare_command_sets_is_managed() {
+     launch.mip_bias = Some(-0.5);
+     launch.kept_mips_mb = Some(1024);
+     launch.dstorage_cache_gb = Some(4);
++    launch.dstorage_min_free_mb = Some(8192);
+     launch.gpu_crash_diagnostics = true;
+     launch.game_display = "primary".into();
+     let child = prepare_command(&config, &root, Kind::Play).unwrap();
+@@ -1017,6 +1018,7 @@ fn every_key_prepare_command_sets_is_managed() {
+         "LARP_MIP_BIAS",
+         "LARP_KEPT_MIPS_MB",
+         "LARP_DSTORAGE_CACHE_GB",
++        "LARP_DSTORAGE_MIN_FREE_MB",
+         "LARP_D3D12_DRED",
+         "LARP_DUALSENSE",
+         "LARP_DS_SDL",
+diff --git a/launcher/src-tauri/src/profiles.rs b/launcher/src-tauri/src/profiles.rs
+index b35211c..a345b0a 100644
+--- a/launcher/src-tauri/src/profiles.rs
++++ b/launcher/src-tauri/src/profiles.rs
+@@ -156,6 +156,7 @@ fn portable_launch(json: &str) -> Result<LaunchOptions> {
+         "gpuCrashAuto",
+         "gameDisplay",
+         "gameDisplayName",
++        "dstorageMinFreeMb",
+     ] {
+         fields.remove(local_key);
+     }
+@@ -500,7 +501,7 @@ pub(crate) fn export(config: Config, path: &Path) -> Result<()> {
+     })?;
+     // Older launchers reject unknown keys even when set to local defaults.
+     if let Some(launch) = file["launch"].as_object_mut() {
+-        for key in ["steadierSound", "gpuCrashAuto", "gameDisplay", "gameDisplayName", "nvShaderHeapMib"] {
++        for key in ["steadierSound", "gpuCrashAuto", "gameDisplay", "gameDisplayName", "nvShaderHeapMib", "dstorageMinFreeMb"] {
+             launch.remove(key);
+         }
+         if launch.get("rrPreset").and_then(Value::as_str) == Some("auto") {
+@@ -868,7 +869,7 @@ mod tests {
+         let file: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+         assert_eq!(file["name"], "Default");
+         let mut launch = serde_json::to_value(crate::config::LaunchOptions::default()).unwrap();
+-        for key in ["steadierSound", "gpuCrashAuto", "gameDisplay", "gameDisplayName", "nvShaderHeapMib"] {
++        for key in ["steadierSound", "gpuCrashAuto", "gameDisplay", "gameDisplayName", "nvShaderHeapMib", "dstorageMinFreeMb"] {
+             assert!(launch.as_object_mut().unwrap().remove(key).is_some());
+         }
+         assert_eq!(launch.as_object_mut().unwrap().remove("rrPreset").unwrap(), "auto");
+@@ -966,6 +967,7 @@ mod tests {
+         let display = r"\\?\DISPLAY#PRIVATE#uid1";
+         config.launch.game_display = display.into();
+         config.launch.game_display_name = "Private monitor".into();
++        config.launch.dstorage_min_free_mb = Some(8192);
+         let on_display = |config: &Config| {
+             config.launch.game_display == display && config.launch.game_display_name == "Private monitor"
+         };
+@@ -992,6 +994,8 @@ mod tests {
+         assert_eq!(shared["launch"].get("gpuCrashAuto"), None);
+         assert_eq!(shared["launch"].get("gameDisplay"), None);
+         assert_eq!(shared["launch"].get("gameDisplayName"), None);
++        assert_eq!(shared["launch"].get("dstorageMinFreeMb"), None);
++        shared["launch"]["dstorageMinFreeMb"] = 2048.into();
+         shared["launch"]["mfgUnlocker"] = serde_json::json!("Z:\\untrusted.dll");
+         shared["launch"]["ultimateEdition"] = false.into();
+         shared["launch"]["viceCityPack"] = false.into();
+@@ -1008,6 +1012,7 @@ mod tests {
+         assert!(on_display(&config));
+         assert_eq!(config.launch.mfg_unlocker, local);
+         assert_eq!(config.launch.nv_shader_heap_mib, "2048");
++        assert_eq!(config.launch.dstorage_min_free_mb, Some(8192));
+         assert!(config.launch.ultimate_edition && config.launch.vice_city_pack);
+         assert_eq!(config.launch.game_language, "fr-FR");
+         assert!(config.launch.steadier_sound);
+@@ -1028,12 +1033,14 @@ mod tests {
+         assert!(on_display(&config));
+         assert_eq!(config.launch.mfg_unlocker, local);
+         assert_eq!(config.launch.nv_shader_heap_mib, "2048");
++        assert_eq!(config.launch.dstorage_min_free_mb, Some(8192));
+         assert!(config.launch.ultimate_edition && config.launch.vice_city_pack);
+         assert_eq!(config.launch.game_language, "fr-FR");
+         let (config, _) = edit(base, config, Action::Delete).unwrap();
+         assert!(on_display(&config));
+         assert_eq!(config.launch.mfg_unlocker, local);
+         assert_eq!(config.launch.nv_shader_heap_mib, "2048");
++        assert_eq!(config.launch.dstorage_min_free_mb, Some(8192));
+         assert!(config.launch.ultimate_edition && config.launch.vice_city_pack);
+         assert_eq!(config.launch.game_language, "fr-FR");
+         assert!(config.launch.steadier_sound);
+diff --git a/launcher/src-tauri/src/tests_contract.rs b/launcher/src-tauri/src/tests_contract.rs
+index e42dd8d..029a1fc 100644
+--- a/launcher/src-tauri/src/tests_contract.rs
++++ b/launcher/src-tauri/src/tests_contract.rs
+@@ -91,7 +91,7 @@ fn empty_config_has_the_windows_wire_defaults() {
+             "steadierSound": false, "weatherFix": false, "rainFix": true, "gpuCrashDiagnostics": false,
+             "gpuCrashAuto": true,
+             "dsInput": "auto", "dsTriggers": true, "dsTriggerStrength": "strong",
+-            "dsLightbar": "dynamic", "dsHaptics": true, "dstorageCacheGb": null,
++            "dsLightbar": "dynamic", "dsHaptics": true, "dstorageCacheGb": null, "dstorageMinFreeMb": null,
+             "useMfgUnlocker": false, "mfgUnlocker": "",
+             "gameDisplay": "last", "gameDisplayName": ""
+         }
+diff --git a/launcher/src/controls.ts b/launcher/src/controls.ts
+index 142deb0..2efa5eb 100644
+--- a/launcher/src/controls.ts
++++ b/launcher/src/controls.ts
+@@ -373,6 +373,16 @@ export const launchFields: LaunchFieldMeta[] = [
+     placeholder: '16',
+     unit: 'GB',
+   },
++  {
++    key: 'dstorageMinFreeMb',
++    label: 'DirectStorage free-space reserve',
++    description: 'Minimum disk space kept free on the cache drive. Leave blank for Auto (12–16 GiB). Minimum 2048 MiB.',
++    control: 'integer',
++    min: 2048,
++    max: 1048576,
++    placeholder: 'Auto',
++    unit: 'MiB',
++  },
+   {
+     key: 'mfgUnlocker',
+     label: 'Custom MFG-Unlocker DLL',
+@@ -763,6 +773,7 @@ export const advancedEngineFields: string[] = [
+   'cardBudget',
+   'keptMipsMb',
+   'dstorageCacheGb',
++  'dstorageMinFreeMb',
+   'scaling_mode',
+   'taa',
+   'motion_blur_limit',
+diff --git a/launcher/src/locales/ar.ts b/launcher/src/locales/ar.ts
+index 141f8c0..32d517a 100644
+--- a/launcher/src/locales/ar.ts
++++ b/launcher/src/locales/ar.ts
+@@ -131,6 +131,9 @@ export default {
+   "GPU crash diagnostics": "تفاصيل تعطل بطاقة الرسومات",
+   "Texture streaming budget": "الذاكرة المخصصة للتحميل التدريجي",
+   "Texture LOD bias": "انحياز مستوى تفاصيل الخامات (Mip)",
++  "DirectStorage free-space reserve": "المساحة الحرة المحجوزة لـ DirectStorage",
++  "Minimum disk space kept free on the cache drive. Leave blank for Auto (12–16 GiB). Minimum 2048 MiB.": "الحد الأدنى للمساحة الحرة على قرص ذاكرة التخزين المؤقت. اتركه فارغًا للوضع التلقائي (12–16 GiB). الحد الأدنى 2048 MiB.",
++  "DirectStorage free-space reserve must be 2048–1048576 MiB": "يجب أن تكون المساحة الحرة المحجوزة لـ DirectStorage بين 2048 و1048576 MiB",
+   "DirectStorage cache size": "حد التخزين المؤقت لـ DirectStorage",
+   "Engine overrides": "إعدادات محرك غير مختبرة",
+   "Frame generation unlocker DLL": "ملف DLL مخصص لـ MFG-Unlocker",
+diff --git a/launcher/src/locales/de.ts b/launcher/src/locales/de.ts
+index 9d24be2..3bc834f 100644
+--- a/launcher/src/locales/de.ts
++++ b/launcher/src/locales/de.ts
+@@ -131,6 +131,9 @@ export default {
+   "GPU crash diagnostics": "Details zu GPU-Abstürzen",
+   "Texture streaming budget": "Speicherbudget fürs Streaming",
+   "Texture LOD bias": "Mip-Bias für Texturen",
++  "DirectStorage free-space reserve": "Freispeicherreserve für DirectStorage",
++  "Minimum disk space kept free on the cache drive. Leave blank for Auto (12–16 GiB). Minimum 2048 MiB.": "Mindestens freier Speicherplatz auf dem Cache-Laufwerk. Leer lassen für Automatik (12–16 GiB). Mindestens 2048 MiB.",
++  "DirectStorage free-space reserve must be 2048–1048576 MiB": "Die Freispeicherreserve für DirectStorage muss 2048–1048576 MiB betragen",
+   "DirectStorage cache size": "Cache-Limit für DirectStorage",
+   "Engine overrides": "Ungetestete Engine-Einstellungen",
+   "Frame generation unlocker DLL": "Eigene MFG-Unlocker-DLL",
+diff --git a/launcher/src/locales/es.ts b/launcher/src/locales/es.ts
+index 420fc20..dbd3ee8 100644
+--- a/launcher/src/locales/es.ts
++++ b/launcher/src/locales/es.ts
+@@ -131,6 +131,9 @@ export default {
+   "GPU crash diagnostics": "Detalles de fallos de la GPU",
+   "Texture streaming budget": "Memoria para carga de recursos",
+   "Texture LOD bias": "Sesgo de nivel MIP de las texturas",
++  "DirectStorage free-space reserve": "Reserva de espacio libre de DirectStorage",
++  "Minimum disk space kept free on the cache drive. Leave blank for Auto (12–16 GiB). Minimum 2048 MiB.": "Espacio libre mínimo en la unidad de caché. Dejar en blanco para Auto (12–16 GiB). Mínimo 2048 MiB.",
++  "DirectStorage free-space reserve must be 2048–1048576 MiB": "La reserva de espacio libre de DirectStorage debe ser de 2048–1048576 MiB",
+   "DirectStorage cache size": "Límite de caché de DirectStorage",
+   "Engine overrides": "Ajustes del motor sin probar",
+   "Frame generation unlocker DLL": "DLL de MFG-Unlocker personalizada",
+diff --git a/launcher/src/locales/fr.ts b/launcher/src/locales/fr.ts
+index f2026da..568fabf 100644
+--- a/launcher/src/locales/fr.ts
++++ b/launcher/src/locales/fr.ts
+@@ -131,6 +131,9 @@ export default {
+   "GPU crash diagnostics": "Détails des plantages du GPU",
+   "Texture streaming budget": "Budget de chargement des ressources",
+   "Texture LOD bias": "Niveau de netteté des textures",
++  "DirectStorage free-space reserve": "Réserve d’espace libre DirectStorage",
++  "Minimum disk space kept free on the cache drive. Leave blank for Auto (12–16 GiB). Minimum 2048 MiB.": "Espace disque libre minimal sur le lecteur du cache. Laisser vide pour Auto (12–16 GiB). Minimum 2048 MiB.",
++  "DirectStorage free-space reserve must be 2048–1048576 MiB": "La réserve d’espace libre DirectStorage doit être comprise entre 2048 et 1048576 MiB",
+   "DirectStorage cache size": "Limite du cache DirectStorage",
+   "Engine overrides": "Paramètres du moteur non testés",
+   "Frame generation unlocker DLL": "DLL MFG-Unlocker personnalisée",
+diff --git a/launcher/src/locales/it.ts b/launcher/src/locales/it.ts
+index 4afaccf..d1a8b0b 100644
+--- a/launcher/src/locales/it.ts
++++ b/launcher/src/locales/it.ts
+@@ -131,6 +131,9 @@ export default {
+   "GPU crash diagnostics": "Dettagli arresti della GPU",
+   "Texture streaming budget": "Memoria per lo streaming",
+   "Texture LOD bias": "Bias del livello mip delle texture",
++  "DirectStorage free-space reserve": "Riserva di spazio libero DirectStorage",
++  "Minimum disk space kept free on the cache drive. Leave blank for Auto (12–16 GiB). Minimum 2048 MiB.": "Spazio libero minimo sull’unità della cache. Lasciare vuoto per Auto (12–16 GiB). Minimo 2048 MiB.",
++  "DirectStorage free-space reserve must be 2048–1048576 MiB": "La riserva di spazio libero DirectStorage deve essere compresa tra 2048 e 1048576 MiB",
+   "DirectStorage cache size": "Limite cache DirectStorage",
+   "Engine overrides": "Impostazioni del motore non testate",
+   "Frame generation unlocker DLL": "DLL MFG-Unlocker personalizzata",
+diff --git a/launcher/src/locales/ja.ts b/launcher/src/locales/ja.ts
+index 6ac95ec..27e90cf 100644
+--- a/launcher/src/locales/ja.ts
++++ b/launcher/src/locales/ja.ts
+@@ -133,6 +133,9 @@ export default {
+   "GPU crash diagnostics": "GPU クラッシュの詳細",
+   "Texture streaming budget": "ストリーミング予算",
+   "Texture LOD bias": "テクスチャ MIP バイアス",
++  "DirectStorage free-space reserve": "DirectStorage 空き容量の確保",
++  "Minimum disk space kept free on the cache drive. Leave blank for Auto (12–16 GiB). Minimum 2048 MiB.": "キャッシュドライブに残す最小空き容量です。空欄で自動（12～16 GiB）。最小 2048 MiB。",
++  "DirectStorage free-space reserve must be 2048–1048576 MiB": "DirectStorage の空き容量は 2048～1048576 MiB で指定してください",
+   "DirectStorage cache size": "DirectStorage キャッシュの上限",
+   "Engine overrides": "未テストのエンジン設定",
+   "Frame generation unlocker DLL": "カスタム MFG-Unlocker DLL",
+diff --git a/launcher/src/locales/ko.ts b/launcher/src/locales/ko.ts
+index aadec94..e9f8968 100644
+--- a/launcher/src/locales/ko.ts
++++ b/launcher/src/locales/ko.ts
+@@ -130,6 +130,9 @@ export default {
+   "GPU crash diagnostics": "GPU 오류 세부 정보",
+   "Texture streaming budget": "스트리밍 예산",
+   "Texture LOD bias": "텍스처 밉 바이어스",
++  "DirectStorage free-space reserve": "DirectStorage 여유 공간 확보",
++  "Minimum disk space kept free on the cache drive. Leave blank for Auto (12–16 GiB). Minimum 2048 MiB.": "캐시 드라이브에 유지할 최소 여유 공간입니다. 비워 두면 자동(12–16 GiB)입니다. 최소 2048 MiB.",
++  "DirectStorage free-space reserve must be 2048–1048576 MiB": "DirectStorage 여유 공간은 2048–1048576 MiB여야 합니다",
+   "DirectStorage cache size": "DirectStorage 캐시 상한",
+   "Engine overrides": "테스트하지 않은 엔진 설정",
+   "Frame generation unlocker DLL": "사용자 지정 MFG-Unlocker DLL",
+diff --git a/launcher/src/locales/pl.ts b/launcher/src/locales/pl.ts
+index 155ce32..9926983 100644
+--- a/launcher/src/locales/pl.ts
++++ b/launcher/src/locales/pl.ts
+@@ -131,6 +131,9 @@ export default {
+   "GPU crash diagnostics": "Szczegóły awarii GPU",
+   "Texture streaming budget": "Limit pamięci na wczytywanie danych",
+   "Texture LOD bias": "Przesunięcie poziomu mipmap",
++  "DirectStorage free-space reserve": "Rezerwa wolnego miejsca DirectStorage",
++  "Minimum disk space kept free on the cache drive. Leave blank for Auto (12–16 GiB). Minimum 2048 MiB.": "Minimalne wolne miejsce na dysku pamięci podręcznej. Pozostaw puste dla trybu Auto (12–16 GiB). Minimum 2048 MiB.",
++  "DirectStorage free-space reserve must be 2048–1048576 MiB": "Rezerwa wolnego miejsca DirectStorage musi wynosić 2048–1048576 MiB",
+   "DirectStorage cache size": "Limit pamięci podręcznej DirectStorage",
+   "Engine overrides": "Nieprzetestowane ustawienia silnika",
+   "Frame generation unlocker DLL": "Własny plik DLL MFG-Unlocker",
+diff --git a/launcher/src/locales/pt-BR.ts b/launcher/src/locales/pt-BR.ts
+index ee9f4e6..17c0568 100644
+--- a/launcher/src/locales/pt-BR.ts
++++ b/launcher/src/locales/pt-BR.ts
+@@ -131,6 +131,9 @@ export default {
+   "GPU crash diagnostics": "Detalhes de falhas da GPU",
+   "Texture streaming budget": "Memória para streaming",
+   "Texture LOD bias": "Ajuste de MIP das texturas",
++  "DirectStorage free-space reserve": "Reserva de espaço livre do DirectStorage",
++  "Minimum disk space kept free on the cache drive. Leave blank for Auto (12–16 GiB). Minimum 2048 MiB.": "Espaço livre mínimo na unidade de cache. Deixe em branco para Auto (12–16 GiB). Mínimo de 2048 MiB.",
++  "DirectStorage free-space reserve must be 2048–1048576 MiB": "A reserva de espaço livre do DirectStorage deve ser de 2048–1048576 MiB",
+   "DirectStorage cache size": "Limite do cache do DirectStorage",
+   "Engine overrides": "Configurações do motor do jogo não testadas",
+   "Frame generation unlocker DLL": "DLL personalizada do MFG-Unlocker",
+diff --git a/launcher/src/locales/ru.ts b/launcher/src/locales/ru.ts
+index 7254549..ee19e56 100644
+--- a/launcher/src/locales/ru.ts
++++ b/launcher/src/locales/ru.ts
+@@ -130,6 +130,9 @@ export default {
+   "GPU crash diagnostics": "Подробности сбоев видеокарты",
+   "Texture streaming budget": "Лимит потоковой загрузки",
+   "Texture LOD bias": "Смещение MIP-уровня текстур",
++  "DirectStorage free-space reserve": "Резерв свободного места DirectStorage",
++  "Minimum disk space kept free on the cache drive. Leave blank for Auto (12–16 GiB). Minimum 2048 MiB.": "Минимум свободного места на диске кэша. Оставьте пустым для режима «Авто» (12–16 GiB). Минимум 2048 MiB.",
++  "DirectStorage free-space reserve must be 2048–1048576 MiB": "Резерв свободного места DirectStorage должен составлять 2048–1048576 MiB",
+   "DirectStorage cache size": "Лимит кэша DirectStorage",
+   "Engine overrides": "Непроверенные настройки движка",
+   "Frame generation unlocker DLL": "Своя DLL MFG-Unlocker",
+diff --git a/launcher/src/locales/tr.ts b/launcher/src/locales/tr.ts
+index 3acbba1..0bbdb47 100644
+--- a/launcher/src/locales/tr.ts
++++ b/launcher/src/locales/tr.ts
+@@ -131,6 +131,9 @@ export default {
+   "GPU crash diagnostics": "GPU çökme ayrıntıları",
+   "Texture streaming budget": "Veri akışı için ayrılan bellek",
+   "Texture LOD bias": "Doku MIP sapması",
++  "DirectStorage free-space reserve": "DirectStorage boş alan rezervi",
++  "Minimum disk space kept free on the cache drive. Leave blank for Auto (12–16 GiB). Minimum 2048 MiB.": "Önbellek sürücüsünde bırakılacak en az boş alan. Otomatik mod (12–16 GiB) için boş bırakın. En az 2048 MiB.",
++  "DirectStorage free-space reserve must be 2048–1048576 MiB": "DirectStorage boş alan rezervi 2048–1048576 MiB olmalıdır",
+   "DirectStorage cache size": "DirectStorage önbellek sınırı",
+   "Engine overrides": "Test edilmemiş oyun motoru ayarları",
+   "Frame generation unlocker DLL": "Özel MFG-Unlocker DLL dosyası",
+diff --git a/launcher/src/locales/vi.ts b/launcher/src/locales/vi.ts
+index 8f44811..43f6d4e 100644
+--- a/launcher/src/locales/vi.ts
++++ b/launcher/src/locales/vi.ts
+@@ -105,6 +105,9 @@ export default {
+   "GPU crash diagnostics": "Chẩn đoán GPU crash",
+   "Texture streaming budget": "Ngân sách streaming texture",
+   "Texture LOD bias": "Độ lệch LOD texture",
++  "DirectStorage free-space reserve": "Dung lượng trống dự phòng DirectStorage",
++  "Minimum disk space kept free on the cache drive. Leave blank for Auto (12–16 GiB). Minimum 2048 MiB.": "Dung lượng trống tối thiểu trên ổ đĩa bộ nhớ đệm. Để trống để tự động (12–16 GiB). Tối thiểu 2048 MiB.",
++  "DirectStorage free-space reserve must be 2048–1048576 MiB": "Dung lượng trống dự phòng DirectStorage phải từ 2048 đến 1048576 MiB",
+   "DirectStorage cache size": "Dung lượng bộ nhớ đệm DirectStorage",
+   "Engine overrides": "Ghi đè engine",
+   "Frame generation unlocker DLL": "DLL trình mở khóa frame generation",
+diff --git a/launcher/src/locales/zh-CN.ts b/launcher/src/locales/zh-CN.ts
+index c50f0b1..1724dea 100644
+--- a/launcher/src/locales/zh-CN.ts
++++ b/launcher/src/locales/zh-CN.ts
+@@ -130,6 +130,9 @@ export default {
+   "GPU crash diagnostics": "GPU 崩溃详情",
+   "Texture streaming budget": "资源流送预算",
+   "Texture LOD bias": "纹理 Mip 偏移",
++  "DirectStorage free-space reserve": "DirectStorage 磁盘剩余空间保留量",
++  "Minimum disk space kept free on the cache drive. Leave blank for Auto (12–16 GiB). Minimum 2048 MiB.": "缓存磁盘至少保留的可用空间。留空为自动（12–16 GiB）。最低 2048 MiB。",
++  "DirectStorage free-space reserve must be 2048–1048576 MiB": "DirectStorage 磁盘剩余空间保留量必须在 2048–1048576 MiB 之间",
+   "DirectStorage cache size": "DirectStorage 缓存上限",
+   "Engine overrides": "未经测试的引擎设置",
+   "Frame generation unlocker DLL": "自定义 MFG-Unlocker DLL",
+diff --git a/launcher/src/locales/zh-TW.ts b/launcher/src/locales/zh-TW.ts
+index 261248c..1964cd4 100644
+--- a/launcher/src/locales/zh-TW.ts
++++ b/launcher/src/locales/zh-TW.ts
+@@ -131,6 +131,9 @@ export default {
+   "GPU crash diagnostics": "GPU 當機詳情",
+   "Texture streaming budget": "資源串流預算",
+   "Texture LOD bias": "材質 Mip 偏移",
++  "DirectStorage free-space reserve": "DirectStorage 磁碟剩餘空間保留量",
++  "Minimum disk space kept free on the cache drive. Leave blank for Auto (12–16 GiB). Minimum 2048 MiB.": "快取磁碟至少保留的可用空間。留空為自動（12–16 GiB）。最低 2048 MiB。",
++  "DirectStorage free-space reserve must be 2048–1048576 MiB": "DirectStorage 磁碟剩餘空間保留量必須在 2048–1048576 MiB 之間",
+   "DirectStorage cache size": "DirectStorage 快取上限",
+   "Engine overrides": "未經測試的引擎設定",
+   "Frame generation unlocker DLL": "自訂 MFG-Unlocker DLL",
+diff --git a/launcher/src/pages/settings/copy.ts b/launcher/src/pages/settings/copy.ts
+index f6cd8eb..c5fa344 100644
+--- a/launcher/src/pages/settings/copy.ts
++++ b/launcher/src/pages/settings/copy.ts
+@@ -377,6 +377,10 @@ export const settingCopy: Record<string, SettingCopy> = {
+     label: 'DirectStorage cache size',
+     description: 'Disk space for decompressed game data, which speeds up loading.',
+   },
++  dstorageMinFreeMb: {
++    label: 'DirectStorage free-space reserve',
++    description: 'Minimum disk space kept free on the cache drive. Leave blank for Auto (12–16 GiB). Minimum 2048 MiB.',
++  },
+   allowTearing: {
+     label: 'Allow tearing',
+     description:
+diff --git a/launcher/src/pages/settings/sections.ts b/launcher/src/pages/settings/sections.ts
+index a235307..80f26db 100644
+--- a/launcher/src/pages/settings/sections.ts
++++ b/launcher/src/pages/settings/sections.ts
+@@ -47,7 +47,7 @@ export const groups: Partial<Record<SettingsTab, Group[]>> = {
+   advanced: [
+     ['Rendering', ['dlssInt8', 'frame_warp_reach', 'scaling_mode', 'taa', 'motion_blur_scale', 'motion_blur_limit']],
+     ['Performance', ['asyncCompute', 'subrenderWorkers', 'prepareMode', 'lazyPipelines', 'gpuCrashDiagnostics', 'gpuCrashAuto']],
+-    ['Memory', ['cardBudget', 'streamBudget', 'keptMipsMb', 'mipBias', 'dstorageCacheGb']],
++    ['Memory', ['cardBudget', 'streamBudget', 'keptMipsMb', 'mipBias', 'dstorageCacheGb', 'dstorageMinFreeMb']],
+     ['Presentation', ['allowTearing', 'sync_interval']],
+     ['Overrides', ['experimental', 'mfgUnlocker', 'shaderReplace', 'nvShaderHeapMib', 'driverProfile']],
+   ],
+diff --git a/launcher/src/types.ts b/launcher/src/types.ts
+index 57eab7d..a98a98b 100644
+--- a/launcher/src/types.ts
++++ b/launcher/src/types.ts
+@@ -75,6 +75,7 @@ export interface LaunchOptions {
+   dsLightbar: string
+   dsHaptics: boolean
+   dstorageCacheGb: number | null
++  dstorageMinFreeMb: number | null
+   useMfgUnlocker: boolean
+   mfgUnlocker: string
+   /** 'last', 'primary' or the id of a display. */
+diff --git a/launcher/tests/settings-sections.test.mjs b/launcher/tests/settings-sections.test.mjs
+index 5f586f0..82a098c 100644
+--- a/launcher/tests/settings-sections.test.mjs
++++ b/launcher/tests/settings-sections.test.mjs
+@@ -964,3 +964,16 @@ test('only zero keyboard gas rise displays Off', () => {
+   assert.equal(nearestGasRamp(401), '500')
+   assert.equal(nearestGasRamp(5000), '1500')
+ })
++
++
++test('DirectStorage free-space reserve is distinct from cache capacity and has safe bounds', () => {
++  const reserve = launchFields.find(f => f.key === 'dstorageMinFreeMb')
++  const capacity = launchFields.find(f => f.key === 'dstorageCacheGb')
++  assert.equal(reserve.control, 'integer')
++  assert.equal(reserve.min, 2048)
++  assert.equal(reserve.max, 1048576)
++  assert.equal(reserve.placeholder, 'Auto')
++  assert.equal(reserve.unit, 'MiB')
++  assert.equal(capacity.min, 0)
++  assert.match(reserve.description, /12–16 GiB/)
++})
