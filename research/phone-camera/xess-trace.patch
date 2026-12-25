@@ -1,0 +1,210 @@
+diff --git a/crates/larp-gpu/src/dlss.rs b/crates/larp-gpu/src/dlss.rs
+index a9e104b..6cfc1a4 100644
+--- a/crates/larp-gpu/src/dlss.rs
++++ b/crates/larp-gpu/src/dlss.rs
+@@ -2816,28 +2816,30 @@ fn dispatch_recorded(ctx: &Context, desc: *const u8, title_list: This, epoch: u6
+     if let Some(xess) = &ctx.xess {
+         let mut code = FFX_ERROR;
+         let mut ran = false;
++        let asked = crate::xess::Dispatch {
++            color,
++            depth,
++            vectors,
++            exposure,
++            output: out,
++            jitter,
++            vectors_scale: scale,
++            render,
++            upscale,
++            pre_exposure,
++            reset,
++            record_frame,
++        };
+         crate::list::with_state(title_list, |list, state| {
+             ran = true;
+-            let asked = crate::xess::Dispatch {
+-                color,
+-                depth,
+-                vectors,
+-                exposure,
+-                output: out,
+-                jitter,
+-                vectors_scale: scale,
+-                render,
+-                upscale,
+-                pre_exposure,
+-                reset,
+-                record_frame,
+-            };
+             let reset = match crate::xess::dispatch(xess, list, state, &asked) {
+                 Ok(reset) => {
++                    xess.trace_dispatch(&asked, None);
+                     xess.dispatch_result(true, "", record_frame);
+                     reset
+                 }
+                 Err(reason) => {
++                    xess.trace_dispatch(&asked, Some(reason));
+                     xess.dispatch_result(false, reason, record_frame);
+                     crate::dlssfg::missed_upscale(Some(title_list));
+                     return;
+@@ -2864,6 +2866,7 @@ fn dispatch_recorded(ctx: &Context, desc: *const u8, title_list: This, epoch: u6
+             );
+         });
+         if !ran {
++            xess.trace_dispatch(&asked, Some("XeSS dispatch missing host command list"));
+             xess.dispatch_result(false, "XeSS dispatch missing host command list", record_frame);
+             xess.skipped();
+             crate::dlssfg::missed_upscale(None);
+diff --git a/crates/larp-gpu/src/pipeline/manifest.rs b/crates/larp-gpu/src/pipeline/manifest.rs
+index 95870a9..bdcff8d 100644
+--- a/crates/larp-gpu/src/pipeline/manifest.rs
++++ b/crates/larp-gpu/src/pipeline/manifest.rs
+@@ -350,6 +350,7 @@ const RUNTIME_ONLY: &[&str] = &[
+     "LARP_DESC_STATS",
+     "LARP_CARD_MESH_PIPELINES",
+     "LARP_MESH_SCOPED_BARRIERS",
++    "LARP_XESS_DISPATCH_TRACE",
+     "LARP_LEGACY_BARRIER_BATCH",
+     "LARP_LEGACY_UAV_SCOPED",
+     "LARP_LEGACY_PROVED_COPY_ORDER",
+@@ -1531,6 +1532,7 @@ mod tests {
+             "LARP_CACHE_GC", "LARP_CACHE_GC_GRACE_DAYS",
+             "LARP_D3D12_DRED",
+             "LARP_MESH_DRAIN",
++            "LARP_XESS_DISPATCH_TRACE",
+             "LARP_THROTTLE_NV_COMPILER",
+             "LARP_TEXEVENTS_DEFER_BLOCKED",
+             "LARP_TEXEVENTS_WAIT_LOG",
+diff --git a/crates/larp-gpu/src/xess.rs b/crates/larp-gpu/src/xess.rs
+index 60fa5df..538804e 100644
+--- a/crates/larp-gpu/src/xess.rs
++++ b/crates/larp-gpu/src/xess.rs
+@@ -366,7 +366,7 @@ unsafe extern "C" fn log(message: *const std::ffi::c_char, level: i32) {
+ }
+ 
+ mod policy;
+-use policy::{FailureStreak, fits_range, select_preset};
++use policy::{DispatchTraceGate, FailureStreak, fits_range, select_preset};
+ 
+ /// A context of the runtime's, destroyed when the last list that recorded
+ /// with it has run (each holds a share).
+@@ -417,6 +417,7 @@ impl Drop for Runtime {
+ pub(crate) struct Context {
+     runtime: Option<Arc<Runtime>>,
+     failures: Mutex<FailureStreak>,
++    trace: Mutex<DispatchTraceGate>,
+     /// The title's create flags, largest render size and output size.
+     flags: u32,
+     max_render: [u32; 2],
+@@ -436,6 +437,26 @@ impl Context {
+ }
+ 
+ impl Context {
++    /// Record identity/dimensions and the exact refusal reason without retaining
++    /// or inspecting textures, changing an output, or triggering a GPU readback.
++    /// The title's pointers are meaningful only within this process/recording.
++    pub(crate) fn trace_dispatch(&self, d: &Dispatch, reason: Option<&'static str>) {
++        static ENABLED: OnceLock<bool> = OnceLock::new();
++        if !*ENABLED.get_or_init(|| std::env::var_os("LARP_XESS_DISPATCH_TRACE").is_some_and(|v| v == "1")) {
++            return;
++        }
++        let report = self.trace.lock().unwrap_or_else(|e| e.into_inner()).report(d.record_frame, reason);
++        if !report { return; }
++        tracing::info!(frame = d.record_frame, context = %format_args!("{:p}", self),
++            requested_render = ?d.render, requested_output = ?d.upscale,
++            context_max_render = ?self.max_render, context_output = ?self.output,
++            color = %format_args!("{:p}", d.color), depth = %format_args!("{:p}", d.depth),
++            vectors = %format_args!("{:p}", d.vectors), exposure = %format_args!("{:p}", d.exposure),
++            output = %format_args!("{:p}", d.output), reset = d.reset,
++            jitter = ?d.jitter, pre_exposure = d.pre_exposure, reason = reason.unwrap_or("recorded"),
++            "XeSS SR dispatch identity (recording receipt, not GPU completion)");
++    }
++
+     pub(crate) fn skipped(&self) {
+         if let Some(runtime) = &self.runtime {
+             runtime.state.lock().unwrap_or_else(|e| e.into_inner()).skipped_locked();
+@@ -487,6 +508,7 @@ pub(crate) fn create(desc: *const u8) -> (Context, u32) {
+     let mut ctx = Context {
+         runtime: None,
+         failures: Mutex::new(FailureStreak::default()),
++        trace: Mutex::new(DispatchTraceGate::default()),
+         flags,
+         max_render,
+         output,
+diff --git a/crates/larp-gpu/src/xess/policy.rs b/crates/larp-gpu/src/xess/policy.rs
+index 4b8da27..5fa05e2 100644
+--- a/crates/larp-gpu/src/xess/policy.rs
++++ b/crates/larp-gpu/src/xess/policy.rs
+@@ -45,10 +45,72 @@ impl FailureStreak {
+     }
+ }
+ 
++/// Opt-in diagnostic throttling. Failures and successes have independent
++/// budgets, so a long period of valid gameplay cannot exhaust a later miss.
++/// Clock-zero dispatches use a local call sequence instead of claiming frames.
++#[derive(Default)]
++pub(crate) struct DispatchTraceGate {
++    calls: u64,
++    window: Option<u64>,
++    failure_count: u8,
++    last_failure: Option<(&'static str, u64)>,
++    last_success: Option<u64>,
++    recovery: bool,
++}
++
++impl DispatchTraceGate {
++    pub(crate) fn report(&mut self, frame: u64, reason: Option<&'static str>) -> bool {
++        self.calls = self.calls.saturating_add(1);
++        let tick = if frame == 0 { self.calls } else { frame };
++        let window = tick / 120;
++        if self.window != Some(window) {
++            self.window = Some(window);
++            self.failure_count = 0;
++        }
++        if let Some(reason) = reason {
++            self.recovery = true;
++            let due = self.last_failure.is_none_or(|(last, at)|
++                last != reason || tick < at || tick.saturating_sub(at) >= 120);
++            if !due || self.failure_count >= 4 { return false; }
++            self.failure_count += 1;
++            self.last_failure = Some((reason, tick));
++            true
++        } else {
++            let due = self.last_success.is_none_or(|at| tick < at || tick.saturating_sub(at) >= 120);
++            if due && (self.last_success.is_none() || self.recovery) {
++                self.last_success = Some(tick);
++                self.recovery = false;
++                true
++            } else { false }
++        }
++    }
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn dispatch_trace_gate_preserves_late_misses_and_caps_reason_churn() {
++        let mut gate = DispatchTraceGate::default();
++        assert!(gate.report(1, None));
++        for frame in 2..10_000 { assert!(!gate.report(frame, None)); }
++        assert!(gate.report(10_000, Some("missing")));
++        assert!(!gate.report(10_000, Some("missing")));
++        assert!(gate.report(10_000, Some("dimensions")));
++        assert!(gate.report(10_000, Some("context")));
++        assert!(gate.report(10_000, Some("jitter")));
++        assert!(!gate.report(10_001, Some("other")));
++        assert!(gate.report(10_001, None));
++        assert!(!gate.report(10_002, None));
++        assert!(gate.report(10_120, Some("jitter")));
++        // Unknown frame clock still bounds repeats and permits later failures.
++        let mut zero = DispatchTraceGate::default();
++        assert!(zero.report(0, Some("missing")));
++        for _ in 0..119 { assert!(!zero.report(0, Some("missing"))); }
++        assert!(zero.report(0, Some("missing")));
++    }
++
+     #[test]
+     fn persistent_refusal_not_duplicate_dispatch_triggers_recovery() {
+         let mut failures = FailureStreak::default();
