@@ -1,0 +1,694 @@
+   Compiling anstyle v1.0.14
+   Compiling utf8parse v0.2.2
+   Compiling once_cell_polyfill v1.70.2
+   Compiling anstyle-query v1.1.5
+   Compiling colorchoice v1.0.5
+   Compiling is_terminal_polyfill v1.70.2
+   Compiling winapi-util v0.1.11
+   Compiling clap_lex v1.1.2
+   Compiling strsim v0.11.1
+   Compiling libmimalloc-sys v0.1.49
+   Compiling thiserror v2.0.21
+   Compiling serde v1.0.229
+   Compiling larp v0.9.2 (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\candidate\apps\larp)
+   Compiling larp-ultrawide v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\candidate\crates\larp-ultrawide)
+   Compiling anstyle-parse v1.0.0
+   Compiling anstyle-wincon v3.0.11
+   Compiling same-file v1.0.6
+   Compiling mimalloc v0.1.52
+   Compiling larp-core v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\candidate\crates\larp-core)
+   Compiling larp-pe v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\candidate\crates\larp-pe)
+   Compiling larp-shader v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\candidate\crates\larp-shader)
+   Compiling anstream v1.0.0
+   Compiling walkdir v2.5.1
+   Compiling clap_builder v4.6.7
+   Compiling larp-loader v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\candidate\crates\larp-loader)
+   Compiling larp-pipeline v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\candidate\crates\larp-pipeline)
+   Compiling larp-game v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\candidate\crates\larp-game)
+   Compiling clap v4.6.9
+warning: method `note_class_product` is never used
+   --> crates\larp-shader\src\emit\bitcode.rs:580:12
+    |
+367 | impl Module {
+    | ----------- method in this implementation
+...
+580 |     pub fn note_class_product(&mut self, select: V) {
+    |            ^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `group` is never read
+    --> crates\larp-shader\src\emit\lower.rs:1384:5
+     |
+1376 | struct VsState {
+     |        ------- field in this struct
+...
+1384 |     group: HashSet<Value>,
+     |     ^^^^^
+
+warning: method `memory_fence` is never used
+     --> crates\larp-shader\src\emit\lower.rs:10530:8
+      |
+ 4155 | impl<'a> Lower<'a> {
+      | ------------------ method in this implementation
+...
+10530 |     fn memory_fence(&mut self) {
+      |        ^^^^^^^^^^^^
+
+warning: function `clamp_tmin` is never used
+  --> crates\larp-shader\src\emit\rayquery.rs:73:15
+   |
+73 | pub(super) fn clamp_tmin(s: &mut super::Shader, c: usize, bits: V) -> V {
+   |               ^^^^^^^^^^
+
+warning: method `order_key` is never used
+   --> crates\larp-shader\src\emit\rayquery.rs:272:8
+    |
+ 81 | impl<'a> Lower<'a> {
+    | ------------------ method in this implementation
+...
+272 |     fn order_key(&mut self, v: V) -> V {
+    |        ^^^^^^^^^
+
+   Compiling larp-gpu v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\candidate\crates\larp-gpu)
+warning: unused import: `AtomicBool`
+ --> crates\larp-gpu\src\hdr.rs:9:25
+  |
+9 | use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
+  |                         ^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `WAIT_EVENT`
+ --> crates\larp-gpu\src\host\cardwait.rs:5:42
+  |
+5 | use windows::Win32::Foundation::{HANDLE, WAIT_EVENT, WAIT_OBJECT_0, WAIT_TIMEOUT};
+  |                                          ^^^^^^^^^^
+
+warning: unused import: `published::Published`
+ --> crates\larp-gpu\src\resource.rs:9:5
+  |
+9 | use published::Published;
+  |     ^^^^^^^^^^^^^^^^^^^^
+
+warning: `larp-shader` (lib) generated 5 warnings
+warning: unused variable: `for_draw`
+    --> crates\larp-gpu\src\descriptor\host.rs:3050:13
+     |
+3050 |         let for_draw = matches!(by, By::Draw | By::HeapPass);
+     |             ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_for_draw`
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+     --> crates\larp-gpu\src\host.rs:19261:17
+      |
+19261 |             let mut stopped = 0;
+      |                 ----^^^^^^^
+      |                 |
+      |                 help: remove this `mut`
+      |
+      = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `stopped`
+     --> crates\larp-gpu\src\host.rs:19261:17
+      |
+19261 |             let mut stopped = 0;
+      |                 ^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_stopped`
+
+warning: unused variable: `runs`
+    --> crates\larp-gpu\src\shadow.rs:3471:77
+     |
+3471 |         &self, at: usize, n: usize, now: &mut Vec<u8>, title: &mut Vec<u8>, runs: &mut Vec<(usize, usize)>,
+     |                                                                             ^^^^ help: if this is intentional, prefix it with an underscore: `_runs`
+
+warning: variable does not need to be mutable
+    --> crates\larp-gpu\src\shadow.rs:7089:9
+     |
+7089 |     let mut make_host = || {
+     |         ----^^^^^^^^^
+     |         |
+     |         help: remove this `mut`
+
+warning: function `larp_d3d12ma_destroy` is never used
+   --> crates\larp-gpu\src\texheap.rs:616:24
+    |
+616 | unsafe extern "C" { fn larp_d3d12ma_destroy(heaps: *mut c_void); }
+    |                        ^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `trim_bump_idle` is never used
+   --> crates\larp-gpu\src\ownedslab.rs:730:4
+    |
+730 | fn trim_bump_idle<H>(slabs: &Mutex<Slabs<H>>, idle: impl Fn(u64) -> bool) {
+    |    ^^^^^^^^^^^^^^
+
+warning: function `release_finished` is never used
+    --> crates\larp-gpu\src\dlssfg.rs:2077:15
+     |
+2077 | pub(crate) fn release_finished(retiring: &mut Vec<(u64, Box<dyn std::any::Any + Send>)>, finished: u64) {
+     |               ^^^^^^^^^^^^^^^^
+
+warning: function `peer_auto_already_supplied` is never used
+   --> crates\larp-gpu\src\mip_bias.rs:229:4
+    |
+229 | fn peer_auto_already_supplied(mode: Mode, secondary: bool) -> bool {
+    |    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: field `memory` is never read
+   --> crates\larp-gpu\src\mvfg.rs:284:16
+    |
+274 | pub(crate) struct Context {
+    |                   ------- field in this struct
+...
+284 |     pub(crate) memory: u64,
+    |                ^^^^^^
+
+warning: field `memory` is never read
+   --> crates\larp-gpu\src\fsrfg.rs:278:16
+    |
+267 | pub(crate) struct Context {
+    |                   ------- field in this struct
+...
+278 |     pub(crate) memory: u64,
+    |                ^^^^^^
+
+warning: method `indirect_binding` is never used
+     --> crates\larp-gpu\src\draw.rs:17950:19
+      |
+17892 | impl State {
+      | ---------- method in this implementation
+...
+17950 |     pub(crate) fn indirect_binding(&self) -> (usize, usize, [usize; 2]) {
+      |                   ^^^^^^^^^^^^^^^^
+
+warning: constant `PAPER_WHITE_RANGE` is never used
+  --> crates\larp-gpu\src\hdr.rs:48:7
+   |
+48 | const PAPER_WHITE_RANGE: (f32, f32) = (80.0, 500.0);
+   |       ^^^^^^^^^^^^^^^^^
+
+warning: function `commit_fields` is never used
+    --> crates\larp-gpu\src\host.rs:3536:15
+     |
+3536 | pub(crate) fn commit_fields(process: u64, system: Option<(u64, u64)>) -> String {
+     |               ^^^^^^^^^^^^^
+
+warning: function `tier_text` is never used
+    --> crates\larp-gpu\src\host.rs:5195:15
+     |
+5195 | pub(crate) fn tier_text(tier: i32) -> String {
+     |               ^^^^^^^^^
+
+warning: methods `unknown_completion` and `report` are never used
+     --> crates\larp-gpu\src\host.rs:13439:8
+      |
+13434 | impl RetirementWait {
+      | ------------------- methods in this implementation
+...
+13439 |     fn unknown_completion(self) -> Self {
+      |        ^^^^^^^^^^^^^^^^^^
+...
+13443 |     fn report(self) {
+      |        ^^^^^^
+
+warning: function `dred_name` is never used
+     --> crates\larp-gpu\src\host.rs:26256:11
+      |
+26256 | unsafe fn dred_name<T: Copy + Default + PartialEq>(name: *const T, decode: impl FnOnce(&[T]) -> String) -> Option<String> {
+      |           ^^^^^^^^^
+
+warning: function `breadcrumb_label` is never used
+     --> crates\larp-gpu\src\host.rs:26280:11
+      |
+26280 | unsafe fn breadcrumb_label(p: &D3D12_AUTO_BREADCRUMB_NODE, index: Option<usize>) -> String {
+      |           ^^^^^^^^^^^^^^^^
+
+warning: function `append_breadcrumbs` is never used
+     --> crates\larp-gpu\src\host.rs:26294:11
+      |
+26294 | unsafe fn append_breadcrumbs(
+      |           ^^^^^^^^^^^^^^^^^^
+
+warning: function `for_texture_flags` is never used
+   --> crates\larp-gpu\src\residency.rs:142:21
+    |
+142 | pub(crate) const fn for_texture_flags(flags: u32) -> Option<Priority> {
+    |                     ^^^^^^^^^^^^^^^^^
+
+warning: struct `Published` is never constructed
+ --> crates\larp-gpu\src\resource\published.rs:3:19
+  |
+3 | pub(super) struct Published<T> {
+  |                   ^^^^^^^^^
+
+warning: associated items `new`, `get`, `get_or_make`, `set_initial`, and `take` are never used
+  --> crates\larp-gpu\src\resource\published.rs:9:25
+   |
+ 8 | impl<T> Published<T> {
+   | -------------------- associated items in this implementation
+ 9 |     pub(super) const fn new() -> Self {
+   |                         ^^^
+...
+16 |     pub(super) fn get(&self) -> Option<&T> {
+   |                   ^^^
+...
+24 |     pub(super) fn get_or_make(&self, make: impl FnOnce() -> Option<T>) -> Option<&T> {
+   |                   ^^^^^^^^^^^
+...
+37 |     pub(super) fn set_initial(&mut self, value: T) {
+   |                   ^^^^^^^^^^^
+...
+41 |     pub(super) fn take(&mut self) -> Option<T> {
+   |                   ^^^^
+
+warning: function `settings_changed` is never used
+   --> crates\larp-gpu\src\sessionwatch.rs:478:15
+    |
+478 | pub(crate) fn settings_changed() {
+    |               ^^^^^^^^^^^^^^^^
+
+warning: function `directory_offset` is never used
+   --> crates\larp-gpu\src\memory.rs:161:4
+    |
+161 | fn directory_offset(offset: u64) -> Option<u32> {
+    |    ^^^^^^^^^^^^^^^^
+
+warning: static `STORED` is never used
+   --> crates\larp-gpu\src\shadow.rs:921:8
+    |
+921 | static STORED: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+    |        ^^^^^^
+
+warning: function `write_known` is never used
+   --> crates\larp-gpu\src\safecopy.rs:544:15
+    |
+544 | pub(crate) fn write_known(src: *const u8, dst: *mut u8, len: usize) -> bool {
+    |               ^^^^^^^^^^^
+
+warning: function `best_tail` is never used
+   --> crates\larp-gpu\src\staging.rs:292:4
+    |
+292 | fn best_tail(used: impl Iterator<Item = Option<u64>>, piece: u64) -> Option<usize> {
+    |    ^^^^^^^^^
+
+warning: constant `ARENA_COUNT` is never used
+   --> crates\larp-gpu\src\mesh_emu.rs:151:18
+    |
+151 | pub(crate) const ARENA_COUNT: usize = 6;
+    |                  ^^^^^^^^^^^
+
+warning: function `live_covers` is never used
+   --> crates\larp-gpu\src\wcdemand.rs:149:4
+    |
+149 | fn live_covers(allocations: &BTreeMap<usize, Allocation>, at: usize, end: usize) -> bool {
+    |    ^^^^^^^^^^^
+
+warning: function `with_live_write` is never used
+   --> crates\larp-gpu\src\wcdemand.rs:165:15
+    |
+165 | pub(crate) fn with_live_write<R>(at: usize, len: usize, write: impl FnOnce() -> R) -> Option<R> {
+    |               ^^^^^^^^^^^^^^^
+
+   Compiling larp-hle v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\candidate\crates\larp-hle)
+warning: unreachable pattern
+   --> crates\larp-hle\src\settings.rs:484:9
+    |
+437 |         Target::HdrPaperWhite => nits_value(&text, 80.0, 500.0),
+    |         --------------------- matches all the relevant values
+...
+484 |         Target::HdrPaperWhite => larp_gpu::hdr::parse_paper_white(&text).map(f64::from),
+    |         ^^^^^^^^^^^^^^^^^^^^^ no value can reach this
+    |
+    = note: `#[warn(unreachable_patterns)]` (part of `#[warn(unused)]`) on by default
+
+warning: `larp-hle` (lib) generated 1 warning
+warning: `larp-gpu` (lib) generated 33 warnings (run `cargo fix --lib -p larp-gpu` to apply 8 suggestions)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 14s
+     Running unittests src\main.rs (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\target-cache\debug\deps\vodka-4f186ff1ef3087cf.exe)
+
+running 306 tests
+test batch_contexts::tests::forwards_the_lookup_arguments_and_expands_three_to_twelve ... ok
+test batch_contexts::tests::limits_growth_without_shrinking_or_wrapping ... ok
+test batch_contexts::tests::pool_override_is_an_absolute_size_with_bounded_input ... ok
+test batch_contexts::tests::recovery_defaults_on_and_accepts_zero_and_one ... ok
+test batch_contexts::tests::startup_call_targets_the_pool_size_lookup ... ok
+test copyback::tests::missing_or_overflowing_photo_arguments_only_forward ... ok
+test copyback::tests::photo_hooks_require_the_supported_image_and_all_three_calls ... ok
+test copyback::tests::photo_readers_change_only_the_two_pitch_pairs_after_initialization ... ok
+test evidence::settings::frame_pacing_is_recorded_only_when_it_is_set ... ok
+test evidence::settings::numeric_nis_override_matches_named_sharpener ... ok
+test evidence::settings::raw_reflections_take_only_the_switch_values ... ok
+test evidence::tests::absolute_qpc_never_repeats ... ok
+test evidence::tests::canonical_settings_and_sha_match_proof ... ok
+test evidence::tests::full_accepts_the_gameplay_console ... ok
+test evidence::tests::ini_only_resolution_is_ignored ... ok
+test evidence::tests::inventory_checks_bytes_digest_and_nested_replacements ... ok
+test evidence::tests::local_is_a_lock_name_and_raw_ratio_is_not_rounded_for_choice ... ok
+test evidence::tests::observer_preserves_early_checkpoints_and_ends_once ... ok
+test evidence::tests::ordinary_play_has_no_forced_fallback_and_rejects_incomplete_samples ... ok
+test evidence::tests::telemetry_py_replays_full_and_play ... ok
+test evidence::tests::unset_telemetry_emits_nothing_even_with_fallback_requested ... ok
+test evidence::tests::unverified_fallback_missing_counters_and_early_close_fail_closed ... ok
+test evidence::tests::weather_combinations_and_missing_inputs ... ok
+test first_person_fov::tests::horizontal_reference_and_relative_zoom_are_preserved ... ok
+test first_person_fov::tests::invalid_lenses_and_unsupported_builds_are_untouched ... ok
+test first_person_fov::tests::never_rescales_a_reused_frame_or_replaces_an_override ... ok
+test first_person_fov::tests::only_the_single_gameplay_camera_qualifies ... ok
+test first_person_fov::tests::requires_a_current_first_person_view_and_matching_child ... ok
+test heap_events::tests::benchmark_card_range_scratch_reuse ... ignored, manual release A/B benchmark
+test heap_events::tests::card_ranges_filter_null_entries_and_reuse_capacity ... ok
+test heap_events::tests::kept_publication_respects_a_kick_or_reuse_during_the_send ... ok
+test heap_events::tests::retired_pages_are_resent_by_default ... ok
+test heap_events::tests::retired_pages_skip_only_the_redundant_release_when_enabled ... ok
+test heap_events::tests::skipped_writeback_returns_what_the_titles_lea_leaves_in_rax ... ok
+test heap_events::tests::stale_keep_cannot_retire_a_reused_page_at_the_same_cursor ... ok
+test heap_events::tests::stopped_walk_forgets_all_marks_and_kept_generations ... ok
+test heap_events::tests::title_clwb_is_skipped_unless_asked_not_to ... ok
+test hooks::backbuffer_budget_tests::a_scaled_ui_plane_requires_both_budgets_and_installed_map_hooks ... ok
+test hooks::backbuffer_budget_tests::budgets_at_16_10_hold_the_larger_ui_plane ... ok
+test hooks::backbuffer_budget_tests::budgets_include_the_actual_ultrawide_ui_and_tile_padding ... ok
+test hooks::backbuffer_budget_tests::budgets_match_the_title_at_every_listed_output ... ok
+test hooks::backbuffer_budget_tests::only_applied_patches_override_the_title_and_its_dlaa_size ... ok
+test hooks::backbuffer_budget_tests::only_listed_sizes_are_budgeted_before_the_title_runs ... ok
+test hooks::backbuffer_budget_tests::the_ui_plane_is_the_size_larp_ultrawide_lays_the_ui_out_at ... ok
+test hooks::eligibility_job_only_transforms_the_two_request_counts ... ok
+test hooks::global_table_tests::losing_binder_rechecks_and_runs_address_only_bind_outside_writer ... ok
+test hooks::global_table_tests::nested_rewrite_covers_both_stripes_and_leaves_other_blocks_available ... ok
+test hooks::global_table_tests::six_binders_publish_once_per_reset_even_when_the_byte_repeats ... ok
+test hooks::instance_list::tests::corrupt_or_full_cursor_does_not_touch_instance_or_list ... ok
+test hooks::instance_list::tests::log_first_drop_then_at_most_once_per_second ... ok
+test hooks::instance_list::tests::mismatched_code_is_left_alone ... ok
+test hooks::instance_list::tests::only_the_checked_span_and_full_entry_are_accepted ... ok
+test hooks::instance_list::tests::permits_precede_cursor_load_and_span_recursive_calls ... ok
+test hooks::letterbox_tests::an_already_patched_site_is_not_patched_twice ... ok
+test hooks::letterbox_tests::any_changed_guard_byte_leaves_the_title_alone ... ok
+test hooks::letterbox_tests::the_shipping_bytes_match ... ok
+test hooks::letterbox_tests::unknown_and_truncated_images_are_rejected_before_reading_code ... ok
+test hooks::range_allocator_tests::slot_lock_spans_the_original_call_and_preserves_its_arguments_and_result ... ok
+test hooks::record_set_guard_tests::a_dead_heavy_set_near_capacity_is_still_compacted ... ok
+test hooks::record_set_guard_tests::dead_records_prevent_unnecessary_kills_and_are_skipped ... ok
+test hooks::record_set_guard_tests::head_from_decodes_layout_offsets ... ok
+test hooks::record_set_guard_tests::malformed_sets_are_rejected ... ok
+test hooks::record_set_guard_tests::only_type_0x1a_records_are_killed_in_a_mixed_set ... ok
+test hooks::record_set_guard_tests::retail_table_is_consistent ... ok
+test hooks::record_set_guard_tests::verify_image_bytes_checks_bounds_and_content ... ok
+test hooks::record_set_guard_tests::walk_and_trim_drops_oldest_live_records_at_brink ... ok
+test hooks::reflection_tile_tests::a_start_at_the_level_that_shares_gets_a_second_list_after_it ... ok
+test hooks::reflection_tile_tests::the_second_list_keeps_its_own_objects_over_a_level_that_shares ... ok
+test hooks::reflection_tile_tests::the_slots_are_four_sets_apart ... ok
+test hooks::stream_speed::tests::defaults_and_non_rising_bands_preserve_the_title ... ok
+test hooks::stream_speed::tests::soft_keeps_band_two_when_a_three_request_meets_backlog_or_pressure ... ok
+test hooks::stream_speed::tests::soft_only_relaxes_a_healthy_queue_and_never_exceeds_demand ... ok
+test hooks::stream_speed::tests::vehicle_flag_and_inclusive_speed_threshold_are_both_required ... ok
+test hooks::taau_keeps_the_original_render_size_and_return_value ... ok
+test hooks::watchdog_lock::retries_only_back_off_on_the_same_failed_wait_without_progress ... ok
+test hooks::watchdog_lock::wrapper_forwards_the_count_result_and_changed_snapshot ... ok
+test hooks::watchdog_table::tests::displaced_instructions_end_at_the_original_branch ... ok
+test hooks::watchdog_table::tests::native_probes_keep_valid_results_and_bound_zero_tables ... ok
+test hooks::watchdog_table::tests::wrap_is_relative_to_the_first_group ... ok
+test mips::row_tests::a_missing_readback_does_not_disable_later_row_reads ... ok
+test mips::row_tests::a_short_placement_supplies_only_its_original_words ... ok
+test mips::row_tests::loaded_rows_survive_placement_without_a_gpu_image ... ok
+test mips::row_tests::release_flag40_drops_the_loaded_field_reference_after_parts ... ok
+test mips::row_tests::release_flag40_keeps_borrowed_memory_and_releases_the_object ... ok
+test mods::tests::asis_beside_vicehook_are_left_to_it_unless_it_fails ... ok
+test mods::tests::configured_mods_precede_executable_mods_without_duplicates ... ok
+test mods::tests::exclusive_mods_need_a_nonempty_override ... ok
+test mods::tests::exclusive_mods_skip_executable_mods ... ok
+test mods::tests::explicit_resolution_takes_precedence_over_ultrawide_options ... ok
+test mods::tests::loads_dlls_and_asis_and_skips_duplicate_names ... ok
+test pieces::extent_tests::rejects_overflow_and_oversized_initial_data ... ok
+test rain::tests::all_region_probes_use_the_counted_call_site ... ok
+test rain::tests::atmosphere_restores_even_after_the_game_put_the_preset_back ... ok
+test rain::tests::disabled_wet_weather_logs_once_only_for_missing_free_roam_rain ... ok
+test rain::tests::every_wet_kind_has_a_rainy_base_type ... ok
+test rain::tests::exact_build_and_checked_addresses_only ... ok
+test rain::tests::game_rewritten_atmosphere_is_claimed_again_while_the_patch_holds ... ok
+test rain::tests::interp_and_missing_next_type_preserve_rain ... ok
+test rain::tests::invalid_or_partial_weather_never_leaves_a_partial_patch ... ok
+test rain::tests::load_rechecks_rebuilt_records_and_never_restores_into_another_table ... ok
+test rain::tests::mapped_cache_rechecks_permissions_and_cleared_regions ... ok
+test rain::tests::mission_and_cutscene_own_weather_while_forced_freeroam_stays_active ... ok
+test rain::tests::new_game_owned_values_survive_release_and_wet_updates ... ok
+test rain::tests::precipitation_tag_raises_but_never_lowers_the_rain ... ok
+test rain::tests::precipitation_tags_are_the_names_joaat_hashes ... ok
+test rain::tests::rain_fix_defaults_on_unless_explicitly_disabled ... ok
+test rain::tests::raining_type_with_a_sunny_atmosphere_only_gets_the_atmosphere_synced ... ok
+test rain::tests::shower_precipitation_tags_pick_a_matching_base_and_amount ... ok
+test rain::tests::shrink_and_blend_change_with_two_owned_patches_restores_in_bounds_slot ... ok
+test rain::tests::shrunk_count_at_same_table_preserves_patch_until_recovery ... ok
+test rain::tests::swapped_type_moves_to_an_atmosphere_only_patch_when_its_own_data_rains ... ok
+test rain::tests::transient_unavailable_table_preserves_patches_until_restore ... ok
+test rain::tests::weather_ticks_probe_only_on_warmup_and_root_changes ... ok
+test rain::tests::wet_blend_keeps_the_rainy_atmosphere_when_the_game_restores_only_the_preset ... ok
+test rain::tests::wet_blend_releases_both_presets_and_fx_on_dry_or_disable ... ok
+test rain::tests::wet_patch_syncs_base_atmosphere_and_restores_the_types_own ... ok
+test rain::tests::working_rain_is_left_in_place_and_particle_intensity_is_capped ... ok
+test record_room::tests::a_full_pool_gives_the_record_for_none_and_memory_of_ours ... ok
+test record_room::tests::an_extent_the_title_would_not_make_is_left_alone ... ok
+test record_room::tests::concurrent_full_pool_writes_have_distinct_scratch_records ... ok
+test record_room::tests::the_pool_grows_into_the_rest_of_its_region_only ... ok
+test record_room::tests::the_switch_names_records_or_turns_it_off ... ok
+test run::gi_ultra::tests::full_detail_changes_only_the_half_grids_below_ultra ... ok
+test run::gi_ultra::tests::only_the_three_empty_ultra_ranges_change ... ok
+test run::gi_ultra::tests::unexpected_or_truncated_tables_remain_intact ... ok
+test run::legacy::reparse_points_are_skipped_for_files_and_directories ... ok
+test run::tests::any_nested_destination_save_blocks_the_entire_recovery ... ok
+test run::tests::config_precedes_text_fallback_regardless_of_case ... manifest        MicrosoftGame.Config.txt (fallback)
+ok
+test run::tests::directory_is_not_a_manifest ... manifest        MicrosoftGame.Config.txt (fallback)
+ok
+test run::tests::empty_legacy_saves_do_not_trigger_migration ... ok
+test run::tests::empty_profile_recovers_saves_and_storage_but_keeps_launcher_settings ... ok
+test run::tests::locked_save_leaves_no_placeholder_and_can_be_retried ... ok
+test run::tests::missing_profile_recovers_settings_once ... ok
+test run::tests::only_known_builds_supply_a_missing_id_and_keep_other_manifest_fields ... ok
+test run::tests::populated_storage_is_never_merged ... ok
+test run::tests::recovery_remaps_zero_scid_containers_from_legacy_and_already_copied_trees ... ok
+test run::tests::the_window_file_is_known_before_the_title_is_set ... ok
+test shader_manifest::source_only_verifier_rejects_stale_or_malformed_tables ... ok
+test shader_manifest::tests::check_child_mismatch_bails ... ok
+test shader_manifest::tests::digests_deterministic_across_jobs ... ok
+test shader_manifest::tests::digests_text_round_trips_and_packs ... ok
+test shader_manifest::tests::duplicate_program_id_bails ... ok
+test shader_manifest::tests::explicit_files_keep_argument_order_and_duplicates ... ok
+test shader_manifest::tests::game_root_selects_only_shader_containers_in_name_order ... ok
+test shader_manifest::tests::only_session_validation_cache_is_removed ... ok
+test shader_manifest::tests::promoted_and_full_inventories_pack_identically ... ok
+test shader_manifest::tests::refuses_diagnostics_build ... ok
+test shader_manifest::tests::refuses_translator_environment ... ok
+test shader_manifest::tests::worker_cache_flag_is_internal_to_profile_workers ... ok
+test subrender::tests::a1_exit_signal_is_idempotent_and_reset_rearms_it ... ok
+test subrender::tests::a1_wait_ends_at_its_cap_when_no_worker_starts_a1 ... ok
+test subrender::tests::a1_wait_has_no_cap_once_a_worker_runs_a1 ... ok
+test subrender::tests::a2_first_respects_both_consumers_without_changing_other_tasks ... ok
+test subrender::tests::bounded_selection_matches_stable_sort_across_all_wave_sizes ... ok
+test subrender::tests::byte_signature_verification_fails_closed_on_mismatched_bytes_and_non_retail_builds ... ok
+test subrender::tests::cached_shadow_view_is_copied_again_for_each_use ... ok
+test subrender::tests::clear_p11_rt_active_flag_clears_only_active_state ... ok
+test subrender::tests::clearing_reused_record_preserves_cached_cells ... ok
+test subrender::tests::critical_path_boost_defaults_to_above_normal_and_never_lowers_or_restores_unknown ... ok
+test subrender::tests::default_recording_workers_scale_without_oversubscribing_six_core_cpus ... ok
+test subrender::tests::defer_wake_checks_pin_the_sentinel_loop_and_its_queue_words ... ok
+test subrender::tests::deferred_wakes_are_made_once_after_the_sentinels ... ok
+test subrender::tests::dependency_hoist_off_also_disables_hoisting_in_dynamic_pop ... ok
+test subrender::tests::dynamic_lpt_orders_heavy_descending_breaks_ties_fifo_and_never_hoists_unready ... ok
+test subrender::tests::ema_timing_update_and_cold_start_weight_fallback ... ok
+test subrender::tests::every_mode_and_worker_count_keeps_two_fifo_workers_for_cycle_safety ... ok
+test subrender::tests::explicit_async_keeps_title_context_count_with_no_worker_override ... ok
+test subrender::tests::fast_pop_keeps_its_independent_default ... ok
+test subrender::tests::fast_pop_requires_a_stable_weight_revision_and_same_queue_tail ... ok
+test subrender::tests::fifo_workers_cannot_hoist_while_initial_hoists_fill_room ... ok
+test subrender::tests::finished_initial_hoist_frees_one_dynamic_hoist_and_unpopped_credits_carry ... ok
+test subrender::tests::jumped_split_stub_makes_the_original_call_and_resumes_after_the_site ... ok
+test subrender::tests::late_producer_only_breaks_heavy_ready_ties_inside_the_a1_budget ... ok
+test subrender::tests::late_producer_tracks_render_calls_without_gpu_frame_progress ... ok
+test subrender::tests::legacy_lighting_and_phase11_splits_are_opt_in ... ok
+test subrender::tests::light_3f_stub_passthrough_preserves_stack_and_rdi ... ok
+test subrender::tests::lighting_49_target_accepts_original_and_tls_relocated_load_and_fails_closed_otherwise ... ok
+test subrender::tests::lighting_order_stays_active_while_a1_is_queued ... ok
+test subrender::tests::lighting_split_tracks_exact_source_instance_and_waits_for_drain ... ok
+test subrender::tests::lighting_viewport_stub_redirects_both_references_and_isolates_writes ... ok
+test subrender::tests::lighting_wave_orders_the_active_producer_before_c ... ok
+test subrender::tests::lighting_wave_starts_a1_first_inside_the_hoist_budget ... ok
+test subrender::tests::lighting_worker_keeps_the_active_producer_ahead_of_c ... ok
+test subrender::tests::lighting_worker_never_starts_c_ahead_of_a_queued_a1 ... ok
+test subrender::tests::lpt_mode_and_hoist_dep_parsing_defaults_and_opt_out ... ok
+test subrender::tests::mirror_checks_reject_changed_helpers_and_caller_bytes ... ok
+test subrender::tests::mirror_weights_are_copied_once_for_the_current_split ... ok
+test subrender::tests::mirror_weights_reupload_and_notify_the_consuming_context ... ok
+test subrender::tests::mirror_weights_survive_an_unsplit_frame_while_b_is_pending ... ok
+test subrender::tests::off_by_default_switches_need_an_explicit_on ... ok
+test subrender::tests::only_part_b_waits_before_the_reflection_lighting ... ok
+test subrender::tests::p11_scene_tracking_uses_view_range_and_valid_texture_ids_only ... ok
+test subrender::tests::p11_split_tracks_exact_source_instance_and_waits_for_drain ... ok
+test subrender::tests::part_c_is_held_until_a1_and_the_sync_point_in_either_order ... ok
+test subrender::tests::producer_taking_a_consumers_hoist_leaves_the_rest_in_fifo_order ... ok
+test subrender::tests::read_light_a2_dil_matches_retail_conjunction_and_handles_null ... ok
+test subrender::tests::reflection_block_is_set_once_by_part_a_when_b_skips_the_mirror_and_arrives_first ... ok
+test subrender::tests::reflection_wait_ends_when_part_a_exits_without_its_marker_and_counts_only_b_as_the_setter ... ok
+test subrender::tests::reflection_wait_returns_for_a_stale_epoch ... ok
+test subrender::tests::retail_call_site_displacements_resolve_to_expected_targets ... ok
+test subrender::tests::segment_bound_stops_at_wrapped_sentinel_and_producer_ordering_swaps_a2_first ... ok
+test subrender::tests::segment_stamp_wraps_after_27_bits_of_completed_updates ... ok
+test subrender::tests::split_set_reuse_is_skipped_while_any_part_is_in_flight ... ok
+test subrender::tests::targeted_wakes_handle_skipped_markers_and_epoch_changes_with_b_and_c_parked ... ok
+test subrender::tests::targeted_wakes_only_release_satisfied_split_dependencies ... ok
+test subrender::tests::task_yield_checks_cover_the_call_the_claim_and_the_sleep_tail ... ok
+test subrender::tests::three_way_sync_defaults_to_past46_and_accepts_overrides ... ok
+test subrender::tests::track_cell_4096_slot_cache_handles_many_distinct_records ... ok
+test subrender::tests::two_and_three_way_sets_never_wait_for_a1 ... ok
+test subrender::tests::unsynchronized_part_c_is_never_injected ... ok
+test subrender::tests::wake_deferral_falls_back_on_tight_malformed_or_uncertain_queues ... ok
+test subrender::tests::wave_boost_signals_before_one_restore_and_retries_failed_boosts ... ok
+test subrender::tests::waves_without_workers_or_wakes_have_nothing_to_defer ... ok
+test subrender::tests::worker_done_is_the_unlocked_sentinel_exit_before_park_or_shutdown ... ok
+test tests::digest_flags_are_paired ... ok
+test tests::legacy_translate_dispatch_is_unchanged ... ok
+test tests::low_memory_is_reserved_before_anything_is_loaded_or_started ... ok
+test tests::nvprofile_accepts_exact_heap_mib_values ... ok
+test tests::nvprofile_alias_is_visible_in_help ... ok
+test tests::nvprofile_answers_to_nv_profile_too ... ok
+test tests::only_a_run_of_the_title_reserves_low_memory ... ok
+test translate::digests::tests::distinct_containers_with_identical_code_survive ... ok
+test translate::digests::tests::invalid_arguments_precede_publication ... ok
+test translate::digests::tests::nonpixel_has_two_forms ... ok
+test translate::digests::tests::pixel_has_four_forms ... ok
+test translate::digests::tests::placement_check_rejects_empty_or_partially_decided_results ... amd a.base.0: equivalent
+amd a.base-lean.0: undecided: moved read
+amd a.base.0: equivalent
+ok
+test translate::digests::tests::promoted_forms_match_manifest_coverage ... ok
+test translate::digests::tests::replacement_failure_cannot_be_hidden ... ok
+test translate::digests::tests::validation_cache_is_sorted_atomic_and_cold_on_corruption ... ok
+test translate::digests::tests::validation_reuse_requires_exact_dxil_and_validator_and_counts_actual_calls ... ok
+test translate::digests::tests::validator_mutation_cannot_change_digests ... ok
+test translate::discovery::tests::dense_input_handles_short_reads_without_requesting_the_whole_file ... ok
+test translate::discovery::tests::failed_buffer_growth_is_reported_as_out_of_memory ... ok
+test translate::discovery::tests::invalid_lengths_corrupt_bodies_and_incomplete_tails_do_not_hide_valid_records ... ok
+test translate::discovery::tests::invalid_part_count_does_not_force_a_whole_file_reread ... ok
+test translate::discovery::tests::nested_and_repeated_raw_containers_are_emitted_once_per_offset ... ok
+test translate::discovery::tests::packed_records_precede_raw_and_can_stop_both_scan_paths ... ok
+test translate::discovery::tests::split_headers_and_late_archive_magic_keep_packed_then_raw_order ... ok
+test translate::discovery::tests::truncation_on_either_pass_preserves_complete_records ... ok
+test translate::journal::tests::build_device_and_namespace_are_isolated_and_contention_never_sweeps ... ok
+test translate::journal::tests::exact_correlation_survives_interrupted_recovery_and_ignores_unrelated_lines ... ok
+test translate::journal::tests::failed_clear_and_truncation_retire_the_nonce_instead_of_deferring ... ok
+test translate::journal::tests::interrupted_driver_child_defers_only_once ... ok
+test translate::journal::tests::journal_io_failures_stop_validation_without_suspect_ids ... ok
+test translate::journal::tests::journal_overhead ... ignored, separate local journal overhead measurement
+test translate::journal::tests::reverse_completion_and_unwinding_clear_reused_slots ... 
+thread 'translate::journal::tests::reverse_completion_and_unwinding_clear_reused_slots' (34360) panicked at apps\larp\src\translate\journal.rs:835:88:
+unwind
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+ok
+test translate::journal::tests::slot_validation_rejects_torn_unrelated_oversize_and_wrong_identity ... ok
+test translate::journal::tests::startup_keeps_request_and_blob_distinct_across_load_refusal_and_make ... ok
+test translate::journal::tests::startup_observer_preserves_demand_and_drains_despite_failed_persistence ... ok
+test translate::journal::tests::unreadable_crash_log_does_not_classify_concurrent_workers ... ok
+test translate::prepare::tests::a_change_of_anisotropic_filtering_checks_the_pipelines_again ... ok
+test translate::prepare::tests::a_stopped_worker_releases_a_blocked_producer ... ok
+test translate::prepare::tests::a_throttled_worker_notices_more_memory_without_another_push_or_completion ... ok
+test translate::prepare::tests::absent_adapter_or_unwritable_cache_never_blocks_checks ... ok
+test translate::prepare::tests::blocked_push_reevaluates_byte_budget_without_notification_and_keeps_oversized_item ... ok
+test translate::prepare::tests::blocked_scan_reports_worker_progress_and_stops_at_eof ... ok
+test translate::prepare::tests::blocked_scan_stops_reporting_on_worker_abort ... ok
+test translate::prepare::tests::bucket_survives_reboot_but_tracks_pci_driver_settings_and_stub ... ok
+test translate::prepare::tests::compile_limit_reports_changes_without_any_completion ... ok
+test translate::prepare::tests::completion_reports_batches_and_non_batch_final_without_ticks ... ok
+test translate::prepare::tests::corrupt_warm_sets_are_cold_and_rebuilt_atomically ... ok
+test translate::prepare::tests::discovery_prunes_only_canonical_nested_output_per_input ... ok
+test translate::prepare::tests::empty_scan_ends_immediately ... ok
+test translate::prepare::tests::eof_between_finish_and_record_still_reports_the_final_count ... ok
+test translate::prepare::tests::evidence_and_force_recheck_every_hit ... ok
+test translate::prepare::tests::fast_requires_hardware_settings_without_creating_a_pipeline_device ... ok
+test translate::prepare::tests::finite_canary_drain_accepts_short_runs_and_propagates_failure ... canaries     0 checked
+canaries     1 checked
+canaries     7 checked
+canaries     8 checked
+ok
+test translate::prepare::tests::interrupted_pipeline_takes_priority_over_a_verified_hit ... ok
+test translate::prepare::tests::legacy_flags_and_mode_selection_are_unambiguous ... ok
+test translate::prepare::tests::modes_select_only_the_requested_host_work ... ok
+test translate::prepare::tests::outstanding_probe_blocks_reuse_even_if_later_checks_finish_first ... ok
+test translate::prepare::tests::oversized_job_runs_alone_and_eof_drains_pending_work ... ok
+test translate::prepare::tests::pipeline_counts_separate_failures_from_skips ... ok
+test translate::prepare::tests::preparation_resolves_the_game_profile_without_creating_it ... manifest        MicrosoftGame.Config.txt (fallback)
+ok
+test translate::prepare::tests::producer_error_drains_active_work_without_reporting_a_partial_total ... ok
+test translate::prepare::tests::ram_recovery_runs_outside_the_queue_lock_during_discovery_and_at_eof ... ok
+test translate::prepare::tests::resolved_replacement_stage_obeys_mode_before_mesh_support ... ok
+test translate::prepare::tests::save_retains_only_observed_hits_and_successes_and_prunes_old_files ... ok
+test translate::prepare::tests::scan_finds_packed_shaders_in_nested_files ... ok
+test translate::prepare::tests::scan_stops_at_the_first_rejected_job_for_small_and_windowed_files ... ok
+test translate::prepare::tests::scan_submits_each_distinct_container_once ... ok
+test translate::prepare::tests::slow_median_or_failed_canary_disables_all_remaining_skips ... ok
+test translate::prepare::tests::slow_tail_reports_between_batches_without_repeating_the_final_count ... ok
+test translate::prepare::tests::supported_or_unknown_mesh_and_non_mesh_stages_still_reach_the_driver ... ok
+test translate::prepare::tests::unreadable_files_are_skipped_but_allocation_failure_stops_preparation ... ok
+test translate::prepare::tests::unsupported_mesh_is_prepared_but_failed_translation_is_skipped ... ok
+test translate::prepare::tests::usable_translations_do_not_hide_cache_write_failures ... Shader preparation: 1 shader cache errors.
+Shader preparation: 12 shader cache errors.
+Shader preparation: 18446744073709551615 shader cache errors.
+ok
+test translate::prepare::tests::warm_pipeline_reuse_requires_distinct_probes_and_exact_resolved_output ... ok
+test translate::prepare::tests::worker_unwind_wakes_listener_with_an_unfinished_job ... 
+thread '<unnamed>' (51360) panicked at apps\larp\src\translate\prepare.rs:1445:17:
+synthetic failure before finish
+ok
+test translate::prepare::tests::workers_drain_queue_when_memory_limits_change ... ok
+test translate::prepare::working_set::tests::large_shared_working_set_is_trimmed_only_once_even_on_failure ... Pipeline preparation: working set trim failed (before: working set 15514 MiB, private 723 MiB, after: working set 1024 MiB, private 723 MiB)
+Pipeline preparation: working set trim succeeded (before: working set 15514 MiB, private 723 MiB, after: working set 1024 MiB, private 723 MiB)
+ok
+test translate::prepare::working_set::tests::reads_extended_process_counters ... ok
+test translate::prepare::working_set::tests::skips_stale_limits_missing_samples_and_private_pressure ... Pipeline preparation: working set trim succeeded (before: working set 2560 MiB, private 512 MiB, after: working set 2560 MiB, private 512 MiB)
+ok
+test translate::tests::canonical_output_maps_back_to_the_walks_junction_spelling ... ok
+test translate::tests::invalid_absent_and_oversized_signatures_do_not_populate_the_stub_cache ... ok
+test translate::tests::offline_workers_use_the_requested_stack_without_a_device ... ok
+test translate::tests::one_host_is_made_and_every_worker_shares_it ... ok
+test translate::tests::one_worker_failing_validator_initialization_fails_the_batch ... ok
+test translate::tests::skipped_caps_reasons_and_selects_the_same_sorted_hashes_in_any_order ... ok
+test translate::tests::skipped_groups_offsets_and_sorts_by_count_then_reason ... ok
+test translate::tests::the_host_device_and_its_stub_are_shared_across_threads ... ok
+test translate::tests::translate_only_pool_runs_every_worker_without_a_device ... ok
+test translate::tests::vertex_stubs_reuse_matching_inputs_and_evict_old_entries ... ok
+test translate::tests::workers_making_pipelines_are_bounded_by_commit_headroom ... ok
+test weather::tests::partial_detour_failure_rolls_back_all_sites_and_leaves_at_unset ... ok
+test weather::tests::weather_fix_is_opt_in ... ok
+
+test result: ok. 304 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 4.48s
+
+     Running tests\dxc_path.rs (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\target-cache\debug\deps\dxc_path-4e1fa67b871c1e63.exe)
+
+running 8 tests
+test a_bare_name_is_looked_for_and_a_path_is_not ... ok
+test a_compiler_on_no_folder_is_not_found ... ok
+test a_name_with_an_extension_is_tried_as_it_is_first ... ok
+test an_unset_or_empty_pathext_is_the_default ... ok
+test off_windows_only_the_name_itself_is_tried ... ok
+test the_file_system_answers_for_a_real_folder ... ok
+test the_first_folder_wins_and_then_the_first_extension ... ok
+test the_path_fallback_names_a_concrete_file_with_pathext ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\shader_output.rs (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\target-cache\debug\deps\shader_output-db9161a17b96036f.exe)
+
+running 3 tests
+test cargo_binary_finds_compiled_replacements_without_an_override ... ok
+test incomplete_promoted_replacement_falls_back_to_translation ... ok
+test staging_refreshes_its_own_files_but_preserves_custom_packs ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.74s
+
+     Running tests\untranslated_replacements.rs (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\target-cache\debug\deps\untranslated_replacements-86d4b8a8195af8be.exe)
+
+running 1 test
+test a_program_that_does_not_translate_takes_its_replacement_only_with_an_interface ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.38s
+
+rc=0

@@ -1,0 +1,639 @@
+   Compiling windows-sys v0.61.2
+   Compiling memchr v2.8.3
+   Compiling windows v0.62.2
+   Compiling serde_json v1.0.154
+   Compiling nu-ansi-term v0.50.3
+   Compiling tracing-subscriber v0.3.23
+   Compiling larp-core v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\candidate\crates\larp-core)
+   Compiling larp-pipeline v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\candidate\crates\larp-pipeline)
+   Compiling larp-shader v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\candidate\crates\larp-shader)
+   Compiling larp-gpu v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\candidate\crates\larp-gpu)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 57s
+warning: method `note_class_product` is never used
+   --> crates\larp-shader\src\emit\bitcode.rs:580:12
+    |
+367 | impl Module {
+    | ----------- method in this implementation
+...
+580 |     pub fn note_class_product(&mut self, select: V) {
+    |            ^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `group` is never read
+    --> crates\larp-shader\src\emit\lower.rs:1384:5
+     |
+1376 | struct VsState {
+     |        ------- field in this struct
+...
+1384 |     group: HashSet<Value>,
+     |     ^^^^^
+
+warning: method `memory_fence` is never used
+     --> crates\larp-shader\src\emit\lower.rs:10530:8
+      |
+ 4155 | impl<'a> Lower<'a> {
+      | ------------------ method in this implementation
+...
+10530 |     fn memory_fence(&mut self) {
+      |        ^^^^^^^^^^^^
+
+warning: function `clamp_tmin` is never used
+  --> crates\larp-shader\src\emit\rayquery.rs:73:15
+   |
+73 | pub(super) fn clamp_tmin(s: &mut super::Shader, c: usize, bits: V) -> V {
+   |               ^^^^^^^^^^
+
+warning: method `order_key` is never used
+   --> crates\larp-shader\src\emit\rayquery.rs:272:8
+    |
+ 81 | impl<'a> Lower<'a> {
+    | ------------------ method in this implementation
+...
+272 |     fn order_key(&mut self, v: V) -> V {
+    |        ^^^^^^^^^
+
+warning: unused import: `AtomicBool`
+ --> crates\larp-gpu\src\hdr.rs:9:25
+  |
+9 | use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
+  |                         ^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `published::Published`
+ --> crates\larp-gpu\src\resource.rs:9:5
+  |
+9 | use published::Published;
+  |     ^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `windows::Win32::Graphics::Dxgi::Common::*`
+   --> crates\larp-gpu\src\texture.rs:812:9
+    |
+812 |     use windows::Win32::Graphics::Dxgi::Common::*;
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: variable does not need to be mutable
+    --> crates\larp-gpu\src\dlssfg.rs:3980:76
+     |
+3980 |         let record = |p: &mut Vec<(usize, u64, Option<bool>)>, list: This, mut next: Option<bool>| {
+     |                                                                            ----^^^^
+     |                                                                            |
+     |                                                                            help: remove this `mut`
+     |
+     = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `for_draw`
+    --> crates\larp-gpu\src\descriptor\host.rs:3050:13
+     |
+3050 |         let for_draw = matches!(by, By::Draw | By::HeapPass);
+     |             ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_for_draw`
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+     --> crates\larp-gpu\src\host.rs:19261:17
+      |
+19261 |             let mut stopped = 0;
+      |                 ----^^^^^^^
+      |                 |
+      |                 help: remove this `mut`
+
+warning: unused variable: `stopped`
+     --> crates\larp-gpu\src\host.rs:19261:17
+      |
+19261 |             let mut stopped = 0;
+      |                 ^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_stopped`
+
+warning: unused variable: `runs`
+    --> crates\larp-gpu\src\shadow.rs:3471:77
+     |
+3471 |         &self, at: usize, n: usize, now: &mut Vec<u8>, title: &mut Vec<u8>, runs: &mut Vec<(usize, usize)>,
+     |                                                                             ^^^^ help: if this is intentional, prefix it with an underscore: `_runs`
+
+warning: variable does not need to be mutable
+    --> crates\larp-gpu\src\shadow.rs:7089:9
+     |
+7089 |     let mut make_host = || {
+     |         ----^^^^^^^^^
+     |         |
+     |         help: remove this `mut`
+
+warning: function `larp_d3d12ma_destroy` is never used
+   --> crates\larp-gpu\src\texheap.rs:616:24
+    |
+616 | unsafe extern "C" { fn larp_d3d12ma_destroy(heaps: *mut c_void); }
+    |                        ^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `memory` is never read
+   --> crates\larp-gpu\src\mvfg.rs:284:16
+    |
+274 | pub(crate) struct Context {
+    |                   ------- field in this struct
+...
+284 |     pub(crate) memory: u64,
+    |                ^^^^^^
+
+warning: field `memory` is never read
+   --> crates\larp-gpu\src\fsrfg.rs:278:16
+    |
+267 | pub(crate) struct Context {
+    |                   ------- field in this struct
+...
+278 |     pub(crate) memory: u64,
+    |                ^^^^^^
+
+warning: method `indirect_binding` is never used
+     --> crates\larp-gpu\src\draw.rs:17950:19
+      |
+17892 | impl State {
+      | ---------- method in this implementation
+...
+17950 |     pub(crate) fn indirect_binding(&self) -> (usize, usize, [usize; 2]) {
+      |                   ^^^^^^^^^^^^^^^^
+
+warning: constant `PAPER_WHITE_RANGE` is never used
+  --> crates\larp-gpu\src\hdr.rs:48:7
+   |
+48 | const PAPER_WHITE_RANGE: (f32, f32) = (80.0, 500.0);
+   |       ^^^^^^^^^^^^^^^^^
+
+warning: function `commit_fields` is never used
+    --> crates\larp-gpu\src\host.rs:3536:15
+     |
+3536 | pub(crate) fn commit_fields(process: u64, system: Option<(u64, u64)>) -> String {
+     |               ^^^^^^^^^^^^^
+
+warning: function `tier_text` is never used
+    --> crates\larp-gpu\src\host.rs:5195:15
+     |
+5195 | pub(crate) fn tier_text(tier: i32) -> String {
+     |               ^^^^^^^^^
+
+warning: methods `unknown_completion` and `report` are never used
+     --> crates\larp-gpu\src\host.rs:13439:8
+      |
+13434 | impl RetirementWait {
+      | ------------------- methods in this implementation
+...
+13439 |     fn unknown_completion(self) -> Self {
+      |        ^^^^^^^^^^^^^^^^^^
+...
+13443 |     fn report(self) {
+      |        ^^^^^^
+
+warning: function `settings_changed` is never used
+   --> crates\larp-gpu\src\sessionwatch.rs:478:15
+    |
+478 | pub(crate) fn settings_changed() {
+    |               ^^^^^^^^^^^^^^^^
+
+warning: function `directory_offset` is never used
+   --> crates\larp-gpu\src\memory.rs:161:4
+    |
+161 | fn directory_offset(offset: u64) -> Option<u32> {
+    |    ^^^^^^^^^^^^^^^^
+
+warning: static `STORED` is never used
+   --> crates\larp-gpu\src\shadow.rs:921:8
+    |
+921 | static STORED: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+    |        ^^^^^^
+
+warning: constant `ARENA_COUNT` is never used
+   --> crates\larp-gpu\src\mesh_emu.rs:151:18
+    |
+151 | pub(crate) const ARENA_COUNT: usize = 6;
+    |                  ^^^^^^^^^^^
+
+warning: function `select_test_rtx` is never used
+   --> crates\larp-gpu\src\vendor.rs:766:15
+    |
+766 | pub(crate) fn select_test_rtx(wine: bool) {
+    |               ^^^^^^^^^^^^^^^
+
+warning: function `with_live_write` is never used
+   --> crates\larp-gpu\src\wcdemand.rs:165:15
+    |
+165 | pub(crate) fn with_live_write<R>(at: usize, len: usize, write: impl FnOnce() -> R) -> Option<R> {
+    |               ^^^^^^^^^^^^^^^
+
+PASS allocators::tests (13/3170 selected): (13, 0, 0)
+PASS ambient::output_views_match_native_ambient_shader_types (14/3170 selected): (1, 0, 0)
+PASS ambient::pending_ambient_pipeline_is_not_a_view_rejection (15/3170 selected): (1, 0, 0)
+PASS ambient::tests (20/3170 selected): (5, 0, 0)
+PASS barriers::copy_source_layout_tests (41/3170 selected): (21, 0, 0)
+PASS barriers::legacy (50/3170 selected): (9, 0, 0)
+PASS barriers::scope (53/3170 selected): (3, 0, 0)
+PASS barriers::tests (86/3170 selected): (33, 0, 0)
+PASS benchmark::cpu_phase_names_cover_every_counter_in_order (87/3170 selected): (1, 0, 0)
+PASS benchmark::cpu_shard_totals_preserve_cumulative_counts (88/3170 selected): (1, 0, 0)
+PASS benchmark::present_delta_keeps_native_and_generated_separate (89/3170 selected): (1, 0, 0)
+PASS benchmark::successful_present_counts_exclude_nonzero_status (90/3170 selected): (1, 0, 0)
+PASS bvh::tests (100/3170 selected): (10, 0, 0)
+PASS cache_gc::tests (102/3170 selected): (2, 0, 0)
+PASS capture::packed_bgr_tests (103/3170 selected): (1, 0, 0)
+PASS capture::peer_r16_typeless_uses_depth_interpretation_only_for_depth (104/3170 selected): (1, 0, 0)
+PASS capture::photo (111/3170 selected): (6, 0, 1)
+PASS cardmem::observed (113/3170 selected): (2, 0, 0)
+PASS cardmem::placeline (115/3170 selected): (2, 0, 0)
+PASS cardmem::tests (163/3170 selected): (48, 0, 0)
+PASS cardmem::tests (164/3170 selected): (1, 0, 0)
+PASS cardzones::tests (166/3170 selected): (2, 0, 0)
+PASS cardzones::tracks_only_the_reported_compute_hash (167/3170 selected): (1, 0, 0)
+PASS copyback::buffers (170/3170 selected): (2, 0, 1)
+PASS copyback::readbacks (173/3170 selected): (1, 0, 2)
+PASS copyheaps::tests (177/3170 selected): (4, 0, 0)
+PASS cullfirst::tests (179/3170 selected): (2, 0, 0)
+PASS descriptor::alias_report_rechecks_only_published_object_generations (180/3170 selected): (1, 0, 0)
+PASS descriptor::demand (182/3170 selected): (2, 0, 0)
+PASS descriptor::entries (183/3170 selected): (1, 0, 0)
+PASS descriptor::host (231/3170 selected): (45, 0, 3)
+PASS descriptor::host (232/3170 selected): (1, 0, 0)
+PASS descriptor::placed_view_tests (257/3170 selected): (25, 0, 0)
+PASS descriptor::setnames (258/3170 selected): (1, 0, 0)
+PASS descriptor::shader_heap_tests (268/3170 selected): (9, 0, 1)
+PASS descriptor::stage (308/3170 selected): (37, 0, 3)
+PASS descriptor::streaming_history_retains_bursts_and_detects_gaps (309/3170 selected): (1, 0, 0)
+PASS detile_gpu::tests (325/3170 selected): (15, 0, 1)
+PASS directslab::tests (337/3170 selected): (11, 0, 1)
+PASS dlss::bias_mask (339/3170 selected): (2, 0, 0)
+PASS dlss::evidence_resolves_auto_and_explicit_backends_like_play (340/3170 selected): (1, 0, 0)
+PASS dlss::nr (388/3170 selected): (48, 0, 0)
+PASS dlss::nr (393/3170 selected): (5, 0, 0)
+PASS dlss::own_scale_tests (398/3170 selected): (5, 0, 0)
+PASS dlss::tests (446/3170 selected): (47, 0, 1)
+PASS dlssfg::frame_generation_active_region_requires_single_sample_texture (447/3170 selected): (1, 0, 0)
+PASS dlssfg::frame_generation_backpressure_waits_only_at_capacity (448/3170 selected): (1, 0, 0)
+PASS dlssfg::frame_generation_fence_removal_is_not_completion (449/3170 selected): (1, 0, 0)
+PASS dlssfg::frame_generation_wait_slice_is_bounded (450/3170 selected): (1, 0, 0)
+PASS dlssfg::live (456/3170 selected): (6, 0, 0)
+PASS dlssfg::tests (491/3170 selected): (35, 0, 0)
+PASS draw::array_adaptation_keeps_plane_and_lod_and_bundle_order (492/3170 selected): (1, 0, 0)
+PASS draw::descriptor_tails_are_disjoint_and_heap_local (493/3170 selected): (1, 0, 0)
+PASS draw::every_rebound_stride_table_lives_until_the_list_is_released (494/3170 selected): (1, 0, 0)
+PASS draw::heap_pass_tests (504/3170 selected): (10, 0, 0)
+PASS draw::index_view_uses_legal_format_and_alignment (505/3170 selected): (1, 0, 0)
+PASS draw::inline_bind (510/3170 selected): (5, 0, 0)
+PASS draw::lasts_tests (514/3170 selected): (4, 0, 0)
+PASS draw::picks_tests (524/3170 selected): (10, 0, 0)
+PASS draw::promoted_stage_cache_tests (564/3170 selected): (40, 0, 0)
+PASS draw::root_cbv_declared_size_and_alignment_bound_the_copy (565/3170 selected): (1, 0, 0)
+PASS draw::root_srv_upload_padding_preserves_bias_and_zeros_only_the_tail (566/3170 selected): (1, 0, 0)
+PASS draw::stale_taken_slot_tests (573/3170 selected): (7, 0, 0)
+PASS draw::tests (621/3170 selected): (48, 0, 0)
+PASS draw::tests (669/3170 selected): (46, 0, 2)
+PASS draw::tests (694/3170 selected): (25, 0, 0)
+PASS draw::water (698/3170 selected): (4, 0, 0)
+PASS drivercache::tests (732/3170 selected): (34, 0, 0)
+PASS fence::device_removal_is_not_fence_completion (733/3170 selected): (1, 0, 0)
+PASS fence::tests (745/3170 selected): (12, 0, 0)
+PASS ffx::ditto_tests (746/3170 selected): (1, 0, 0)
+PASS fgcar::mask (750/3170 selected): (4, 0, 0)
+PASS fgcar::swap (753/3170 selected): (3, 0, 0)
+PASS fgcar::tests (754/3170 selected): (1, 0, 0)
+PASS fillclose::tests (756/3170 selected): (2, 0, 0)
+PASS finals::held_tests (757/3170 selected): (1, 0, 0)
+PASS finals::tests (763/3170 selected): (5, 0, 1)
+PASS frame::cadence (779/3170 selected): (16, 0, 0)
+PASS frame::framepace (795/3170 selected): (16, 0, 0)
+PASS frame::mip_limits (801/3170 selected): (6, 0, 0)
+PASS frame::tests (842/3170 selected): (41, 0, 0)
+PASS frame::waitable (843/3170 selected): (1, 0, 0)
+PASS framewarp::camera_tests (865/3170 selected): (22, 0, 0)
+PASS framewarp::field (870/3170 selected): (4, 0, 1)
+PASS framewarp::margin (878/3170 selected): (8, 0, 0)
+PASS framewarp::tests (904/3170 selected): (26, 0, 0)
+PASS fsr::dispatch_tests (908/3170 selected): (4, 0, 0)
+PASS fsr::history (911/3170 selected): (3, 0, 0)
+PASS fsrfg::tests (914/3170 selected): (3, 0, 0)
+PASS gamedisplay::tests (916/3170 selected): (2, 0, 0)
+PASS hairtables::tests (923/3170 selected): (7, 0, 0)
+PASS hdr::tests (932/3170 selected): (9, 0, 0)
+PASS heapfeed::coalesce_tests (960/3170 selected): (28, 0, 0)
+PASS heapfeed::direct (981/3170 selected): (19, 0, 2)
+PASS heapfeed::scatter_defaults_off_to_copy_queue_and_opt_in_enables_zero_gap (982/3170 selected): (1, 0, 0)
+PASS heapfeed::staged_tests (983/3170 selected): (1, 0, 0)
+PASS heapfeed::tests (1007/3170 selected): (22, 0, 2)
+PASS heapfeed::trim_tests (1009/3170 selected): (2, 0, 0)
+PASS heaps::tests (1038/3170 selected): (27, 0, 2)
+PASS host::adapter_filter_rejects_software_and_accepts_both_hardware_vendors (1039/3170 selected): (1, 0, 0)
+PASS host::automatic_shader_modes_respect_hardware_and_explicit_forcing (1040/3170 selected): (1, 0, 0)
+PASS host::bg_mode_only_overrides_the_driver_for_explicit_modes (1041/3170 selected): (1, 0, 0)
+PASS host::borderless_tests (1048/3170 selected): (7, 0, 0)
+PASS host::buffer_allocation_failure_mark_is_thread_local (1049/3170 selected): (1, 0, 0)
+PASS host::card_clock_counts_a_queue_as_busy_until_its_fence_is_confirmed (1050/3170 selected): (1, 0, 0)
+PASS host::card_clock_counts_no_idle_time_from_while_it_was_off (1051/3170 selected): (1, 0, 0)
+PASS host::card_clock_keeps_no_waits_without_the_thread_that_takes_them (1052/3170 selected): (1, 0, 0)
+PASS host::card_clock_uses_existing_queue_marks_including_skipped_group_signals (1053/3170 selected): (1, 0, 0)
+PASS host::card_compare_tests (1058/3170 selected): (5, 0, 0)
+PASS host::card_upload_hash_tests (1059/3170 selected): (1, 0, 0)
+PASS host::cardwait (1070/3170 selected): (11, 0, 0)
+PASS host::closing (1080/3170 selected): (10, 0, 0)
+PASS host::compat_shared_pressure_shortens_only_idle_window_grace (1081/3170 selected): (1, 0, 0)
+PASS host::copy_fallback_waits_once_for_unfinished_graphics_scatter (1082/3170 selected): (1, 0, 0)
+PASS host::copy_span_tests (1087/3170 selected): (5, 0, 0)
+PASS host::copy_stream (1092/3170 selected): (4, 0, 1)
+PASS host::device_startup_tests (1097/3170 selected): (5, 0, 0)
+PASS host::dred_markers_never_attribute_a_truncated_history_to_another_shader (1098/3170 selected): (1, 0, 0)
+PASS host::dred_reads_are_bounded_and_reject_invalid_addresses (1099/3170 selected): (1, 0, 0)
+PASS host::ending (1102/3170 selected): (3, 0, 0)
+PASS host::f9_counts_only_accepted_swap_chain_presents (1103/3170 selected): (1, 0, 0)
+PASS host::fault_address_tests (1106/3170 selected): (3, 0, 0)
+PASS host::fed_prelude_tests (1109/3170 selected): (3, 0, 0)
+PASS host::fedscatter (1111/3170 selected): (2, 0, 0)
+PASS host::fence_backlog_distinguishes_pending_work_from_device_removal (1112/3170 selected): (1, 0, 0)
+PASS host::fill_at_recording_preserves_recorded_rows_after_source_reuse (1113/3170 selected): (1, 0, 0)
+PASS host::group_plan_tests (1128/3170 selected): (14, 0, 1)
+PASS host::hitch_copy_samples_separate_consecutive_frames (1129/3170 selected): (1, 0, 0)
+PASS host::hitch_copy_samples_straddle_the_second_counter_reset (1130/3170 selected): (1, 0, 0)
+PASS host::hitch_detail (1133/3170 selected): (3, 0, 0)
+PASS host::host_ram_tests (1136/3170 selected): (3, 0, 0)
+PASS host::hybrid_adapter_selection_prefers_discrete_and_preserves_dxgi_order (1137/3170 selected): (1, 0, 0)
+PASS host::in_air_seqlock_tests (1139/3170 selected): (2, 0, 0)
+PASS host::indirect_budget_only_maps_counters_for_diagnostics (1140/3170 selected): (0, 0, 1)
+PASS host::indirect_budget_rejects_removed_fences_before_landing (1141/3170 selected): (1, 0, 0)
+PASS host::indirect_budget_tests (1143/3170 selected): (2, 0, 0)
+PASS host::inflight_list_limit_respects_bounds (1144/3170 selected): (1, 0, 0)
+PASS host::lazy_touch_and_submit_tests (1160/3170 selected): (16, 0, 0)
+PASS host::legacy_card_copy_tests (1161/3170 selected): (1, 0, 0)
+PASS host::legacy_submission_does_not_share_the_readback_tail (1162/3170 selected): (1, 0, 0)
+PASS host::local_shadow (1166/3170 selected): (3, 0, 1)
+PASS host::mip_texture_tests (1169/3170 selected): (3, 0, 0)
+PASS host::mips_retire_batch_tests (1170/3170 selected): (1, 0, 0)
+PASS host::native_pacing_follows_effective_generator_availability (1171/3170 selected): (1, 0, 0)
+PASS host::peer_upload_pool_reuses_bounds_and_trims (1172/3170 selected): (1, 0, 0)
+PASS host::prelude_sends_tests (1179/3170 selected): (7, 0, 0)
+PASS host::prelude_upload_tests (1202/3170 selected): (22, 0, 1)
+PASS host::present_max_inflight_accepts_only_disabled_or_one_through_eight (1203/3170 selected): (1, 0, 0)
+PASS host::present_max_inflight_overrides_the_native_pacing_default (1204/3170 selected): (1, 0, 0)
+PASS host::present_max_inflight_waits_for_oldest_unfinished_flight_in_reused_slots (1205/3170 selected): (1, 0, 0)
+PASS host::present_native_buffer_count_defaults_to_three_and_clamps (1206/3170 selected): (1, 0, 0)
+PASS host::recording_tests (1209/3170 selected): (3, 0, 0)
+PASS host::removal_report_tests (1233/3170 selected): (17, 0, 7)
+PASS host::removal_tests (1245/3170 selected): (12, 0, 0)
+PASS host::retirement_check_identifies_the_first_unconfirmed_flight (1246/3170 selected): (1, 0, 0)
+PASS host::retirement_tests (1249/3170 selected): (3, 0, 0)
+PASS host::runtime_wave_override_respects_hardware_lanes (1250/3170 selected): (1, 0, 0)
+PASS host::scatter_range_tests (1254/3170 selected): (3, 0, 1)
+PASS host::scratch_pool_tests (1287/3170 selected): (33, 0, 0)
+PASS host::selected_driver_labels_preserve_raw_umd_and_adapter_identity (1288/3170 selected): (1, 0, 0)
+PASS host::sendprep (1299/3170 selected): (11, 0, 0)
+PASS host::streamline_requires_a_request_and_a_compatible_gameplay_device (1300/3170 selected): (1, 0, 0)
+PASS host::sweepfree (1302/3170 selected): (2, 0, 0)
+PASS host::target_views_and_card_before_tests (1310/3170 selected): (8, 0, 0)
+PASS host::test_wait_tests (1312/3170 selected): (2, 0, 0)
+PASS host::tile_copy_tests (1314/3170 selected): (2, 0, 0)
+PASS host::twin_copy_indices_tests (1318/3170 selected): (4, 0, 0)
+PASS host::vblanks (1327/3170 selected): (9, 0, 0)
+PASS host::wait_test_support (1329/3170 selected): (0, 0, 2)
+PASS host::window_close_tests (1335/3170 selected): (6, 0, 0)
+PASS host::zero_breadcrumbs_do_not_attribute_a_hang_to_queued_work (1336/3170 selected): (1, 0, 0)
+PASS hostmem::alias_tag_flow_counts_all_events_independently_of_net_bytes (1337/3170 selected): (1, 0, 0)
+PASS hostmem::snapshot_tests (1340/3170 selected): (3, 0, 0)
+PASS hudless::presented_consumes_only_current_epoch_and_never_reuses_old_copies (1341/3170 selected): (1, 0, 0)
+PASS indirect::emulated_mesh_records_preserve_valid_tail_without_relaxing_native_bounds (1342/3170 selected): (1, 0, 0)
+PASS indirect::guarded_tests (1353/3170 selected): (11, 0, 0)
+PASS indirect::tests (1371/3170 selected): (13, 0, 5)
+PASS list::compat_resolve_uses_actual_mip_and_rejects_invalid_subresources (1372/3170 selected): (1, 0, 0)
+PASS list::copy_bracket_tests (1374/3170 selected): (2, 0, 0)
+PASS list::host_flush_path_tests (1375/3170 selected): (1, 0, 0)
+PASS list::idle_list_sheds_oversized_indirect_off_lock_and_retains_64kib_hot (1376/3170 selected): (1, 0, 0)
+PASS list::lease_tests (1387/3170 selected): (10, 0, 1)
+PASS list::legacy_tests (1391/3170 selected): (2, 0, 2)
+PASS list::owned_copy_scratch_is_required_only_for_same_buffer (1392/3170 selected): (1, 0, 0)
+PASS list::recycle_membership_matches_original_for_duplicates_and_unordered (1393/3170 selected): (1, 0, 0)
+PASS list::refused_initial_upload_never_defers_a_recyclable_source (1394/3170 selected): (0, 0, 1)
+PASS list::thin (1442/3170 selected): (48, 0, 0)
+PASS list::thin (1490/3170 selected): (48, 0, 0)
+PASS list::thin (1538/3170 selected): (48, 0, 0)
+PASS list::thin (1560/3170 selected): (20, 0, 2)
+PASS list::wait_tests (1563/3170 selected): (2, 0, 1)
+PASS mesh_emu::adaptive_indirect_budget_and_arena_pool_sizing (1564/3170 selected): (1, 0, 0)
+PASS mesh_emu::bounded_mesh_chunks (1565/3170 selected): (1, 0, 0)
+PASS mesh_emu::eight_chunks_match_four (1566/3170 selected): (1, 0, 0)
+PASS mesh_emu::immediate_scope_keeps_first_and_unknown_dependency_barriers (1567/3170 selected): (1, 0, 0)
+PASS mesh_emu::indirect_chunks_preserve_group_ids (1568/3170 selected): (1, 0, 0)
+PASS mesh_emu::mesh_batch_before_tracks_high_slots_and_fresh_resources (1569/3170 selected): (1, 0, 0)
+PASS mesh_emu::mesh_batch_masks_match_previous_selection (1570/3170 selected): (1, 0, 0)
+PASS mesh_emu::record (1576/3170 selected): (6, 0, 0)
+PASS mesh_emu::tests (1587/3170 selected): (11, 0, 0)
+PASS mesh_emu::uma_scratch_respects_local_budget (1588/3170 selected): (1, 0, 0)
+PASS mesh_emu::wide_mesh_coverage (1589/3170 selected): (1, 0, 0)
+PASS meshdrain::tests (1594/3170 selected): (5, 0, 0)
+PASS mip_bias::peer_secondary_bias_is_not_counted_twice (1595/3170 selected): (1, 0, 0)
+PASS mip_bias::tests (1605/3170 selected): (10, 0, 0)
+PASS mips::allocation_tests (1619/3170 selected): (12, 0, 2)
+PASS mips::burst_workers_leave_capacity_for_gameplay_and_the_drain (1620/3170 selected): (1, 0, 0)
+PASS mips::cpu_mip_tests (1622/3170 selected): (2, 0, 0)
+PASS mips::destination_checks_both_edges_and_holds_only_the_containing_allocation (1623/3170 selected): (1, 0, 0)
+PASS mips::dropped_mips_share_only_matching_retirement_points (1624/3170 selected): (1, 0, 0)
+PASS mips::early_compaction_negative_scan_retries_without_delaying_pressure (1625/3170 selected): (1, 0, 0)
+PASS mips::kept_limit_tests (1640/3170 selected): (15, 0, 0)
+PASS mips::loaded_tests (1651/3170 selected): (11, 0, 0)
+PASS mips::maintenance (1665/3170 selected): (14, 0, 0)
+PASS mips::read_coverage_counts_whole_sequential_and_overlapping_requests_once (1666/3170 selected): (1, 0, 0)
+PASS mips::read_pool_tests (1672/3170 selected): (6, 0, 0)
+PASS mips::read_tests (1674/3170 selected): (2, 0, 0)
+PASS mips::release_burst_needs_recent_samples_and_pressure_and_expires (1675/3170 selected): (1, 0, 0)
+PASS mips::release_counter_wrap_preserves_the_threshold (1676/3170 selected): (1, 0, 0)
+PASS mips::release_windows_expire_by_frame_number_even_when_no_textures_are_kept (1677/3170 selected): (1, 0, 0)
+PASS mips::row_tests (1684/3170 selected): (7, 0, 0)
+PASS mips::volume_tests (1689/3170 selected): (5, 0, 0)
+PASS mips::work_queue_tests (1694/3170 selected): (5, 0, 0)
+PASS mvfg::jitter_cancellation_uses_previous_minus_current_in_depth_pixels (1695/3170 selected): (1, 0, 0)
+PASS mvfg::motion_scale_is_in_depth_grid_pixels (1696/3170 selected): (1, 0, 0)
+PASS nvprofile::gpu_tests_leave_the_driver_profile_alone (1697/3170 selected): (1, 0, 0)
+PASS nvprofile::nomesh_profile_migrates_legacy_values_without_bitwise_or (1698/3170 selected): (1, 0, 0)
+PASS nvprofile::nomesh_profile_readback_requires_exact_value (1699/3170 selected): (1, 0, 0)
+PASS object::tests (1701/3170 selected): (2, 0, 0)
+PASS outputrate::tests (1702/3170 selected): (1, 0, 0)
+PASS overlay::advisor (1741/3170 selected): (39, 0, 0)
+PASS overlay::blend (1743/3170 selected): (2, 0, 0)
+PASS overlay::copy (1748/3170 selected): (5, 0, 0)
+PASS overlay::fit (1754/3170 selected): (6, 0, 0)
+PASS overlay::perf (1770/3170 selected): (16, 0, 0)
+PASS overlay::places (1773/3170 selected): (3, 0, 0)
+PASS ownedslab::all_shadow_slab_routes_use_the_same_override_policy (1774/3170 selected): (1, 0, 0)
+PASS ownedslab::shadow_slab_defaults_follow_adapter_capacity (1775/3170 selected): (1, 0, 0)
+PASS ownedslab::tests (1800/3170 selected): (24, 0, 1)
+PASS pager::pause_reserve_is_bounded_by_commit_and_configured_budget (1801/3170 selected): (1, 0, 0)
+PASS pager::recovery_only_credits_new_room_without_pool_growth (1802/3170 selected): (1, 0, 0)
+PASS pager::tests (1850/3170 selected): (48, 0, 0)
+PASS pager::tests (1892/3170 selected): (42, 0, 0)
+PASS perf_flags::tests (1894/3170 selected): (2, 0, 0)
+PASS pieces::recorded_piece_rejects_reuse_and_padding (1895/3170 selected): (1, 0, 0)
+PASS pieces::system_read_tests (1900/3170 selected): (5, 0, 0)
+PASS pieces::tests (1913/3170 selected): (13, 0, 0)
+PASS pieces::upload_tests (1919/3170 selected): (6, 0, 0)
+PASS pipeline::ambient_hook_tests (1920/3170 selected): (1, 0, 0)
+PASS pipeline::blobs (1939/3170 selected): (19, 0, 0)
+PASS pipeline::cache_hardware (1940/3170 selected): (0, 0, 1)
+PASS pipeline::cache_reclaim_is_bounded_and_preserves_live_references (1941/3170 selected): (1, 0, 0)
+PASS pipeline::created (1963/3170 selected): (21, 0, 1)
+PASS pipeline::evidence (1965/3170 selected): (2, 0, 0)
+PASS pipeline::headroom (1969/3170 selected): (4, 0, 0)
+PASS pipeline::host (2017/3170 selected): (47, 0, 1)
+PASS pipeline::host (2018/3170 selected): (1, 0, 0)
+PASS pipeline::hot_flags_follow_the_runtime_switch_and_preserve_terminal_results (2019/3170 selected): (1, 0, 0)
+PASS pipeline::inline_cs (2030/3170 selected): (10, 0, 1)
+PASS pipeline::inline_v2 (2041/3170 selected): (10, 0, 1)
+PASS pipeline::make (2089/3170 selected): (47, 0, 1)
+PASS pipeline::make (2137/3170 selected): (48, 0, 0)
+PASS pipeline::manifest (2173/3170 selected): (36, 0, 0)
+PASS pipeline::offline_and_gameplay_share_replacement_and_fallback_rules (2174/3170 selected): (1, 0, 0)
+PASS pipeline::offline_limit_only_reports_reduced_parallelism (2175/3170 selected): (1, 0, 0)
+PASS pipeline::only_a_working_render_phase_barrier_allows_input_during_startup (2176/3170 selected): (1, 0, 0)
+PASS pipeline::pressure_pipeline_eviction_prefers_oldest_and_keeps_live_or_recent_entries (2177/3170 selected): (1, 0, 0)
+PASS pipeline::samplers (2186/3170 selected): (9, 0, 0)
+PASS pipeline::shader_shards_use_all_buckets (2187/3170 selected): (1, 0, 0)
+PASS pipeline::shed_tests (2194/3170 selected): (7, 0, 0)
+PASS pipeline::worker_stack_defaults_for_native_and_wine (2195/3170 selected): (1, 0, 0)
+PASS pipeline::worker_stack_override_preserves_zero_and_caps_large_requests (2196/3170 selected): (1, 0, 0)
+PASS planes::color_filter_and_overlay_shader_compiles (2197/3170 selected): (1, 0, 0)
+PASS planes::tests (2198/3170 selected): (1, 0, 0)
+PASS poolheap::alias_policy_tests (2206/3170 selected): (8, 0, 0)
+PASS poolheap::obsolete_alias_layouts_are_not_kept_by_an_address_reused_at_reset (2207/3170 selected): (1, 0, 0)
+PASS poolheap::obsolete_members_cannot_enter_a_reused_alias_pool (2208/3170 selected): (1, 0, 0)
+PASS poolheap::overlap_tests (2216/3170 selected): (8, 0, 0)
+PASS poolheap::packing_tests (2221/3170 selected): (5, 0, 0)
+PASS poolheap::reset_tests (2233/3170 selected): (12, 0, 0)
+PASS poolheap::tiled_layout_tests (2240/3170 selected): (7, 0, 0)
+PASS primitive::f16_tests (2242/3170 selected): (2, 0, 0)
+PASS query::close_tests (2243/3170 selected): (1, 0, 0)
+PASS query::tests (2247/3170 selected): (4, 0, 0)
+PASS queue::tests (2255/3170 selected): (8, 0, 0)
+PASS queues::async_prelude_requires_recent_compute (2256/3170 selected): (1, 0, 0)
+PASS ram::tests (2261/3170 selected): (5, 0, 0)
+PASS refill::tests (2265/3170 selected): (4, 0, 0)
+PASS reflex::tests (2313/3170 selected): (48, 0, 0)
+PASS reflex::tests (2331/3170 selected): (18, 0, 0)
+PASS regions::tests (2347/3170 selected): (15, 0, 1)
+PASS renderopt::made_tests (2350/3170 selected): (3, 0, 0)
+PASS residency::async_paging (2352/3170 selected): (2, 0, 0)
+PASS residency::tests (2357/3170 selected): (4, 0, 1)
+PASS resource::idle (2360/3170 selected): (3, 0, 0)
+PASS resource::layout_tests (2364/3170 selected): (4, 0, 0)
+PASS resource::placed_mip_tests (2367/3170 selected): (3, 0, 0)
+PASS resource::placed_unmap_tests (2381/3170 selected): (13, 0, 1)
+PASS resource::published (2384/3170 selected): (2, 0, 1)
+PASS resource::texture_at_cache (2388/3170 selected): (4, 0, 0)
+PASS resource::texture_layout_tests (2393/3170 selected): (5, 0, 0)
+PASS resource::twin_tests (2397/3170 selected): (2, 0, 2)
+PASS resource::upstream_layout_range_tests (2399/3170 selected): (2, 0, 0)
+PASS rr::convert (2421/3170 selected): (18, 0, 4)
+PASS rr::gbuffer (2431/3170 selected): (10, 0, 0)
+PASS rr::hit (2441/3170 selected): (10, 0, 0)
+PASS rr::motion (2447/3170 selected): (6, 0, 0)
+PASS rr::tests (2459/3170 selected): (12, 0, 0)
+PASS rr::water (2464/3170 selected): (5, 0, 0)
+PASS rrraw::distance (2471/3170 selected): (7, 0, 0)
+PASS rrraw::energy (2480/3170 selected): (9, 0, 0)
+PASS rrraw::guides (2506/3170 selected): (26, 0, 0)
+PASS rrraw::hit (2513/3170 selected): (7, 0, 0)
+PASS rrraw::indirect (2518/3170 selected): (5, 0, 0)
+PASS rrraw::layers (2520/3170 selected): (2, 0, 0)
+PASS rrraw::state (2568/3170 selected): (48, 0, 0)
+PASS rrraw::state (2616/3170 selected): (48, 0, 0)
+PASS rrraw::state (2619/3170 selected): (3, 0, 0)
+PASS rrraw::tests (2635/3170 selected): (16, 0, 0)
+PASS rt::build_batch_tests (2649/3170 selected): (14, 0, 0)
+PASS rt::compaction_tests (2660/3170 selected): (11, 0, 0)
+PASS rt::cpu_overhaul_tests (2676/3170 selected): (16, 0, 0)
+PASS rt::generation_tests (2691/3170 selected): (15, 0, 0)
+PASS rt::indexed_table_tests (2693/3170 selected): (1, 0, 1)
+PASS rt::lighting_needs_setup_failure_or_unanswered_work (2694/3170 selected): (1, 0, 0)
+PASS rt::meshlet_bounds_tests (2696/3170 selected): (2, 0, 0)
+PASS rt::options5_failure_is_distinct_from_an_insufficient_tier (2697/3170 selected): (1, 0, 0)
+PASS rt::outside_tests (2698/3170 selected): (1, 0, 0)
+PASS rt::oversized_blas_uses_slab_only_for_a_valid_short_allocation (2699/3170 selected): (1, 0, 0)
+PASS rt::pre_copy_uav_targets_tests (2701/3170 selected): (2, 0, 0)
+PASS rt::prebuild (2710/3170 selected): (9, 0, 0)
+PASS rt::prebuilt_tests (2748/3170 selected): (38, 0, 0)
+PASS rt::rdna2_refit_probe_is_opt_in_and_requires_hardware_rt (2749/3170 selected): (1, 0, 0)
+PASS rt::refit_probe_never_expands_the_result_or_scratch_range (2750/3170 selected): (1, 0, 0)
+PASS rt::triangles_shader_tests (2752/3170 selected): (2, 0, 0)
+PASS rt::uav_barrier_tests (2754/3170 selected): (2, 0, 0)
+PASS rt::unbuilt_rt_guard_defaults_to_radeon_and_no_inline_rt (2755/3170 selected): (1, 0, 0)
+PASS safecopy::in_place_write_preserves_bytes_between_runs (2756/3170 selected): (1, 0, 0)
+PASS safecopy::tests (2762/3170 selected): (6, 0, 0)
+PASS sampler::tests (2771/3170 selected): (9, 0, 0)
+PASS sessionwatch::cache_reclaim_scales_with_memory_pressure (2772/3170 selected): (1, 0, 0)
+PASS sessionwatch::memory_maintenance_uses_independent_known_pressure (2773/3170 selected): (1, 0, 0)
+PASS sessionwatch::tests (2782/3170 selected): (9, 0, 0)
+PASS sessionwatch::texture_heap_trim_starts_before_budget_exhaustion (2783/3170 selected): (1, 0, 0)
+PASS shader_cache::tests (2815/3170 selected): (32, 0, 0)
+PASS shader_replace::compact_generated_pack_is_complete_and_loadable (2816/3170 selected): (1, 0, 0)
+PASS shader_replace::compact_manifest_rejects_missing_and_modified_binding_metadata (2817/3170 selected): (1, 0, 0)
+PASS shader_replace::tests (2846/3170 selected): (23, 0, 6)
+PASS shader_replace::wave64_rejects_fixed_32_but_accepts_native_variants (2847/3170 selected): (1, 0, 0)
+PASS shadow::card_dirty_tests (2851/3170 selected): (3, 0, 1)
+PASS shadow::changed_runs_matches_scalar (2852/3170 selected): (1, 0, 0)
+PASS shadow::close_upload_tests (2861/3170 selected): (5, 0, 4)
+PASS shadow::cold_skip (2870/3170 selected): (9, 0, 0)
+PASS shadow::difference_bounds_match_scalar (2871/3170 selected): (1, 0, 0)
+PASS shadow::direct_slab_uploads_preserve_adjacent_objects_and_descriptor_bounds (2872/3170 selected): (0, 0, 1)
+PASS shadow::first_upload_tests (2874/3170 selected): (0, 0, 2)
+PASS shadow::hold_plain_then_note_equals_owned_use (2875/3170 selected): (0, 0, 1)
+PASS shadow::host_ram_floor_keeps_required_buffers_and_skips_promotion_work (2876/3170 selected): (1, 0, 0)
+PASS shadow::host_ram_floor_preserves_promotion_rollback_and_card_budget_fallback (2877/3170 selected): (1, 0, 0)
+PASS shadow::idle_sweep_tests (2883/3170 selected): (6, 0, 0)
+PASS shadow::objdirect (2885/3170 selected): (2, 0, 0)
+PASS shadow::piece_memo_covers_only_the_published_buffer (2886/3170 selected): (1, 0, 0)
+PASS shadow::range_bookkeeping_tests (2892/3170 selected): (6, 0, 0)
+PASS shadow::snapshot_pool_tests (2893/3170 selected): (1, 0, 0)
+PASS shadow::taken_memory_tests (2904/3170 selected): (11, 0, 0)
+PASS shadow::unchanged (2912/3170 selected): (8, 0, 0)
+PASS shadow::wide_chunk_tests (2916/3170 selected): (4, 0, 0)
+PASS shadow::wide_pool_tests (2922/3170 selected): (6, 0, 0)
+PASS shadow::zero_buffer_failure_retries_next_frame (2923/3170 selected): (1, 0, 0)
+PASS sharpen::tests (2936/3170 selected): (12, 0, 1)
+PASS slotfree::tests (2944/3170 selected): (7, 0, 1)
+PASS sparse::span_tests (2947/3170 selected): (3, 0, 0)
+PASS sparse::tests (2950/3170 selected): (3, 0, 0)
+PASS staging::idle_cap_never_releases_current_or_inflight_arena (2951/3170 selected): (1, 0, 0)
+PASS staging::tests (2959/3170 selected): (8, 0, 0)
+PASS staging::upload_pressure_can_release_only_finished_idle_current_arena (2960/3170 selected): (1, 0, 0)
+PASS staging::upload_tail_reuse_prefers_the_smallest_available_tail (2961/3170 selected): (1, 0, 0)
+PASS stall::a_log_that_stands_never_holds_the_thread_that_watches (2962/3170 selected): (1, 0, 0)
+PASS stall::a_planned_wait_that_never_ends_does_not_hide_stalls_for_good (2963/3170 selected): (1, 0, 0)
+PASS stall::a_wait_is_planned_until_the_last_mark_is_dropped (2964/3170 selected): (1, 0, 0)
+PASS stall::freeze (2968/3170 selected): (4, 0, 0)
+PASS stall::removal_check_tests (2970/3170 selected): (2, 0, 0)
+PASS stall::stall_report_identifies_a_live_driver_cache_probe (2971/3170 selected): (1, 0, 0)
+PASS streamed::tests (2973/3170 selected): (2, 0, 0)
+PASS streamline::tests (2986/3170 selected): (13, 0, 0)
+PASS submitahead::compat_submit_priority_avoids_starving_small_cpus (2987/3170 selected): (1, 0, 0)
+PASS submitahead::tests (2989/3170 selected): (2, 0, 0)
+PASS tablefill::count_tests (2992/3170 selected): (3, 0, 0)
+PASS tablefill::layout_tests (2995/3170 selected): (3, 0, 0)
+PASS tablefill::persistent_tests (2997/3170 selected): (2, 0, 0)
+PASS texevents::arena_tests (3001/3170 selected): (4, 0, 0)
+PASS texevents::filled_tests (3010/3170 selected): (9, 0, 0)
+PASS texevents::linger_tests (3014/3170 selected): (4, 0, 0)
+PASS texevents::registry_tests (3045/3170 selected): (31, 0, 0)
+PASS texevents::shown (3046/3170 selected): (1, 0, 0)
+PASS texevents::slots_showing_batch_tests (3048/3170 selected): (2, 0, 0)
+PASS texevents::view_age_tests (3055/3170 selected): (7, 0, 0)
+PASS texheap::tests (3064/3170 selected): (9, 0, 0)
+PASS texture::alias_layout_tests (3065/3170 selected): (1, 0, 0)
+PASS texture::alias_shard_tests (3067/3170 selected): (2, 0, 0)
+PASS texture::alias_tests (3069/3170 selected): (2, 0, 0)
+PASS titleviews::tests (3077/3170 selected): (7, 0, 1)
+PASS vendor::tests (3106/3170 selected): (29, 0, 0)
+PASS watch::own_read_tests (3115/3170 selected): (8, 0, 1)
+PASS watch::watch_tests (3134/3170 selected): (18, 0, 1)
+PASS wcdemand::in_place_write_requires_one_whole_live_allocation (3135/3170 selected): (1, 0, 0)
+PASS wcdemand::tests (3138/3170 selected): (3, 0, 0)
+PASS wcheap::mirror_mode_tests (3139/3170 selected): (1, 0, 0)
+PASS windowplace::tests (3154/3170 selected): (15, 0, 0)
+PASS write_ranges::tests (3157/3170 selected): (3, 0, 0)
+PASS xefg::input_tests (3158/3170 selected): (1, 0, 0)
+PASS xefg::tests (3163/3170 selected): (5, 0, 0)
+PASS xefg::xefg_flags_match_sdk_302_and_positive_frame_ids (3164/3170 selected): (1, 0, 0)
+PASS xess::policy (3168/3170 selected): (4, 0, 0)
+PASS xess::tests (3170/3170 selected): (2, 0, 0)
+GPU regression: 3170 enumerated; 3170 in passing batches; 3079 passed, 91 ignored; 0 failed batches.
+rc=0

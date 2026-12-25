@@ -1,0 +1,295 @@
+warning: method `note_class_product` is never used
+   --> crates\larp-shader\src\emit\bitcode.rs:580:12
+    |
+367 | impl Module {
+    | ----------- method in this implementation
+...
+580 |     pub fn note_class_product(&mut self, select: V) {
+    |            ^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `group` is never read
+    --> crates\larp-shader\src\emit\lower.rs:1384:5
+     |
+1376 | struct VsState {
+     |        ------- field in this struct
+...
+1384 |     group: HashSet<Value>,
+     |     ^^^^^
+
+warning: method `memory_fence` is never used
+     --> crates\larp-shader\src\emit\lower.rs:10530:8
+      |
+ 4155 | impl<'a> Lower<'a> {
+      | ------------------ method in this implementation
+...
+10530 |     fn memory_fence(&mut self) {
+      |        ^^^^^^^^^^^^
+
+warning: function `clamp_tmin` is never used
+  --> crates\larp-shader\src\emit\rayquery.rs:73:15
+   |
+73 | pub(super) fn clamp_tmin(s: &mut super::Shader, c: usize, bits: V) -> V {
+   |               ^^^^^^^^^^
+
+warning: method `order_key` is never used
+   --> crates\larp-shader\src\emit\rayquery.rs:272:8
+    |
+ 81 | impl<'a> Lower<'a> {
+    | ------------------ method in this implementation
+...
+272 |     fn order_key(&mut self, v: V) -> V {
+    |        ^^^^^^^^^
+
+warning: `larp-shader` (lib) generated 5 warnings
+warning: unused import: `AtomicBool`
+ --> crates\larp-gpu\src\hdr.rs:9:25
+  |
+9 | use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
+  |                         ^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `WAIT_EVENT`
+ --> crates\larp-gpu\src\host\cardwait.rs:5:42
+  |
+5 | use windows::Win32::Foundation::{HANDLE, WAIT_EVENT, WAIT_OBJECT_0, WAIT_TIMEOUT};
+  |                                          ^^^^^^^^^^
+
+warning: unused import: `published::Published`
+ --> crates\larp-gpu\src\resource.rs:9:5
+  |
+9 | use published::Published;
+  |     ^^^^^^^^^^^^^^^^^^^^
+
+warning: unused variable: `for_draw`
+    --> crates\larp-gpu\src\descriptor\host.rs:3050:13
+     |
+3050 |         let for_draw = matches!(by, By::Draw | By::HeapPass);
+     |             ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_for_draw`
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+     --> crates\larp-gpu\src\host.rs:19261:17
+      |
+19261 |             let mut stopped = 0;
+      |                 ----^^^^^^^
+      |                 |
+      |                 help: remove this `mut`
+      |
+      = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `stopped`
+     --> crates\larp-gpu\src\host.rs:19261:17
+      |
+19261 |             let mut stopped = 0;
+      |                 ^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_stopped`
+
+warning: unused variable: `runs`
+    --> crates\larp-gpu\src\shadow.rs:3471:77
+     |
+3471 |         &self, at: usize, n: usize, now: &mut Vec<u8>, title: &mut Vec<u8>, runs: &mut Vec<(usize, usize)>,
+     |                                                                             ^^^^ help: if this is intentional, prefix it with an underscore: `_runs`
+
+warning: variable does not need to be mutable
+    --> crates\larp-gpu\src\shadow.rs:7089:9
+     |
+7089 |     let mut make_host = || {
+     |         ----^^^^^^^^^
+     |         |
+     |         help: remove this `mut`
+
+warning: function `larp_d3d12ma_destroy` is never used
+   --> crates\larp-gpu\src\texheap.rs:616:24
+    |
+616 | unsafe extern "C" { fn larp_d3d12ma_destroy(heaps: *mut c_void); }
+    |                        ^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `trim_bump_idle` is never used
+   --> crates\larp-gpu\src\ownedslab.rs:730:4
+    |
+730 | fn trim_bump_idle<H>(slabs: &Mutex<Slabs<H>>, idle: impl Fn(u64) -> bool) {
+    |    ^^^^^^^^^^^^^^
+
+warning: function `release_finished` is never used
+    --> crates\larp-gpu\src\dlssfg.rs:2077:15
+     |
+2077 | pub(crate) fn release_finished(retiring: &mut Vec<(u64, Box<dyn std::any::Any + Send>)>, finished: u64) {
+     |               ^^^^^^^^^^^^^^^^
+
+warning: function `peer_auto_already_supplied` is never used
+   --> crates\larp-gpu\src\mip_bias.rs:229:4
+    |
+229 | fn peer_auto_already_supplied(mode: Mode, secondary: bool) -> bool {
+    |    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: field `memory` is never read
+   --> crates\larp-gpu\src\mvfg.rs:284:16
+    |
+274 | pub(crate) struct Context {
+    |                   ------- field in this struct
+...
+284 |     pub(crate) memory: u64,
+    |                ^^^^^^
+
+warning: field `memory` is never read
+   --> crates\larp-gpu\src\fsrfg.rs:278:16
+    |
+267 | pub(crate) struct Context {
+    |                   ------- field in this struct
+...
+278 |     pub(crate) memory: u64,
+    |                ^^^^^^
+
+warning: method `indirect_binding` is never used
+     --> crates\larp-gpu\src\draw.rs:17950:19
+      |
+17892 | impl State {
+      | ---------- method in this implementation
+...
+17950 |     pub(crate) fn indirect_binding(&self) -> (usize, usize, [usize; 2]) {
+      |                   ^^^^^^^^^^^^^^^^
+
+warning: constant `PAPER_WHITE_RANGE` is never used
+  --> crates\larp-gpu\src\hdr.rs:48:7
+   |
+48 | const PAPER_WHITE_RANGE: (f32, f32) = (80.0, 500.0);
+   |       ^^^^^^^^^^^^^^^^^
+
+warning: function `commit_fields` is never used
+    --> crates\larp-gpu\src\host.rs:3536:15
+     |
+3536 | pub(crate) fn commit_fields(process: u64, system: Option<(u64, u64)>) -> String {
+     |               ^^^^^^^^^^^^^
+
+warning: function `tier_text` is never used
+    --> crates\larp-gpu\src\host.rs:5195:15
+     |
+5195 | pub(crate) fn tier_text(tier: i32) -> String {
+     |               ^^^^^^^^^
+
+warning: methods `unknown_completion` and `report` are never used
+     --> crates\larp-gpu\src\host.rs:13439:8
+      |
+13434 | impl RetirementWait {
+      | ------------------- methods in this implementation
+...
+13439 |     fn unknown_completion(self) -> Self {
+      |        ^^^^^^^^^^^^^^^^^^
+...
+13443 |     fn report(self) {
+      |        ^^^^^^
+
+warning: function `dred_name` is never used
+     --> crates\larp-gpu\src\host.rs:26256:11
+      |
+26256 | unsafe fn dred_name<T: Copy + Default + PartialEq>(name: *const T, decode: impl FnOnce(&[T]) -> String) -> Option<String> {
+      |           ^^^^^^^^^
+
+warning: function `breadcrumb_label` is never used
+     --> crates\larp-gpu\src\host.rs:26280:11
+      |
+26280 | unsafe fn breadcrumb_label(p: &D3D12_AUTO_BREADCRUMB_NODE, index: Option<usize>) -> String {
+      |           ^^^^^^^^^^^^^^^^
+
+warning: function `append_breadcrumbs` is never used
+     --> crates\larp-gpu\src\host.rs:26294:11
+      |
+26294 | unsafe fn append_breadcrumbs(
+      |           ^^^^^^^^^^^^^^^^^^
+
+warning: function `for_texture_flags` is never used
+   --> crates\larp-gpu\src\residency.rs:142:21
+    |
+142 | pub(crate) const fn for_texture_flags(flags: u32) -> Option<Priority> {
+    |                     ^^^^^^^^^^^^^^^^^
+
+warning: struct `Published` is never constructed
+ --> crates\larp-gpu\src\resource\published.rs:3:19
+  |
+3 | pub(super) struct Published<T> {
+  |                   ^^^^^^^^^
+
+warning: associated items `new`, `get`, `get_or_make`, `set_initial`, and `take` are never used
+  --> crates\larp-gpu\src\resource\published.rs:9:25
+   |
+ 8 | impl<T> Published<T> {
+   | -------------------- associated items in this implementation
+ 9 |     pub(super) const fn new() -> Self {
+   |                         ^^^
+...
+16 |     pub(super) fn get(&self) -> Option<&T> {
+   |                   ^^^
+...
+24 |     pub(super) fn get_or_make(&self, make: impl FnOnce() -> Option<T>) -> Option<&T> {
+   |                   ^^^^^^^^^^^
+...
+37 |     pub(super) fn set_initial(&mut self, value: T) {
+   |                   ^^^^^^^^^^^
+...
+41 |     pub(super) fn take(&mut self) -> Option<T> {
+   |                   ^^^^
+
+warning: function `settings_changed` is never used
+   --> crates\larp-gpu\src\sessionwatch.rs:478:15
+    |
+478 | pub(crate) fn settings_changed() {
+    |               ^^^^^^^^^^^^^^^^
+
+warning: function `directory_offset` is never used
+   --> crates\larp-gpu\src\memory.rs:161:4
+    |
+161 | fn directory_offset(offset: u64) -> Option<u32> {
+    |    ^^^^^^^^^^^^^^^^
+
+warning: static `STORED` is never used
+   --> crates\larp-gpu\src\shadow.rs:921:8
+    |
+921 | static STORED: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+    |        ^^^^^^
+
+warning: function `write_known` is never used
+   --> crates\larp-gpu\src\safecopy.rs:544:15
+    |
+544 | pub(crate) fn write_known(src: *const u8, dst: *mut u8, len: usize) -> bool {
+    |               ^^^^^^^^^^^
+
+warning: function `best_tail` is never used
+   --> crates\larp-gpu\src\staging.rs:292:4
+    |
+292 | fn best_tail(used: impl Iterator<Item = Option<u64>>, piece: u64) -> Option<usize> {
+    |    ^^^^^^^^^
+
+warning: constant `ARENA_COUNT` is never used
+   --> crates\larp-gpu\src\mesh_emu.rs:151:18
+    |
+151 | pub(crate) const ARENA_COUNT: usize = 6;
+    |                  ^^^^^^^^^^^
+
+warning: function `live_covers` is never used
+   --> crates\larp-gpu\src\wcdemand.rs:149:4
+    |
+149 | fn live_covers(allocations: &BTreeMap<usize, Allocation>, at: usize, end: usize) -> bool {
+    |    ^^^^^^^^^^^
+
+warning: function `with_live_write` is never used
+   --> crates\larp-gpu\src\wcdemand.rs:165:15
+    |
+165 | pub(crate) fn with_live_write<R>(at: usize, len: usize, write: impl FnOnce() -> R) -> Option<R> {
+    |               ^^^^^^^^^^^^^^^
+
+warning: `larp-gpu` (lib) generated 33 warnings (run `cargo fix --lib -p larp-gpu` to apply 8 suggestions)
+   Compiling larp-gpu v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\candidate\crates\larp-gpu)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.39s
+     Running tests\legacy_cache_compat.rs (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\target-cache\debug\deps\legacy_cache_compat-00fbb3d1abd48a05.exe)
+
+running 1 test
+test legacy_cache_and_ambient_contract ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+rc=0

@@ -1,0 +1,2288 @@
+   Compiling windows-link v0.2.1
+   Compiling cfg-if v1.0.5
+   Compiling constant_time_eq v0.4.2
+   Compiling arrayvec v0.7.8
+   Compiling cpufeatures v0.3.1
+   Compiling once_cell v1.21.4
+   Compiling regex-syntax v0.8.12
+   Compiling lazy_static v1.5.1
+   Compiling pin-project-lite v0.2.18
+   Compiling log v0.4.35
+   Compiling smallvec v1.16.6
+   Compiling larp-tracy v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\candidate\crates\larp-tracy)
+   Compiling memchr v2.8.3
+   Compiling ttf-parser v0.25.1
+   Compiling zlib-rs v0.6.8
+   Compiling anyhow v1.0.104
+   Compiling ab_glyph_rasterizer v0.1.10
+   Compiling syn v3.0.10
+   Compiling fast-bcpack v0.2.0
+   Compiling serde_core v1.0.229
+   Compiling windows-sys v0.61.2
+   Compiling thread_local v1.1.10
+   Compiling windows-result v0.4.1
+   Compiling windows-strings v0.5.1
+   Compiling blake3 v1.8.7
+   Compiling tracing-core v0.1.36
+   Compiling sharded-slab v0.1.7
+   Compiling windows-threading v0.2.1
+   Compiling iced-x86 v1.22.0
+   Compiling zmij v1.0.23
+   Compiling itoa v1.0.19
+   Compiling regex-automata v0.4.19
+   Compiling windows-core v0.62.2
+   Compiling object v0.41.0
+   Compiling larp-opus v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\candidate\crates\larp-opus)
+   Compiling larp-deflate v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\candidate\crates\larp-deflate)
+   Compiling tracing-log v0.2.0
+   Compiling tracing v0.1.44
+   Compiling larp-formats v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\candidate\crates\larp-formats)
+   Compiling opus-pure v0.2.4
+   Compiling owned_ttf_parser v0.25.3
+   Compiling larp-shader v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\candidate\crates\larp-shader)
+   Compiling windows-future v0.3.2
+   Compiling windows-numerics v0.3.1
+   Compiling windows-collections v0.3.2
+   Compiling ab_glyph v0.2.33
+   Compiling larp-gpu v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\candidate\crates\larp-gpu)
+   Compiling serde_json v1.0.154
+   Compiling larp-ultrawide v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\candidate\crates\larp-ultrawide)
+   Compiling larp-overlay v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\candidate\crates\larp-overlay)
+   Compiling windows v0.62.2
+   Compiling matchers v0.2.0
+   Compiling nu-ansi-term v0.50.3
+   Compiling tracing-subscriber v0.3.23
+   Compiling thiserror-impl v2.0.21
+   Compiling serde_derive v1.0.229
+   Compiling thiserror v2.0.21
+   Compiling larp-core v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\candidate\crates\larp-core)
+   Compiling larp-pe v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\candidate\crates\larp-pe)
+   Compiling larp-loader v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\candidate\crates\larp-loader)
+   Compiling larp-pipeline v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\candidate\crates\larp-pipeline)
+   Compiling serde v1.0.229
+   Compiling larp-game v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\candidate\crates\larp-game)
+warning: method `note_class_product` is never used
+   --> crates\larp-shader\src\emit\bitcode.rs:580:12
+    |
+367 | impl Module {
+    | ----------- method in this implementation
+...
+580 |     pub fn note_class_product(&mut self, select: V) {
+    |            ^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `group` is never read
+    --> crates\larp-shader\src\emit\lower.rs:1384:5
+     |
+1376 | struct VsState {
+     |        ------- field in this struct
+...
+1384 |     group: HashSet<Value>,
+     |     ^^^^^
+
+warning: method `memory_fence` is never used
+     --> crates\larp-shader\src\emit\lower.rs:10530:8
+      |
+ 4155 | impl<'a> Lower<'a> {
+      | ------------------ method in this implementation
+...
+10530 |     fn memory_fence(&mut self) {
+      |        ^^^^^^^^^^^^
+
+warning: function `clamp_tmin` is never used
+  --> crates\larp-shader\src\emit\rayquery.rs:73:15
+   |
+73 | pub(super) fn clamp_tmin(s: &mut super::Shader, c: usize, bits: V) -> V {
+   |               ^^^^^^^^^^
+
+warning: method `order_key` is never used
+   --> crates\larp-shader\src\emit\rayquery.rs:272:8
+    |
+ 81 | impl<'a> Lower<'a> {
+    | ------------------ method in this implementation
+...
+272 |     fn order_key(&mut self, v: V) -> V {
+    |        ^^^^^^^^^
+
+warning: unused import: `AtomicBool`
+ --> crates\larp-gpu\src\hdr.rs:9:25
+  |
+9 | use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
+  |                         ^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `WAIT_EVENT`
+ --> crates\larp-gpu\src\host\cardwait.rs:5:42
+  |
+5 | use windows::Win32::Foundation::{HANDLE, WAIT_EVENT, WAIT_OBJECT_0, WAIT_TIMEOUT};
+  |                                          ^^^^^^^^^^
+
+warning: unused import: `published::Published`
+ --> crates\larp-gpu\src\resource.rs:9:5
+  |
+9 | use published::Published;
+  |     ^^^^^^^^^^^^^^^^^^^^
+
+warning: `larp-shader` (lib) generated 5 warnings
+warning: unused variable: `for_draw`
+    --> crates\larp-gpu\src\descriptor\host.rs:3050:13
+     |
+3050 |         let for_draw = matches!(by, By::Draw | By::HeapPass);
+     |             ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_for_draw`
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `larp-shader` (lib test) generated 4 warnings (4 duplicates)
+warning: variable does not need to be mutable
+     --> crates\larp-gpu\src\host.rs:19261:17
+      |
+19261 |             let mut stopped = 0;
+      |                 ----^^^^^^^
+      |                 |
+      |                 help: remove this `mut`
+      |
+      = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `stopped`
+     --> crates\larp-gpu\src\host.rs:19261:17
+      |
+19261 |             let mut stopped = 0;
+      |                 ^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_stopped`
+
+warning: unused variable: `runs`
+    --> crates\larp-gpu\src\shadow.rs:3471:77
+     |
+3471 |         &self, at: usize, n: usize, now: &mut Vec<u8>, title: &mut Vec<u8>, runs: &mut Vec<(usize, usize)>,
+     |                                                                             ^^^^ help: if this is intentional, prefix it with an underscore: `_runs`
+
+warning: variable does not need to be mutable
+    --> crates\larp-gpu\src\shadow.rs:7089:9
+     |
+7089 |     let mut make_host = || {
+     |         ----^^^^^^^^^
+     |         |
+     |         help: remove this `mut`
+
+warning: function `larp_d3d12ma_destroy` is never used
+   --> crates\larp-gpu\src\texheap.rs:616:24
+    |
+616 | unsafe extern "C" { fn larp_d3d12ma_destroy(heaps: *mut c_void); }
+    |                        ^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `trim_bump_idle` is never used
+   --> crates\larp-gpu\src\ownedslab.rs:730:4
+    |
+730 | fn trim_bump_idle<H>(slabs: &Mutex<Slabs<H>>, idle: impl Fn(u64) -> bool) {
+    |    ^^^^^^^^^^^^^^
+
+warning: function `release_finished` is never used
+    --> crates\larp-gpu\src\dlssfg.rs:2077:15
+     |
+2077 | pub(crate) fn release_finished(retiring: &mut Vec<(u64, Box<dyn std::any::Any + Send>)>, finished: u64) {
+     |               ^^^^^^^^^^^^^^^^
+
+warning: function `peer_auto_already_supplied` is never used
+   --> crates\larp-gpu\src\mip_bias.rs:229:4
+    |
+229 | fn peer_auto_already_supplied(mode: Mode, secondary: bool) -> bool {
+    |    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: field `memory` is never read
+   --> crates\larp-gpu\src\mvfg.rs:284:16
+    |
+274 | pub(crate) struct Context {
+    |                   ------- field in this struct
+...
+284 |     pub(crate) memory: u64,
+    |                ^^^^^^
+
+warning: field `memory` is never read
+   --> crates\larp-gpu\src\fsrfg.rs:278:16
+    |
+267 | pub(crate) struct Context {
+    |                   ------- field in this struct
+...
+278 |     pub(crate) memory: u64,
+    |                ^^^^^^
+
+warning: method `indirect_binding` is never used
+     --> crates\larp-gpu\src\draw.rs:17950:19
+      |
+17892 | impl State {
+      | ---------- method in this implementation
+...
+17950 |     pub(crate) fn indirect_binding(&self) -> (usize, usize, [usize; 2]) {
+      |                   ^^^^^^^^^^^^^^^^
+
+warning: constant `PAPER_WHITE_RANGE` is never used
+  --> crates\larp-gpu\src\hdr.rs:48:7
+   |
+48 | const PAPER_WHITE_RANGE: (f32, f32) = (80.0, 500.0);
+   |       ^^^^^^^^^^^^^^^^^
+
+warning: function `commit_fields` is never used
+    --> crates\larp-gpu\src\host.rs:3536:15
+     |
+3536 | pub(crate) fn commit_fields(process: u64, system: Option<(u64, u64)>) -> String {
+     |               ^^^^^^^^^^^^^
+
+warning: function `tier_text` is never used
+    --> crates\larp-gpu\src\host.rs:5195:15
+     |
+5195 | pub(crate) fn tier_text(tier: i32) -> String {
+     |               ^^^^^^^^^
+
+warning: methods `unknown_completion` and `report` are never used
+     --> crates\larp-gpu\src\host.rs:13439:8
+      |
+13434 | impl RetirementWait {
+      | ------------------- methods in this implementation
+...
+13439 |     fn unknown_completion(self) -> Self {
+      |        ^^^^^^^^^^^^^^^^^^
+...
+13443 |     fn report(self) {
+      |        ^^^^^^
+
+warning: function `dred_name` is never used
+     --> crates\larp-gpu\src\host.rs:26256:11
+      |
+26256 | unsafe fn dred_name<T: Copy + Default + PartialEq>(name: *const T, decode: impl FnOnce(&[T]) -> String) -> Option<String> {
+      |           ^^^^^^^^^
+
+warning: function `breadcrumb_label` is never used
+     --> crates\larp-gpu\src\host.rs:26280:11
+      |
+26280 | unsafe fn breadcrumb_label(p: &D3D12_AUTO_BREADCRUMB_NODE, index: Option<usize>) -> String {
+      |           ^^^^^^^^^^^^^^^^
+
+warning: function `append_breadcrumbs` is never used
+     --> crates\larp-gpu\src\host.rs:26294:11
+      |
+26294 | unsafe fn append_breadcrumbs(
+      |           ^^^^^^^^^^^^^^^^^^
+
+warning: function `for_texture_flags` is never used
+   --> crates\larp-gpu\src\residency.rs:142:21
+    |
+142 | pub(crate) const fn for_texture_flags(flags: u32) -> Option<Priority> {
+    |                     ^^^^^^^^^^^^^^^^^
+
+warning: struct `Published` is never constructed
+ --> crates\larp-gpu\src\resource\published.rs:3:19
+  |
+3 | pub(super) struct Published<T> {
+  |                   ^^^^^^^^^
+
+warning: associated items `new`, `get`, `get_or_make`, `set_initial`, and `take` are never used
+  --> crates\larp-gpu\src\resource\published.rs:9:25
+   |
+ 8 | impl<T> Published<T> {
+   | -------------------- associated items in this implementation
+ 9 |     pub(super) const fn new() -> Self {
+   |                         ^^^
+...
+16 |     pub(super) fn get(&self) -> Option<&T> {
+   |                   ^^^
+...
+24 |     pub(super) fn get_or_make(&self, make: impl FnOnce() -> Option<T>) -> Option<&T> {
+   |                   ^^^^^^^^^^^
+...
+37 |     pub(super) fn set_initial(&mut self, value: T) {
+   |                   ^^^^^^^^^^^
+...
+41 |     pub(super) fn take(&mut self) -> Option<T> {
+   |                   ^^^^
+
+warning: function `settings_changed` is never used
+   --> crates\larp-gpu\src\sessionwatch.rs:478:15
+    |
+478 | pub(crate) fn settings_changed() {
+    |               ^^^^^^^^^^^^^^^^
+
+warning: function `directory_offset` is never used
+   --> crates\larp-gpu\src\memory.rs:161:4
+    |
+161 | fn directory_offset(offset: u64) -> Option<u32> {
+    |    ^^^^^^^^^^^^^^^^
+
+warning: static `STORED` is never used
+   --> crates\larp-gpu\src\shadow.rs:921:8
+    |
+921 | static STORED: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+    |        ^^^^^^
+
+warning: function `write_known` is never used
+   --> crates\larp-gpu\src\safecopy.rs:544:15
+    |
+544 | pub(crate) fn write_known(src: *const u8, dst: *mut u8, len: usize) -> bool {
+    |               ^^^^^^^^^^^
+
+warning: function `best_tail` is never used
+   --> crates\larp-gpu\src\staging.rs:292:4
+    |
+292 | fn best_tail(used: impl Iterator<Item = Option<u64>>, piece: u64) -> Option<usize> {
+    |    ^^^^^^^^^
+
+warning: constant `ARENA_COUNT` is never used
+   --> crates\larp-gpu\src\mesh_emu.rs:151:18
+    |
+151 | pub(crate) const ARENA_COUNT: usize = 6;
+    |                  ^^^^^^^^^^^
+
+warning: function `live_covers` is never used
+   --> crates\larp-gpu\src\wcdemand.rs:149:4
+    |
+149 | fn live_covers(allocations: &BTreeMap<usize, Allocation>, at: usize, end: usize) -> bool {
+    |    ^^^^^^^^^^^
+
+warning: function `with_live_write` is never used
+   --> crates\larp-gpu\src\wcdemand.rs:165:15
+    |
+165 | pub(crate) fn with_live_write<R>(at: usize, len: usize, write: impl FnOnce() -> R) -> Option<R> {
+    |               ^^^^^^^^^^^^^^^
+
+warning: `larp-gpu` (lib) generated 33 warnings (run `cargo fix --lib -p larp-gpu` to apply 8 suggestions)
+   Compiling larp-hle v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\candidate\crates\larp-hle)
+warning: unreachable pattern
+   --> crates\larp-hle\src\settings.rs:484:9
+    |
+437 |         Target::HdrPaperWhite => nits_value(&text, 80.0, 500.0),
+    |         --------------------- matches all the relevant values
+...
+484 |         Target::HdrPaperWhite => larp_gpu::hdr::parse_paper_white(&text).map(f64::from),
+    |         ^^^^^^^^^^^^^^^^^^^^^ no value can reach this
+    |
+    = note: `#[warn(unreachable_patterns)]` (part of `#[warn(unused)]`) on by default
+
+warning: `larp-hle` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3m 01s
+     Running unittests src\lib.rs (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\target-cache\debug\deps\larp_core-87a72d78acf06e70.exe)
+
+running 31 tests
+test config::tests::an_empty_base_is_read_as_unset ... ok
+test config::tests::portable_dir_ignores_a_file_with_the_folder_name ... ok
+test config::tests::portable_dir_never_picks_a_folder_inside_the_source_tree ... ok
+test config::tests::portable_dir_uses_an_existing_folder_beside_the_executable ... ok
+test config::tests::the_default_directory_is_the_first_base_that_is_set ... ok
+test logging::tests::ansi_strip_preserves_plain_text_file ... ok
+test logging::tests::bounded_queue_drops_non_error_without_blocking_and_reports_count ... ok
+test logging::tests::disabled_or_unavailable_log_keeps_stderr_enabled ... logging: cannot open "D:\\GTA6.CYBERLEEK\\test-1225\\vodka-dev\\tmp\\larp-core-log-fallback-30840": 拒绝访问。 (os error 5), continuing with stderr
+ok
+test logging::tests::error_events_never_dropped_when_queue_full ... ok
+test logging::tests::flush_behind_an_urgent_error_in_the_same_batch_is_acked ... ok
+test logging::tests::flush_drains_active_subscriber_before_exit ... 
+running 1 test
+test logging::tests::flush_drains_active_subscriber_before_exit ... [2m2026-12-25T05:49:12.522391Z[0m [32m INFO[0m [2mlarp_core::logging::tests[0m[2m:[0m before error
+[2m2026-12-25T05:49:12.522404Z[0m [31mERROR[0m [2mlarp_core::logging::tests[0m[2m:[0m urgent
+[2m2026-12-25T05:49:12.536302Z[0m [33m WARN[0m [2mlarp_core::logging::tests[0m[2m:[0m before flush
+[2m2026-12-25T05:49:12.536514Z[0m [32m INFO[0m [2mlarp_core::logging::tests[0m[2m:[0m before native crash
+[2m2026-12-25T05:49:12.536760Z[0m [32m INFO[0m [2mlarp_core::logging::tests[0m[2m:[0m before shutdown
+[2m2026-12-25T05:49:12.537032Z[0m [33m WARN[0m [2mlarp_core::logging::tests[0m[2m:[0m after shutdown
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 30 filtered out; finished in 0.06s
+
+
+running 1 test
+test logging::tests::flush_drains_active_subscriber_before_exit ... [2m2026-12-25T05:49:12.616287Z[0m [32m INFO[0m [2mlarp_core::logging::tests[0m[2m:[0m before error
+[2m2026-12-25T05:49:12.616382Z[0m [31mERROR[0m [2mlarp_core::logging::tests[0m[2m:[0m urgent
+[2m2026-12-25T05:49:12.616479Z[0m [33m WARN[0m [2mlarp_core::logging::tests[0m[2m:[0m before flush
+[2m2026-12-25T05:49:12.616555Z[0m [32m INFO[0m [2mlarp_core::logging::tests[0m[2m:[0m before native crash
+[2m2026-12-25T05:49:12.616619Z[0m [32m INFO[0m [2mlarp_core::logging::tests[0m[2m:[0m before shutdown
+[2m2026-12-25T05:49:12.620940Z[0m [33m WARN[0m [2mlarp_core::logging::tests[0m[2m:[0m after shutdown
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 30 filtered out; finished in 0.01s
+
+ok
+test logging::tests::log_mirrors_filtered_events_as_plain_text_for_the_current_run ... [2m2026-12-25T05:49:12.627200Z[0m [33m WARN[0m [2mlarp_core::logging::tests[0m[2m:[0m current run
+ok
+test logging::tests::shutdown_counts_in_flight_reservations_and_rejects_new_ones ... ok
+test logging::tests::stalled_shutdown_is_bounded_and_bypasses_stderr_and_queue ... ok
+test logging::tests::timed_out_error_is_delivered_once_when_worker_resumes ... ok
+test pad::tests::every_control_has_a_key_of_its_own ... ok
+test pad::tests::the_letters_read_by_place_are_named_as_the_layout_prints_them ... ok
+test policy::tests::a_path_outside_any_tree_is_allowed_whether_or_not_it_exists ... ok
+test policy::tests::another_copy_of_the_tree_is_refused_by_its_marker ... ok
+test policy::tests::parent_steps_after_a_missing_directory_are_followed ... ok
+test policy::tests::the_tree_this_was_built_from_is_refused ... ok
+test switch::tests::off_words ... ok
+test switch::tests::on_reads_unset_and_off_words_as_off_and_anything_else_as_on ... ok
+test switch::tests::on_words ... ok
+test switch::tests::other_values_are_unknown ... ok
+test switch::tests::unset_is_unset ... ok
+test switch::tests::word_finds_each_listed_word_whatever_its_case_and_padding ... ok
+test switch::tests::word_reads_a_value_that_is_not_utf16_text_as_unset ... ok
+test switch::tests::word_reads_other_values_as_unset ... ok
+test switch::tests::word_unset_and_empty_are_none ... ok
+test switch::tests::word_with_no_words_reads_everything_as_unset ... ok
+
+test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.32s
+
+     Running unittests src\lib.rs (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\target-cache\debug\deps\larp_deflate-39b36c768a6e65e7.exe)
+
+running 2 tests
+test tests::zlib_stream_and_its_errors ... ok
+test tests::zlib_uninit_matches_zlib_and_leaves_len_zero_on_error ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running unittests src\lib.rs (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\target-cache\debug\deps\larp_formats-a2125e460463f21c.exe)
+
+running 110 tests
+test abc::tests::a_class_with_a_slot_and_a_method_is_written_whole ... ok
+test abc::tests::a_name_is_pooled_once_and_a_class_name_splits_at_its_last_dot ... ok
+test abc::tests::a_sprite_asset_class_is_compiled_as_the_titles_own_are ... ok
+test abc::tests::code_takes_the_short_form_of_a_local_and_u30_operands ... ok
+test abc::tests::u30_takes_seven_bits_a_byte_low_first ... ok
+test bcpack::parity::all_control_pairs_including_reserved_bits_and_invalid_prefixes ... ok
+test bcpack::parity::cache_identity_matches_the_reference ... ok
+test bcpack::parity::empty_misaligned_and_unsupported ... ok
+test bcpack::parity::every_cut_and_single_bit_flip_and_random_garbage ... ok
+test bcpack::parity::gdk_blocks_and_truncated_requests ... ok
+test bcpack::parity::history_boundaries_fragmentation_and_padding ... ok
+test bcpack::parity::large_bc7_exceeds_retained_scratch_then_decodes_a_small_request ... ok
+test bcpack::reference::tests::bc1_matches_gdk_single_block ... ok
+test bcpack::reference::tests::bc4_matches_gdk_single_block ... ok
+test bcpack::reference::tests::bc7_dictionary_indices_line_up ... ok
+test bcpack::reference::tests::bc7_precisions_follow_the_mode_the_p_bit_and_the_rotation ... ok
+test bcpack::reference::tests::bcpack_throughput_compare ... ignored, benchmark
+test bcpack::reference::tests::block_writer_fills_from_the_low_bit ... ok
+test bcpack::reference::tests::blocks_rebuild_from_the_dictionary_and_from_history ... ok
+test bcpack::reference::tests::decode_refuses_bad_arguments ... ok
+test bcpack::reference::tests::decode_reuses_thread_local_scratch ... ok
+test bcpack::reference::tests::final_symbols_drain_declared_payload_before_retiring ... ok
+test bcpack::reference::tests::index_sums_wrap_at_their_width_and_rescale_the_reference ... ok
+test bcpack::reference::tests::references_reach_history_then_the_dictionary ... ok
+test bcpack::reference::tests::residuals_unfold_as_zigzag ... ok
+test bcpack::reference::tests::short_reset_refill_drains_before_the_next_block ... ok
+test bcpack::reference::tests::simd_matches_scalar_all_bc_formats ... ok
+test bcpack::reference::tests::simd_matches_scalar_malformed_and_fuzz ... ok
+test bcpack::reference::tests::simd_matches_scalar_renorm_and_fragment_edge_cases ... ok
+test bcpack::reference::tests::simd_matches_scalar_tail_and_truncation ... ok
+test bcpack::reference::tests::sixteen_lanes_drain_after_a_pending_second_symbol ... ok
+test bcpack::reference::tests::slot_lookup_matches_a_linear_search_and_a_division ... ok
+test bcpack::reference::tests::split_refills_allow_the_other_lanes_to_read_their_headers ... ok
+test bcpack::reference::tests::tables_refuse_files_that_are_not_tables ... ok
+test gfx::tests::a_body_that_names_no_shape_once_is_refused ... ok
+test gfx::tests::a_clockwise_triangle_is_filled_with_style_zero ... ok
+test gfx::tests::a_contour_that_does_not_end_where_it_starts_is_refused ... ok
+test gfx::tests::a_curve_is_written_as_a_control_and_an_anchor_delta ... ok
+test gfx::tests::a_header_names_a_movie_of_its_own_length ... ok
+test gfx::tests::a_movie_with_a_button_says_so ... ok
+test gfx::tests::a_movie_with_a_truncated_frame_header_is_refused ... ok
+test gfx::tests::a_placement_too_short_for_its_fields_is_refused ... ok
+test gfx::tests::a_rename_of_another_length_or_package_or_a_cut_pool_is_refused ... ok
+test gfx::tests::a_renamed_class_frees_its_name_and_export_for_a_sprite_of_nothing ... ok
+test gfx::tests::a_shape_gives_its_bounds_and_solid_colour ... ok
+test gfx::tests::a_shape_tag_too_short_for_an_id_names_no_shape ... ok
+test gfx::tests::a_shape_without_contours_is_empty ... ok
+test gfx::tests::a_sprite_copy_brings_its_shapes_under_new_ids_before_the_first_frame ... ok
+test gfx::tests::a_sprite_copy_of_anything_but_once_defined_shapes_is_refused ... ok
+test gfx::tests::a_sprite_copy_refuses_a_placement_too_short_for_its_character ... ok
+test gfx::tests::a_sprite_copy_takes_no_id_another_kind_of_character_has ... ok
+test gfx::tests::a_sprite_lists_what_each_placement_does_frame_by_frame ... ok
+test gfx::tests::a_sprite_without_a_complete_frame_count_cannot_be_read_or_copied ... ok
+test gfx::tests::a_tag_past_its_range_is_refused ... ok
+test gfx::tests::an_edge_too_long_for_its_record_is_refused ... ok
+test gfx::tests::an_outline_moves_into_other_points ... ok
+test gfx::tests::bytes_that_are_no_movie_are_not_parsed ... ok
+test gfx::tests::classes_are_read_name_by_name_and_a_cut_table_is_refused ... ok
+test gfx::tests::imported_and_exported_ids_are_reserved_without_becoming_classes ... ok
+test gfx::tests::incomplete_dictionary_entries_cannot_supply_fresh_ids ... ok
+test gfx::tests::invalid_fill_counts_and_bad_later_contours_are_refused ... ok
+test gfx::tests::only_the_first_contour_sets_the_fill_and_every_contour_moves ... ok
+test gfx::tests::replacing_a_shape_keeps_every_other_tag_and_fixes_the_length ... ok
+test gfx::tests::solid_fills_change_at_group_boundaries_and_keep_empty_slots ... ok
+test gfx::tests::tag_ranges_may_be_empty_but_must_fit_the_input ... ok
+test gfx::tests::tags_with_short_and_long_headers_are_listed_up_to_the_end_tag ... ok
+test texture::tests::a_stencil_plane_follows_the_depth_plane_at_its_own_alignment ... ok
+test texture::tests::copies_refuse_buffers_and_pitches_too_small_for_the_mip ... ok
+test texture::tests::descriptions_that_make_no_texture_are_refused ... ok
+test texture::tests::detile_and_tile_handle_unaligned_slices_and_tight_pitches ... ok
+test texture::tests::detile_and_tile_match_offset_across_2d_swizzles_sizes_and_mips ... ok
+test texture::tests::detile_and_tile_match_offset_for_3d_thick_and_1d ... ok
+test texture::tests::detile_and_tile_match_offset_for_non_minimal_pitch_and_odd_blocks ... ok
+test texture::tests::detile_helpers_are_bounded_across_callers ... ok
+test texture::tests::detile_of_a_3d_mip_bands_rows_across_its_slices ... ok
+test texture::tests::detile_of_a_large_mip_bands_its_tile_rows ... ok
+test texture::tests::formats_give_their_element_and_whether_stencil_is_a_plane ... ok
+test texture::tests::large_detiles_at_once_share_the_helpers ... ok
+test texture::tests::no_mip_count_means_the_full_chain_of_the_largest_side ... ok
+test texture::tests::odd_bc_mips_accept_the_exact_tiled_prefix ... ok
+test texture::tests::positions_outside_a_mip_and_xor_modes_have_no_offset ... ok
+test texture::tests::swizzle_tables_select_coalesced_strips_for_all_thin_patterns ... ok
+test texture::tests::texture_detile_tile_throughput ... ignored, benchmark
+test texture::tests::thick_3d_bc_blocks_match_gfx10_at_the_far_corner ... ok
+test texture::tests::thick_3d_deep_tail_repeats_in_every_slab ... ok
+test texture::tests::thick_3d_full_chain_matches_gfx10_slab_addresses ... ok
+test texture::tests::thick_3d_partial_slabs_reserve_whole_chains ... ok
+test texture::tests::thick_3d_slabs_repeat_the_whole_mip_chain ... ok
+test texture::tests::thin_3d_mips_report_their_padded_depth ... ok
+test texture::tests::volume_depth_pitch_must_cover_the_last_active_row ... ok
+test xma::tests::band_layout_tiles_every_subframe_size ... ok
+test xma::tests::code_tables_are_complete_and_read_back ... ok
+test xma::tests::decoder_keeps_the_timing_of_silent_and_broken_frames ... ok
+test xma::tests::frame_bit_reader_reads_msb_first_and_zeros_past_the_end ... ok
+test xma::tests::frame_readers_refuse_what_is_not_a_frame ... ok
+test xma::tests::frame_readers_walk_well_formed_streams_alike ... ok
+test xma::tests::frame_scratch_crosses_a_skipped_packet_and_reuses_capacity ... ok
+test xma::tests::imdct_agrees_with_scalar_for_audio_and_exceptional_inputs ... ok
+test xma::tests::imdct_matches_reversed_dct_iv_for_every_subframe_size ... ok
+test xma::tests::non_silent_xma2_packets_match_scalar_through_flush ... ok
+test xma::tests::overlap_matches_scalar_including_unaligned_tails_and_special_values ... ok
+test xma::tests::pcm_kernels_match_scalar_at_all_half_steps_random_values_and_tails ... ok
+test xma::tests::quant_step_extension_handles_exact_and_short_bit_boundaries ... ok
+test xma::tests::reservoir_matches_byte_reader_at_every_offset_width_and_tail ... ok
+test xma::tests::reservoir_mixed_reads_skips_and_vlc_match_reference_through_eof ... ok
+test xma::tests::run_lookup_consumes_only_normal_signs_including_at_eof ... ok
+test xma::tests::samples_round_and_saturate ... ok
+test xma::tests::synthesis_requires_both_cpu_features_and_respects_opt_out ... ok
+test xma::tests::truncated_quant_extension_still_fails_full_decode_and_keeps_timing ... ok
+test xma::tests::wide_frame_copy_preserves_truncated_packet_prefixes ... ok
+
+test result: ok. 108 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 9.59s
+
+     Running unittests src\lib.rs (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\target-cache\debug\deps\larp_game-1430604c632686d8.exe)
+
+running 107 tests
+test hooks::tests::instance_list_requires_the_complete_retail_hash ... ok
+test hooks::tests::photo_layout_sites_call_the_same_retail_initializer ... ok
+test hooks::tests::range_allocator_globals_match_the_retail_initializer ... ok
+test hooks::tests::range_allocator_rejects_indices_from_the_lower_head_through_ffff ... ok
+test hooks::tests::range_allocator_uses_the_slot_entry_and_its_own_recursive_lock ... ok
+test hooks::tests::record_room_names_the_frame_heaps_layout ... ok
+test hooks::tests::speed_rule_entry_compares_the_mapped_vehicle_flag ... ok
+test hooks::tests::the_aim_vignette_guards_end_in_a_short_jne ... ok
+test hooks::tests::the_audio_mix_unlock_is_a_je_to_the_unlocking_exit ... ok
+test hooks::tests::the_turn_limit_is_a_ja_made_nops_of_its_length ... ok
+test hooks::tests::weather_hook_table_is_consistent ... ok
+test prompts::font::tests::a_curve_count_past_its_polygon_is_refused ... ok
+test prompts::font::tests::a_polygon_of_a_line_and_a_spline_is_closed_back_to_its_start ... ok
+test prompts::font::tests::a_record_past_the_buffer_is_refused ... ok
+test prompts::font::tests::the_host_font_outlines_every_label_character_within_its_advance ... ok
+test prompts::hook::tests::a_lookup_of_ours_that_finds_no_class_falls_back_to_the_titles_name ... ok
+test prompts::hook::tests::a_movie_loaded_by_name_is_answered_with_the_redrawn_copy_of_what_the_store_holds ... ok
+test prompts::hook::tests::a_null_an_empty_an_overlong_or_a_wrapping_string_gives_nothing ... ok
+test prompts::hook::tests::a_string_gives_its_text_whatever_its_flag_bits ... ok
+test prompts::hook::tests::an_address_in_memory_gives_its_address_length_and_tag ... ok
+test prompts::hook::tests::only_an_object_with_a_pointer_counts_as_a_found_class ... ok
+test prompts::hook::tests::only_two_kinds_of_request_are_acted_on ... ok
+test prompts::hook::tests::other_addresses_are_not_in_memory ... ok
+test prompts::hook::tests::our_address_text_parses_back_to_our_movie ... ok
+test prompts::picture::tests::only_the_motion_arrow_is_coloured_and_the_neutral_mouse_stays_aligned ... ok
+test prompts::picture::tests::only_the_pressed_mouse_button_has_the_accent ... ok
+test prompts::playstation::tests::a_face_symbol_is_sized_against_the_disc_and_centred_in_the_frame ... ok
+test prompts::playstation::tests::a_movie_that_is_not_the_icon_movie_or_has_no_letters_is_refused ... ok
+test prompts::playstation::tests::a_movie_with_too_few_icons_is_left_as_it_is ... ok
+test prompts::playstation::tests::a_ring_is_the_outline_with_the_shrunk_outline_as_its_hole ... ok
+test prompts::playstation::tests::a_shoulder_becomes_a_tag_reading_its_name ... ok
+test prompts::playstation::tests::a_stick_click_reads_its_label_in_a_plain_disc ... ok
+test prompts::playstation::tests::a_tag_is_never_filled_with_its_letters_colour ... ok
+test prompts::playstation::tests::a_trigger_drawn_in_four_shapes_keeps_nothing_of_the_xbox_trigger ... ok
+test prompts::playstation::tests::a_trigger_puts_its_two_characters_on_its_tag ... ok
+test prompts::playstation::tests::a_trigger_with_a_black_outline_and_black_letters_is_a_white_tag ... ok
+test prompts::playstation::tests::a_trigger_with_no_shape_to_spare_is_a_tag_its_letters_stand_out_on ... ok
+test prompts::playstation::tests::an_icon_whose_letter_is_not_one_colour_keeps_its_picture ... ok
+test prompts::playstation::tests::each_symbol_has_its_stroke_and_keeps_its_hole_open ... ok
+test prompts::playstation::tests::every_drawn_outline_is_closed_and_stays_in_the_cell ... ok
+test prompts::playstation::tests::every_icon_becomes_a_symbol_a_label_or_keeps_its_picture ... ok
+test prompts::playstation::tests::every_redrawn_icon_changes_and_the_sticks_directions_keep_theirs ... ok
+test prompts::playstation::tests::every_symbol_is_filled_outside_and_hollow_inside ... ok
+test prompts::playstation::tests::lettering_without_glyphs_leaves_the_shoulders_alone ... ok
+test prompts::playstation::tests::menu_becomes_the_options_button_with_no_disc ... ok
+test prompts::playstation::tests::the_pad_is_four_arrows_the_pressed_ones_bright ... ok
+test prompts::playstation::tests::the_touchpad_is_a_wide_short_silhouette_narrower_at_the_bottom ... ok
+test prompts::playstation::tests::the_touchpad_is_outlined_in_the_colour_of_views_lines ... ok
+test prompts::playstation::tests::the_triangle_is_drawn_in_evenly ... ok
+test prompts::tests::a_class_name_gives_the_number_after_its_last_underscore ... ok
+test prompts::tests::a_label_with_a_character_without_a_glyph_is_not_drawn ... ok
+test prompts::tests::a_mouse_key_is_drawn_as_a_mouse_without_a_font ... ok
+test prompts::tests::a_movie_where_no_icon_can_be_drawn_is_left_alone ... ok
+test prompts::tests::a_movie_with_a_button_leaves_its_icons_alone ... ok
+test prompts::tests::a_movie_with_few_icons_of_two_shapes_is_not_the_icon_movie ... ok
+test prompts::tests::a_movie_with_few_known_icons_is_not_the_icon_movie ... ok
+test prompts::tests::a_movie_without_the_face_buttons_is_not_the_icon_movie ... ok
+test prompts::tests::a_partial_layout_does_not_show_the_jump_key_for_two_buttons ... ok
+test prompts::tests::a_placement_that_cannot_be_read_leaves_the_movie_alone ... ok
+test prompts::tests::a_second_icon_with_a_number_keeps_its_picture ... ok
+test prompts::tests::an_icon_placing_something_other_than_a_shape_keeps_its_picture ... ok
+test prompts::tests::an_icon_that_changes_over_frames_keeps_its_picture ... ok
+test prompts::tests::an_icon_that_shares_a_shape_with_any_sprite_keeps_its_picture ... ok
+test prompts::tests::an_icon_whose_key_has_no_glyph_keeps_its_picture ... ok
+test prompts::tests::an_icon_whose_shape_is_defined_twice_keeps_its_picture ... ok
+test prompts::tests::an_icon_with_a_mask_keeps_its_picture ... ok
+test prompts::tests::an_unclosed_glyph_preserves_its_whole_icon_only ... ok
+test prompts::tests::bound_keys_name_each_control_by_its_first_key_with_a_label ... ok
+test prompts::tests::each_character_is_asked_for_once ... ok
+test prompts::tests::every_key_of_the_stand_in_pad_has_a_label ... ok
+test prompts::tests::every_known_icon_becomes_a_white_cap_with_a_black_rim ... ok
+test prompts::tests::four_keys_are_set_in_two_rows_inside_the_margin ... ok
+test prompts::tests::gameplay_caps_follow_confirmed_bindings_and_leave_other_icons_alone ... ok
+test prompts::tests::live_a_and_x_select_separate_literal_and_handbrake_sprites ... ok
+test prompts::tests::look_prompts_match_the_stock_controls ... ok
+test prompts::tests::many_classes_and_sprites_are_looked_up_once_each ... ok
+test prompts::tests::missing_source_cap_keeps_the_destination_button_instead_of_a_stale_key ... ok
+test prompts::tests::mouse_fronts_survive_sprite_copy_with_all_fills ... ok
+test prompts::tests::npc_dialogue_icons_select_distinct_keyboard_labels ... ok
+test prompts::tests::one_character_is_centred_at_the_tallest_size ... ok
+test prompts::tests::remapped_arrow_tips_follow_the_keys_in_their_action_slots ... ok
+test prompts::tests::shift_and_direction_keys_are_drawn_as_pictures ... ok
+test prompts::tests::the_back_shape_is_found_by_depth_not_by_tag_order_or_id ... ok
+test prompts::tests::the_enter_key_labels_the_a_button_and_backspace_the_b_button ... ok
+test prompts::tests::the_served_icon_movie_exports_every_look_under_its_own_classes ... ok
+test prompts::tests::the_title_keeps_its_own_classes_unless_live_symbols_are_asked_for ... ok
+test prompts::tests::two_keys_of_four_characters_stay_in_one_row ... ok
+test settings::tests::aspect_groups_include_common_display_variants ... ok
+test settings::tests::color_filter_is_a_live_opt_in_picture_setting ... ok
+test settings::tests::controller_options_are_live_on_their_own_page ... ok
+test settings::tests::each_stick_has_a_live_sensitivity_and_curve_that_default_to_no_change ... ok
+test settings::tests::every_key_is_in_the_table_once ... ok
+test settings::tests::frame_pacing_is_a_live_switch_that_defaults_to_on ... ok
+test settings::tests::frame_rate_offers_120_as_a_u32_cap_with_matching_text ... ok
+test settings::tests::frame_warp_is_a_live_f10_option_with_its_reach ... ok
+test settings::tests::hdr_picture_settings_are_live_and_fit_the_menu ... ok
+test settings::tests::native_mode_and_series_s_help_fit_the_menu ... ok
+test settings::tests::neural_rendering_controls_are_live_picture_settings_with_no_environment_lock ... ok
+test settings::tests::neural_rendering_is_opt_in_and_defaults_to_full_resolution ... ok
+test settings::tests::panel_scale_is_a_live_picture_setting ... ok
+test settings::tests::perf_alerts_is_a_live_settings_only_option_defaulting_to_auto ... ok
+test settings::tests::rain_fix_is_a_live_override_with_an_editable_default ... ok
+test settings::tests::resolution_offers_listed_and_patched_sizes_in_descending_order ... ok
+test settings::tests::the_screen_effects_keep_the_titles_look_unless_asked ... ok
+test settings::tests::ultrawide_preset_requests_the_any_resolution_patches_at_launch ... ok
+test sgd5::tests::unpacked_starts_each_stream_with_an_empty_window_even_after_errors ... ok
+test tests::patches_match_lengths ... ok
+
+test result: ok. 107 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s
+
+     Running unittests src\lib.rs (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\target-cache\debug\deps\larp_hle-f72616f0f1fe4e28.exe)
+
+running 943 tests
+test beer::tests::a_site_that_fails_at_the_start_gives_every_one_before_it_back ... ok
+test beer::tests::a_stub_uses_no_register_but_rcx_and_gives_that_one_back ... ok
+test beer::tests::every_change_keeps_the_length_and_no_two_overlap ... ok
+test beer::tests::every_stub_is_placed_over_its_site ... ok
+test beer::tests::the_flags_are_the_ones_the_title_reads_behind_each_site ... ok
+test beer::tests::the_stubs_run_raw_until_the_byte_is_turned_and_as_the_title_from_there ... ok
+test beer::tests::the_title_addresses_are_those_of_its_own_instructions ... ok
+test firstperson::tests::holds_first_person_and_gives_the_titles_mode_back ... ok
+test fov::tests::a_zoomed_view_is_widened_less_and_a_scope_not_at_all ... ok
+test fov::tests::each_view_has_its_own_slot ... ok
+test fov::tests::the_factor_eases_between_views_and_cuts_to_a_cutscene ... ok
+test fov::tests::the_titles_normal_view_becomes_the_width_chosen ... ok
+test fov::tests::the_titles_view_is_untouched_by_default_and_never_narrowed ... ok
+test mapmark::tests::only_a_place_is_used ... ok
+test mapmark::tests::the_calls_go_to_the_functions_named ... ok
+test mapmark::tests::the_press_that_asks_is_the_one_caught ... ok
+test modules::apu::out_of_order_worker_completion_only_publishes_the_ready_prefix ... ok
+test modules::apu::result_reservation_stays_exclusive_through_dispatch ... ok
+test modules::apu::workers::producer::tests::actual_period_and_excess_are_distinct_and_keep_the_worst_call_paired ... ok
+test modules::apu::workers::producer::tests::only_recent_producers_record_short_sleeps_and_each_call_runs_once ... ok
+test modules::apu::workers::tests::both_modes_route_by_stream_and_return_unsent_job_for_inline_execution ... ok
+test modules::apu::workers::tests::pool_sizes_follow_host_unless_capped ... ok
+test modules::apu::workers::tests::pool_sizing_respects_fast_logical_and_physical_cores ... ok
+test modules::apu::workers::tests::reporting_is_bounded_even_across_long_stalls ... ok
+test modules::apu::workers::tests::timing_requires_explicit_opt_in_independent_of_cap ... ok
+test modules::apu::workers::tests::timing_separates_queue_from_work_and_keeps_paired_total ... ok
+test modules::audio::tests::a_pin_in_a_later_ring_block_prevents_the_first_write_until_drop ... ok
+test modules::audio::tests::a_ring_write_excludes_new_pins_and_mixer_writes_only_on_its_allocation ... ok
+test modules::audio::tests::active_slots_follow_enable_disable_and_single_worker_fallback ... ok
+test modules::audio::tests::dry_hold_keeps_the_tail_until_refill_or_timeout ... ok
+test modules::audio::tests::enable_between_idle_scan_and_park_wakes_the_owner ... ok
+test modules::audio::tests::heap_range_check_rejects_overflow_and_out_of_bounds ... ok
+test modules::audio::tests::mixer_defers_a_busy_mapping_without_consuming_pcm_and_decoder_retries ... ok
+test modules::audio::tests::mmcss_failure_hint_only_when_registration_failed ... ok
+test modules::audio::tests::notifications_require_a_complete_aligned_word ... ok
+test modules::audio::tests::ready_pcm_reaches_the_ring_before_decoding_ahead ... ok
+test modules::audio::tests::ring_blocks_wrap_at_the_ring_size ... ok
+test modules::audio::tests::submit_notifies_synchronously_during_frame_extraction ... ok
+test modules::audio::tests::voice_buffers_reused_after_disable ... ok
+test modules::audio::tests::wrapped_pcm_blocks_match_vec_drain_through_reuse_and_padded_tails ... ok
+test modules::display::tests::screenshot_collision_and_failed_writes_never_remove_another_file ... ok
+test modules::display::tests::screenshot_layout_and_sdr_id_are_exact ... ok
+test modules::display::tests::screenshot_writes_only_on_success_and_preserves_guards ... ok
+test modules::dsp::conv::convolution_keeps_partition_order_as_ring_wraps ... ok
+test modules::dsp::conv::reverb_benchmark ... ignored, offline release benchmark, run with --ignored --nocapture
+test modules::dsp::conv::silent_partitions_preserve_delayed_tail_and_clear_reused_slots ... ok
+test modules::dsp::conv::simd_matches_scalar_reverb ... max absolute PCM error 1.3113022e-6
+ok
+test modules::dsp::full_stream_parks_until_one_completion_and_drains_after_the_last ... ok
+test modules::dsp::in_place_convolution_silences_only_invalid_samples_across_blocks ... ok
+test modules::dsp::regression::missing_mono_ir_passes_dry_samples ... ok
+test modules::dsp::regression::synchronous_convolution_handles_overlap ... ok
+test modules::dstorage::inflate_cache::tests::a_buffer_still_being_copied_is_never_reused ... ok
+test modules::dstorage::inflate_cache::tests::a_spare_the_cache_would_refuse_is_not_spent_on_an_output ... ok
+test modules::dstorage::inflate_cache::tests::aligned_retry_requires_the_record_but_not_sector_padding_at_eof ... ok
+test modules::dstorage::inflate_cache::tests::allocation_releases_once_and_retries_once_or_returns_oom ... ok
+test modules::dstorage::inflate_cache::tests::clock_keeps_hot_entries_and_active_copies_survive_eviction ... ok
+test modules::dstorage::inflate_cache::tests::complete_short_and_truncated_records_use_the_same_destination_contract ... ok
+test modules::dstorage::inflate_cache::tests::concurrent_misses_cannot_double_charge_or_override_a_value ... ok
+test modules::dstorage::inflate_cache::tests::damaged_streams_preserve_partial_writes_error_and_untouched_tail ... ok
+test modules::dstorage::inflate_cache::tests::denied_direct_reopen_retries_on_the_original_handle ... ok
+test modules::dstorage::inflate_cache::tests::direct_retry_verifies_a_record_across_sectors_and_releases_handles ... ignored, requires a Windows volume supporting unbuffered reads
+test modules::dstorage::inflate_cache::tests::evicted_outputs_are_reused_without_changing_what_is_decoded ... ok
+test modules::dstorage::inflate_cache::tests::failed_reread_never_uses_a_partial_record_or_replaces_the_first_writes ... ok
+test modules::dstorage::inflate_cache::tests::file_retry_requires_a_complete_valid_stream ... ok
+test modules::dstorage::inflate_cache::tests::full_referenced_sweep_releases_last_arcs_after_unlock_and_charges_capacity ... ok
+test modules::dstorage::inflate_cache::tests::only_verified_bytes_become_visible_in_reserved_output ... ok
+test modules::dstorage::inflate_cache::tests::oversized_retry_is_skipped_before_rereading_or_writing ... ok
+test modules::dstorage::inflate_cache::tests::padded_short_stream_publishes_only_the_returned_prefix ... ok
+test modules::dstorage::inflate_cache::tests::pressure_frees_the_buffers_of_parked_workers_at_once ... ok
+test modules::dstorage::inflate_cache::tests::pressure_releases_cache_ownership_but_keeps_active_copies ... ok
+test modules::dstorage::inflate_cache::tests::pressure_wakes_a_worker_and_blocks_readmission_until_recovery ... ok
+test modules::dstorage::inflate_cache::tests::racing_decodes_publish_only_one_value ... ok
+test modules::dstorage::inflate_cache::tests::reclaim_defaults_off_and_preserves_cache_hits_and_spares ... ok
+test modules::dstorage::inflate_cache::tests::repeated_decode_matches_bytes_and_never_reuses_a_mutated_memory_source ... ok
+test modules::dstorage::inflate_cache::tests::short_archive_trailer_requires_checksum_and_exact_length ... ok
+test modules::dstorage::inflate_cache::tests::shorter_verified_reread_cannot_publish_the_failed_decoders_tail ... ok
+test modules::dstorage::inflate_cache::tests::source_ranges_and_output_limits_distinguish_entries ... ok
+test modules::dstorage::inflate_cache::tests::spare_buffers_fit_closely_and_stay_within_one_workers_bound ... ok
+test modules::dstorage::inflate_cache::tests::stored_result_respects_ram_admission_and_keeps_only_the_verified_prefix ... ok
+test modules::dstorage::inflate_cache::tests::zero_record_diagnosis_excludes_trailer_bytes_and_preserves_io_errors ... ok
+test modules::dstorage::inflate_cache::tests::zero_record_diagnosis_requires_two_complete_identical_reads ... ok
+test modules::dstorage::inflate_cache::tests::zlib_before_bcpack_exposes_only_the_inflated_bytes_on_reuse ... ok
+test modules::dstorage::notice::tests::errors_and_empty_markers_never_enter_the_latency_distribution ... ok
+test modules::dstorage::notice::tests::late_poll_cannot_clear_or_mark_the_reused_slot ... ok
+test modules::dstorage::notice::tests::observations_split_first_ready_from_pending_and_count_only_once ... ok
+test modules::dstorage::notice::tests::racing_successful_queries_claim_a_single_sample ... ok
+test modules::dstorage::notice::tests::retire_counts_only_unobserved_generations_and_resets_per_window ... ok
+test modules::dstorage::queue_tests::a_past_eof_file_read_fails_without_allocating_source_size ... ok
+test modules::dstorage::queue_tests::a_read_blocked_on_staging_keeps_the_explicit_submit_wake ... ok
+test modules::dstorage::queue_tests::a_short_file_read_cannot_publish_an_earlier_requests_bytes ... ok
+test modules::dstorage::queue_tests::a_sleeping_worker_wakes_for_an_explicit_submit_with_a_read ... ok
+test modules::dstorage::queue_tests::a_status_only_submit_completes_without_a_wake_and_a_backlog_keeps_it ... ok
+test modules::dstorage::queue_tests::aged_high_backlog_boosts_the_primary_and_first_helper ... ok
+test modules::dstorage::queue_tests::an_empty_explicit_submit_skips_the_wake_but_still_submits ... ok
+test modules::dstorage::queue_tests::archive_pressure_is_bounded_and_other_errors_pass_through ... ok
+test modules::dstorage::queue_tests::archive_pressure_reclaims_once_and_resumes_at_the_unread_suffix ... ok
+test modules::dstorage::queue_tests::archive_readers_are_reused_per_worker_and_released_with_the_file ... ok
+test modules::dstorage::queue_tests::barrier_overrides_preserve_fair_turns_arrivals_and_capped_fronts ... ok
+test modules::dstorage::queue_tests::barrier_priority_and_land_protection_default_on_with_independent_opt_outs ... ok
+test modules::dstorage::queue_tests::barrier_priority_never_replaces_staging_bypasses_or_admits_nonfitting_reads ... ok
+test modules::dstorage::queue_tests::burst_workers_stay_idle_on_light_load_and_wake_on_backlog_or_urgent_lanes ... ok
+test modules::dstorage::queue_tests::closed_queue_submit_still_wakes_for_another_lanes_backlog ... ok
+test modules::dstorage::queue_tests::closing_a_blocked_winner_wakes_other_lanes_before_close_returns ... ok
+test modules::dstorage::queue_tests::cold_bcpack_file_requests_match_gdk_and_reject_bad_lane_ends ... ok
+test modules::dstorage::queue_tests::destination_groups_only_visit_candidates_and_fall_back_for_short_or_missing_summaries ... ok
+test modules::dstorage::queue_tests::disabling_both_policies_keeps_only_the_original_large_host_boost ... ok
+test modules::dstorage::queue_tests::dstorage_workers_are_capped_by_installed_memory ... ok
+test modules::dstorage::queue_tests::enqueue_is_local_and_pager_sees_every_stage_until_finish_or_close ... ok
+test modules::dstorage::queue_tests::failed_primary_spawns_leave_a_worker_for_small_queues_or_fail_startup ... ok
+test modules::dstorage::queue_tests::first_pending_poll_is_once_per_generation_even_across_delayed_poll_reuse ... ok
+test modules::dstorage::queue_tests::full_queue_submits_only_the_previous_batch ... ok
+test modules::dstorage::queue_tests::grouped_destination_scans_follow_enqueue_submit_wrap_finish_and_close ... ok
+test modules::dstorage::queue_tests::growing_staging_wakes_a_blocked_read_before_completion ... ok
+test modules::dstorage::queue_tests::interleaved_high_reads_do_not_reset_the_realtime_override_limit ... ok
+test modules::dstorage::queue_tests::landing_protection_does_not_delay_a_title_read_or_promote_a_helper ... ok
+test modules::dstorage::queue_tests::last_busy_primary_wakes_sleeping_helper_for_third_urgent_read ... ok
+test modules::dstorage::queue_tests::legacy_landing_returns_staging_and_restores_priority_before_status ... ok
+test modules::dstorage::queue_tests::measuring_a_status_does_not_require_or_change_scheduling_hints ... ok
+test modules::dstorage::queue_tests::notice_tracks_each_batch_even_when_later_reads_finish_first ... ok
+test modules::dstorage::queue_tests::oldest_polled_barrier_stops_at_its_status_and_preserves_first_failure ... ok
+test modules::dstorage::queue_tests::only_the_first_primary_escapes_starvation_on_shared_cores ... ok
+test modules::dstorage::queue_tests::only_urgent_bursts_reach_normal_on_shared_cpus ... ok
+test modules::dstorage::queue_tests::ordinary_six_read_burst_and_urgent_escape_with_busy_primaries ... ok
+test modules::dstorage::queue_tests::plain_file_reads_use_the_mip_hold_directly_and_clear_the_tail ... ok
+test modules::dstorage::queue_tests::plain_reads_do_not_block_decode_and_large_reads_release_staging_on_failure ... ok
+test modules::dstorage::queue_tests::polled_realtime_lanes_override_the_fifo_winner_immediately ... ok
+test modules::dstorage::queue_tests::priority_boost_is_bounded_by_work_and_explicit_settings ... ok
+test modules::dstorage::queue_tests::priority_guard_is_limited_to_the_automatic_shared_pool ... ok
+test modules::dstorage::queue_tests::realtime_fifo_drains_older_batch_before_newer_slots_and_serves_polled_sync_lane_immediately ... ok
+test modules::dstorage::queue_tests::removing_one_blocked_front_preserves_the_other_fronts_turn ... ok
+test modules::dstorage::queue_tests::shield_covers_uncontended_staging_landing_and_status ... ok
+test modules::dstorage::queue_tests::shield_is_on_unless_told_and_respects_audio_and_priority_overrides ... ok
+test modules::dstorage::queue_tests::shield_keeps_the_urgent_helper_lift_on_shared_cpus ... ok
+test modules::dstorage::queue_tests::shield_selects_two_primaries ... ok
+test modules::dstorage::queue_tests::short_reread_counts_only_the_prefix_and_preserves_the_decode_error ... ok
+test modules::dstorage::queue_tests::staging_floor_respects_ram_and_bounds_uncharged_plain_buffers ... ok
+test modules::dstorage::queue_tests::start_bounds_high_lane_wait_with_full_probe ... ok
+test modules::dstorage::queue_tests::start_bounds_high_lane_wait_without_full_probe ... ok
+test modules::dstorage::queue_tests::start_bypasses_head_of_line_blocking_across_lanes_and_allows_first_large_request ... ok
+test modules::dstorage::queue_tests::start_prevents_hol_starvation_under_sustained_small_requests ... ok
+test modules::dstorage::queue_tests::storage_topology_v2_requires_an_explicit_opt_in ... ok
+test modules::dstorage::queue_tests::stream_pressure_tracks_submitted_fronts_through_staging_and_close ... ok
+test modules::dstorage::queue_tests::streaming_topology_leaves_dedicated_and_explicit_workers_alone ... ok
+test modules::dstorage::queue_tests::streaming_topology_respects_ram_tiers_and_keeps_the_original_default ... ok
+test modules::dstorage::queue_tests::submit_reuses_the_lane_allocation_without_reordering_reads ... ok
+test modules::dstorage::queue_tests::the_rest_of_a_buffer_destination_is_zeroed ... ok
+test modules::dstorage::queue_tests::topology_admits_helpers_by_pending_reads_and_actual_successful_spawns ... ok
+test modules::dstorage::queue_tests::transient_resource_errors_back_off_and_recover ... ok
+test modules::dstorage::queue_tests::two_workers_cannot_starve_a_normal_read_across_staging_drains ... ok
+test modules::dstorage::queue_tests::worker_priority_defaults_to_normal ... ok
+test modules::dstorage::queue_tests::worker_priority_opt_in_matches_translators_with_a_normal_floor ... ok
+test modules::dstorage::score::tests::a_swap_past_the_deadline_before_the_next_sweep_is_unmatched ... ok
+test modules::dstorage::score::tests::missing_swaps_expire_once_and_stop_charging_at_the_deadline ... ok
+test modules::dstorage::score::tests::nearest_rank_includes_the_tail ... ok
+test modules::dstorage::score::tests::notice_percentiles_and_histograms_are_per_group_and_per_window ... ok
+test modules::dstorage::score::tests::parallel_reads_charge_only_the_last_path_and_split_cross_window_debt ... ok
+test modules::dstorage::score::tests::scalar_summary_reports_percentiles_and_buckets ... ok
+test modules::dstorage::score::tests::shield_reports_only_high_time_and_separates_expiry_from_refusal ... ok
+test modules::dstorage::score::tests::total_latency_buckets_merge_across_windows_and_preserve_the_tail ... ok
+test modules::dstorage::scratch::tests::a_large_idle_intermediate_becomes_the_read_buffer ... ok
+test modules::dstorage::scratch::tests::reuse_outliers_failed_reserve_and_nested_borrows_interrupt_conflicts ... ok
+test modules::dstorage::scratch::tests::simultaneous_stages_expose_only_their_prefix_and_reuse_initialized_bytes ... ok
+test modules::dstorage::scratch::tests::streak_requires_the_same_slot_and_rounded_size ... ok
+test modules::dstorage::scratch::tests::third_conflict_replaces_the_idle_pair_and_reuses_the_initialized_prefix ... ok
+test modules::dstorage::scratch::tests::two_stages_share_one_retention_limit_and_outliers_leave_warm_storage_intact ... ok
+test modules::dstorage::shield::tests::contention_relinquishes_the_guard_before_the_worker_can_block ... ok
+test modules::dstorage::shield::tests::one_raise_covers_file_and_restores_on_errors_backoff_and_unwind ... 
+thread '<unnamed>' (25548) panicked at crates\larp-hle\src\modules\dstorage\shield.rs:183:17:
+exercise cleanup
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+ok
+test modules::dstorage::shield::tests::two_readers_share_a_rolling_allowance_and_charge_the_last_overrun ... ok
+test modules::dstorage::store::tests::automatic_limits_and_explicit_budgets_are_independent ... ok
+test modules::dstorage::store::tests::batched_write_deduplicates_and_reloads_cleanly ... ok
+test modules::dstorage::store::tests::batches_stop_before_crossing_16_mib_and_drain_an_oversized_entry_alone ... ok
+test modules::dstorage::store::tests::cap_parsing_saturates_without_overflow ... ok
+test modules::dstorage::store::tests::corrupt_record_evicted_without_affecting_other_keys ... ok
+test modules::dstorage::store::tests::default_skips_existing_zlib_segments_but_stores_and_serves_bcpack ... ok
+test modules::dstorage::store::tests::default_zlib_budget_leaves_headroom_and_counts_reusable_space ... ok
+test modules::dstorage::store::tests::exact_group_limit_direct_payload_and_oversized_header_preserve_offsets ... ok
+test modules::dstorage::store::tests::failed_free_space_query_preserves_existing_zlib_up_to_default_limit ... ok
+test modules::dstorage::store::tests::failed_group_write_leaves_the_index_untouched ... ok
+test modules::dstorage::store::tests::floor_retires_one_cold_pair_and_resamples_before_writing ... ok
+test modules::dstorage::store::tests::free_space_floor_skips_both_formats_preserves_reads_and_resumes ... ok
+test modules::dstorage::store::tests::full_bcpack_store_accepts_patched_assets_after_restart ... ok
+test modules::dstorage::store::tests::full_zlib_store_preserves_hits_and_rejects_queued_and_late_writes ... ok
+test modules::dstorage::store::tests::grouped_records_match_single_writes_across_flushes ... ok
+test modules::dstorage::store::tests::legacy_zlib_first_reclaims_ranges_and_preserves_interleaved_bcpack ... ok
+test modules::dstorage::store::tests::locked_segment_stays_charged_until_retry_and_bcpack_keeps_working ... ok
+test modules::dstorage::store::tests::over_cap_skips_payload_crc_and_keeps_later_exact_fit ... ok
+test modules::dstorage::store::tests::partial_data_and_torn_index_writes_publish_nothing_and_reopen_only_complete_records ... ok
+test modules::dstorage::store::tests::pinned_zlib_readers_finish_after_retirement_and_same_key_replacement ... ok
+test modules::dstorage::store::tests::plain_zlib_is_off_unless_asked_for_whatever_the_ram ... ok
+test modules::dstorage::store::tests::plain_zlib_key_is_distinct_from_bcpack_and_ignores_intermediate_size ... ok
+test modules::dstorage::store::tests::plain_zlib_overrides_preserve_the_low_ram_rotation_guard ... ok
+test modules::dstorage::store::tests::plain_zlib_queues_while_loading ... ok
+test modules::dstorage::store::tests::plain_zlib_roundtrip_stores_serves_and_skips_small_and_memory ... ok
+test modules::dstorage::store::tests::pressure_preserves_open_segment_and_oversized_entries_do_not_evict ... ok
+test modules::dstorage::store::tests::producers_check_the_published_auto_zlib_cap_before_copying ... ok
+test modules::dstorage::store::tests::reader_recovers_after_transient_open_failure ... ok
+test modules::dstorage::store::tests::reader_scratch_buffer_reused_and_outlier_not_retained ... ok
+test modules::dstorage::store::tests::reads_legacy_format_one_with_unchanged_decoder_identity ... ok
+test modules::dstorage::store::tests::roundtrip_write_reload_and_read_small_and_large_entries ... ok
+test modules::dstorage::store::tests::segment_workers_reuse_independent_handles ... ok
+test modules::dstorage::store::tests::shard_writes_allow_unrelated_hits_and_stale_evictions_cannot_remove_replacements ... ok
+test modules::dstorage::store::tests::startup_failure_drains_queue_and_rejects_delayed_put ... ok
+test modules::dstorage::store::tests::startup_retires_oldest_records_and_segments_before_publication ... ok
+test modules::dstorage::store::tests::streaming_index_load_spans_multiple_chunks ... ok
+test modules::dstorage::store::tests::unsupported_sparse_or_zero_data_truncates_before_shifting_the_index ... ok
+test modules::dstorage::store::tests::unsupported_sparse_restores_a_first_record_gap_without_credit ... ok
+test modules::dstorage::store::tests::warm_store_recovers_damaged_entry_until_decoder_identity_changes ... ok
+test modules::dstorage::store::tests::writer_refuses_full_queue_without_charging_bytes ... ok
+test modules::dstorage::store::tests::zlib_cap_survives_reload_and_leaves_the_entire_bcpack_budget_available ... ok
+test modules::dstorage::store::tests::zlib_lru_rotates_whole_segments_and_restores_survivors ... ok
+test modules::dstorage::store::tests::zlib_recovery_trims_bad_index_and_data_tails_and_reclaims_orphans ... ok
+test modules::dstorage::store::tests::zlib_rotation_boundary_and_overrides ... ok
+test modules::dstorage::store::tests::zlib_stops_before_first_eviction_even_with_a_partial_record_left ... ok
+test modules::files::tests::a_tail_never_climbs_above_the_mount_root ... ok
+test modules::files::tests::drive_root_names_the_same_file_across_the_long_path_threshold ... ok
+test modules::files::tests::drive_root_supplies_its_own_separator ... ok
+test modules::files::tests::overlong_paths_are_passed_through ... ok
+test modules::files::tests::unc_and_long_paths_normalize_the_same_tail_once ... ok
+test modules::gameinput::aircraft_hid_wheel_hold_does_not_survive_a_new_controller ... ok
+test modules::gameinput::aircraft_pad_can_fire_and_yaw_together_without_consuming_confirm_or_cancel ... ok
+test modules::gameinput::aircraft_pad_keeps_confirm_and_cancel_when_native_fire_is_unavailable ... ok
+test modules::gameinput::aircraft_remap_tests::a_bumper_that_presses_square_opens_and_holds_the_wheel ... ok
+test modules::gameinput::aircraft_remap_tests::a_button_held_while_f10_closes_does_nothing_until_it_is_let_go ... ok
+test modules::gameinput::aircraft_remap_tests::a_square_that_presses_circle_leaves_the_wheel_to_circle ... ok
+test modules::gameinput::aircraft_remap_tests::one_pad_holding_the_wheel_is_not_the_other_holding_it ... ok
+test modules::gameinput::aircraft_remap_tests::swapped_bumpers_swap_the_yaw ... ok
+test modules::gameinput::aircraft_wheel_opened_by_tab_keeps_consumable_and_tab_inputs ... ok
+test modules::gameinput::aircraft_x_holds_and_releases_the_weapon_wheel_even_with_lb_down ... ok
+test modules::gameinput::alert_key_waits_for_the_settings_menu ... ok
+test modules::gameinput::auto_hid_tests::a_later_host_press_does_not_interrupt_an_accepted_hold ... ok
+test modules::gameinput::auto_hid_tests::a_pad_that_takes_over_gets_what_plays_at_once ... ok
+test modules::gameinput::auto_hid_tests::accepted_trigger_keeps_a_peak_even_before_full_release ... ok
+test modules::gameinput::auto_hid_tests::already_held_host_owns_first_report_after_discovery_or_silence ... ok
+test modules::gameinput::auto_hid_tests::auto_hid_takeover_stops_host_instead_of_duplicating_rumble ... ok
+test modules::gameinput::auto_hid_tests::auto_keeps_the_stronger_stick_pair ... ok
+test modules::gameinput::auto_hid_tests::explicit_modes_and_sdl_do_not_replay_auto_buttons ... ok
+test modules::gameinput::auto_hid_tests::gradual_squeeze_yields_to_a_remap_near_the_activity_threshold ... ok
+test modules::gameinput::auto_hid_tests::held_remap_keeps_rumble_past_the_overlap_window ... ok
+test modules::gameinput::auto_hid_tests::host_keeps_rumble_at_rest_until_independent_hid_activity ... ok
+test modules::gameinput::auto_hid_tests::host_press_before_the_first_report_still_counts ... ok
+test modules::gameinput::auto_hid_tests::host_trigger_press_can_be_a_remap ... ok
+test modules::gameinput::auto_hid_tests::idle_host_allows_hid_taps_and_axes ... ok
+test modules::gameinput::auto_hid_tests::independent_squeeze_rearms_once_and_tracks_the_live_hold ... ok
+test modules::gameinput::auto_hid_tests::independent_triggers_keep_live_levels_and_short_taps ... ok
+test modules::gameinput::auto_hid_tests::known_host_trigger_hold_only_blocks_controls_down_at_discovery ... ok
+test modules::gameinput::auto_hid_tests::late_host_translation_cancels_a_released_tap ... ok
+test modules::gameinput::auto_hid_tests::native_takeover_stops_host_motors_once_and_respects_mute_on_fallback ... ok
+test modules::gameinput::auto_hid_tests::native_with_sdl_playstation_falls_back_only_while_hid_is_silent ... ok
+test modules::gameinput::auto_hid_tests::quick_trigger_release_replays_peak_without_carrying_it_into_the_next_tap ... ok
+test modules::gameinput::auto_hid_tests::rapid_trigger_taps_keep_the_release_between_distinct_peaks ... ok
+test modules::gameinput::auto_hid_tests::reconnect_silence_and_slot_reuse_discard_stale_buttons ... ok
+test modules::gameinput::auto_hid_tests::remapped_press_wins_even_one_poll_apart_and_never_leaks_on_release ... ok
+test modules::gameinput::auto_hid_tests::remapped_trigger_stays_with_host_until_physical_release ... ok
+test modules::gameinput::auto_hid_tests::two_quick_presses_stay_separate_beside_a_held_host_button ... ok
+test modules::gameinput::auto_hid_tests::unplugging_host_between_two_taps_keeps_the_release ... ok
+test modules::gameinput::auto_hid_tests::unplugging_host_flushes_a_short_tap_once ... ok
+test modules::gameinput::auto_hid_tests::unrelated_overlap_rearms_without_disconnect_or_releasing_other_buttons ... ok
+test modules::gameinput::auto_prompts_use_presence_only_until_real_input ... ok
+test modules::gameinput::closing_menu_filters_only_continuous_closing_inputs ... ok
+test modules::gameinput::dualsense_aircraft_routes_usb_bluetooth_and_sdl_button_positions ... ok
+test modules::gameinput::edge::tests::back_buttons_press_what_was_chosen_beside_the_real_buttons ... ok
+test modules::gameinput::edge::tests::each_choice_is_the_button_the_menu_names ... ok
+test modules::gameinput::endpoint::tests::a_controllers_output_is_told_by_its_usb_id ... ok
+test modules::gameinput::endpoint::tests::an_id_that_tells_no_device_from_another_is_none ... ok
+test modules::gameinput::endpoint::tests::and_by_its_name_only_where_no_id_is_told ... ok
+test modules::gameinput::endpoint::tests::only_a_dualsense_or_an_edge_is_played_on ... ok
+test modules::gameinput::extended_scan_tests::extended_scan_code_flags_arrows_and_nav_keys ... ok
+test modules::gameinput::feedback::tests::nonzero_strength_preserves_title_levels_and_invalid_values_do_nothing ... ok
+test modules::gameinput::feedback::tests::queued_and_held_requests_cannot_replay_after_mute ... ok
+test modules::gameinput::feedback::tests::the_shakes_factor_is_the_titles_own ... ok
+test modules::gameinput::feedback::tests::worker_sends_one_stop_even_without_another_title_request ... ok
+test modules::gameinput::haptics::bluetooth::tests::a_voice_comes_back_out_of_its_frames ... ok
+test modules::gameinput::haptics::bluetooth::tests::haptics_report_as_the_pad_takes_it ... ok
+test modules::gameinput::haptics::bluetooth::tests::of_an_adapters_path_only_its_usb_id_is_told ... ok
+test modules::gameinput::haptics::bluetooth::tests::pair_report_as_the_ps5_sends_it ... ok
+test modules::gameinput::haptics::bluetooth::tests::queues_start_and_stay_short ... ok
+test modules::gameinput::haptics::bluetooth::tests::samples_round_to_the_nearest_step ... ok
+test modules::gameinput::haptics::bluetooth::tests::the_adapter_sets_the_start ... ok
+test modules::gameinput::haptics::bluetooth::tests::the_loop_sends_what_plays_on_its_clock_and_gives_way ... ignored, real time: other tests beside it hold up its clock
+test modules::gameinput::haptics::bluetooth::tests::the_strength_reads_from_a_file ... ok
+test modules::gameinput::haptics::bluetooth::tests::usb_and_bluetooth_match_at_every_step_but_for_the_two_times ... ok
+test modules::gameinput::haptics::rumble::tests::a_motor_runs_on_its_side_at_its_speed_without_a_click ... ok
+test modules::gameinput::haptics::tests::a_bluetooth_stream_that_ends_at_once_is_tried_less_and_less ... ok
+test modules::gameinput::haptics::tests::a_hit_passes_sharp_from_its_start ... ok
+test modules::gameinput::haptics::tests::a_steady_sound_is_a_felt_rumble_as_strong_and_not_a_tone ... ok
+test modules::gameinput::haptics::tests::an_output_is_played_on_for_the_pad_it_was_opened_with ... ok
+test modules::gameinput::haptics::tests::clamped_and_unity_at_rest ... ok
+test modules::gameinput::haptics::tests::endpoint_selection_skips_failing_and_stereo_endpoints_to_reach_usb_4ch ... ok
+test modules::gameinput::haptics::tests::explicit_haptics_skips_dualsense_mode_lookup ... ok
+test modules::gameinput::haptics::tests::haptics_env_parser_trims_whitespace ... ok
+test modules::gameinput::haptics::tests::interleaves_on_channels_3_and_4 ... ok
+test modules::gameinput::haptics::tests::live_gain_updates_linear_scale_and_clamps ... ok
+test modules::gameinput::haptics::tests::loud_haptics_are_nearly_a_ps5s_without_its_buzz ... 40 Hz x1.5: -0.28 dB of a PS5's, 1.27 dB over the plain limit
+40 Hz x4: -0.91 dB of a PS5's, 1.27 dB over the plain limit
+60 Hz x10: -1.03 dB of a PS5's, 1.23 dB over the plain limit
+120 Hz x4: -1.54 dB of a PS5's, 0.64 dB over the plain limit
+ok
+test modules::gameinput::haptics::tests::mixer_hook_respects_haptics_and_dualsense_modes ... ok
+test modules::gameinput::haptics::tests::passes_the_band_and_folds_nothing_back ... ok
+test modules::gameinput::haptics::tests::past_full_is_held_without_cutting_the_tops_off ... ok
+test modules::gameinput::haptics::tests::ring_keeps_order_and_drops_oldest ... ok
+test modules::gameinput::haptics::tests::streams_start_and_end_together ... ok
+test modules::gameinput::haptics::tests::the_mixer_is_the_titles_own_without_a_dualsense ... ok
+test modules::gameinput::haptics::tests::the_split_is_whole_and_shares_the_power ... ok
+test modules::gameinput::haptics::tests::the_start_gain_is_clamped_like_the_live_one ... ok
+test modules::gameinput::haptics::tests::the_strongest_step_plays_no_engine_and_no_buzz ... 5: 300 Hz at 0.4: -18.1 dB left, harmonics [-95.8, -52.4] dB
+5: 600 Hz at 0.4: -44.7 dB left, harmonics [-62.0, -64.5] dB
+5: 1000 Hz at 0.4: -46.7 dB left, harmonics [-69.6, -72.5] dB
+5: 600 Hz at 0.05: -43.8 dB left, harmonics [-60.7, -64.4] dB
+5: 60 Hz x0.3: harmonics 3/5/7/9 [-36.9, -42.6, -46.7, -50.3] dB
+5: 40 Hz x1.5: harmonics 3/5/7/9 [-15.6, -39.7, -42.7, -51.5] dB
+5: 60 Hz x10: harmonics 3/5/7/9 [-15.7, -42.9, -45.7, -54.9] dB
+5: 120 Hz x4: harmonics 3/5/7/9 [-17.4, -49.5, -53.2, -57.7] dB
+10: 300 Hz at 0.4: -18.2 dB left, harmonics [-95.6, -51.6] dB
+10: 600 Hz at 0.4: -44.7 dB left, harmonics [-62.1, -64.5] dB
+10: 1000 Hz at 0.4: -46.8 dB left, harmonics [-69.6, -72.5] dB
+10: 600 Hz at 0.05: -43.8 dB left, harmonics [-60.7, -64.4] dB
+10: 60 Hz x0.3: harmonics 3/5/7/9 [-35.5, -41.2, -45.3, -48.9] dB
+10: 40 Hz x1.5: harmonics 3/5/7/9 [-15.6, -39.4, -42.4, -51.2] dB
+10: 60 Hz x10: harmonics 3/5/7/9 [-15.7, -42.6, -45.3, -54.6] dB
+10: 120 Hz x4: harmonics 3/5/7/9 [-17.4, -49.2, -52.9, -57.4] dB
+ok
+test modules::gameinput::haptics::tests::title_slider_mutes_all_feedback_and_discards_pending_data ... ok
+test modules::gameinput::haptics::tests::wake_player_interrupts_reconnect_wait_promptly ... ok
+test modules::gameinput::haptics::usb::tests::a_connection_begins_and_ends_without_a_click ... ok
+test modules::gameinput::haptics::usb::tests::a_new_strength_comes_without_a_click ... ok
+test modules::gameinput::haptics::usb::tests::a_stream_that_stands_still_is_noticed_and_an_empty_one_is_not ... ok
+test modules::gameinput::haptics::usb::tests::levels_rise_with_the_step_and_never_pass_full ... ok
+test modules::gameinput::haptics::usb::tests::strong_effects_are_limited_without_distortion ... ok
+test modules::gameinput::haptics::usb::tests::the_default_changes_nothing_at_all ... ok
+test modules::gameinput::haptics::usb::tests::the_default_is_the_strongest_step_and_off_is_silent ... ok
+test modules::gameinput::host::tests::key_states_preserve_order_and_virtual_keys ... ok
+test modules::gameinput::menu_back_sources_remain_distinct ... ok
+test modules::gameinput::menu_page_and_reset_shortcuts ... ok
+test modules::gameinput::menumouse::tests::a_menu_click_is_a_once_the_menu_has_selected_what_is_under_it ... ok
+test modules::gameinput::menumouse::tests::a_poll_before_the_map_receives_button_up_must_not_lose_the_click ... ok
+test modules::gameinput::menumouse::tests::keyboard_recovers_map_cursor_only_on_a_new_press ... ok
+test modules::gameinput::menumouse::tests::menu_hold_still_ends_even_when_button_up_is_lost ... ok
+test modules::gameinput::menumouse::tests::mouse_buttons_and_f10_navigation_leave_map_input_alone ... ok
+test modules::gameinput::menumouse::tests::presses_and_the_wheel_wait_out_the_pipeline_hold_but_releases_do_not ... ok
+test modules::gameinput::menumouse::tests::queued_drag_and_missed_release_do_not_set_waypoints ... ok
+test modules::gameinput::menumouse::tests::stationary_mouse_does_not_steal_map_cursor_and_pad_yields_it_back ... ok
+test modules::gameinput::menumouse::tests::touches_add_up_to_one_drag_and_zoom_until_the_map_takes_them ... ok
+test modules::gameinput::mnk::prompt_overrides_preserve_aliases_and_unknown_values_fall_through ... ok
+test modules::gameinput::mnk::tests::a_click_that_brings_the_window_to_the_front_presses_nothing ... ok
+test modules::gameinput::mnk::tests::a_late_poll_keeps_two_wheel_notches_apart ... ok
+test modules::gameinput::mnk::tests::a_rebind_click_stays_suppressed_when_f10_closes_before_release ... ok
+test modules::gameinput::mnk::tests::a_release_the_window_missed_does_not_hold_the_button ... ok
+test modules::gameinput::mnk::tests::a_repeated_late_poll_still_shows_release_before_the_next_notch ... ok
+test modules::gameinput::mnk::tests::adjusted_pressure_never_becomes_a_retained_digital_tap ... ok
+test modules::gameinput::mnk::tests::aircraft_bumper_yaw_is_off_unless_explicitly_enabled ... ok
+test modules::gameinput::mnk::tests::aircraft_defaults_and_old_files_separate_throttle_pitch_and_gear ... ok
+test modules::gameinput::mnk::tests::aircraft_first_live_edit_preserves_the_other_pitch_direction ... ok
+test modules::gameinput::mnk::tests::aircraft_follows_rebound_keys_and_only_consumes_active_sides ... ok
+test modules::gameinput::mnk::tests::aircraft_invalid_pitch_pairs_keep_stick_and_do_not_steal_keys ... ok
+test modules::gameinput::mnk::tests::aircraft_legacy_bindings_and_unbinds_survive_without_bumper_yaw ... ok
+test modules::gameinput::mnk::tests::aircraft_option_only_gates_roll_fire_and_tenkeyless ... ok
+test modules::gameinput::mnk::tests::aircraft_overrides_are_pilot_only ... ok
+test modules::gameinput::mnk::tests::aircraft_pilot_maps_q_e_to_x_b_yaw_and_space_to_shoot_and_focus ... ok
+test modules::gameinput::mnk::tests::aircraft_requires_reachable_pitch_and_gear_keys ... ok
+test modules::gameinput::mnk::tests::aircraft_roll_edit_preserves_legacy_pitch_and_rejects_conflicts ... ok
+test modules::gameinput::mnk::tests::aircraft_tenkeyless_reads_custom_look_keys_and_falls_back_on_conflicts ... ok
+test modules::gameinput::mnk::tests::aircraft_tenkeyless_routes_look_keys_only_during_normal_piloting ... ok
+test modules::gameinput::mnk::tests::aircraft_yaw_respects_legacy_throttle_claims_with_or_without_roll ... ok
+test modules::gameinput::mnk::tests::an_unbound_reload_key_cannot_steal_the_last_jump_button ... ok
+test modules::gameinput::mnk::tests::an_unreadable_line_does_not_turn_input_off_at_startup ... ok
+test modules::gameinput::mnk::tests::auto_pad_layout_is_a_live_setting_not_an_action_binding ... ok
+test modules::gameinput::mnk::tests::boat_driver_keeps_space_as_x_jump_with_ws_throttle ... ok
+test modules::gameinput::mnk::tests::boat_fire_can_use_the_land_handbrake_key_and_its_cap ... ok
+test modules::gameinput::mnk::tests::bracket_steps_round_trip_at_low_sensitivity ... ok
+test modules::gameinput::mnk::tests::cinematic_horn_yields_to_navigation_wheels_and_passenger_bindings ... ok
+test modules::gameinput::mnk::tests::classic_aircraft_axes_fire_and_gear_are_independent ... ok
+test modules::gameinput::mnk::tests::classic_aircraft_preserves_foot_car_boat_passenger_and_menu_inputs ... ok
+test modules::gameinput::mnk::tests::classic_aircraft_rebind_round_trip_preserves_other_preferences ... ok
+test modules::gameinput::mnk::tests::classic_aircraft_yields_fire_to_quick_navigation_and_manual_modes ... ok
+test modules::gameinput::mnk::tests::controller_cursor_yields_to_keyboard_menu_and_unlock ... ok
+test modules::gameinput::mnk::tests::controller_prompts_are_independent_of_keyboard_input ... ok
+test modules::gameinput::mnk::tests::custom_on_foot_buttons_and_labels_can_bypass_the_detected_layout ... ok
+test modules::gameinput::mnk::tests::driving_actions_follow_the_layout_without_stealing_manual_stick_clicks ... ok
+test modules::gameinput::mnk::tests::driving_caps_are_sourced_from_the_players_bindings ... ok
+test modules::gameinput::mnk::tests::driving_partner_prompts_send_distinct_dpad_right_chords ... ok
+test modules::gameinput::mnk::tests::driving_radial_wheel_uses_literal_buttons_without_lean_or_fire ... ok
+test modules::gameinput::mnk::tests::driving_remaps_gas_brake_lean_handbrake_and_cinematic_auto_drive ... ok
+test modules::gameinput::mnk::tests::driving_separates_horn_and_lean_and_keeps_non_modifier_ls ... ok
+test modules::gameinput::mnk::tests::drone_race_keeps_stock_controls_with_both_aircraft_options_enabled ... ok
+test modules::gameinput::mnk::tests::flight_reserves_only_assigned_wheel_directions ... ok
+test modules::gameinput::mnk::tests::gas_ramp_falls_at_once_when_fall_is_zero_and_limits_hitches ... ok
+test modules::gameinput::mnk::tests::gas_ramp_is_off_by_default_and_passes_the_key_through ... ok
+test modules::gameinput::mnk::tests::gas_ramp_resets_on_focus_loss_and_route_changes ... ok
+test modules::gameinput::mnk::tests::gas_ramp_rises_over_the_configured_time_and_a_tap_stays_light ... ok
+test modules::gameinput::mnk::tests::gas_ramp_routes_only_cars_and_boats_in_the_world ... ok
+test modules::gameinput::mnk::tests::gas_ramp_settings_parse_and_reject_bad_values ... ok
+test modules::gameinput::mnk::tests::hex_key_code_takes_digits_only ... ok
+test modules::gameinput::mnk::tests::keyboard_gas_coasts_without_easing_brakes_ui_or_mouse_bindings ... ok
+test modules::gameinput::mnk::tests::keyboard_labels_and_input_agree_for_swapped_triggers_and_bumpers ... ok
+test modules::gameinput::mnk::tests::land_handbrake_fallbacks_respect_custom_bindings_and_explicit_routes ... ok
+test modules::gameinput::mnk::tests::launcher_key_labels_work_in_bindings_ini ... ok
+test modules::gameinput::mnk::tests::layout_routes_custom_actions_once_and_leaves_menu_and_quick_nav_literal ... ok
+test modules::gameinput::mnk::tests::leaving_the_drill_suppresses_only_a_trigger_held_across_the_transition ... ok
+test modules::gameinput::mnk::tests::legacy_auto_layout_compares_keys_after_backfill_and_respects_explicit_choices ... ok
+test modules::gameinput::mnk::tests::light_triggers_hold_independently_and_never_charge_behind_the_keys ... ok
+test modules::gameinput::mnk::tests::light_triggers_leave_no_press_on_exit_or_focus_reset ... ok
+test modules::gameinput::mnk::tests::light_triggers_yield_to_bindings_and_disabled_axes_per_side ... ok
+test modules::gameinput::mnk::tests::literal_driving_prompts_skip_lean_and_horn_even_without_a_handbrake ... ok
+test modules::gameinput::mnk::tests::live_panel_key_releases_and_reclaims_aircraft_bindings ... ok
+test modules::gameinput::mnk::tests::logical_holds_survive_polling_until_the_physical_release ... ok
+test modules::gameinput::mnk::tests::manual_light_triggers_require_the_stick_modifier_and_preserve_clicks ... ok
+test modules::gameinput::mnk::tests::manual_rpm_is_explicit_and_yields_to_clicks_after_driving ... ok
+test modules::gameinput::mnk::tests::menu_child_mouse_activate_only_absorbs_when_parent_is_foreground ... ok
+test modules::gameinput::mnk::tests::missed_mouse_up_keeps_only_unread_taps ... ok
+test modules::gameinput::mnk::tests::motorcycle_space_tracks_the_riding_layout_and_force_on_foot_override ... ok
+test modules::gameinput::mnk::tests::motorcycle_x_prompt_holds_through_throttle_and_releases_independently ... ok
+test modules::gameinput::mnk::tests::mouse_press_between_polls_reaches_both_consumers_once ... ok
+test modules::gameinput::mnk::tests::moving_the_handbrake_frees_a_for_its_literal_key ... ok
+test modules::gameinput::mnk::tests::native_aircraft_yaw_does_not_emit_phone_cancel_buttons ... ok
+test modules::gameinput::mnk::tests::native_aircraft_yaw_uses_ini_keys_only_in_pilot_context ... ok
+test modules::gameinput::mnk::tests::npc_dialogue_keys_press_exactly_the_displayed_button_across_layouts ... ok
+test modules::gameinput::mnk::tests::old_single_key_lists_keep_the_rest_of_the_map_active ... ok
+test modules::gameinput::mnk::tests::on_foot_keys_follow_the_active_pad_layout ... ok
+test modules::gameinput::mnk::tests::only_stable_valid_external_edits_can_replace_bindings ... ok
+test modules::gameinput::mnk::tests::parse_supports_extended_keys_and_vehicle_options ... ok
+test modules::gameinput::mnk::tests::pilot_yaw_and_fire_prompts_match_the_keys_during_throttle ... ok
+test modules::gameinput::mnk::tests::pressure_resets_between_routes_seats_and_blocked_contexts ... ok
+test modules::gameinput::mnk::tests::pressure_respects_generic_and_sided_ctrl_stick_modifiers ... ok
+test modules::gameinput::mnk::tests::radio_skips_automatic_stick_routes_but_keeps_manual_control ... ok
+test modules::gameinput::mnk::tests::refocus_between_polls_discards_scripted_pressure_before_pad_merge ... ok
+test modules::gameinput::mnk::tests::refocus_between_polls_discards_unread_digital_lt_before_pad_merge ... ok
+test modules::gameinput::mnk::tests::remapped_mouse_aim_and_fire_are_separate_from_vehicle_throttle ... ok
+test modules::gameinput::mnk::tests::remapped_mouse_fire_is_instant_even_when_keyboard_gas_is_ramped ... ok
+test modules::gameinput::mnk::tests::rescans_distinguish_modifier_sides_sprint_gaps_and_vehicle_contexts ... ok
+test modules::gameinput::mnk::tests::rescans_keep_held_keys_and_prompts_on_one_layout_until_release ... ok
+test modules::gameinput::mnk::tests::reversing_drops_queued_presses_from_the_previous_direction ... ok
+test modules::gameinput::mnk::tests::scripted_mouse_release_decays_and_hands_back_each_trigger ... ok
+test modules::gameinput::mnk::tests::scripted_triggers_ramp_independently_and_limit_hitches ... ok
+test modules::gameinput::mnk::tests::settings_exclude_game_mouse_even_without_bindings ... 
+running 1 test
+test modules::gameinput::mnk::tests::settings_exclude_game_mouse_even_without_bindings ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 942 filtered out; finished in 0.00s
+
+ok
+test modules::gameinput::mnk::tests::settings_only_recovers_at_startup_but_never_replaces_a_live_map ... ok
+test modules::gameinput::mnk::tests::shortcuts_block_pressure_without_changing_manual_stick_semantics ... ok
+test modules::gameinput::mnk::tests::sprint_only_releases_a_during_enabled_tap_intervals ... ok
+test modules::gameinput::mnk::tests::sprint_prompt_prefers_the_key_that_confirms_in_menus ... ok
+test modules::gameinput::mnk::tests::sprint_taps_release_a_shared_key_before_layout_routing ... ok
+test modules::gameinput::mnk::tests::sprint_taps_respect_modifier_sides_and_independent_a_keys ... ok
+test modules::gameinput::mnk::tests::stale_clicks_expire_individually_and_focus_loss_clears_both_readers ... ok
+test modules::gameinput::mnk::tests::startup_keeps_existing_fallback_bindings ... ok
+test modules::gameinput::mnk::tests::swapped_buttons_trade_only_mouse1_and_mouse2 ... ok
+test modules::gameinput::mnk::tests::switch_shoulder_suppresses_x_only_while_aiming_on_foot_and_native_actions_parse ... ok
+test modules::gameinput::mnk::tests::the_cursor_is_asked_for_again_only_when_the_capture_changes ... ok
+test modules::gameinput::mnk::tests::the_map_hides_the_arrow_and_the_menus_show_it ... ok
+test modules::gameinput::mnk::tests::trigger_merge_preserves_exact_pressure_outside_the_gas_route ... ok
+test modules::gameinput::mnk::tests::trigger_trim_sustains_clamps_and_restarts_each_hold_at_half ... ok
+test modules::gameinput::mnk::tests::trigger_trim_yields_per_direction_and_ignores_numpad_keys ... ok
+test modules::gameinput::mnk::tests::unlocked_cursor_polls_preserve_keyboard_gas_and_stronger_pad_pressure ... ok
+test modules::gameinput::mnk::tests::vehicle_controls_survive_camera_changes_and_resume_after_override ... ok
+test modules::gameinput::mnk::tests::view_sends_the_literal_button_with_default_and_custom_bindings ... ok
+test modules::gameinput::mnk::tests::vk_name_round_trips_and_default_bindings_and_upsert_work ... ok
+test modules::gameinput::mnk::tests::walk_hex_keys_preserve_live_layout_and_trigger_controls ... ok
+test modules::gameinput::mnk::tests::walk_key_and_scale_parse ... ok
+test modules::gameinput::mnk::tests::walk_scales_the_left_stick_only_in_plain_foot_gameplay ... ok
+test modules::gameinput::mnk::tests::walk_takes_one_side_of_a_shared_stick_modifier ... ok
+test modules::gameinput::mnk::tests::watch_external_saves ... 
+running 1 test
+test modules::gameinput::mnk::tests::watch_external_saves ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 942 filtered out; finished in 1.30s
+
+ok
+test modules::gameinput::mnk::tests::workout_clicks_press_and_release_independently_without_a_ramp_or_retained_taps ... ok
+test modules::gameinput::mnk::tests::workout_pressure_resets_on_focus_loss_and_yields_to_vehicle_controls ... ok
+test modules::gameinput::native_preference_waits_for_reports_then_excludes_the_virtual_pad_even_at_rest ... ok
+test modules::gameinput::only_a_successful_current_pad_read_consumes_a_tap ... ok
+test modules::gameinput::only_explicit_native_samples_hid_beside_an_sdl_playstation_pad ... ok
+test modules::gameinput::only_the_pad_in_hand_vibrates ... ok
+test modules::gameinput::options::tests::each_option_is_kept_apart_until_cleared ... ok
+test modules::gameinput::options::tests::options_are_on_until_turned_off_and_apart ... ok
+test modules::gameinput::pad_look_tests::buttons_look_like_the_pad_used_or_connected_and_playstation_with_none ... ok
+test modules::gameinput::performance_key_loads_from_picture_and_falls_back_to_f9 ... ok
+test modules::gameinput::performance_key_tracks_edges_across_live_changes_and_capture ... ok
+test modules::gameinput::playstation::host::fill_states_reuses_capacity_and_skips_silent_pads ... ok
+test modules::gameinput::playstation::host::split_click_override_keeps_create_view_bit_when_both_held ... ok
+test modules::gameinput::playstation::host::usb_takes_over_from_bluetooth_unless_bluetooth_is_asked_for ... ok
+test modules::gameinput::playstation::tests::a_bluetooth_serial_number_holds_the_address_last_byte_first ... ok
+test modules::gameinput::playstation::tests::a_centred_stick_reads_exactly_zero_and_the_ends_reach_one ... ok
+test modules::gameinput::playstation::tests::a_dualsense_on_bluetooth_reads_in_both_report_forms ... ok
+test modules::gameinput::playstation::tests::a_dualsense_on_usb_reads_as_a_console_pad ... ok
+test modules::gameinput::playstation::tests::a_dualshock_4_reads_on_usb_and_bluetooth ... ok
+test modules::gameinput::playstation::tests::a_failed_release_is_sent_again_until_it_goes_out ... ok
+test modules::gameinput::playstation::tests::a_failed_report_never_leaves_the_speaker_on_nor_the_sounds_nowhere ... ok
+test modules::gameinput::playstation::tests::a_failed_stop_of_the_motors_is_sent_again ... ok
+test modules::gameinput::playstation::tests::a_new_speaker_volume_is_sent_over_both_connections ... ok
+test modules::gameinput::playstation::tests::a_new_trigger_effect_wins_over_a_failed_release_and_one_that_may_have_begun_ends ... ok
+test modules::gameinput::playstation::tests::a_pad_that_takes_nothing_is_told_ever_less_often ... ok
+test modules::gameinput::playstation::tests::a_playstation_pad_is_found_by_its_device_path ... ok
+test modules::gameinput::playstation::tests::a_surviving_hid_pad_keeps_its_slot_through_disconnect_and_reconnect ... ok
+test modules::gameinput::playstation::tests::a_usb_report_reads_as_a_pad ... ok
+test modules::gameinput::playstation::tests::an_effect_on_one_trigger_leaves_the_other_to_its_level ... ok
+test modules::gameinput::playstation::tests::automatic_input_prefers_the_remapper_in_any_slot_and_falls_back_to_hid ... ok
+test modules::gameinput::playstation::tests::bluetooth_reports_read_one_byte_further_in ... ok
+test modules::gameinput::playstation::tests::connected_playstation_pads ... ignored, needs a pad: cargo test -p larp-hle connected_playstation_pads -- --ignored --nocapture
+test modules::gameinput::playstation::tests::connected_playstation_triggers ... ignored, needs a pad: cargo test -p larp-hle connected_playstation_triggers -- --ignored --nocapture
+test modules::gameinput::playstation::tests::dualsense_reports_carry_trigger_effects ... ok
+test modules::gameinput::playstation::tests::dualshock4_lightbar_report_sets_rgb_over_usb_and_bluetooth_and_resets_on_exit ... ok
+test modules::gameinput::playstation::tests::each_character_has_its_colour_and_the_police_still_win ... ok
+test modules::gameinput::playstation::tests::each_trigger_takes_its_own_strength_where_the_player_is_and_trigger_strengths_when_unsure ... ok
+test modules::gameinput::playstation::tests::env_parsers_trim_cmd_trailing_spaces ... ok
+test modules::gameinput::playstation::tests::every_stick_byte_reads_the_same_on_both_sticks_and_transports ... ok
+test modules::gameinput::playstation::tests::exit_release_report_releases_both_triggers_and_stops_motors ... ok
+test modules::gameinput::playstation::tests::headphones_are_read_from_full_reports_only ... ok
+test modules::gameinput::playstation::tests::lightbar_color_parser_rejects_malformed_hex ... ok
+test modules::gameinput::playstation::tests::lightbar_color_parser_supports_off_and_named_presets ... ok
+test modules::gameinput::playstation::tests::live_lightbar_override_updates_and_returns_to_dynamic ... ok
+test modules::gameinput::playstation::tests::live_lightbar_recovers_from_malformed_text_without_a_restart ... ok
+test modules::gameinput::playstation::tests::live_trigger_intensity_scales_and_releases_active_effects ... ok
+test modules::gameinput::playstation::tests::only_a_dualsense_report_carries_its_audio ... ok
+test modules::gameinput::playstation::tests::own_strengths_and_stiffness_change_at_once_and_never_stay_stiff ... ok
+test modules::gameinput::playstation::tests::player_lights_go_into_dualsense_reports_over_usb_and_bluetooth ... ok
+test modules::gameinput::playstation::tests::police_lights_win_over_the_chosen_colour_until_the_title_puts_it_back ... ok
+test modules::gameinput::playstation::tests::rumble_reports_put_the_motors_where_sony_reads_them ... ok
+test modules::gameinput::playstation::tests::shutdown_is_idempotent_uninitialized_and_through_disconnect_with_active_trigger ... ok
+test modules::gameinput::playstation::tests::sony_pads_are_known_by_vendor_and_product ... ok
+test modules::gameinput::playstation::tests::the_adapter_without_a_pad_reads_as_no_pad ... ok
+test modules::gameinput::playstation::tests::the_audio_hooks_follow_the_pads_that_are_open ... ok
+test modules::gameinput::playstation::tests::the_crc_is_ieee_crc_32 ... ok
+test modules::gameinput::playstation::tests::the_haptics_reminder_sets_nothing_but_them ... ok
+test modules::gameinput::playstation::tests::the_light_bar_is_the_pads_own_until_the_title_or_the_player_sets_one ... ok
+test modules::gameinput::playstation::tests::the_link_is_read_from_a_word ... ok
+test modules::gameinput::playstation::tests::the_motors_follow_the_strength_alike_over_usb_and_bluetooth ... ok
+test modules::gameinput::playstation::tests::the_mute_button_is_read_from_a_dualsenses_full_reports ... ok
+test modules::gameinput::playstation::tests::the_mute_light_is_sent_over_both_connections ... ok
+test modules::gameinput::playstation::tests::the_normal_player_lights_come_back_once_and_are_otherwise_left_alone ... ok
+test modules::gameinput::playstation::tests::the_pairing_report_holds_the_address ... ok
+test modules::gameinput::playstation::tests::the_short_bluetooth_report_reads_too ... ok
+test modules::gameinput::playstation::tests::title_presets_encode_multi_position_and_lightbar ... ok
+test modules::gameinput::playstation::tests::trigger_levels_use_the_vibration_form_and_release_cleanly ... ok
+test modules::gameinput::playstation::tests::wanted_stars_light_that_many_player_lights_and_six_blinks ... ok
+test modules::gameinput::playstation::tests::zero_strength_vibration_releases_trigger_off ... ok
+test modules::gameinput::prompts_follow_a_hand_on_the_mouse_not_its_jitter ... ok
+test modules::gameinput::prompts_follow_a_key_newly_pressed_not_one_held_or_a_system_key ... ok
+test modules::gameinput::prompts_follow_a_pad_pressed_or_moved_not_one_held_or_drifting ... ok
+test modules::gameinput::ps5_rumble::tests::shake_levels ... ok
+test modules::gameinput::ps5_rumble::tests::splits ... ok
+test modules::gameinput::ps5_trigger::tests::above_10_every_level_is_stronger_or_full_and_keeps_the_effects_shape ... ok
+test modules::gameinput::ps5_trigger::tests::every_ps5_trigger_effect_decodes_to_its_own_parameters_and_encodes ... ok
+test modules::gameinput::ps5_trigger::tests::intensity_parser_trims_and_scales_encoded_effects ... ok
+test modules::gameinput::ps5_trigger::tests::out_of_range_effects_are_rejected_not_clamped ... ok
+test modules::gameinput::ps5_trigger::tests::slopes_round_halves_to_even ... ok
+test modules::gameinput::ps5_trigger::tests::stiffness_is_a_light_feedback_effect_within_the_pads_limits ... ok
+test modules::gameinput::ps5_trigger::tests::stiffness_over_a_resistance_takes_the_stronger_per_zone_and_other_effects_stay_whole ... ok
+test modules::gameinput::ps5_trigger::tests::the_levels_take_every_effect_down_in_steps_and_never_to_nothing ... ok
+test modules::gameinput::ps5_trigger::tests::the_ps5s_vehicle_and_weapon_effects_as_bytes ... ok
+test modules::gameinput::ps5_trigger::tests::title_kinds_decode ... ok
+test modules::gameinput::ps5_trigger::tests::trigger_encodings ... ok
+test modules::gameinput::ps5_trigger::tests::with_plenty_of_room_the_steps_above_10_are_even ... ok
+test modules::gameinput::remap::tests::a_change_while_a_button_is_held_waits_for_the_next_press ... ok
+test modules::gameinput::remap::tests::a_hold_keeps_its_press_into_the_games_menus_and_back ... ok
+test modules::gameinput::remap::tests::a_hold_on_one_pad_is_not_anothers ... ok
+test modules::gameinput::remap::tests::a_hold_through_f10_does_nothing_until_it_is_let_go ... ok
+test modules::gameinput::remap::tests::a_lost_pad_lets_go_and_a_short_hold_up_changes_nothing ... ok
+test modules::gameinput::remap::tests::each_seat_has_its_own_buttons_and_follows_on_foot_until_one_is_chosen ... ok
+test modules::gameinput::remap::tests::every_button_can_be_every_other ... ok
+test modules::gameinput::remap::tests::f10_reads_each_button_and_a_trigger_pulled_halfway ... ok
+test modules::gameinput::remap::tests::nothing_chosen_or_nonsense_changes_nothing_and_looks_nothing_up ... ok
+test modules::gameinput::remap::tests::the_file_remaps_gameplay_and_never_the_way_to_f10 ... ok
+test modules::gameinput::remap::tests::triggers_keep_their_travel_and_press_buttons_once ... ok
+test modules::gameinput::remap::tests::two_buttons_swap_and_two_can_press_the_same ... ok
+test modules::gameinput::sdl::tests::explicit_native_wins_over_sdl_without_changing_other_modes ... ok
+test modules::gameinput::sdl::tests::mapped_pads_are_visible_at_rest_and_follow_hotplug ... ok
+test modules::gameinput::sdl::tests::only_an_open_pad_is_polled_every_tick ... ok
+test modules::gameinput::sdl::tests::touchpad_click_and_back_both_map_to_view ... ok
+test modules::gameinput::sdl::tests::unmapped_sdl_buttons_do_not_leak_bits ... ok
+test modules::gameinput::sdl_switch_tests::larp_sdl_off_values_skip_sdl_and_anything_else_keeps_it ... ok
+test modules::gameinput::seat::tests::every_reading_comes_back_and_an_old_one_says_nothing ... ok
+test modules::gameinput::shortcuts_share_the_registry_and_the_menu_remains_reachable ... ok
+test modules::gameinput::speaker::tests::a_call_and_the_police_radio_mix ... ok
+test modules::gameinput::speaker::tests::a_call_is_told_from_the_lines_left_by_the_street ... ok
+test modules::gameinput::speaker::tests::a_line_over_the_phone_is_told_by_its_route ... ok
+test modules::gameinput::speaker::tests::a_loud_mix_is_turned_down_without_flat_peaks ... ok
+test modules::gameinput::speaker::tests::a_pad_that_goes_disarms_the_hooks_at_once ... ok
+test modules::gameinput::speaker::tests::an_output_left_by_one_pad_is_not_another_pads ... ok
+test modules::gameinput::speaker::tests::both_is_the_menus_choice_and_keeps_the_main_output ... ok
+test modules::gameinput::speaker::tests::buses_gather_into_one_frame ... ok
+test modules::gameinput::speaker::tests::group_indices_as_the_title_counts_them ... ok
+test modules::gameinput::speaker::tests::nothing_moves_until_the_pad_has_said_its_jack_and_taken_the_path ... ok
+test modules::gameinput::speaker::tests::only_the_owners_reader_is_heard ... ok
+test modules::gameinput::speaker::tests::report_fields ... ok
+test modules::gameinput::speaker::tests::speaker_is_channel_2_beside_the_haptics ... ok
+test modules::gameinput::speaker::tests::the_buses_indices_are_where_their_makers_store_them ... ok
+test modules::gameinput::speaker::tests::the_buses_of_a_call_are_told_from_the_radios ... ok
+test modules::gameinput::speaker::tests::the_fallback_stub_fits_a_slot_and_picks_the_selector ... ok
+test modules::gameinput::speaker::tests::the_gates_are_the_titles_own_code_until_armed ... ok
+test modules::gameinput::speaker::tests::the_group_is_made_only_beside_the_titles_own ... ok
+test modules::gameinput::speaker::tests::the_hooks_are_armed_while_a_pad_streams_and_the_speaker_is_on ... ok
+test modules::gameinput::speaker::tests::the_main_output_is_left_out_only_once_the_pad_plays ... ok
+test modules::gameinput::speaker::tests::the_mute_button_mutes_only_once_chosen_and_starts_unmuted ... ok
+test modules::gameinput::speaker::tests::the_mute_light_is_put_out_once ... ok
+test modules::gameinput::speaker::tests::the_path_is_given_back_once ... ok
+test modules::gameinput::speaker::tests::the_phone_and_the_radio_are_switched_apart ... ok
+test modules::gameinput::speaker::tests::the_police_radio_bus_is_silenced_only_while_the_pad_plays_it ... ok
+test modules::gameinput::speaker::tests::the_sites_line_up ... ok
+test modules::gameinput::speaker::tests::the_volume_is_the_consoles_unless_chosen_and_never_silent_or_louder ... ok
+test modules::gameinput::speaker::tests::without_the_group_nothing_is_armed ... ok
+test modules::gameinput::sticks::tests::each_stick_has_its_own_response_and_the_rest_of_the_pad_is_left_alone ... ok
+test modules::gameinput::sticks::tests::every_offered_sensitivity_is_kept_to_the_percent ... ok
+test modules::gameinput::sticks::tests::every_response_keeps_direction_order_and_range ... ok
+test modules::gameinput::sticks::tests::sensitivity_scales_the_push_and_stops_at_the_sticks_own_reach ... ok
+test modules::gameinput::sticks::tests::the_defaults_pass_every_reading_through_unchanged ... ok
+test modules::gameinput::sticks::tests::the_quadratic_curve_eases_small_moves_and_keeps_the_full_push ... ok
+test modules::gameinput::sticks::tests::the_saved_response_reaches_the_readings_the_title_gets ... ok
+test modules::gameinput::sticks::tests::the_titles_menus_get_the_stick_as_it_comes ... ok
+test modules::gameinput::taps::tests::a_16ms_press_reaches_a_30fps_reader_once_on_its_own_device ... ok
+test modules::gameinput::taps::tests::a_keyboard_tap_inside_a_pad_hold_does_not_press_after_it ... ok
+test modules::gameinput::taps::tests::a_new_press_after_a_poll_stall_does_not_revive_expired_taps ... ok
+test modules::gameinput::taps::tests::a_physical_pad_does_not_hide_a_queued_keyboard_release ... ok
+test modules::gameinput::taps::tests::a_press_after_a_read_hold_shows_a_release_first ... ok
+test modules::gameinput::taps::tests::a_tap_waits_out_a_hitch_and_a_long_stall_drops_it ... ok
+test modules::gameinput::taps::tests::presses_between_two_reads_reach_the_title_one_by_one ... ok
+test modules::gameinput::taps::tests::unread_presses_are_capped_and_capture_changes_discard_them ... ok
+test modules::gameinput::the_alert_key_is_the_one_the_alerts_name_and_no_other_hotkey ... ok
+test modules::gameinput::the_motors_stop_for_the_keyboard_and_come_back_with_the_pad ... ok
+test modules::gameinput::the_playstation_pad_steps_aside_for_the_keyboard_and_another_pad_in_use ... ok
+test modules::gameinput::the_ps5_ways_step_aside_while_another_pad_is_in_hand ... ok
+test modules::gameinput::touchpad::tests::a_finger_that_stays_holds_the_other_button ... ok
+test modules::gameinput::touchpad::tests::a_held_swipe_is_let_go_by_whatever_ends_it ... ok
+test modules::gameinput::touchpad::tests::a_swipe_presses_what_is_chosen_during_gameplay_only ... ok
+test modules::gameinput::touchpad::tests::ds4_zero_count_clears_stale_right_half_touch_before_split_click ... ok
+test modules::gameinput::touchpad::tests::gameplay_swipes_emit_dpad_pulses_and_reject_brushes_or_slow_drags ... ok
+test modules::gameinput::touchpad::tests::map_mode_pans_with_one_finger_and_pinch_zooms_with_two_fingers ... ok
+test modules::gameinput::touchpad::tests::multitouch_lift_and_settings_menu_suppress_spurious_swipes ... ok
+test modules::gameinput::touchpad::tests::parse_mode_handles_all_values_and_defaults_to_full ... ok
+test modules::gameinput::touchpad::tests::parses_dualsense_usb_and_bluetooth_full_reports ... ok
+test modules::gameinput::touchpad::tests::parses_dualshock4_usb_and_bt_multi_packet_reports ... ok
+test modules::gameinput::touchpad::tests::sensitivity_scales_the_map_and_shortens_swipes ... ok
+test modules::gameinput::touchpad::tests::split_click_latches_right_half_as_menu_and_left_half_as_view ... ok
+test modules::gameinput::touchpad::tests::swipes_alone_leave_the_map_be ... ok
+test modules::gameinput::view_and_menu_have_the_same_toggle_edges_as_f10 ... ok
+test modules::kernel::tests::game_language_override_accepts_bcp47_and_ignores_auto_or_invalid ... ok
+test modules::kernel::tests::locale_wide_writes_nul_terminated_utf16_and_checks_capacity ... ok
+test modules::kernel::tests::title_log_separates_loader_like_continuations ... ok
+test modules::lifecycle::close_tests::lost_window_suspends_once_and_has_a_deadline ... ok
+test modules::lifecycle::exit_tests::clean_exit_only_under_wine_without_frame_generation ... ok
+test modules::lifecycle::exit_tests::clean_exit_switch_overrides_the_default ... ok
+test modules::lifecycle::exit_tests::clean_exit_timeout_parses_the_switch ... ok
+test modules::lifecycle::shutdown_trace_preserves_order_single_call_and_result ... ok
+test modules::media::tests::percent_decode_needs_two_hex_digits ... ok
+test modules::placement::tests::a_single_largest_l3_domain_keeps_existing_selection ... ok
+test modules::placement::tests::audio_cores_mode_parsing_defaults_to_fast ... ok
+test modules::placement::tests::background_affinity_respects_classes_and_process_restrictions ... ok
+test modules::placement::tests::no_l3_cache_data_returns_an_empty_mask ... ok
+test modules::placement::tests::primary_audio_preserves_translated_title_masks ... ok
+test modules::placement::tests::primary_mask_extracts_one_logical_cpu_per_physical_fast_core ... ok
+test modules::placement::tests::priority_boost_modes_preserve_keep_and_allow ... ok
+test modules::placement::tests::recording_priority_and_audio_mmcss_require_explicit_opt_in ... ok
+test modules::placement::tests::recording_priority_leaves_higher_priorities_and_failed_calls_alone ... ok
+test modules::placement::tests::recording_priority_preserves_a_change_during_the_phase ... ok
+test modules::placement::tests::recording_priority_respects_title_cap_and_restores_after_nested_phases ... ok
+test modules::placement::tests::selected_l3_mask_is_limited_to_the_fastest_class ... ok
+test modules::placement::tests::suspended_title_audio_registers_on_the_target_before_its_first_instruction ... ok
+test modules::placement::tests::symmetric_l3_domains_choose_one_console_sized_domain ... ok
+test modules::placement::tests::symmetric_l3_domains_smaller_than_console_keep_the_union ... ok
+test modules::placement::tests::symmetric_l3_tie_uses_the_exact_console_processor_threshold ... ok
+test modules::placement::tests::title_audio_mmcss_reverts_on_self_demotion_and_can_register_again ... ok
+test modules::placement::tests::title_audio_registers_once_and_reverts_only_successful_registrations ... ok
+test modules::placement::tests::unequal_l3_sizes_keep_the_largest_domain ... ok
+test modules::placement::tests::unknown_topology_estimates_smt_without_overriding_known_core_counts ... ok
+test modules::placement::tests::wake_boost_requests_reach_only_the_selected_threads ... ok
+test modules::waits::tests::only_the_armed_zero_sleep_inside_a_recording_task_is_a_task_yield ... ok
+test modules::waits::tests::skipped_yields_are_counted_and_the_scope_ends_with_the_task ... ok
+test modules::xasync::tests::get_port_rejects_null_queue_handle_and_works_with_owned_handles ... ok
+test modules::xasync::tests::get_status_wait_concurrent_stress_never_returns_e_pending ... ok
+test modules::xasync::tests::get_status_wait_never_returns_e_pending_during_cleanup_window_and_allows_reuse ... ok
+test modules::xasync::tests::inline_completion_keeps_the_queue_alive_through_cleanup ... ok
+test modules::xasync::tests::monitors::immediate_task_can_start_termination_before_monitor_snapshot ... ok
+test modules::xasync::tests::monitors::monitor_can_unregister_dispatch_and_retry_termination_without_waiting ... ok
+test modules::xasync::tests::monitors::nested_monitor_cannot_wait_on_outer_queue_but_can_wait_on_unrelated_queue ... ok
+test modules::xasync::tests::pending_status_cancel_hands_off_to_manual_dispatch_before_block_reuse ... ok
+test modules::xasync::tests::pending_status_keeps_last_closed_handle_alive_through_immediate_callback ... ok
+test modules::xasync::tests::pending_status_refuses_terminated_queue_without_publication_or_callback ... ok
+test modules::xasync::tests::pending_status_termination_waits_through_refused_manual_completion ... ok
+test modules::xasync::tests::provider_lifetime::begin_returning_during_get_result_cannot_clean_up_the_context ... ok
+test modules::xasync::tests::provider_lifetime::cancel_closes_admission_and_can_complete_reentrantly ... ok
+test modules::xasync::tests::provider_lifetime::immediate_result_can_be_consumed_and_block_reused_before_work_returns ... ok
+test modules::xasync::tests::provider_lifetime::immediate_run_publishes_before_work_monitor_waits_inside_begin ... ok
+test modules::xasync::tests::provider_lifetime::nested_pending_work_keeps_context_until_outer_exit_on_external_cancel ... ok
+test modules::xasync::tests::provider_lifetime::provider_keeps_one_private_block_and_queue_through_result_or_cancel ... ok
+test modules::xasync::tests::provider_lifetime::run_receives_private_block_with_caller_context_and_completes_on_original ... ok
+test modules::xasync::tests::provider_lifetime::termination_counts_drained_work_through_begin_cleanup_and_inline_completion ... ok
+test modules::xasync::tests::provider_lifetime::termination_counts_drained_work_through_cleanup_after_early_success ... ok
+test modules::xasync::tests::provider_lifetime::zero_size_provider_can_wait_after_completion_and_caller_reuse ... ok
+test modules::xasync::tests::refused_begin_schedule_still_runs_the_completion_routine_once ... ok
+test modules::xasync::tests::scheduled_work_releases_canceled_call_when_manual_queue_is_dropped ... ok
+test modules::xasync::tests::scheduled_work_runs_once_and_releases_its_call_on_refusal ... ok
+test modules::xasync::tests::scheduled_work_skips_a_call_with_an_unread_result ... ok
+test modules::xasync::tests::scheduled_work_skips_reused_block_on_delayed_dispatch ... ok
+test modules::xasync::tests::scheduled_work_skips_reused_block_on_termination ... ok
+test modules::xasync::tests::terminate_wait_true_cancels_long_delayed_callback_before_termination_callback ... ok
+test modules::xasync::tests::text_entry::dismissed_dialog_delivers_abort_once_and_releases_block ... ok
+test modules::xasync::tests::text_entry::late_error_after_cancel_leaves_reused_block_pending ... ok
+test modules::xasync::tests::text_entry::late_success_after_cancel_leaves_reused_block_pending ... ok
+test modules::xasync::tests::text_entry::refused_registration_releases_storage_without_starting_work ... ok
+test modules::xasync::tests::text_entry::refused_spawn_after_cancel_does_not_complete_reused_block ... ok
+test modules::xasync::tests::text_entry::refused_spawn_completes_accepted_call_once_and_releases_storage ... ok
+test modules::xasync::tests::text_entry::result_survives_short_buffer_and_is_cleaned_up_once ... ok
+test modules::xg::tests::volume_copies_keep_both_slabs_and_tail_mips_distinct ... ok
+test modules::xgamesave::a_bad_newer_version_does_not_displace_the_last_complete_save ... ok
+test modules::xgamesave::a_newer_version_with_a_torn_manifest_does_not_displace_the_last_complete_save ... ok
+test modules::xgamesave::async_tests::cancellation_does_not_undo_accepted_work_or_complete_a_reused_block ... ok
+test modules::xgamesave::async_tests::cancellation_during_registration_cannot_read_or_delete_ahead_of_the_save ... ok
+test modules::xgamesave::async_tests::failed_commit_reports_its_hresult_and_keeps_the_previous_version ... ok
+test modules::xgamesave::async_tests::immediate_completion_can_wait_for_another_submit_and_delete ... ok
+test modules::xgamesave::async_tests::pending_snapshots_commit_in_order_before_read_and_manual_completion ... ok
+test modules::xgamesave::legacy_tests::a_conflicting_legacy_path_does_not_count_as_a_missing_save ... ok
+test modules::xgamesave::legacy_tests::a_failed_quarantine_leaves_the_current_version_live ... ok
+test modules::xgamesave::legacy_tests::a_locked_blob_is_retryable_without_shadowing_the_old_save ... ok
+test modules::xgamesave::legacy_tests::coexistence_and_invalid_display_do_not_erase_legacy_data ... ok
+test modules::xgamesave::legacy_tests::copied_blob_survives_removal_of_its_source ... ok
+test modules::xgamesave::legacy_tests::deleting_a_slot_with_partial_cleanup_keeps_prior_backups_and_starts_fresh ... ok
+test modules::xgamesave::legacy_tests::deleting_an_unmigrated_slot_keeps_it_out_of_later_enumerations ... ok
+test modules::xgamesave::legacy_tests::discovery_warns_only_when_no_committed_version_is_readable ... ok
+test modules::xgamesave::legacy_tests::migration_waits_for_every_blob_and_preserves_unrelated_files ... ok
+test modules::xgamesave::legacy_tests::new_slots_never_probe_overlong_or_case_folded_legacy_paths ... ok
+test modules::xgamesave::legacy_tests::provider_and_update_failures_keep_their_codes_and_hide_private_data ... ok
+test modules::xgamesave::legacy_tests::quota_uses_only_complete_versions_and_refreshes_between_operations ... ok
+test modules::xgamesave::order::tests::a_console_signal_waits_only_for_accepted_writes_and_does_not_seal_admission ... ok
+test modules::xgamesave::order::tests::one_drainer_for_a_backlog_even_when_completion_launches_fail ... ok
+test modules::xgamesave::order::tests::refused_immediate_callback_can_wait_for_a_later_refused_completion ... ok
+test modules::xgamesave::order::tests::refused_status_only_termination_reenters_after_the_backlog ... ok
+test modules::xgamesave::order::tests::rejected_launch_completes_outside_the_lock_without_a_ticket ... ok
+test modules::xgamesave::order::tests::shutdown_drains_a_queued_commit_without_waiting_for_its_callback ... ok
+test modules::xgamesave::order::tests::stalled_commit_cannot_extend_the_shared_shutdown_deadline ... ok
+test modules::xgamesave::read_tests::blob_sizes_cannot_wrap_at_four_gib ... ok
+test modules::xgamesave::read_tests::failed_batch_leaves_the_output_untouched_and_reports_async_failure_on_completion ... ok
+test modules::xgamesave::read_tests::oversized_duplicate_fails_enumeration_and_read_all ... ok
+test modules::xgamesave::read_tests::oversized_match_fails_before_callbacks_but_other_prefixes_work ... ok
+test modules::xgamesave::read_tests::read_requires_the_size_seen_during_discovery ... ok
+test modules::xgamesave::read_tests::sync_and_async_read_all_keep_duplicate_entries_in_manifest_order ... ok
+test modules::xgamesave::read_tests::sync_and_async_reads_preserve_pointers_and_small_buffer_retries ... ok
+test modules::xgamesave::the_blob_count_keeps_old_and_empty_saves_readable ... ok
+test modules::xmem::default_allocator_tests::a_failed_registry_reserve_records_nothing ... ok
+test modules::xmem::default_allocator_tests::a_forged_header_does_not_change_the_free ... ok
+test modules::xmem::default_allocator_tests::a_free_that_names_no_live_block_frees_nothing ... ok
+test modules::xmem::default_allocator_tests::an_allocation_whose_registration_fails_is_null ... ok
+test modules::xmem::default_allocator_tests::registry_shards_mix_aligned_addresses_and_support_cross_thread_frees ... ok
+test modules::xmem::joined_mapping_tests::a_failed_repair_keeps_the_original_error_and_still_attempts_the_other_side ... ok
+test modules::xmem::joined_mapping_tests::empty_clears_exclude_adjacent_views_but_never_skip_an_intersection ... ok
+test modules::xmem::joined_mapping_tests::failed_commit_restores_both_neighbours_and_leaves_the_request_empty ... ok
+test modules::xmem::joined_mapping_tests::middle_failure_after_left_fallback_restores_right ... ok
+test modules::xmem::joined_mapping_tests::partial_neighbours_resume_at_the_missing_section_offset ... ok
+test modules::xmem::joined_mapping_tests::recovery_preserves_views_inside_and_across_the_edges_of_a_gap ... ok
+test modules::xmem::joined_mapping_tests::repeated_empty_clears_and_scattered_zero_pages_succeed ... ok
+test modules::xmem::joined_mapping_tests::successful_join_needs_no_repair ... ok
+test modules::xmem::low4g_tests::a_failed_low_request_releases_once_and_retries_as_a_placeholder ... ok
+test modules::xmem::low4g_tests::fixed_high_successful_and_unrelated_failures_keep_the_reservation ... ok
+test modules::xmem::low4g_tests::in_a_process_of_its_own ... ok
+test modules::xmem::low4g_tests::low4g_child ... ok
+test modules::xmem::low4g_tests::retry_failure_surfaces_the_last_error_and_cannot_retry_again ... ok
+test modules::xmem::low4g_tests::the_cushion_takes_the_biggest_that_fits_and_only_once ... ok
+test modules::xmem::lowmap::tests::a_gap_counts_from_where_a_reservation_could_start ... ok
+test modules::xmem::lowmap::tests::blocks_are_whole_allocations_biggest_first_and_end_at_4_gib ... ok
+test modules::xmem::lowmap::tests::the_lines_name_files_without_folders ... ok
+test modules::xmem::lowmap::tests::this_process_can_be_read ... ok
+test modules::xmem::placeholder_tests::a_join_that_spares_known_ends_leaves_what_both_splits_left ... ok
+test modules::xmem::placeholder_tests::failed_join_restores_only_missing_neighbour_pages ... ok
+test modules::xmem::placeholder_tests::only_successful_release_removes_the_exact_reservation ... ok
+test modules::xmem::placeholder_tests::placeholders_known_to_start_and_end ... ok
+test modules::xmem::placeholder_tests::reused_reservation_prunes_both_edges_and_preserves_neighbors ... ok
+test modules::xmem::placeholder_tests::temporary_view_retries_only_after_failed_unmaps ... ok
+test modules::xmem::placeholder_tests::wine_sentinel::detects_swapped_retained_pages ... ignored, negative control for the native remapping sentinel
+test modules::xmem::placeholder_tests::wine_sentinel::remapped_pages_retain_contents_and_accept_protection_changes ... ok
+test modules::xmem::placeholder_tests::wine_sentinel::retained_pages_survive_remapping ... ignored, native Windows x64 remapping control
+test mouselook::tests::atomic_pair_accumulates_and_drains_signed_deltas_without_carry_leak ... ok
+test mouselook::tests::buffered_mouse_respects_record_count_and_storage_bounds ... ok
+test mouselook::tests::live_raw_mouse_reclaim_recovers_game_window_and_ephemeral_foreign_window ... ok
+test mouselook::tests::menu_restores_the_raw_mouse_only_while_it_still_owns_it ... ok
+test mouselook::tests::mouse_batch_sums_like_per_packet_adds ... ok
+test mouselook::tests::mouse_owner_tells_ours_from_another_window_or_none ... ok
+test mouselook::tests::mouse_records_must_fit_both_reported_and_available_bytes ... ok
+test mouselook::tests::pad_needs_clear_screens_even_without_mouse_hooks ... ok
+test mouselook::tests::raw_mouse_registration_follows_the_last_window ... ok
+test mouselook::tests::raw_thread_hands_over_when_another_component_takes_the_mouse ... ok
+test mouselook::tests::reclaim_state_recovers_game_window_and_ephemeral_foreign_takeover ... ok
+test mouselook::tests::rect_inside_clips_partially_scrolled_rows_with_slack ... ok
+test mouselook::tests::share_latched_shares_across_blending_cameras_in_same_engine_tick ... ok
+test mouselook::tests::slow_camera_ticks_still_receive_recent_motion ... ok
+test mouselook::tests::stale_motion_and_camera_transitions_do_not_jump ... ok
+test mouselook::tests::tick_lock_handles_missing_and_paused_engine_clocks ... ok
+test mouselook::tests::tick_lock_is_locked_only_when_every_block_of_a_tick_is ... ok
+test mouselook::tests::truekeys_is_known_by_its_files ... ok
+test native_actions::tests::a_clear_classic_scan_still_switches_at_once ... ok
+test native_actions::tests::a_long_frame_keeps_two_wheel_notches_apart ... ok
+test native_actions::tests::a_repeated_long_frame_poll_still_shows_release_before_the_next_notch ... ok
+test native_actions::tests::active_context_reader_detects_lockpick_mapping ... ok
+test native_actions::tests::aircraft_actions_require_current_enabled_mapping ... ok
+test native_actions::tests::aircraft_fire_has_a_dedicated_slot ... ok
+test native_actions::tests::aircraft_yaw_requires_both_dispatch_routes ... ok
+test native_actions::tests::aircraft_yaw_sources_are_separate_from_phone_actions ... ok
+test native_actions::tests::drill_confirmation_lasts_only_for_an_uninterrupted_on_foot_pair ... ok
+test native_actions::tests::drill_triggers_without_stick_caches ... ok
+test native_actions::tests::every_primary_assignment_preserves_all_literal_and_remapped_destinations ... ok
+test native_actions::tests::foot_memory_survives_gaps_and_seat_changes_but_not_a_new_table_or_world ... ok
+test native_actions::tests::joaat_matches_known_title_controls ... ok
+test native_actions::tests::kept_standard_layout_labels_prompts_with_distinct_keys ... ok
+test native_actions::tests::layout_scan_uses_active_single_pad_inputs_and_prefers_the_original_button ... ok
+test native_actions::tests::only_foot_driver_and_boat_have_remembered_layout_slots ... ok
+test native_actions::tests::prompt_contexts_keep_the_standard_layout_instead_of_classic ... ok
+test native_actions::tests::radio_context_only_suppresses_stick_in_a_vehicle ... ok
+test native_actions::tests::reserved_scroll_does_not_leak_or_block_the_other_direction ... ok
+test native_actions::tests::standard_interaction_completes_unusable_reload_records ... ok
+test native_actions::tests::standard_interaction_keeps_reload_and_crouch_distinct_when_reload_is_absent ... ok
+test native_actions::tests::standard_interaction_respects_other_assignments_and_contexts ... ok
+test native_actions::tests::trigger_minigame_requires_both_enabled_matching_sources ... ok
+test native_actions::tests::vehicle_layout_prefers_its_own_controls_and_never_leaks_into_foot_input ... ok
+test native_actions::tests::wheel_pulse_holds_100ms_with_60ms_gap ... ok
+test native_actions::tests::workouts_stay_digital_until_an_enabled_active_drill_marker_follows_the_pair ... ok
+test population::tests::crowd_and_traffic_scales_clamp_safely ... ok
+test population::tests::partial_hook_readiness_locks_failed_group_scales ... ok
+test runtime::ecoqos_opt_out_preserves_timers_and_handles_older_windows ... ok
+test runtime::title_id_tests::title_id_is_plain_hex ... ok
+test settings::menu::catalog::tests::all_choices_are_reachable_and_right_increases_detail ... ok
+test settings::menu::catalog::tests::controls_match_the_actual_ranges ... ok
+test settings::menu::catalog::tests::every_setting_and_control_appears_once_with_short_distinct_copy ... ok
+test settings::menu::catalog::tests::the_controller_tab_holds_every_action_and_the_edges_buttons ... ok
+test settings::menu::catalog::tests::the_dualsense_tab_holds_the_controller_settings ... ok
+test settings::menu::catalog::tests::the_settings_a_ps4_controller_can_use_say_so ... ok
+test settings::menu::catalog::tests::visibility_follows_effective_values ... ok
+test settings::menu::controls::tests::a_style_loaded_at_startup_is_not_waiting_for_the_next_start ... ok
+test settings::menu::controls::tests::edits_and_resets_use_the_live_defaults ... ok
+test settings::menu::controls::tests::inactive_store_refuses_edits ... ok
+test settings::menu::controls::tests::off_step_sensitivity_survives_previews_and_failed_saves ... ok
+test settings::menu::controls::tests::resetting_everything_keeps_the_icon_style_the_environment_covers ... ok
+test settings::menu::controls::tests::short_gas_ramps_are_enabled_and_survive_unrelated_edits ... ok
+test settings::menu::framegen::tests::a_rate_above_the_cap_says_what_really_runs ... ok
+test settings::menu::framegen::tests::auto_explains_the_dlss_restart_without_blocking_fsr ... ok
+test settings::menu::framegen::tests::auto_without_a_generator_explains_the_one_this_gpu_would_use ... ok
+test settings::menu::framegen::tests::dlss_that_was_not_loaded_never_looks_active ... ok
+test settings::menu::framegen::tests::every_reason_names_a_remedy_and_never_applies_now ... ok
+test settings::menu::framegen::tests::no_row_applies_now_without_an_upscaler ... ok
+test settings::menu::framegen::tests::xess_started_at_2x_shows_its_maximum_when_a_higher_rate_is_picked ... ok
+test settings::menu::framegen::tests::xess_that_is_not_installed_is_never_promised_for_the_next_start ... ok
+test settings::menu::framegen::tests::xess_waits_for_a_start_while_the_generator_before_goes_on ... ok
+test settings::menu::pointer::tests::a_delayed_pump_does_not_click_again_after_a_polled_release ... ok
+test settings::menu::pointer::tests::click_between_polls_keeps_its_position_and_both_edges ... ok
+test settings::menu::pointer::tests::drag_starts_at_press_and_ends_at_release_even_across_a_hitch ... ok
+test settings::menu::pointer::tests::holds_from_before_open_or_focus_loss_do_not_start_a_gesture ... ok
+test settings::menu::pointer::tests::inherited_or_outside_holds_require_a_fresh_press ... ok
+test settings::menu::pointer::tests::messages_win_per_channel_and_following_samples_do_not_replay_them ... ok
+test settings::menu::pointer::tests::polled_press_through_covering_window_is_ignored_until_release ... ok
+test settings::menu::pointer::tests::polling_alone_tracks_hover_press_drag_and_release ... ok
+test settings::menu::pointer::tests::position_is_relative_to_the_client_in_its_own_units ... ok
+test settings::menu::pointer::tests::wheel_keeps_partial_notches_across_polls_and_clicks ... ok
+test settings::menu::tests::a_controller_action_row_binds_the_next_button_pressed_and_swaps_like_a_key_row ... ok
+test settings::menu::tests::a_frame_pacing_variable_wins_over_the_file_and_locks_the_row ... ok
+test settings::menu::tests::a_neutral_poll_releases_immediately_but_drift_and_unrelated_holds_are_bounded ... ok
+test settings::menu::tests::a_pinned_generator_still_warns_when_it_is_not_loaded ... ok
+test settings::menu::tests::a_remap_is_saved_in_one_write_or_not_at_all ... ok
+test settings::menu::tests::a_row_of_every_seat_binds_in_all_of_them ... ok
+test settings::menu::tests::a_setting_that_only_appeared_is_not_edited_when_the_change_before_it_is_not_saved ... ok
+test settings::menu::tests::advanced_defaults_include_the_draw_distance ... ok
+test settings::menu::tests::back_handoff_during_overlap_waits_only_for_continuous_closing_presses ... ok
+test settings::menu::tests::back_handoff_without_a_neutral_poll_keeps_only_the_grace_period ... ok
+test settings::menu::tests::choosing_xess_frame_generation_waits_for_the_next_start ... ok
+test settings::menu::tests::close_returns_gameplay_at_the_deadline_and_tracks_only_the_original_press ... ok
+test settings::menu::tests::closing_back_follows_only_continuous_visible_connections ... ok
+test settings::menu::tests::color_filter_changes_live_and_saves_percent_choices ... ok
+test settings::menu::tests::dependent_rows_follow_the_preview_and_environment_pins_block_edits ... ok
+test settings::menu::tests::dragging_menu_size_keeps_the_row_captured_through_redraw_and_release ... ok
+test settings::menu::tests::each_seat_binds_apart_and_starts_with_the_remaps_made_before ... ok
+test settings::menu::tests::escape_beats_a_fresh_key_and_click_on_release_or_during_rebind ... ok
+test settings::menu::tests::escape_cancels_even_when_confirm_releases_in_the_same_poll ... ok
+test settings::menu::tests::f10_cannot_be_overridden_by_a_panel_key_in_the_environment ... ok
+test settings::menu::tests::f10_never_shows_unloaded_dlss_frame_generation_as_active ... ok
+test settings::menu::tests::flying_rows_follow_aircraft_bumper_yaw ... ok
+test settings::menu::tests::frame_pacing_switches_live_and_reset_turns_it_back_on ... ok
+test settings::menu::tests::losing_focus_disarms_the_keyboard_reset_and_refreshes_its_prompt ... ok
+test settings::menu::tests::losing_focus_ends_a_rebind_and_ignores_what_is_still_held_on_return ... ok
+test settings::menu::tests::mouse_uses_the_displayed_rows_and_drags_outside_until_release_or_focus_loss ... ok
+test settings::menu::tests::neural_rendering_round_trips_launcher_and_f10_choices ... ok
+test settings::menu::tests::overlay_cycles_through_failed_saves_and_recovers ... ok
+test settings::menu::tests::overlay_environment_does_not_replace_the_saved_mode ... ok
+test settings::menu::tests::overlay_environment_overrides_are_fixed_and_leave_the_file_alone ... ok
+test settings::menu::tests::overlay_key_persists_the_same_mode_as_the_menu ... ok
+test settings::menu::tests::pad_settings_and_f7_still_work_without_mouse_and_keyboard ... ok
+test settings::menu::tests::panel_edits_preview_before_save_round_trip_and_reset ... ok
+test settings::menu::tests::panel_key_previews_saves_and_resets_without_a_frame_reset ... ok
+test settings::menu::tests::rain_fix_changes_live_and_reset_restores_the_launcher_default ... ok
+test settings::menu::tests::raw_reflections_lock_dlss_and_ray_reconstruction_and_nothing_else_turns_them_off ... ok
+test settings::menu::tests::ray_traced_local_shadows_wait_for_restart_in_both_directions ... ok
+test settings::menu::tests::rebind_ignores_preexisting_keys_and_f10_can_always_close ... ok
+test settings::menu::tests::rebind_skips_fullscreen_in_either_release_order_but_accepts_standalone_keys ... ok
+test settings::menu::tests::reflection_quality_waits_for_restart_in_both_directions ... ok
+test settings::menu::tests::reopening_cancels_the_previous_hold_and_a_new_back_press_is_not_the_old_one ... ok
+test settings::menu::tests::repeat_pause_selection_tab_close_and_reset_commit_the_last_step ... settings       menu: reflection_quality title (low) -> high, at the next start (a crash was reported after changing reflections during play); written to D:\GTA6.CYBERLEEK\test-1225\vodka-dev\tmp\larp-step-19268.ini
+settings       menu: reflection_quality high -> medium, at the next start (a crash was reported after changing reflections during play); written to D:\GTA6.CYBERLEEK\test-1225\vodka-dev\tmp\larp-step-19268.ini
+settings       menu: reflection_quality medium -> title (low), at the next start (a crash was reported after changing reflections during play); written to D:\GTA6.CYBERLEEK\test-1225\vodka-dev\tmp\larp-step-19268.ini
+settings       menu: reflection_quality title (low) -> medium, at the next start (a crash was reported after changing reflections during play); written to D:\GTA6.CYBERLEEK\test-1225\vodka-dev\tmp\larp-step-19268.ini
+settings       menu: reflection_quality medium -> high, at the next start (a crash was reported after changing reflections during play); written to D:\GTA6.CYBERLEEK\test-1225\vodka-dev\tmp\larp-step-19268.ini
+ok
+test settings::menu::tests::resetting_the_overlay_key_can_reclaim_f9_from_an_action ... ok
+test settings::menu::tests::settings_mouse_clicks_the_displayed_switch_and_scrolls_both_ways ... ok
+test settings::menu::tests::tabs_wrap_and_remember_the_selection_and_scroll ... ok
+test settings::menu::tests::the_controller_tab_icons_follow_the_pad_connected_and_switch_at_once ... ok
+test settings::menu::tests::the_reset_row_puts_every_button_back_on_the_second_press ... ok
+test settings::menu::tests::upscaler_mode_default_resets_without_baking_in_the_profile ... ok
+test settings::panels::tests::panel_key_file_choices_exclude_the_settings_key ... ok
+test settings::panels::tests::percentage_ranges_and_all_file_choices_are_unambiguous ... ok
+test settings::tests::a_number_field_keeps_its_variables_range ... ok
+test settings::tests::an_unlisted_size_without_the_patches_falls_back_to_the_listed_one_inside ... ok
+test settings::tests::bom_is_not_part_of_a_section_or_the_first_key ... ok
+test settings::tests::color_filter_env_accepts_percent_values_only_within_range ... ok
+test settings::tests::first_person_fov_has_a_native_default_and_whole_degree_choices ... ok
+test settings::tests::frame_rate_override_requires_an_integer_from_1_to_1000 ... ok
+test settings::tests::frame_rate_uses_the_effective_setting_and_keeps_the_title_default_separate ... ok
+test settings::tests::frame_warp_and_its_reach_are_live_picture_options ... ok
+test settings::tests::game_default_is_a_display_label_only_for_the_upscaler ... ok
+test settings::tests::generator_and_upscaler_env_take_every_choice_by_text_and_number ... ok
+test settings::tests::hdr_paper_white_setting_reaches_the_hud_at_once ... ok
+test settings::tests::hdr_refresh_does_not_replace_the_title_default ... ok
+test settings::tests::hdr_refresh_is_enabled_unless_explicitly_disabled ... ok
+test settings::tests::hdr_refresh_preserves_changes_and_recovers_when_apply_is_missing ... ok
+test settings::tests::hdr_refresh_waits_for_transient_hdr_off ... ok
+test settings::tests::low_draw_scale_floors_objects_but_keeps_scaling_grass_and_culling ... ok
+test settings::tests::menu_preserves_unreadable_settings_and_merges_after_recovery ... ok
+test settings::tests::menu_replaces_only_the_last_value_and_keeps_inline_comments ... ok
+test settings::tests::neural_rendering_is_off_by_default ... ok
+test settings::tests::neural_rendering_resolution_defaults_to_full ... ok
+test settings::tests::offline_preparation_filters_as_the_game_will ... ok
+test settings::tests::offline_preparation_knows_whether_the_game_will_have_raw_reflections ... ok
+test settings::tests::offline_screen_effects_use_the_runtime_file_and_override_precedence ... ok
+test settings::tests::panel_scale_env_takes_a_percent_or_a_factor_within_bounds ... ok
+test settings::tests::panel_scale_menu_saves_resets_and_respects_the_environment ... ok
+test settings::tests::perf_alerts_round_trips_the_file_and_switches_live_in_f10 ... ok
+test settings::tests::preparation_and_the_game_agree_on_the_upscaler_bias ... ok
+test settings::tests::raw_reflections_hold_dlss_and_ray_reconstruction_until_the_next_start ... ok
+test settings::tests::ray_reconstruction_changes_live_and_saves_from_picture_menu ... settings       menu: ray_reconstruction off -> on, at once, by the layer; written to D:\GTA6.CYBERLEEK\test-1225\vodka-dev\tmp\larp-rr-menu-19268.ini
+settings       menu: ray_reconstruction on -> off, at once, by the layer; written to D:\GTA6.CYBERLEEK\test-1225\vodka-dev\tmp\larp-rr-menu-19268.ini
+ok
+test settings::tests::sampler_options_have_the_defaults_and_words_of_the_layer ... ok
+test settings::tests::sampler_options_reach_the_first_sampler_and_stay_for_the_run ... ok
+test settings::tests::sharpener_accepts_nis_and_keeps_rcas_default ... ok
+test settings::tests::taa_guard_preserves_defaults_overrides_and_pending_edits ... ok
+test settings::tests::taa_off_survives_boot_and_live_upscaler_switches ... ok
+test settings::tests::the_advisor_knows_the_highest_frame_rate_cap_f10_offers ... ok
+test settings::tests::the_effect_and_hdr_rows_are_at_default_in_a_new_settings_file ... ok
+test settings::tests::the_effect_rows_keep_the_upstream_switches_and_motion_blur_has_no_variable ... ok
+test settings::tests::the_hdr_nits_variables_take_any_number_within_their_range ... ok
+test settings::tests::the_hdr_switch_takes_off_and_on_from_its_variable ... ok
+test settings::tests::the_output_settles_once_and_a_fallback_holds_at_later_applies ... ui layout      output 2560x1600 is not one of the title's sizes and no any-resolution patches are in (see the uw: lines): 2560x1440
+ok
+test settings::tests::ui_plane_follows_the_approved_budget_or_the_stock_layout ... ok
+test settings::tests::upscaler_mode_keeps_auto_distinct_from_every_explicit_choice ... ok
+test settings::tests::upscaler_scale_env_takes_a_mode_word_or_a_number_within_bounds ... ok
+test settings::tests::world_init_honors_an_environment_scale_and_rejects_invalid_lod ... ok
+test settings::tests::world_init_restores_only_the_applied_object_distance ... ok
+test spatial_fallback::tests::a_controller_is_never_opened_without_stereo ... ok
+test spatial_fallback::tests::a_pass_that_recovers_nothing_is_not_repeated_for_two_seconds ... ok
+test spatial_fallback::tests::a_second_call_during_a_pass_does_not_run_another ... 
+thread 'spatial_fallback::tests::a_second_call_during_a_pass_does_not_run_another' (50424) panicked at crates\larp-hle\src\spatial_fallback.rs:1395:66:
+pass failed
+ok
+test spatial_fallback::tests::force_stereo_retry_restores_on_failure_and_keeps_on_success ... ok
+test spatial_fallback::tests::headphones_flag_matches_form_factor_or_preserves_original ... ok
+test spatial_fallback::tests::leftover_streams_or_rings_mean_no_extra_initializer_call ... ok
+test spatial_fallback::tests::logs_only_the_flag_bytes_and_forwards_the_original_arguments ... ok
+test spatial_fallback::tests::manager_counts_read_both_fields_and_refuse_a_null_manager ... ok
+test spatial_fallback::tests::no_output_info_is_logged_once_per_failure_streak_and_reset_on_recovery ... ok
+test spatial_fallback::tests::nothing_more_is_tried_on_what_a_failed_call_left_behind ... ok
+test spatial_fallback::tests::probe_does_not_invent_a_hresult_for_a_later_failure ... ok
+test spatial_fallback::tests::selected_endpoint_warning_is_deduplicated_until_key_change_or_recovery ... ok
+test spatial_fallback::tests::skips_failed_virtual_sonar_and_ranks_physical_endpoints_first ... ok
+test spatial_fallback::tests::stereo_forced_for_a_controller_ends_with_it ... ok
+test spatial_fallback::tests::the_fallback_takes_a_controller_last_and_only_in_stereo ... ok
+test spatial_fallback::tests::ties_within_same_form_factor_prefer_higher_format_count_then_index ... ok
+test spatial_fallback::win_probe::selected_endpoint_diagnostics ... ok
+test vehicle::tests::auto_center_hold_resets_springs_and_preserves_internal_pointers ... ok
+test vehicle::tests::auto_center_mode_delays_for_1_5s_and_cycles ... ok
+test vehicle::tests::cinematic_camera_active_matches_dominant_director_pointer ... ok
+test vehicle::tests::classify_driver_seat_separates_aircraft_boats_and_land_vehicles ... ok
+test vehicle::tests::f8_cycles_the_latest_valid_edit_before_the_watcher_runs ... ok
+test vehicle::tests::f8_keeps_the_camera_and_f10_in_sync_when_saving_fails ... ok
+test vehicle::tests::the_character_is_told_only_by_both_names ... ok
+test vehicle::tests::unreadable_vehicle_data_is_not_on_foot ... ok
+test vehicle::tests::vehicle_tags_match_engine_bitset_layout_and_bounds ... ok
+test vehicle::tests::wanted_stars_count_only_when_level_and_copy_agree_within_six ... ok
+
+test result: ok. 936 passed; 0 failed; 7 ignored; 0 measured; 0 filtered out; finished in 120.22s
+
+     Running unittests src\lib.rs (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\target-cache\debug\deps\larp_loader-77bb46e5ecf84451.exe)
+
+running 57 tests
+test console_insn::clzero_patch_tests::clzero_writes_private_copy_without_zeroing_the_shared_view ... ok
+test console_insn::clzero_patch_tests::find_and_patch_zero_loops_rewrites_matching_site_and_skips_clzerod ... ok
+test console_insn::clzero_patch_tests::forced_unaligned_thunk_clzero_emulates_through_emulate_on_any_cpu ... ok
+test console_insn::clzero_patch_tests::native_zero_thunk_executes_and_zeroes_aligned_range_preserving_regs ... ok
+test console_insn::clzero_patch_tests::zero_loop_thunks_decode_cleanly_for_all_limit_regs ... ok
+test crash::clwb_loop_tests::a_clwb_at_the_end_of_a_page_is_emulated ... ok
+test crash::clwb_loop_tests::a_short_refused_instruction_at_the_end_of_a_page_is_not_read_past ... ok
+test crash::clwb_loop_tests::clwb_lengths_stay_inside_the_bytes_read ... ok
+test crash::clwb_loop_tests::clwb_loop_does_not_overflow_near_u64_max ... ok
+test crash::clwb_loop_tests::clwb_loop_ends_are_checked ... ok
+test crash::clwb_loop_tests::clzero_is_left_to_the_checked_emulator ... ok
+test crash::clwb_loop_tests::sse4a_needs_all_immediate_bytes_before_advancing ... ok
+test crash::first_chance_tests::a_full_table_and_a_null_address_still_report ... ok
+test crash::first_chance_tests::a_repeating_site_is_reported_a_few_times_then_summarized ... ok
+test crash::first_chance_tests::only_access_violations_are_limited_at_an_exhausted_site ... ok
+test crash::heap_tests::crash_codes_reported_as_they_happen_include_heap_corruption ... ok
+test crash::heap_tests::crash_report_lines_are_cut_short_and_keep_their_newline ... ok
+test crash::heap_tests::crash_report_stack_words_stay_inside_the_stack ... ok
+test crash::heap_tests::exceptions_after_heap_corruption_are_not_described_with_the_heap ... ok
+test crash::heap_tests::heap_corruption_crash_is_reported_without_the_heap ... ok
+test crash::report_tests::assertion_tls_checks_the_slot_and_formats_each_word ... ok
+test crash::report_tests::closed_stderr_pipe_preserves_report_lines ... ok
+test crash::report_tests::concurrent_records_keep_whole_headers ... ok
+test crash::report_tests::damaged_or_absent_objects_keep_the_exception_type ... ok
+test crash::report_tests::diagnostic_reads_respect_the_last_accessible_byte ... ok
+test crash::report_tests::file_pass_finishes_before_the_first_stderr_write ... ok
+test crash::report_tests::leaf_unwind_keeps_the_fault_and_only_complete_return_addresses ... ok
+test crash::report_tests::negative_or_wrapping_base_displacements_are_checked ... ok
+test crash::report_tests::pso_scope_is_thread_local_and_restored_on_unwind ... 
+thread 'crash::report_tests::pso_scope_is_thread_local_and_restored_on_unwind' (46208) panicked at crates\larp-loader\src\crash.rs:1912:17:
+test
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+ok
+test crash::report_tests::rethrows_and_invalid_throw_info_are_safe_to_report ... ok
+test crash::report_tests::thrown_integer_is_named_with_its_value ... ok
+test crash::report_tests::thrown_standard_exception_is_named_with_its_message ... ok
+test crash::report_tests::thrown_standard_exception_is_read_at_its_base ... ok
+test crash::report_tests::thrown_virtual_standard_exception_has_no_message ... ok
+test crash::report_tests::title_output_quotes_every_line_of_each_message ... ok
+test crash::report_tests::unhandled_report_uses_no_heap_and_preserves_crash_evidence ... ok
+test detour::tests::a_write_that_cannot_be_finished_is_taken_back ... ok
+test detour::tests::stubs_of_any_length_get_room_of_their_own ... ok
+test frame_batch_take::tests::recovers_only_the_empty_frame_batch_take ... ok
+test frame_batch_take::tests::reload_and_empty_branch_target_the_guarded_addresses ... ok
+test parachute_guard::tests::recovers_only_the_captured_parachute_call ... ok
+test prepare::tests::only_the_callback_pointer_relocation_is_cleared ... ok
+test prepare::tests::overflowing_relocations_are_skipped_individually ... ok
+test prepare::tests::overflowing_tls_field_never_matches_a_low_relocation ... ok
+test replay::tests::dirty_and_full_thunks_forward_arguments_and_respect_recording_slots ... ok
+test script_guard::tests::a_load_that_does_not_check_is_left_alone ... ok
+test script_guard::tests::a_search_without_a_model_leaves_by_the_no_match_exit ... ok
+test script_guard::tests::a_tight_loop_is_given_up_and_a_retry_each_frame_is_not ... ok
+test script_guard::tests::arms_only_for_the_known_code_and_counts_for_a_normal_thread ... ok
+test script_guard::tests::both_handles_take_the_scripts_own_branch ... ok
+test script_report::tests::the_report_names_the_script_its_stack_and_the_storage_backlog ... ok
+test stacks::tests::group_load_and_current_controls_use_the_masked_index ... ok
+test stacks::tests::histogram_counts_only_exact_markers_across_groups ... ok
+test stacks::tests::title_frame_excludes_other_images_and_the_end ... ok
+test stacks::tests::unreadable_control_group_stops_the_sample ... ok
+test vehicle_notch::tests::decisions ... ok
+test vehicle_notch::tests::expected_call_targets_producer ... ok
+
+test result: ok. 57 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.38s
+
+     Running unittests src\lib.rs (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\target-cache\debug\deps\larp_opus-b33ce19742cf36ab.exe)
+
+running 8 tests
+test tests::audio_dispatch_requires_both_features_and_respects_opt_out ... ok
+test tests::corrupt_and_truncated_packets_respect_output_bounds ... ok
+test tests::decode_benchmark ... ignored, offline release benchmark, run with --ignored --nocapture
+test tests::decoders_are_made_for_opus_rates_and_one_or_two_channels ... ok
+test tests::dispatched_silk_and_celt_are_bit_exact ... ok
+test tests::packets_decode_to_their_frames_or_an_error ... ok
+test tests::runtime_arch_matches_host_features ... ok
+test tests::vendored_avx2_fallback_uses_lowercase_intsafe ... ok
+
+test result: ok. 7 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.26s
+
+     Running unittests src\lib.rs (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\target-cache\debug\deps\larp_pipeline-2e1fd77a60ea6629.exe)
+
+running 8 tests
+test cache::tests::a_cache_inside_the_source_tree_is_refused_and_not_created ... ok
+test cache::tests::a_failed_conversion_stores_nothing_and_is_tried_again ... ok
+test cache::tests::a_locked_destination_only_counts_as_published_for_identical_bytes ... ok
+test cache::tests::an_empty_output_is_a_hit_too ... ok
+test cache::tests::an_output_is_stored_under_its_key_and_converted_once ... ok
+test cache::tests::failed_rename_cleans_up_and_the_next_store_can_publish ... ok
+test cache::tests::the_key_depends_on_the_converter_its_version_and_the_input ... ok
+test cache::tests::threads_converting_the_same_input_all_get_the_whole_output ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running unittests src\lib.rs (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\target-cache\debug\deps\larp_shader-b1e48a98d3dd6432.exe)
+
+running 423 tests
+test emit::abi::tests::a_constant_offset_raw_view_is_a_root_srv_or_a_table ... ok
+test emit::abi::tests::a_plan_never_passes_its_budget ... ok
+test emit::abi::tests::candidates_are_taken_by_weight_per_dword ... ok
+test emit::abi::tests::loop_depths_count_the_loops_around_a_block ... ok
+test emit::abi::tests::overflow_bundle_reclaims_view_dwords_for_cbvs_and_srvs ... ok
+test emit::abi::tests::promote_bindings_kill_switch_disables_all_promotions_on_thread ... ok
+test emit::abi::tests::raw_tables_and_uavs_bundle_under_tight_budget ... ok
+test emit::abi::tests::the_bundle_switch_parses ... ok
+test emit::abi::tests::views_share_a_table_as_the_mode_says ... ok
+test emit::abi::weights_favor_stage_local_work ... ok
+test emit::alike::scalar_math_propagates_through_vgprs_without_marking_lane_inputs_uniform ... ok
+test emit::amd_lighting_masks_only_fast_math_unless_explicitly_requested ... ok
+test emit::bary_gs::tests::a_pixel_shader_reading_emulated_barycentrics_is_recognised ... ok
+test emit::bary_gs::tests::all_corner_semantics_are_written ... ok
+test emit::bary_gs::tests::geometry_preserves_full_position_and_unread_clip_distance ... ok
+test emit::bary_gs::tests::guarded_mesh_geometry_preserves_vertex_outputs_and_rejects_unsupported_signatures ... ok
+test emit::bary_gs::tests::invalid_raster_signatures_are_rejected ... ok
+test emit::bary_gs::tests::mesh_unpack_produces_synthetic_inputs ... ok
+test emit::bary_gs::tests::packed_pixel_corner_links_by_semantic_not_physical_column ... ok
+test emit::bitcode::opt::amd_branches::tests::a_not_found_join_without_a_test_made_again_is_left_alone ... ok
+test emit::bitcode::opt::amd_branches::tests::a_test_made_again_behind_a_not_found_join_is_folded_on_amd ... ok
+test emit::bitcode::opt::amd_branches::tests::an_empty_search_that_can_still_supply_a_record_keeps_the_count_test ... ok
+test emit::bitcode::opt::amd_branches::tests::classifier_exchanges_targets_and_preserves_the_loop_phi ... ok
+test emit::bitcode::opt::amd_branches::tests::final_cleanup_normalizes_late_negations_only_for_plain_branches ... ok
+test emit::bitcode::opt::amd_branches::tests::other_hosts_keep_the_test_made_again ... ok
+test emit::bitcode::opt::amd_branches::tests::plain_branch_walk_stops_after_64_negations ... ok
+test emit::bitcode::opt::amd_branches::tests::the_fold_preserves_exit_phis_and_join_values_used_after_the_search ... ok
+test emit::bitcode::opt::amd_branches::tests::workarounds_are_scoped_to_the_vendor_and_program ... ok
+test emit::bitcode::opt::guarded::tests::derivative_opcode_blocks_hoisting_into_gate ... ok
+test emit::bitcode::opt::guarded::tests::inverted_polarity_wave_fast_skip_emits_xor_and_wave_any_true ... ok
+test emit::bitcode::opt::guarded::tests::loop_lighting_gate_retargets_self_loop_phis_cleanly ... ok
+test emit::bitcode::opt::guarded::tests::pixel_stage_disallows_dynamic_wave_any_true_skip ... ok
+test emit::bitcode::opt::guarded::tests::side_effect_fence_blocks_moving_across_store ... ok
+test emit::bitcode::opt::guarded::tests::wave_fast_skip_compute_shader_passes_dxil_validation ... ok
+test emit::bitcode::opt::guarded::tests::wave_fast_skip_emits_wave_any_true_and_preserves_mixed_lane_select ... ok
+test emit::bitcode::opt::pr3145_tests::a_branch_on_a_constant_goes_one_way ... ok
+test emit::bitcode::opt::pr3145_tests::a_branch_taken_says_what_its_condition_is ... ok
+test emit::bitcode::opt::pr3145_tests::a_constant_read_from_a_heap_slot_stays_in_its_branch_of_a_loop ... ok
+test emit::bitcode::opt::pr3145_tests::a_join_of_one_value_and_two_equal_joins ... ok
+test emit::bitcode::opt::pr3145_tests::a_read_is_reused_within_its_block_until_a_store ... ok
+test emit::bitcode::opt::pr3145_tests::a_value_is_reused_below_its_block_and_not_beside_it ... ok
+test emit::bitcode::opt::pr3145_tests::abi_wide_fuses_same_cbuffer_row_loads ... ok
+test emit::bitcode::opt::pr3145_tests::benchmark_bitcode_opt_and_write ... ignored, release microbenchmark
+test emit::bitcode::opt::pr3145_tests::binary_umin_and_const_heap_handle_fold ... ok
+test emit::bitcode::opt::pr3145_tests::bitcast_select_and_guarded_select_chains_collapse ... ok
+test emit::bitcode::opt::pr3145_tests::branch_conditions_and_phi_cycles ... ok
+test emit::bitcode::opt::pr3145_tests::compatibility_uniform_heap_nu_stays ... ok
+test emit::bitcode::opt::pr3145_tests::compatibility_wave_read_lane_first_stays ... ok
+test emit::bitcode::opt::pr3145_tests::constants_and_identities_fold ... ok
+test emit::bitcode::opt::pr3145_tests::contiguous_scalar_raw_srv_loads_coalesce_unless_separated_by_write ... ok
+test emit::bitcode::opt::pr3145_tests::countbits_mask_lt_pair_folds_to_console_lane ... ok
+test emit::bitcode::opt::pr3145_tests::divergent_cbuffer_load_keeps_wave_read_lane_first ... ok
+test emit::bitcode::opt::pr3145_tests::divergent_guarded_interval_scan_is_not_rewritten ... ok
+test emit::bitcode::opt::pr3145_tests::dxil_derivatives_are_lane_dependent_in_cse_and_wave_uniformity ... ok
+test emit::bitcode::opt::pr3145_tests::empty_wave_waterfall_spinloop_collapses ... ok
+test emit::bitcode::opt::pr3145_tests::every_pass_leaves_what_random_programs_store ... ok
+test emit::bitcode::opt::pr3145_tests::fixed_reuses_reads_across_blocks_only_without_buffer_stores ... ok
+test emit::bitcode::opt::pr3145_tests::float_arithmetic_is_not_folded ... ok
+test emit::bitcode::opt::pr3145_tests::folds_add_sub_shift_mask_bfrev_float_ops_and_uniform_heap_nu ... ok
+test emit::bitcode::opt::pr3145_tests::folds_and_of_ubfe_and_med3_constant_clamp ... ok
+test emit::bitcode::opt::pr3145_tests::folds_binary_i32_identities_pow2_mul_and_ubfe_of_shl ... ok
+test emit::bitcode::opt::pr3145_tests::folds_pow2_udiv_xor_select_unary_bits_and_wave32_ballot ... ok
+test emit::bitcode::opt::pr3145_tests::folds_urem_pow2_add_low_mask_umin_cmp0_and_bool_selects ... ok
+test emit::bitcode::opt::pr3145_tests::gfx_reg_sinks_pixel_stage_input_into_branch ... ok
+test emit::bitcode::opt::pr3145_tests::hoist_loop_invariant_keeps_dxil_derivatives_inside_loop_in_both_modes ... ok
+test emit::bitcode::opt::pr3145_tests::host_table_raw_srv_reads_are_reused_across_writes_and_back_edges ... ok
+test emit::bitcode::opt::pr3145_tests::integer_cast_chain_folding_preserves_sign_and_low_bits ... ok
+test emit::bitcode::opt::pr3145_tests::invariant_wave_waterfall_loop_collapses ... ok
+test emit::bitcode::opt::pr3145_tests::lane_masks_are_only_boolean_logic ... ok
+test emit::bitcode::opt::pr3145_tests::logical_single_wave32_folds_and_31_masks_in_both_operand_orders ... ok
+test emit::bitcode::opt::pr3145_tests::loop_invariant_handles_and_host_table_reads_hoist_to_preheader ... ok
+test emit::bitcode::opt::pr3145_tests::narrow_guarded_selects_skips_dead_select_sharing_operand_with_live_arm ... ok
+test emit::bitcode::opt::pr3145_tests::optimise_usage_and_write_are_deterministic_across_random_modules ... ok
+test emit::bitcode::opt::pr3145_tests::ped_searches_all_eq ... ok
+test emit::bitcode::opt::pr3145_tests::ped_searches_all_ne ... ok
+test emit::bitcode::opt::pr3145_tests::ped_searches_fold_facts_eq ... ok
+test emit::bitcode::opt::pr3145_tests::ped_searches_fold_facts_ne ... ok
+test emit::bitcode::opt::pr3145_tests::ped_searches_keep_both_successors_without_the_gate_or_proof ... ok
+test emit::bitcode::opt::pr3145_tests::post_shift_fixed_table_offset_hoists_duplicate_t252_loads ... ok
+test emit::bitcode::opt::pr3145_tests::profile_wide_loads_coalesces_aligned_add_or_offsets ... ok
+test emit::bitcode::opt::pr3145_tests::raw_buffer_load_component_budget_is_measurably_reduced ... synthetic raw load component budget: 20 -> 14 (30% fewer requested dwords)
+ok
+test emit::bitcode::opt::pr3145_tests::raw_buffer_load_narrowing_reuses_existing_scalar_read ... ok
+test emit::bitcode::opt::pr3145_tests::raw_buffer_load_trims_only_unobserved_trailing_components ... ok
+test emit::bitcode::opt::pr3145_tests::raw_load_mask_narrows_trailing_lanes_and_keeps_leading_ones ... ok
+test emit::bitcode::opt::pr3145_tests::raw_srv_reuse_requires_dominance_and_an_unbroken_memory_region ... ok
+test emit::bitcode::opt::pr3145_tests::reconvergent_divergent_branch_in_loop_preserves_uniform_counter_phi ... ok
+test emit::bitcode::opt::pr3145_tests::redundant_barriers_collapse_unless_separated_by_memory_ops ... ok
+test emit::bitcode::opt::pr3145_tests::select_facts_and_or_pairs_collapse_exec_chains ... ok
+test emit::bitcode::opt::pr3145_tests::select_trees_collapse_and_factor_common_guards ... ok
+test emit::bitcode::opt::pr3145_tests::selective_fast_fp_preserves_sv_position_and_contracts_shading ... ok
+test emit::bitcode::opt::pr3145_tests::shared_sibling_heap_handles_hoist_to_lca ... ok
+test emit::bitcode::opt::pr3145_tests::uniform_wave_read_lane_first_folds ... ok
+test emit::bitcode::opt::pr3145_tests::unread_results_without_effect_are_dropped ... ok
+test emit::bitcode::opt::pr3145_tests::view_id_deps_propagates_control_dep_through_dxil_derivatives ... ok
+test emit::bitcode::opt::pr3145_tests::vodka_optimise_random_modules_deterministically ... ok
+test emit::bitcode::opt::pr3145_tests::wave32_cooperative_interval_scan_rewrites_176b_lookup ... ok
+test emit::bitcode::opt::pr3145_tests::wave_operations_have_no_effect_of_their_own ... ok
+test emit::bitcode::opt::pr3145_tests::wave_uniform_and_rlf_fold_collapse_helper_lane_select ... ok
+test emit::bitcode::opt::pr3145_tests::wave_uniform_folds_uniform_read_lane_first_only ... ok
+test emit::bitcode::opt::pr3145_tests::wave_uniform_tracks_srv_loads_and_uniform_phis_and_rejects_divergent_phis ... ok
+test emit::bitcode::opt::road_tests::a_read_the_join_does_not_dominate_is_refused ... ok
+test emit::bitcode::opt::road_tests::only_the_road_program_is_rewritten ... ok
+test emit::bitcode::opt::road_tests::other_shapes_keep_every_read_and_byte ... ok
+test emit::bitcode::opt::road_tests::road_container_translates_and_validates ... ignored, requires the title's road material container and the DXIL validator
+test emit::bitcode::opt::road_tests::road_reads_take_the_gradients_of_the_pair_they_select ... ok
+test emit::bitcode::opt::tests::bitfield_extract_folds_signed_unsigned_and_bounded_dynamic_offsets ... ok
+test emit::bitcode::opt::tests::coalesces_guarded_offsets_from_tagged_heap_entries_and_view_shifts ... ok
+test emit::bitcode::opt::tests::coalesces_two_three_and_four_raw_dwords_with_original_extracts ... ok
+test emit::bitcode::opt::tests::composes_integer_casts_without_changing_sign_bits ... ok
+test emit::bitcode::opt::tests::countbits_lane_masks_fold_at_every_boundary ... ok
+test emit::bitcode::opt::tests::discard_cleanup_does_not_change_a_clean_pixel_shader ... ok
+test emit::bitcode::opt::tests::drops_unused_intrinsic_declaration_with_integer_folding_alone ... ok
+test emit::bitcode::opt::tests::every_f32_class_mask_matches_the_gcn_bits ... ok
+test emit::bitcode::opt::tests::f16_round_trip_folds_only_the_widening_use_and_only_with_fast_fp ... ok
+test emit::bitcode::opt::tests::fast_float_peep_holes_keep_strict_operations_and_nontrivial_clamps ... ok
+test emit::bitcode::opt::tests::fast_fp_folds_identities_fmad_and_legacy_f16_mask ... ok
+test emit::bitcode::opt::tests::fast_fp_preserves_unfused_mul_add_for_depth_invariance ... ok
+test emit::bitcode::opt::tests::float_join_cycles_preserve_exact_bits_and_propagate_integer_uses ... ok
+test emit::bitcode::opt::tests::float_phi_removes_round_trip_bitcasts_and_preserves_integer_consumers ... ok
+test emit::bitcode::opt::tests::group_id_broadcast_folds_but_a_potentially_mutable_buffer_does_not ... ok
+test emit::bitcode::opt::tests::guarded_selects_fold_through_shared_arithmetic_in_either_arm ... ok
+test emit::bitcode::opt::tests::guarded_selects_preserve_different_demands_effects_and_loop_edges ... ok
+test emit::bitcode::opt::tests::hoists_shared_table_reads_and_uniform_heap_handles_out_of_a_loop ... ok
+test emit::bitcode::opt::tests::inst_set_backward_shift_matches_hashmap_across_stress_ops ... ok
+test emit::bitcode::opt::tests::joins_adjacent_masked_reads_and_offsets_each_extract ... ok
+test emit::bitcode::opt::tests::keeps_bounds_that_can_change_a_value_and_handles_wrapping_arithmetic ... ok
+test emit::bitcode::opt::tests::late_discards_are_exact_local_and_pixel_only ... ok
+test emit::bitcode::opt::tests::late_reuse_requires_a_dominating_immutable_load ... ok
+test emit::bitcode::opt::tests::linear_block_merging_preserves_store_order_and_loop_phi_edges ... ok
+test emit::bitcode::opt::tests::preserves_overflow_fallback_only_when_it_can_change_the_address ... ok
+test emit::bitcode::opt::tests::proves_overflow_guards_with_bounded_phi_and_variable_arithmetic ... ok
+test emit::bitcode::opt::tests::quad_differences_keep_the_exact_pair_and_require_a_whole_pixel_quad ... ok
+test emit::bitcode::opt::tests::raw_coalescing_does_not_assume_wrapping_or_saturating_adds_are_affine ... ok
+test emit::bitcode::opt::tests::raw_coalescing_respects_stores_atomics_barriers_and_status ... ok
+test emit::bitcode::opt::tests::raw_widening_accepts_or_offsets_only_when_they_cannot_overlap ... ok
+test emit::bitcode::opt::tests::raw_widening_can_continue_through_a_linear_edge_until_a_barrier ... ok
+test emit::bitcode::opt::tests::removes_alignment_masks_only_from_aligned_offsets ... ok
+test emit::bitcode::opt::tests::removes_descriptor_clamps_and_masks_that_cannot_change_the_address ... ok
+test emit::bitcode::opt::tests::retypes_selects_without_fast_math_or_changing_constant_bits ... ok
+test emit::bitcode::opt::tests::scaled_integer_guard_does_not_introduce_explicit_fmad ... ok
+test emit::bitcode::opt::tests::scaled_integer_guard_requires_the_same_conversion_and_positive_scale ... ok
+test emit::bitcode::opt::tests::shifted_reads_preserve_unbounded_shifts_and_shared_intermediates ... ok
+test emit::bitcode::opt::tests::shifted_reads_share_one_bound_and_keep_per_lane_wrap ... ok
+test emit::bitcode::opt::tests::uniform_lane_reads_drop_with_their_ballot_and_helper_fallback ... ok
+test emit::bitcode::opt::tests::validate_audit_shaders ... ignored
+test emit::bitcode::opt::values::tests::audit_accepts_reused_table_and_constant_reads_but_rejects_changed_addresses ... ok
+test emit::bitcode::opt::values::tests::audit_allows_sinking_only_inputs_consumed_by_active_lanes ... ok
+test emit::bitcode::opt::values::tests::audit_requires_fixed_and_a_read_only_buffer_for_buffer_reuse ... ok
+test emit::bitcode::opt::values::tests::lifting_many_sums_across_a_loop_rolls_back_even_with_enough_sharing ... ok
+test emit::bitcode::opt::values::tests::local_mask_placement_prevents_both_motion_and_reuse_across_blocks ... ok
+test emit::bitcode::opt::values::tests::offline_audit_reports_only_retained_placements ... ok
+test emit::bitcode::opt::values::tests::only_a_sixty_fifth_loop_reports_the_skipped_program ... ok
+test emit::bitcode::opt::values::tests::opposite_pair_must_have_computed_the_wave_source - should panic ... 
+thread 'emit::bitcode::opt::values::tests::opposite_pair_must_have_computed_the_wave_source' (44580) panicked at crates\larp-shader\src\emit\bitcode\opt\values.rs:791:52:
+undefined lane value
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+ok
+test emit::bitcode::opt::values::tests::placement_accepts_equal_pressure_only_with_enough_sharing ... ok
+test emit::bitcode::opt::values::tests::placement_preserves_random_four_lane_exchanges_and_group_memory ... ok
+test emit::bitcode::opt::values::tests::symbolic_placement_checks_loop_edges_reads_and_lane_availability ... ok
+test emit::bitcode::opt::values::tests::value_placement_does_not_move_a_value_down_into_a_loop ... ok
+test emit::bitcode::opt::values::tests::value_placement_does_not_move_a_value_up_into_a_loop ... ok
+test emit::bitcode::opt::values::tests::value_placement_keeps_reads_wave_operations_and_unsafe_casts_in_place ... ok
+test emit::bitcode::opt::values::tests::value_placement_keeps_what_a_derivative_reads_above_the_branch ... ok
+test emit::bitcode::opt::values::tests::value_placement_keeps_what_another_lane_reads_above_the_branch ... ok
+test emit::bitcode::opt::values::tests::value_placement_stores_what_the_module_stored ... ok
+test emit::bitcode::opt::values::tests::values_are_placed_once_between_their_operands_and_their_readers ... ok
+test emit::bitcode::pairs::nomesh_tests::region_rewrites_ballot_dword1_extract_and_read_at_masks_lane_bit5 ... ok
+test emit::bitcode::pairs::tests::a_barrier_that_waits_inside_a_per_lane_branch_is_refused ... ok
+test emit::bitcode::pairs::tests::a_group_of_one_console_wave_keeps_its_group_memory_for_each_lane_of_the_pair ... ok
+test emit::bitcode::pairs::tests::a_group_of_several_console_waves_refuses_each_use_of_group_memory ... ok
+test emit::bitcode::pairs::tests::a_per_lane_branch_that_reads_and_writes_group_memory_is_refused ... ok
+test emit::bitcode::pairs::tests::a_write_to_memory_other_than_the_groups_is_refused ... ok
+test emit::bitcode::pairs::tests::group_memory_in_a_group_of_several_console_waves_is_refused ... ok
+test emit::bitcode::pairs::tests::the_barriers_of_a_group_of_one_console_wave_are_kept_as_they_are ... ok
+test emit::bitcode::tests::bypassed_back_edge_is_repaired_before_loop_shaping ... ok
+test emit::bitcode::tests::coalesce_exchanges_keeps_readonly_buffer_load_after_barrier ... ok
+test emit::bitcode::tests::committed_triangle_reads_stay_behind_the_hit_branch ... ok
+test emit::bitcode::tests::empty_chains_keep_entry_phis_and_cycles ... ok
+test emit::bitcode::tests::empty_edge_blocks_are_left_out ... ok
+test emit::bitcode::tests::primitive_type_cache_preserves_insertion_order_and_single_latches ... ok
+test emit::bitcode::tests::strict_fp_traces_both_inputs_of_guarded_output_consumers ... ok
+test emit::bitcode::tests::strict_fp_traces_denominator_through_division ... ok
+test emit::bitcode::tests::writer_record_bytes_and_finish_match_reference ... ok
+test emit::buffer_tests::explicit_barrier_in_a_divergent_loop_takes_lane_pairs ... ok
+test emit::buffer_tests::group_memory_in_a_divergent_loop_takes_lane_pairs ... ok
+test emit::buffer_tests::lane_count_in_a_divergent_loop_takes_lane_pairs ... ok
+test emit::buffer_tests::multiple_returning_lds_counter_atomics_take_lane_pairs ... ok
+test emit::buffer_tests::paired_masked_peer_exchanges_keep_group_memory ... ok
+test emit::buffer_tests::refused_pairing_fails_on_wave32_but_preserves_the_wave64_retry ... ok
+test emit::buffer_tests::single_returning_lds_counter_atomic_keeps_two_host_waves ... ok
+test emit::buffer_tests::straight_line_group_memory_keeps_two_host_waves ... ok
+test emit::by_hash::amd_lighting_only_types_the_three_classifier_flag_buffers ... ok
+test emit::by_hash::classifier_defaults_follow_the_adapter ... ok
+test emit::by_hash::local_lane_masks_only_for_rdna2_irradiance_cache ... ok
+test emit::by_hash::loops_open_tests::bounded_scalar_reads_name_the_decoration_blur_only ... ok
+test emit::by_hash::loops_open_tests::cube_array_programs_reach_the_lowering ... ok
+test emit::by_hash::loops_open_tests::every_shadow_program_is_also_stripped_gone ... ok
+test emit::by_hash::loops_open_tests::phone_lux_only_on_clean_miss_path ... ok
+test emit::by_hash::loops_open_tests::shadow_bodies_only_apply_on_wave32 ... ok
+test emit::by_hash::loops_open_tests::tables_name_each_program_once ... ok
+test emit::by_hash::loops_open_tests::the_table_holds_the_nine_shadow_programs_and_nothing_else ... ok
+test emit::by_hash::loops_open_tests::the_water_program_keeps_the_cautious_guard ... ok
+test emit::by_hash::loops_open_tests::volume_and_atlas_rules_are_hash_specific ... ok
+test emit::by_hash::reflection_tests::a_group_filters_its_tile ... ok
+test emit::by_hash::reflection_tests::a_group_is_a_tile_and_four_passes ... ok
+test emit::by_hash::reflection_tests::a_texel_is_stored_at_its_pixels ... ok
+test emit::by_hash::reflection_tests::reflection_rules_match_only_the_stored_code_and_key_their_lds ... ok
+test emit::by_hash::reflection_tests::the_cache_fits_its_lds ... ok
+test emit::by_hash::reflection_tests::the_cache_has_sixteen_entries_a_column ... ok
+test emit::by_hash::reflection_tests::the_stores_shift_by_s90 ... ok
+test emit::by_hash::reflection_tests::water_depth_and_normal_tap_inputs_at_adjacent_tiles ... ok
+test emit::by_hash::reflection_tests::water_history_halves_only_the_half_resolution_candidates ... ok
+test emit::by_hash::reflection_tests::water_tap_trial_preserves_half_resolution_and_all_four_iterations ... ok
+test emit::by_hash::reflection_tests::water_taps_are_keyed_only_for_the_resolve ... ok
+test emit::by_hash::reflection_tests::water_writes_each_pixel_once_at_both_resolutions ... ok
+test emit::by_hash::shore_mul_is_limited_to_the_terrain_and_cascade_programs ... ok
+test emit::by_hash::sun_tile_tests::both_edits_are_keyed_in_order_without_lds_or_unrelated_changes ... ok
+test emit::by_hash::sun_tile_tests::only_an_explicit_zero_disables_the_matching_program ... ok
+test emit::by_hash::sun_tile_tests::only_the_shift_and_or_are_replaced ... ok
+test emit::by_hash::sun_tile_tests::packed_byte_preserves_both_nibbles_before_any_store_conversion ... ok
+test emit::by_hash::tiled_shadow_tests::parses_profile_specs ... ok
+test emit::by_hash::tiled_shadow_tests::tiled_shadows_keep_distinct_routes_and_guarded_fallbacks ... ok
+test emit::by_hash::vodka_tiled_shadow_tests::every_shadow_program_is_stripped_gone ... ok
+test emit::by_hash::water_fallback_tests::only_two_five_tap_searches_are_guarded_and_keyed ... ok
+test emit::by_hash::water_fallback_tests::ray_id_requires_the_matching_table_and_texture_view ... ok
+test emit::by_hash::wide_tiles_audit::both_wave_sizes_apply_and_key_every_wide_tile_site ... ok
+test emit::by_hash::wide_tiles_audit::the_wide_tiles_table_is_well_formed_and_clear_of_the_other_tables ... ok
+test emit::container::tests::benchmark_container_md5_hash ... ignored, benchmark
+test emit::container::tests::md5_constants_and_container_hash_are_bit_exact ... ok
+test emit::f16native::tests::every_half_round_trips_in_every_form ... ok
+test emit::f16native::tests::exact_form_on_nans_and_infinities ... ok
+test emit::f16native::tests::f16_every_f32 ... ignored, 2^32 inputs; run with --release
+test emit::f16native::tests::per_operation_kind_sampled ... ok
+test emit::f16native::tests::sampled_f32_short_form_is_the_emulation_is_ieee ... ok
+test emit::f16native::tests::the_switch_parses_with_live_default ... ok
+test emit::fast_fp_is_on_by_default_and_can_be_disabled ... ok
+test emit::fast_legacy_mul_is_on_by_default_and_can_be_disabled ... ok
+test emit::interphigh::tests::the_switch_parses_with_off_default ... ok
+test emit::key::an_explicit_source_only_build_contains_no_translation_table ... ok
+test emit::key::tests::forced_wave_and_lean_scopes_never_enter_the_snapshot ... ok
+test emit::key::tests::selective_live_quad_exit_never_aliases_all_or_none ... ok
+test emit::kills_go_on_tests::by_host_exclusions_match_the_key_and_leave_explicit_choices_alone ... ok
+test emit::kills_go_on_tests::helper_at_entry_reads_unset_as_the_rdna_programs ... ok
+test emit::kills_go_on_tests::kills_go_on_is_an_amd_hosts_default_and_zero_turns_it_off ... ok
+test emit::kills_go_on_tests::kills_go_on_is_in_no_key_where_no_live_quads_takes_no_program ... ok
+test emit::kills_go_on_tests::kills_go_on_is_off_on_rdna2_unless_asked_for ... ok
+test emit::kills_go_on_tests::kills_go_on_names_the_entries_it_did_not_read ... ok
+test emit::kills_go_on_tests::kills_go_on_takes_programs_on_an_amd_host_only ... ok
+test emit::kills_go_on_tests::rdna2_cards_are_told_by_device_id ... ok
+test emit::kills_go_on_tests::rdna_exclusions_only_change_the_five_programs_on_an_enabled_amd_host ... ok
+test emit::lower::bvh_atomic_fences_are_amd_builder_only ... ok
+test emit::lower::color_output_tests::ambiguous_exports_keep_direct_rows ... ok
+test emit::lower::color_output_tests::compact_and_direct_exports_for_every_target_mask ... ok
+test emit::lower::color_output_tests::repeated_exports_and_declared_but_disabled_rows ... ok
+test emit::lower::emulated_corner_tests::first_corner_does_not_consume_an_extra_interpolator ... ok
+test emit::lower::emulated_corner_tests::two_extra_corners_are_reused_and_bounded ... ok
+test emit::lower::gcn_float_is_explicit_and_excludes_med3_and_legacy_mul ... ok
+test emit::lower::halves::tests::benchmark_readers_indexed_halves_and_computed_with ... ignored, benchmark
+test emit::lower::halves::tests::readers_indexed_halves_and_computed_with_match_full_scan ... ok
+test emit::lower::host_float_bits_gating_and_legacy_mul_shortcut ... ok
+test emit::lower::int_image_load_tests::an_nvidia_pixel_program_adds_the_host_zero_to_each_row ... ok
+test emit::lower::int_image_load_tests::each_user_data_row_adds_the_host_zero ... ok
+test emit::lower::int_image_load_tests::float_abs_bit_hack_stays_texture_load_f32 ... ok
+test emit::lower::int_image_load_tests::float_bfi_and_or_sign_ops_stay_texture_load_f32 ... ok
+test emit::lower::int_image_load_tests::float_image_load_stays_texture_load_f32 ... ok
+test emit::lower::int_image_load_tests::int_image_load_emits_texture_load_i32 ... ok
+test emit::lower::int_image_load_tests::int_image_load_mip_emits_texture_load_i32 ... ok
+test emit::lower::int_image_load_tests::int_image_load_signed_cvt_emits_texture_load_i32 ... ok
+test emit::lower::int_image_load_tests::int_image_load_sparse_dmask_emits_texture_load_i32 ... ok
+test emit::lower::int_image_load_tests::int_image_load_through_bitwise_mask_emits_texture_load_i32 ... ok
+test emit::lower::int_image_load_tests::int_image_load_through_branch_phi_emits_texture_load_i32 ... ok
+test emit::lower::int_image_load_tests::int_image_load_through_permlanex16_wave_or_emits_texture_load_i32 ... ok
+test emit::lower::int_image_load_tests::lane_uniform_rejects_v_fmac_with_per_lane_accumulator ... ok
+test emit::lower::int_image_load_tests::loop_limit_tests::folded_guard_runs_exact_body_count_and_reports_only_forced_exits ... ok
+test emit::lower::int_image_load_tests::loop_limit_tests::only_a_dominated_natural_exit_can_fold ... ok
+test emit::lower::int_image_load_tests::mixed_shift_and_float_stays_texture_load_f32 ... ok
+test emit::lower::int_image_load_tests::only_rounding_point_samplers_move_the_coordinates ... ok
+test emit::lower::int_image_load_tests::uniform_first_lane_is_independent_and_survives_optimisation ... ok
+test emit::lower::int_image_load_tests::user_data_rows_add_the_host_zero ... ok
+test emit::lower::int_image_load_tests::user_zero_is_for_nvidia_graphics_stages_only ... ok
+test emit::lower::int_image_load_tests::waterfall_reuses_one_helper_query_after_the_quad_discard ... ok
+test emit::lower::int_image_load_tests::wave32_pixel_lane_number_stays_in_the_console_wave ... ok
+test emit::lower::join_tests::only_a_native_single_wave_retries_the_descriptor_phi ... ok
+test emit::lower::join_tests::select_only_requests_a_retry_for_a_split_operand ... ok
+test emit::lower::legacy_product_fast_path_emits_one_instruction ... ok
+test emit::lower::meshcounts::worker_unwind::failed_exact_lowering_restores_verify_then_releases_the_override ... 
+thread 'emit::lower::meshcounts::worker_unwind::failed_exact_lowering_restores_verify_then_releases_the_override' (55036) panicked at crates\larp-shader\src\emit\meshcounts.rs:298:58:
+Box<dyn Any>
+
+thread 'emit::lower::meshcounts::worker_unwind::failed_exact_lowering_restores_verify_then_releases_the_override' (55036) panicked at crates\larp-shader\src\emit\meshcounts.rs:308:56:
+Box<dyn Any>
+ok
+test emit::lower::peer_fixed_wave_requires_physical_hardware_bounds ... ok
+test emit::lower::ping_pong_exchange_tests::default_off_and_opt_in ... ok
+test emit::lower::ping_pong_exchange_tests::translator_default_is_off_when_unset ... ok
+test emit::lower::ps_color_scale_requires_exact_hash_and_finite_value ... ok
+test emit::lower::rayquery::tests::ray_valid_clamps_negative_tmin_and_rejects_nan_or_negative_tmax_on_gpu ... ok
+test emit::lower::rayquery::tests::ray_valid_emits_select_clamp_and_validates ... ok
+test emit::lower::rayquery::tests::trace_ray_inline_receives_clamped_tmin_only_when_clamped ... ok
+test emit::lower::rcp_tests::a_quotient_a_few_ulps_off_is_moved_to_the_rounded_reciprocal ... ok
+test emit::lower::rcp_tests::zero_denormals_infinities_and_nans_keep_the_quotient ... ok
+test emit::lower::rr_raw::tests::rr_raw_restoring_only_the_named_sites_reproduces_stock ... Skipping raw site comparison without the title corpus
+ok
+test emit::lower::rr_raw::tests::rr_raw_sites_are_inert_outside_the_scope ... ok
+test emit::lower::s_buffer_load_tests::promoted_cbv_rows_are_unknown_to_the_driver_where_the_host_zero_is_wanted ... ok
+test emit::lower::s_buffer_load_tests::promoted_cbv_scalar_dword_adds_zero_in_bytes_before_selecting_the_row ... ok
+test emit::lower::s_buffer_load_tests::promoted_cbv_vector_dword_adds_zero_in_bytes_before_selecting_the_row ... ok
+test emit::lower::s_buffer_load_tests::s_buffer_load_dword_stays_scalar_mask1_with_view_shift ... ok
+test emit::lower::s_buffer_load_tests::s_buffer_load_dwordx16_aligned_emits_four_mask15_at_0_16_32_48 ... ok
+test emit::lower::s_buffer_load_tests::s_buffer_load_dwordx2_aligned_emits_single_mask3 ... ok
+test emit::lower::s_buffer_load_tests::s_buffer_load_dwordx4_aligned_emits_single_mask15_with_offset ... ok
+test emit::lower::s_buffer_load_tests::s_buffer_load_dwordx4_bounded_mask_emits_single_mask15 ... ok
+test emit::lower::s_buffer_load_tests::s_buffer_load_dwordx4_constant_nonwrapping_emits_single_mask15 ... ok
+test emit::lower::s_buffer_load_tests::s_buffer_load_dwordx4_resource_heap_aligned_emits_single_mask15 ... ok
+test emit::lower::s_buffer_load_tests::s_buffer_load_dwordx4_unconstrained_dynamic_keeps_per_lane_scalar_wrap ... ok
+test emit::lower::s_buffer_load_tests::s_buffer_load_dwordx4_wrapping_constant_keeps_per_lane_wrap ... ok
+test emit::lower::s_buffer_load_tests::s_buffer_load_dwordx8_aligned_emits_two_mask15_at_0_and_16 ... ok
+test emit::lower::s_buffer_load_tests::the_quad_mask_row_is_unknown_to_the_driver_where_the_host_zero_is_wanted ... ok
+test emit::lower::translation_tests::array_lod_reads_only_spatial_vgprs ... ok
+test emit::lower::translation_tests::cube_gradient_sampling_clamps_the_level_only_for_image_sample_d_cl ... ok
+test emit::lower::translation_tests::explicit_format_buffer_loads_use_the_raw_heap_guard ... ok
+test emit::lower::translation_tests::heap_load_kind_guards_raw_and_constant_reads_on_radeon ... ok
+test emit::lower::translation_tests::modifiers_follow_sdwa_and_dpp_and_keep_output_clamp ... ok
+test emit::lower::translation_tests::move_and_select_modifiers_match_integer_masks ... ok
+test emit::lower::translation_tests::ray_start_clamps_before_validation_and_preserves_nan_bits ... ok
+test emit::lower::translation_tests::round_rpi_handles_both_sides_of_ties_and_large_odd_integers ... ok
+test emit::lower::translation_tests::water_fallback_uses_the_guided_taps_ray_flag ... ok
+test emit::lower::user_zero_tests::only_nvidia_graphics_stages_add_the_host_zero ... ok
+test emit::lower::visual_tests::cube_array_requires_the_exact_profile_sample ... ok
+test emit::lower::visual_tests::rounded_point_samples_nudge_only_rounding_point_samplers ... ok
+test emit::lower::visual_tests::submerged_volume_partitions_only_matching_3d_stores ... ok
+test emit::lower::wave64_only_requires_both_hardware_bounds ... ok
+test emit::lower::worker_unwind::lowering_restores_enclosing_modes_and_then_worker_defaults ... 
+thread 'emit::lower::worker_unwind::lowering_restores_enclosing_modes_and_then_worker_defaults' (17016) panicked at crates\larp-shader\src\emit\lower.rs:21932:63:
+Box<dyn Any>
+
+thread 'emit::lower::worker_unwind::lowering_restores_enclosing_modes_and_then_worker_defaults' (17016) panicked at crates\larp-shader\src\emit\lower.rs:21940:58:
+Box<dyn Any>
+ok
+test emit::lower::worker_unwind::next_translation_on_the_same_worker_uses_host_wave32_again ... 
+thread 'emit::lower::worker_unwind::next_translation_on_the_same_worker_uses_host_wave32_again' (16056) panicked at crates\larp-shader\src\emit\lower.rs:21956:48:
+Box<dyn Any>
+ok
+test emit::mesh_emu::tests::attribute_loads_coalesce_only_contiguous_matching_records ... ok
+test emit::mesh_emu::tests::cull_branch_skips_generic_attributes_but_keeps_system_outputs ... ok
+test emit::mesh_emu::tests::depth_packing_only_retains_complete_raster_position ... ok
+test emit::mesh_emu::tests::depth_packing_translates_matching_compute_and_unpack_layouts ... 
+thread 'emit::mesh_emu::tests::depth_packing_translates_matching_compute_and_unpack_layouts' (35772) panicked at crates\larp-shader\src\emit\mesh_emu.rs:1042:82:
+scope test
+ok
+test emit::mesh_emu::tests::emulated_mesh_depth_quad_mask_uses_unpack_position ... ok
+test emit::mesh_emu::tests::fast_mesh_fixture_emits_index_and_vertex_shaders ... ok
+test emit::mesh_emu::tests::fast_mesh_refuses_shared_memory_and_restores_translation_scope ... 
+thread 'emit::mesh_emu::tests::fast_mesh_refuses_shared_memory_and_restores_translation_scope' (10420) panicked at crates\larp-shader\src\emit\mesh_emu.rs:1011:82:
+scope test
+ok
+test emit::mesh_emu::tests::fused_index_translation_keeps_vertex_layout_and_restores_scope ... 
+thread 'emit::mesh_emu::tests::fused_index_translation_keeps_vertex_layout_and_restores_scope' (49872) panicked at crates\larp-shader\src\emit\mesh_emu.rs:998:83:
+scope test
+ok
+test emit::mesh_emu::tests::group_bytes_layout_is_consistent ... ok
+test emit::mesh_emu::tests::indexed_plan_rejects_primitive_and_corner_dependencies ... ok
+test emit::mesh_emu::tests::output_pruning_retains_system_and_corner_attributes ... ok
+test emit::mesh_emu::tests::output_pruning_translation_preserves_layout_and_restores_scope ... 
+thread 'emit::mesh_emu::tests::output_pruning_translation_preserves_layout_and_restores_scope' (29208) panicked at crates\larp-shader\src\emit\mesh_emu.rs:1024:137:
+scope test
+ok
+test emit::mesh_emu::tests::packed_power_of_two_index_mask_matches_all_three_range_checks ... ok
+test emit::mesh_emu::tests::primitive_semantic_wins_over_vertex_row_alias ... ok
+test emit::mesh_emu::tests::psv_input_interpolation_round_trip ... ok
+test emit::mesh_emu::tests::unpack_vs_depth_only_builds_valid_dxil_container ... ok
+test emit::meshexact::tests::the_switch_parses_with_live_default ... ok
+test emit::no_live_quads_tests::a_list_takes_the_programs_it_names_only_on_any_host ... ok
+test emit::no_live_quads_tests::a_value_that_is_no_list_of_hashes_is_as_unset ... ok
+test emit::no_live_quads_tests::all_in_a_list_takes_every_program ... ok
+test emit::no_live_quads_tests::hashes_may_be_written_with_0x ... ok
+test emit::no_live_quads_tests::off_takes_none_and_all_takes_every_program_whatever_the_host ... ok
+test emit::no_live_quads_tests::rdna1_policy_and_cache_key_agree ... ok
+test emit::no_live_quads_tests::the_cache_key_differs_exactly_where_the_translations_do ... ok
+test emit::no_live_quads_tests::the_entries_not_read_are_named_as_written ... ok
+test emit::no_live_quads_tests::unset_takes_known_programs_on_an_amd_host_and_none_on_another ... ok
+test emit::paired_retry_tests::emit_forms_keeps_wave64_fallback_when_lane_pair_data_is_refused ... ok
+test emit::paired_retry_tests::emit_forms_preserves_only_data_refusal_for_measured_retry ... ok
+test emit::paired_retry_tests::lane_pair_capture_keeps_only_data_at_its_place ... ok
+test emit::paired_retry_tests::settled_prefers_the_lane_pair_data_refusal ... ok
+test emit::partial_wave_tests::a_16_bit_wave_sum_where_not_every_lane_runs_translates_on_a_64_lane_host ... ok
+test emit::partial_wave_tests::a_sum_read_from_the_first_lane_here_of_each_run_is_the_console_tree ... ok
+test emit::postfx::tests::a_gradient_short_of_three_channels_is_left_alone ... ok
+test emit::postfx::tests::each_strip_patches_only_its_own_shape ... ok
+test emit::postfx::tests::heat_haze_containers_validate_with_dxil ... ignored, requires LARP_TEST_HEATHAZE_DIR with unpacked game .cdxil containers
+test emit::postfx::tests::heat_haze_guards_skip_only_when_asked ... ok
+test emit::postfx::tests::nothing_changes_without_a_strip ... ok
+test emit::postfx::tests::nothing_is_stripped_from_what_is_no_container ... ok
+test emit::postfx::tests::the_circle_of_confusion_clamps_become_zero ... ok
+test emit::postfx::tests::the_gradient_multiplies_become_multiplies_by_one ... ok
+test emit::postfx::tests::the_strips_are_put_back ... 
+thread 'emit::postfx::tests::the_strips_are_put_back' (26712) panicked at crates\larp-shader\src\emit\postfx.rs:861:51:
+a translation that panics
+ok
+test emit::postfx::tests::the_vignette_guard_becomes_a_branch_only_when_asked ... ok
+test emit::rect::tests::rectangle_geometry_declares_four_vertices_and_validates ... ok
+test emit::rect::tests::strip_keeps_the_same_faces_and_winding_for_each_corner ... ok
+test emit::rx_9000_passes_preserve_the_release_mask_and_honor_explicit_settings ... ok
+test emit::shader::nonuniform::tests::constant_indices_and_explicit_lane_flags_are_preserved ... ok
+test emit::shader::nonuniform::tests::defaults_are_specific_to_one_program_and_generation ... ok
+test emit::shader::nonuniform::tests::explicit_programs_replace_or_extend_the_default ... ok
+test emit::shader::packed_signature_rows_follow_semantic_name_offsets ... ok
+test emit::shader::tests::early_depth_recover_rejects_discard_uav_rov_depth_export_and_quad_mask ... ok
+test emit::shader::tests::heap_first_lane_decision_table ... ok
+test emit::shader::tests::heap_handle_first_lane_pixel_only ... ok
+test emit::shader::tests::logical_wave32_heap_indices_are_nonuniform ... ok
+test emit::shader::tests::ps_keep_waterfall_override_table ... ok
+test emit::shader::tests::ps_keep_waterfall_safety_net_targets_pixel_non_raw_handles_only ... ok
+test emit::shader::tests::shader_op_fast_path_matches_slow_path_bit_exact ... ok
+test emit::shader::tests::shared_values_only_for_radeon_compute ... ok
+test emit::shader::tests::wave64_only_logical_wave32_dxil ... ok
+test emit::shore_mul_defaults_on_and_respects_explicit_global_settings ... ok
+test emit::tests::mesh_emu_index_bytes ... ok
+test emit::tests::mesh_emu_round_trip_no_extra_bytes ... ok
+test emit::tests::mesh_output_dword_offsets_pack_contiguously ... ok
+test emit::tests::slot_map_flag_is_sentinel ... ok
+test emit::validator::tests::initialization_releases_partial_outputs_before_unloading ... ok
+test emit::validator::tests::rejection_copies_only_valid_diagnostics_and_releases_even_failed_outputs ... ok
+test emit::validator::tests::result_is_released_on_success_and_failed_calls ... ok
+test emit::widen_tests::an_scc_join_around_a_group_barrier_in_several_waves_is_refused_not_widened ... ok
+test emit::widen_tests::an_scc_join_before_a_group_barrier_in_several_waves_is_taken_wave_wide ... ok
+test emit::widen_tests::an_scc_join_in_a_group_of_one_wave_is_taken_wave_wide ... ok
+test emit::widen_tests::an_scc_join_in_a_group_of_several_waves_without_a_barrier_is_taken_wave_wide ... ok
+test emit::widen_tests::local_shadow_tiles_keep_lane_pairs_with_the_trace_lds_guard ... ok
+test emit::widen_tests::reflection_prepasses_keep_wave_exchange_and_guard_idle_reads ... ok
+test emit::widen_tests::the_test_program_joins_an_scc_of_a_mask_operation ... ok
+test gfx10::tests::benchmark_decode_and_ir_build ... ignored, benchmark
+test gfx10::tests::decode_fills_reachable_holes_and_ignores_a_trailing_payload ... ok
+test gfx10::tests::decode_handles_branches_and_sorts_by_offset ... ok
+test gfx10::tests::first_jump_can_look_back_before_the_index_exists ... ok
+test gfx10::tests::opcode_lut_matches_binary_search_for_all_encodings ... ok
+test gfx10::tests::operandless_vop1_keeps_the_next_instruction ... ok
+test gfx10::tests::valu_dwords_matches_split_for_all_valu_opcodes ... ok
+test gfx10::tests::vop3_cmpx_writes_exec_in_either_wave_size ... ok
+test ir::tests::a_far_early_out_is_left_out_by_both_stripped_forms ... ok
+test ir::tests::a_far_jump_that_does_work_is_not_an_early_out ... ok
+test ir::tests::a_pair_parked_for_a_wave32_program_stays_two_scalars ... ok
+test ir::tests::a_pair_parked_in_lanes_that_hold_other_scalars_elsewhere_moves_as_a_pair ... ok
+test ir::tests::a_pair_too_many_for_the_codes_left_leaves_the_others_moved_one_by_one ... ok
+test ir::tests::a_parked_pair_another_save_or_restore_shares_stays_two_scalars ... ok
+test ir::tests::a_skip_before_a_counted_loop_that_reads_a_lane_is_left_out_only_where_named ... ok
+test ir::tests::a_skip_whose_scalar_an_inner_branch_changes_is_kept ... ok
+test ir::tests::a_skip_whose_scalars_pass_an_inner_branch_unchanged_is_left_out ... ok
+test ir::tests::a_skip_whose_scalars_pass_an_inner_branch_unchanged_is_left_out_as_a_mark_too ... ok
+test ir::tests::webs_that_do_not_all_get_a_pair_keep_none ... ok
+test ir::tests::what_follows_a_left_out_far_early_out_is_the_code_every_lane_runs ... ok
+test ir::worker_unwind::failed_retry_restores_all_four_worker_flags ... 
+thread 'ir::worker_unwind::failed_retry_restores_all_four_worker_flags' (41716) panicked at crates\larp-shader\src\ir.rs:2619:61:
+Box<dyn Any>
+ok
+test ir::worker_unwind::nested_retry_preserves_the_outer_result_and_reports_its_own_width ... 
+thread 'ir::worker_unwind::nested_retry_preserves_the_outer_result_and_reports_its_own_width' (13320) panicked at crates\larp-shader\src\ir.rs:2635:75:
+Box<dyn Any>
+ok
+test resource::resolved_sampler_waterfall_collapses_only_when_its_words_are_local ... ok
+test sources_completeness_tests::sources_includes_emit_abi_and_every_non_table_translator_file ... ok
+test structure::worker_unwind::live_quads_return_only_after_the_outer_scope_exits ... 
+thread 'structure::worker_unwind::live_quads_return_only_after_the_outer_scope_exits' (36708) panicked at crates\larp-shader\src\structure.rs:1879:55:
+Box<dyn Any>
+
+thread 'structure::worker_unwind::live_quads_return_only_after_the_outer_scope_exits' (36708) panicked at crates\larp-shader\src\structure.rs:1879:55:
+Box<dyn Any>
+ok
+test wide_tiles::tests::the_widened_word_decodes_as_the_titles_below_256_and_whole_up_to_511 ... ok
+
+test result: ok. 415 passed; 0 failed; 8 ignored; 0 measured; 0 filtered out; finished in 9.91s
+
+     Running unittests src\lib.rs (D:\GTA6.CYBERLEEK\test-1225\vodka-dev\target-cache\debug\deps\larp_ultrawide-75f3ed28395349c4.exe)
+
+running 39 tests
+test options::tests::a_directory_where_the_ini_belongs_is_not_overwritten ... uw: cannot read D:\GTA6.CYBERLEEK\test-1225\vodka-dev\tmp\uw-options-test-4676-directory\uw-options.ini: 拒绝访问。 (os error 5); leaving it unchanged and ignoring its options
+ok
+test options::tests::a_missing_ini_is_created_with_the_shipped_defaults ... uw: created D:\GTA6.CYBERLEEK\test-1225\vodka-dev\tmp\uw-options-test-4676-missing\uw-options.ini
+ok
+test options::tests::a_valid_ini_is_topped_up_and_its_values_kept ... uw: added missing options to D:\GTA6.CYBERLEEK\test-1225\vodka-dev\tmp\uw-options-test-4676-valid\uw-options.ini
+ok
+test options::tests::an_old_file_gets_only_the_missing_options ... ok
+test options::tests::an_unreadable_ini_is_left_alone_and_ignored ... uw: cannot read D:\GTA6.CYBERLEEK\test-1225\vodka-dev\tmp\uw-options-test-4676-unreadable\uw-options.ini: stream did not contain valid UTF-8; leaving it unchanged and ignoring its options
+ok
+test options::tests::auto_res_takes_the_screen_only_while_no_size_is_set ... uw: auto_res: using the monitor's 3440x1440
+uw: auto_res: monitor size unknown or out of range; resolution left alone
+ok
+test options::tests::disable_fsr_migrates_to_disable_upscaling_preserving_toggle ... ok
+test options::tests::missing_options_go_in_their_place ... ok
+test options::tests::native_ini_uses_host_pools_only_when_both_targets_fit ... ok
+test options::tests::screen_size_leaves_the_threads_dpi_awareness_as_it_was ... ok
+test options::tests::the_shipped_text_only_turns_on_auto_res ... ok
+test options::tests::values_are_read_checked_and_unknown_keys_ignored ... uw: res_x and res_y must both be set; resolution ignored
+uw: res_x = 10 is not a number from 640 to 7680; ignored
+uw: res_y = 10 is not a number from 360 to 4320; ignored
+uw: fov_scale = 9 is not a number from 0.5 to 2; ignored
+ok
+test patches::output_tests::output_accepts_fork_prepatched_bytes ... ok
+test patches::output_tests::output_dump ... ok
+test patches::pool_tests::a_fork_sized_pool_is_kept_not_shrunk ... ok
+test patches::pool_tests::hosted_leaves_the_capacities_to_vodka ... ok
+test patches::pool_tests::series_x_pool_covers_padded_ultrawide_output_when_the_mod_owns_it ... ok
+test patches::tests::a_game_at_the_top_of_the_address_space_still_gets_its_memory ... ok
+test patches::tests::disable_fsr_4k_reverts_active_upscaler_patch ... ok
+test patches::tests::fit_cave_hooks_the_design_getter ... ok
+test patches::tests::full_render_scale_accepts_a_fork_scale ... ok
+test patches::tests::full_render_scale_only_on_the_title_bytes ... ok
+test patches::tests::game_version_is_read_from_the_header_and_the_config ... ok
+test patches::tests::hud_stubs_dump ... ok
+test patches::tests::loading_art_is_fitted_unless_fill ... ok
+test patches::tests::map_and_cursor_keep_the_stock_fallback_until_the_budget_is_approved ... ok
+test patches::tests::memory_near_the_game_is_looked_for_below_it_too ... ok
+test patches::tests::menu_cave_dump ... ok
+test patches::tests::menu_cave_scale_follows_the_hud_factor ... ok
+test patches::tests::native_scale_outside_16_9_uses_the_pause_map_hooks ... ok
+test patches::tests::non_game_large_dlls_are_skipped_by_is_game_image ... ok
+test patches::tests::only_hosted_default_scale_outputs_with_verified_ui_budgets_allow_the_plane ... ok
+test patches::tests::pools_grow_only_past_what_was_verified ... ok
+test patches::tests::the_gate_answers_what_went_in_and_stops_late_patches ... ok
+test patches::tests::the_hud_stubs_reach_the_game_from_below_it ... ok
+test patches::tests::vodka_hosts_the_toggle_where_its_capacities_cover_it ... ok
+test tests::explicit_hosted_size_ignores_ini_options ... ok
+test tests::oversized_ui_keeps_the_mods_pools_and_scale ... ok
+test tests::toggle_path_is_hosted_while_preserving_ini_options ... ok
+
+test result: ok. 39 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+rc=0

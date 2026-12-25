@@ -1,0 +1,2961 @@
+
+> larp-launcher@0.9.2 test D:\GTA6.CYBERLEEK\test-1225\vodka-dev\candidate\launcher
+> node --test tests/*.test.mjs
+
+TAP version 13
+# Subtest: catalogs do not promise a 2 GB shader heap for the NVIDIA profile
+ok 1 - catalogs do not promise a 2 GB shader heap for the NVIDIA profile
+  ---
+  duration_ms: 135.0053
+  type: 'test'
+  ...
+# Subtest: Benchmark variants show all output groups and keep the selected size
+ok 2 - Benchmark variants show all output groups and keep the selected size
+  ---
+  duration_ms: 78.7702
+  type: 'test'
+  ...
+# Subtest: Benchmark explains the initial download and distinguishes it from running and stopping
+ok 3 - Benchmark explains the initial download and distinguishes it from running and stopping
+  ---
+  duration_ms: 20.8299
+  type: 'test'
+  ...
+# Subtest: A populated cache unlocks a restarted launcher and profile changes only add a hint
+ok 4 - A populated cache unlocks a restarted launcher and profile changes only add a hint
+  ---
+  duration_ms: 80.5909
+  type: 'test'
+  ...
+# Subtest: Start waits for pending settings and aborts on write failure or Stop
+ok 5 - Start waits for pending settings and aborts on write failure or Stop
+  ---
+  duration_ms: 88.2813
+  type: 'test'
+  ...
+# Subtest: Details show pacing, open the selected folder and drop deleted runs from comparisons
+ok 6 - Details show pacing, open the selected folder and drop deleted runs from comparisons
+  ---
+  duration_ms: 55.9493
+  type: 'test'
+  ...
+# Subtest: PNG report uses its translated heading and finite chart coordinates for invalid frame times
+ok 7 - PNG report uses its translated heading and finite chart coordinates for invalid frame times
+  ---
+  duration_ms: 9.8067
+  type: 'test'
+  ...
+# Subtest: rapid keyboard and mouse toggles save each state against the preceding revision
+ok 8 - rapid keyboard and mouse toggles save each state against the preceding revision
+  ---
+  duration_ms: 8.5487
+  type: 'test'
+  ...
+# Subtest: first edit shows and pins the fallback file, and reset reuses it
+ok 9 - first edit shows and pins the fallback file, and reset reuses it
+  ---
+  duration_ms: 0.7594
+  type: 'test'
+  ...
+# Subtest: queued edits follow the revision written by the previous save, including a first fallback
+ok 10 - queued edits follow the revision written by the previous save, including a first fallback
+  ---
+  duration_ms: 0.5556
+  type: 'test'
+  ...
+# Subtest: a changed target blocks save and reset until a fresh load, without pinning the stale draft
+ok 11 - a changed target blocks save and reset until a fresh load, without pinning the stale draft
+  ---
+  duration_ms: 1.517
+  type: 'test'
+  ...
+# Subtest: Play ending reloads the F10 mapping before an unrelated edit
+ok 12 - Play ending reloads the F10 mapping before an unrelated edit
+  ---
+  duration_ms: 4.7781
+  type: 'test'
+  ...
+# Subtest: editing the fallback for a missing configured path pins the file actually written
+ok 13 - editing the fallback for a missing configured path pins the file actually written
+  ---
+  duration_ms: 3.1234
+  type: 'test'
+  ...
+# Subtest: only a loaded revision can be reset, including a file that failed to parse
+ok 14 - only a loaded revision can be reset, including a file that failed to parse
+  ---
+  duration_ms: 0.6405
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - Series X explicit 5120x2160
+ok 15 - Shared GPU case - Series X explicit 5120x2160
+  ---
+  duration_ms: 4.7142
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - Series X explicit 5120x1440
+ok 16 - Shared GPU case - Series X explicit 5120x1440
+  ---
+  duration_ms: 0.3624
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - 8 GiB keeps a saved 3x request at one neural pass
+ok 17 - Shared GPU case - 8 GiB keeps a saved 3x request at one neural pass
+  ---
+  duration_ms: 0.3459
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - 2x neural rendering adds one feature and a half-scale ping surface
+ok 18 - Shared GPU case - 2x neural rendering adds one feature and a half-scale ping surface
+  ---
+  duration_ms: 0.4037
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - 3x neural rendering shares the second pass ping surface
+ok 19 - Shared GPU case - 3x neural rendering shares the second pass ping surface
+  ---
+  duration_ms: 0.2417
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - 8 GiB manual 3600 MiB matches native Auto at a 7200 MiB budget
+ok 20 - Shared GPU case - 8 GiB manual 3600 MiB matches native Auto at a 7200 MiB budget
+  ---
+  duration_ms: 0.1874
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - 10 GiB physical keeps the Series S pool even under a 7200 MiB card cap
+ok 21 - Shared GPU case - 10 GiB physical keeps the Series S pool even under a 7200 MiB card cap
+  ---
+  duration_ms: 0.2609
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - Radeon 8 GiB uses half the available budget on both platforms
+ok 22 - Shared GPU case - Radeon 8 GiB uses half the available budget on both platforms
+  ---
+  duration_ms: 0.1012
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - Series S 1080p Quality, INT8 RR and DLSS FG
+ok 23 - Shared GPU case - Series S 1080p Quality, INT8 RR and DLSS FG
+  ---
+  duration_ms: 0.3997
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - Series S 1440p Performance, INT8 RR and DLSS FG
+ok 24 - Shared GPU case - Series S 1440p Performance, INT8 RR and DLSS FG
+  ---
+  duration_ms: 0.3664
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - Series X 1440p Quality, RR and DLSS FG
+ok 25 - Shared GPU case - Series X 1440p Quality, RR and DLSS FG
+  ---
+  duration_ms: 0.2118
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - RTX 3070 reporting 8017 MiB, Series X 1440p Quality, RR and DLSS FG
+ok 26 - Shared GPU case - RTX 3070 reporting 8017 MiB, Series X 1440p Quality, RR and DLSS FG
+  ---
+  duration_ms: 0.1039
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - Pro detail 1440p Quality, RR and DLSS FG
+ok 27 - Shared GPU case - Pro detail 1440p Quality, RR and DLSS FG
+  ---
+  duration_ms: 0.0777
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - Series X 1440p FSR Quality and FSR FG
+ok 28 - Shared GPU case - Series X 1440p FSR Quality and FSR FG
+  ---
+  duration_ms: 0.0568
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - Title ratio, negative deltas and memory overrides
+ok 29 - Shared GPU case - Title ratio, negative deltas and memory overrides
+  ---
+  duration_ms: 0.1043
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - XeSS Native on a capped pool
+ok 30 - Shared GPU case - XeSS Native on a capped pool
+  ---
+  duration_ms: 0.1781
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - Over threshold exclusive below 150 MiB
+ok 31 - Shared GPU case - Over threshold exclusive below 150 MiB
+  ---
+  duration_ms: 0.0712
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - Over threshold includes 150 MiB
+ok 32 - Shared GPU case - Over threshold includes 150 MiB
+  ---
+  duration_ms: 0.0755
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - Exact streaming margin
+ok 33 - Shared GPU case - Exact streaming margin
+  ---
+  duration_ms: 0.0529
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - One MiB more than streaming margin
+ok 34 - Shared GPU case - One MiB more than streaming margin
+  ---
+  duration_ms: 0.054
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - Large pool and overrides
+ok 35 - Shared GPU case - Large pool and overrides
+  ---
+  duration_ms: 0.067
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - RTX 3070 8 GB Series S 1080p DLSS Quality with RR and FG off
+ok 36 - Shared GPU case - RTX 3070 8 GB Series S 1080p DLSS Quality with RR and FG off
+  ---
+  duration_ms: 0.0649
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - Ampere preset M compute warning with memory to spare
+ok 37 - Shared GPU case - Ampere preset M compute warning with memory to spare
+  ---
+  duration_ms: 0.0749
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - FSR ignores DLSS preset and RR
+ok 38 - Shared GPU case - FSR ignores DLSS preset and RR
+  ---
+  duration_ms: 0.0651
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - RTX 3070 8 GB Series S 1080p DLSS Quality with RR, FG 2x, Frame Warp and preset M
+ok 39 - Shared GPU case - RTX 3070 8 GB Series S 1080p DLSS Quality with RR, FG 2x, Frame Warp and preset M
+  ---
+  duration_ms: 0.0575
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - RTX 3070 8 GB Series X 1440p DLSS Performance
+ok 40 - Shared GPU case - RTX 3070 8 GB Series X 1440p DLSS Performance
+  ---
+  duration_ms: 0.0485
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - RTX 5080 16 GB Series X 1440p DLSS Quality with RR and FG 2x
+ok 41 - Shared GPU case - RTX 5080 16 GB Series X 1440p DLSS Quality with RR and FG 2x
+  ---
+  duration_ms: 0.0491
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - RTX 3070 unknown VRAM with preset M stays quiet
+ok 42 - Shared GPU case - RTX 3070 unknown VRAM with preset M stays quiet
+  ---
+  duration_ms: 0.0465
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - 1440p budget preserves frame generation
+ok 43 - Shared GPU case - 1440p budget preserves frame generation
+  ---
+  duration_ms: 0.0504
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - RTX 5060 Series X default 4K stops trimming below budget
+ok 44 - Shared GPU case - RTX 5060 Series X default 4K stops trimming below budget
+  ---
+  duration_ms: 0.1596
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - RTX 4070 Series X 4K with RR and FG 2x
+ok 45 - Shared GPU case - RTX 4070 Series X 4K with RR and FG 2x
+  ---
+  duration_ms: 0.0554
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - RTX 5080 Series X default 4K with all frame features
+ok 46 - Shared GPU case - RTX 5080 Series X default 4K with all frame features
+  ---
+  duration_ms: 0.1639
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - RX 9070 XT Series X ultrawide ignores NVIDIA features
+ok 47 - Shared GPU case - RX 9070 XT Series X ultrawide ignores NVIDIA features
+  ---
+  duration_ms: 0.3
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - Unknown adapter and memory stay quiet
+ok 48 - Shared GPU case - Unknown adapter and memory stay quiet
+  ---
+  duration_ms: 0.9105
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - Turing INT8 precision forces preset M
+ok 49 - Shared GPU case - Turing INT8 precision forces preset M
+  ---
+  duration_ms: 0.2918
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - Ampere INT8 performance forces preset M
+ok 50 - Shared GPU case - Ampere INT8 performance forces preset M
+  ---
+  duration_ms: 0.1138
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - Forced INT8 preset L also overrides the stock SR preset
+ok 51 - Shared GPU case - Forced INT8 preset L also overrides the stock SR preset
+  ---
+  duration_ms: 0.0657
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - Ampere workstation preset L is compute heavy even at 16 GB
+ok 52 - Shared GPU case - Ampere workstation preset L is compute heavy even at 16 GB
+  ---
+  duration_ms: 0.0635
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - RR uses its own model instead of regular or INT8 presets
+ok 53 - Shared GPU case - RR uses its own model instead of regular or INT8 presets
+  ---
+  duration_ms: 0.0517
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - Disabling RR exposes an INT8 override and an underlying preset while tight
+ok 54 - Shared GPU case - Disabling RR exposes an INT8 override and an underlying preset while tight
+  ---
+  duration_ms: 0.0778
+  type: 'test'
+  ...
+# Subtest: Shared GPU case - Trim stops at tight with Frame Warp and FG still enabled
+ok 55 - Shared GPU case - Trim stops at tight with Frame Warp and FG still enabled
+  ---
+  duration_ms: 0.1004
+  type: 'test'
+  ...
+# Subtest: trim and undo contain only affected controls and skip inactive features and pinned settings
+ok 56 - trim and undo contain only affected controls and skip inactive features and pinned settings
+  ---
+  duration_ms: 0.6566
+  type: 'test'
+  ...
+# Subtest: VRAM observations follow the requested RR model and treat old observations as Auto
+ok 57 - VRAM observations follow the requested RR model and treat old observations as Auto
+  ---
+  duration_ms: 0.2403
+  type: 'test'
+  ...
+# Subtest: Radeon estimates imported DLSS multi-frame settings as FSR 2x and preserves the observation signature
+ok 58 - Radeon estimates imported DLSS multi-frame settings as FSR 2x and preserves the observation signature
+  ---
+  duration_ms: 0.2538
+  type: 'test'
+  ...
+# Subtest: manual streaming estimates use pager Auto by physical size, available budget and Wine policy
+ok 59 - manual streaming estimates use pager Auto by physical size, available budget and Wine policy
+  ---
+  duration_ms: 3.0014
+  type: 'test'
+  ...
+# Subtest: the pool split, override rounding and render scales use integer MiB
+ok 60 - the pool split, override rounding and render scales use integer MiB
+  ---
+  duration_ms: 0.3426
+  type: 'test'
+  ...
+# Subtest: unavailable Native uses Quality in the estimate, including Linux overrides, without changing the preference
+ok 61 - unavailable Native uses Quality in the estimate, including Linux overrides, without changing the preference
+  ---
+  duration_ms: 0.3094
+  type: 'test'
+  ...
+# Subtest: badges follow the selected profile, default output size and experimental preset
+ok 62 - badges follow the selected profile, default output size and experimental preset
+  ---
+  duration_ms: 0.1927
+  type: 'test'
+  ...
+# Subtest: the VRAM card holds the over-budget warning and compute advice, the headline only the trim
+ok 63 - the VRAM card holds the over-budget warning and compute advice, the headline only the trim
+  ---
+  duration_ms: 16.3462
+  type: 'test'
+  ...
+# Subtest: INT8 is suggested only for Ray Reconstruction on an RTX 20 or 30 that does not use it
+ok 64 - INT8 is suggested only for Ray Reconstruction on an RTX 20 or 30 that does not use it
+  ---
+  duration_ms: 0.1457
+  type: 'test'
+  ...
+# Subtest: the VRAM card lists what uses VRAM biggest first and opens only on request
+ok 65 - the VRAM card lists what uses VRAM biggest first and opens only on request
+  ---
+  duration_ms: 1.7461
+  type: 'test'
+  ...
+# Subtest: a partial trim leaves the warning in the meter and the confirmation with Undo in the hint
+ok 66 - a partial trim leaves the warning in the meter and the confirmation with Undo in the hint
+  ---
+  duration_ms: 2.2443
+  type: 'test'
+  ...
+# Subtest: a trim turns Ray Reconstruction off before it lowers the preset
+ok 67 - a trim turns Ray Reconstruction off before it lowers the preset
+  ---
+  duration_ms: 2.6234
+  type: 'test'
+  ...
+# Subtest: an untouched partial tier trim keeps Undo even with more granular trims available
+ok 68 - an untouched partial tier trim keeps Undo even with more granular trims available
+  ---
+  duration_ms: 2.5061
+  type: 'test'
+  ...
+# Subtest: a new over-budget edit offers a second trim and Undo restores only that trim
+ok 69 - a new over-budget edit offers a second trim and Undo restores only that trim
+  ---
+  duration_ms: 1.4314
+  type: 'test'
+  ...
+# Subtest: changing console after a Pro trim discards all Pro detail Undo fields
+ok 70 - changing console after a Pro trim discards all Pro detail Undo fields
+  ---
+  duration_ms: 3.8128
+  type: 'test'
+  ...
+# Subtest: only over offers a trim and never from temporary startup values
+ok 71 - only over offers a trim and never from temporary startup values
+  ---
+  duration_ms: 1.7767
+  type: 'test'
+  ...
+# Subtest: one click trim and Undo preserve intervening FPS and frame generation edits
+ok 72 - one click trim and Undo preserve intervening FPS and frame generation edits
+  ---
+  duration_ms: 1.6904
+  type: 'test'
+  ...
+# Subtest: trim clears INT8 on the launch config, undo restores it
+ok 73 - trim clears INT8 on the launch config, undo restores it
+  ---
+  duration_ms: 2.5938
+  type: 'test'
+  ...
+# Subtest: editing a trimmed launch option preserves that edit while Undo still restores RR
+ok 74 - editing a trimmed launch option preserves that edit while Undo still restores RR
+  ---
+  duration_ms: 0.9911
+  type: 'test'
+  ...
+# Subtest: trim restores inherited texture detail and never offers a no-op at a low cap
+ok 75 - trim restores inherited texture detail and never offers a no-op at a low cap
+  ---
+  duration_ms: 0.8702
+  type: 'test'
+  ...
+# Subtest: only a matching run narrows the range and reports pressure
+ok 76 - only a matching run narrows the range and reports pressure
+  ---
+  duration_ms: 3.545
+  type: 'test'
+  ...
+# Subtest: VRAM labels and all structured reasons are translated across the 14 catalogs
+ok 77 - VRAM labels and all structured reasons are translated across the 14 catalogs
+  ---
+  duration_ms: 227.9706
+  type: 'test'
+  ...
+# Subtest: profile operations refresh fit and drop Trim Undo even for identical settings
+ok 78 - profile operations refresh fit and drop Trim Undo even for identical settings
+  ---
+  duration_ms: 5.6201
+  type: 'test'
+  ...
+# Subtest: Auto uses monitor pixels, prefers matching aspect, and feeds the same budget as explicit output
+ok 79 - Auto uses monitor pixels, prefers matching aspect, and feeds the same budget as explicit output
+  ---
+  duration_ms: 0.8635
+  type: 'test'
+  ...
+# Subtest: Auto with Ultrawide shows and budgets the native display size
+ok 80 - Auto with Ultrawide shows and budgets the native display size
+  ---
+  duration_ms: 1.0013
+  type: 'test'
+  ...
+# Subtest: Series S at Max FPS still offers granular Trim and Undo when over budget
+ok 81 - Series S at Max FPS still offers granular Trim and Undo when over budget
+  ---
+  duration_ms: 5.5169
+  type: 'test'
+  ...
+# Subtest: tier Undo skips manual draw, LOD, crowd and traffic edits, including pending writes
+ok 82 - tier Undo skips manual draw, LOD, crowd and traffic edits, including pending writes
+  ---
+  duration_ms: 3.3167
+  type: 'test'
+  ...
+# Subtest: Undo disappears after all actual trim changes are replaced, even if the tier wrote unchanged defaults
+ok 83 - Undo disappears after all actual trim changes are replaced, even if the tier wrote unchanged defaults
+  ---
+  duration_ms: 1.9266
+  type: 'test'
+  ...
+# Subtest: Trim simulates whole profile and tier steps and restores both with one Undo
+ok 84 - Trim simulates whole profile and tier steps and restores both with one Undo
+  ---
+  duration_ms: 6.1457
+  type: 'test'
+  ...
+# Subtest: Open waits for validation, saving and readiness even when blur finishes before click
+ok 85 - Open waits for validation, saving and readiness even when blur finishes before click
+  ---
+  duration_ms: 6.1514
+  type: 'test'
+  ...
+# Subtest: a settings redraw restores Open focus and preserves a cache draft
+ok 86 - a settings redraw restores Open focus and preserves a cache draft
+  ---
+  duration_ms: 3.228
+  type: 'test'
+  ...
+# Subtest: invalid typed or picked folders never fall back to opening the old folder
+ok 87 - invalid typed or picked folders never fall back to opening the old folder
+  ---
+  duration_ms: 1.5535
+  type: 'test'
+  ...
+# Subtest: new input supersedes old validation and its Open, even before the next blur
+ok 88 - new input supersedes old validation and its Open, even before the next blur
+  ---
+  duration_ms: 1.8912
+  type: 'test'
+  ...
+# Subtest: save errors, update locks, stale buttons and failed readiness checks cancel a waiting Open
+ok 89 - save errors, update locks, stale buttons and failed readiness checks cancel a waiting Open
+  ---
+  duration_ms: 4.1647
+  type: 'test'
+  ...
+# Subtest: equivalent edits wait for persistence and a locked update cannot commit a failed path
+ok 90 - equivalent edits wait for persistence and a locked update cannot commit a failed path
+  ---
+  duration_ms: 2.024
+  type: 'test'
+  ...
+# Subtest: unrelated config writes use the last successfully saved cache path
+ok 91 - unrelated config writes use the last successfully saved cache path
+  ---
+  duration_ms: 3.331
+  type: 'test'
+  ...
+# Subtest: retyping a pending path opens once after its successful write and readiness check
+ok 92 - retyping a pending path opens once after its successful write and readiness check
+  ---
+  duration_ms: 2.3838
+  type: 'test'
+  ...
+# Subtest: launch waits for the latest cache folder or cancels if it fails or changes
+ok 93 - launch waits for the latest cache folder or cancels if it fails or changes
+  ---
+  duration_ms: 4.3701
+  type: 'test'
+  ...
+# Subtest: a cache error that arrives before the launch click stays visible and the next launch can retry
+ok 94 - a cache error that arrives before the launch click stays visible and the next launch can retry
+  ---
+  duration_ms: 3.213
+  type: 'test'
+  ...
+# Subtest: Apply NV Profile needs only the executable even after a rejected cache edit
+ok 95 - Apply NV Profile needs only the executable even after a rejected cache edit
+  ---
+  duration_ms: 0.9891
+  type: 'test'
+  ...
+# Subtest: a delayed file picker cannot replace a path saved while it was open
+ok 96 - a delayed file picker cannot replace a path saved while it was open
+  ---
+  duration_ms: 0.8463
+  type: 'test'
+  ...
+# Subtest: a blur save pending before Browse settles first so the picked folder still applies
+ok 97 - a blur save pending before Browse settles first so the picked folder still applies
+  ---
+  duration_ms: 1.085
+  type: 'test'
+  ...
+# Subtest: startup publishes both paths before automatic installs, switch commits only the core and refreshes all inventories
+ok 98 - startup publishes both paths before automatic installs, switch commits only the core and refreshes all inventories
+  ---
+  duration_ms: 9.6623
+  type: 'test'
+  ...
+# Subtest: Keep persists only for the two build IDs and never changes the selected path
+ok 99 - Keep persists only for the two build IDs and never changes the selected path
+  ---
+  duration_ms: 2.3436
+  type: 'test'
+  ...
+# Subtest: a changed bundle offers the picker, and a failed save leaves the warning and old path intact
+ok 100 - a changed bundle offers the picker, and a failed save leaves the warning and old path intact
+  ---
+  duration_ms: 1.3641
+  type: 'test'
+  ...
+# Subtest: all launcher catalogs cover the native navigation and pairing messages
+ok 101 - all launcher catalogs cover the native navigation and pairing messages
+  ---
+  duration_ms: 209.4107
+  type: 'test'
+  ...
+# Subtest: changing game folders rechecks both a missing file and its recovery without changing tabs
+ok 102 - changing game folders rechecks both a missing file and its recovery without changing tabs
+  ---
+  duration_ms: 3.5768
+  type: 'test'
+  ...
+# Subtest: a failed write keeps the shader folder, also for a later save and a second click
+ok 103 - a failed write keeps the shader folder, also for a later save and a second click
+  ---
+  duration_ms: 2.9949
+  type: 'test'
+  ...
+# Subtest: placement flips toward more space and clamps both axes with CSS zoom and RTL
+ok 104 - placement flips toward more space and clamps both axes with CSS zoom and RTL
+  ---
+  duration_ms: 2.3477
+  type: 'test'
+  ...
+# Subtest: opens a single manual listbox in the body and closes on Escape
+ok 105 - opens a single manual listbox in the body and closes on Escape
+  ---
+  duration_ms: 1.5431
+  type: 'test'
+  ...
+# Subtest: opens a single manual listbox in the dialog and closes on Escape
+ok 106 - opens a single manual listbox in the dialog and closes on Escape
+  ---
+  duration_ms: 0.8314
+  type: 'test'
+  ...
+# Subtest: opens a single manual listbox in the popover and closes on Escape
+ok 107 - opens a single manual listbox in the popover and closes on Escape
+  ---
+  duration_ms: 0.6393
+  type: 'test'
+  ...
+# Subtest: keyboard navigation skips disabled entries, preserves duplicate values and dispatches once
+ok 108 - keyboard navigation skips disabled entries, preserves duplicate values and dispatches once
+  ---
+  duration_ms: 1.001
+  type: 'test'
+  ...
+# Subtest: named groups keep headers out of selection and highlight native indices across hidden and disabled groups
+ok 109 - named groups keep headers out of selection and highlight native indices across hidden and disabled groups
+  ---
+  duration_ms: 0.9928
+  type: 'test'
+  ...
+# Subtest: closed Settings steppers reserve shortcuts for the row and open on Enter, Space or Alt+Down
+ok 110 - closed Settings steppers reserve shortcuts for the row and open on Enter, Space or Alt+Down
+  ---
+  duration_ms: 0.9855
+  type: 'test'
+  ...
+# Subtest: opening inside a dialog survives WebKit without :popover-open
+ok 111 - opening inside a dialog survives WebKit without :popover-open
+  ---
+  duration_ms: 0.6926
+  type: 'test'
+  ...
+# Subtest: empty profile command preserves handler focus and synchronous rollback
+ok 112 - empty profile command preserves handler focus and synchronous rollback
+  ---
+  duration_ms: 0.8723
+  type: 'test'
+  ...
+# Subtest: type-ahead cycles repeated letters, extends prefixes and times out
+ok 113 - type-ahead cycles repeated letters, extends prefixes and times out
+  ---
+  duration_ms: 0.9193
+  type: 'test'
+  ...
+# Subtest: numeric resolution labels stay LTR in an RTL menu and trigger, including benchmark fields
+ok 114 - numeric resolution labels stay LTR in an RTL menu and trigger, including benchmark fields
+  ---
+  duration_ms: 0.6834
+  type: 'test'
+  ...
+# Subtest: async rollback, option replacement and disablement resync without saving
+ok 115 - async rollback, option replacement and disablement resync without saving
+  ---
+  duration_ms: 1.1132
+  type: 'test'
+  ...
+# Subtest: custom selection, repeat suppression, Tab traversal and detached pane cleanup
+ok 116 - custom selection, repeat suppression, Tab traversal and detached pane cleanup
+  ---
+  duration_ms: 0.8218
+  type: 'test'
+  ...
+# Subtest: generated picker keeps Custom, caption, pips and step buttons in sync
+ok 117 - generated picker keeps Custom, caption, pips and step buttons in sync
+  ---
+  duration_ms: 0.9974
+  type: 'test'
+  ...
+# Subtest: outside press, owning popover dismissal, resize and blur close without changing selection
+ok 118 - outside press, owning popover dismissal, resize and blur close without changing selection
+  ---
+  duration_ms: 0.9744
+  type: 'test'
+  ...
+# Subtest: a change handler can replace the entire pane and move focus during commit
+ok 119 - a change handler can replace the entire pane and move focus during commit
+  ---
+  duration_ms: 0.7073
+  type: 'test'
+  ...
+# Subtest: DualSense rows say Default (...), the others Auto (...), in every language
+ok 120 - DualSense rows say Default (...), the others Auto (...), in every language
+  ---
+  duration_ms: 642.9813
+  type: 'test'
+  ...
+# Subtest: where Auto is a real choice it says Auto and is in the list once
+ok 121 - where Auto is a real choice it says Auto and is in the list once
+  ---
+  duration_ms: 18.0568
+  type: 'test'
+  ...
+# Subtest: each F10 DualSense option sits once in Controls, before the launch-time Controller group
+ok 122 - each F10 DualSense option sits once in Controls, before the launch-time Controller group
+  ---
+  duration_ms: 1.2857
+  type: 'test'
+  ...
+# Subtest: first install keeps optional steps on Play without blocking it or requiring PC fixes
+ok 123 - first install keeps optional steps on Play without blocking it or requiring PC fixes
+  ---
+  duration_ms: 2.9112
+  type: 'test'
+  ...
+# Subtest: only missing required paths start setup on an existing install and version follows validation
+ok 124 - only missing required paths start setup on an existing install and version follows validation
+  ---
+  duration_ms: 1.5514
+  type: 'test'
+  ...
+# Subtest: only a successful shared import for the current destination advances setup
+ok 125 - only a successful shared import for the current destination advances setup
+  ---
+  duration_ms: 1.0085
+  type: 'test'
+  ...
+# Subtest: a folder with saves of its own is switched away from, never imported into
+ok 126 - a folder with saves of its own is switched away from, never imported into
+  ---
+  duration_ms: 0.7745
+  type: 'test'
+  ...
+# Subtest: preparation blocks path changes and import, while Skip and Finish remain available
+ok 127 - preparation blocks path changes and import, while Skip and Finish remain available
+  ---
+  duration_ms: 0.8204
+  type: 'test'
+  ...
+# Subtest: guided preparation announces one failure and keeps the appropriate recovery and unrelated notices
+ok 128 - guided preparation announces one failure and keeps the appropriate recovery and unrelated notices
+  ---
+  duration_ms: 1.0195
+  type: 'test'
+  ...
+# Subtest: a rejected toggle retires Saved, announces failure and retries the staged value on the current row
+ok 129 - a rejected toggle retires Saved, announces failure and retries the staged value on the current row
+  ---
+  duration_ms: 1.2767
+  type: 'test'
+  ...
+# Subtest: settings batches share failure feedback and cannot retry over a newer edit
+ok 130 - settings batches share failure feedback and cannot retry over a newer edit
+  ---
+  duration_ms: 1.0847
+  type: 'test'
+  ...
+# Subtest: a failed window preference write rolls back and never leaks into a queued save
+ok 131 - a failed window preference write rolls back and never leaks into a queued save
+  ---
+  duration_ms: 1.0888
+  type: 'test'
+  ...
+# Subtest: shortcut actions wait for pending settings, prevent double clicks and report every native outcome
+ok 132 - shortcut actions wait for pending settings, prevent double clicks and report every native outcome
+  ---
+  duration_ms: 1.2381
+  type: 'test'
+  ...
+# Subtest: the one-second line cannot overwrite the matching window
+ok 133 - the one-second line cannot overwrite the matching window
+  ---
+  duration_ms: 2.4458
+  type: 'test'
+  ...
+# Subtest: a fresh session can still read an old runtime
+ok 134 - a fresh session can still read an old runtime
+  ---
+  duration_ms: 0.3193
+  type: 'test'
+  ...
+# Subtest: a cap or invalid count cannot change either reading
+ok 135 - a cap or invalid count cannot change either reading
+  ---
+  duration_ms: 0.1234
+  type: 'test'
+  ...
+# Subtest: the list names each display once and tells identical monitors apart
+ok 136 - the list names each display once and tells identical monitors apart
+  ---
+  duration_ms: 2.4037
+  type: 'test'
+  ...
+# Subtest: a disconnected choice stays selected and is marked only once the displays are known
+ok 137 - a disconnected choice stays selected and is marked only once the displays are known
+  ---
+  duration_ms: 0.4879
+  type: 'test'
+  ...
+# Subtest: monitor names and ids are escaped
+ok 138 - monitor names and ids are escaped
+  ---
+  duration_ms: 0.1677
+  type: 'test'
+  ...
+# Subtest: Auto resolution follows the display the game opens on
+ok 139 - Auto resolution follows the display the game opens on
+  ---
+  duration_ms: 0.4951
+  type: 'test'
+  ...
+# Subtest: choosing a display keeps its name for when it is disconnected
+ok 140 - choosing a display keeps its name for when it is disconnected
+  ---
+  duration_ms: 1.4727
+  type: 'test'
+  ...
+# Subtest: Linux neither lists displays nor shows the row
+ok 141 - Linux neither lists displays nor shows the row
+  ---
+  duration_ms: 4.3768
+  type: 'test'
+  ...
+# Subtest: the choice belongs to this PC and never starts a new profile
+ok 142 - the choice belongs to this PC and never starts a new profile
+  ---
+  duration_ms: 0.3328
+  type: 'test'
+  ...
+# Subtest: Game display is translated in every locale
+ok 143 - Game display is translated in every locale
+  ---
+  duration_ms: 176.6728
+  type: 'test'
+  ...
+# Subtest: the labeled graphics buttons and search results save and restore Custom for every quality tier
+ok 144 - the labeled graphics buttons and search results save and restore Custom for every quality tier
+  ---
+  duration_ms: 9.0735
+  type: 'test'
+  ...
+# Subtest: hovering Custom previews the saved mix without applying it
+ok 145 - hovering Custom previews the saved mix without applying it
+  ---
+  duration_ms: 1.1587
+  type: 'test'
+  ...
+# Subtest: all four graphics tiers preserve the console profile and personal choices on both vendors
+ok 146 - all four graphics tiers preserve the console profile and personal choices on both vendors
+  ---
+  duration_ms: 8.3555
+  type: 'test'
+  ...
+# Subtest: Series S and X switches and Undo only change the console, preserving custom detail, RR and Reflex
+ok 147 - Series S and X switches and Undo only change the console, preserving custom detail, RR and Reflex
+  ---
+  duration_ms: 1.1792
+  type: 'test'
+  ...
+# Subtest: downgrading customized Pro removes each unchanged override and preserves personal choices
+ok 148 - downgrading customized Pro removes each unchanged override and preserves personal choices
+  ---
+  duration_ms: 6.6965
+  type: 'test'
+  ...
+# Subtest: leaving Pro from the console row gives back the values chosen before Pro and keeps edits made under Pro
+ok 149 - leaving Pro from the console row gives back the values chosen before Pro and keeps edits made under Pro
+  ---
+  duration_ms: 22.1903
+  type: 'test'
+  ...
+# Subtest: leaving Pro ignores the values saved before Pro in another profile or data folder
+ok 150 - leaving Pro ignores the values saved before Pro in another profile or data folder
+  ---
+  duration_ms: 6.2417
+  type: 'test'
+  ...
+# Subtest: previous 0.9.0 Pro profiles keep generation-specific ownership on downgrade and overrides
+ok 151 - previous 0.9.0 Pro profiles keep generation-specific ownership on downgrade and overrides
+  ---
+  duration_ms: 9.4325
+  type: 'test'
+  ...
+# Subtest: Radeon treats imported DLSS generation as Auto, limits it to 2× and keeps the saved preference for Undo
+ok 152 - Radeon treats imported DLSS generation as Auto, limits it to 2× and keeps the saved preference for Undo
+  ---
+  duration_ms: 1.666
+  type: 'test'
+  ...
+# Subtest: Recommended settings clear Pro when switching to Series S and preserve ordinary Series X tweaks
+ok 153 - Recommended settings clear Pro when switching to Series S and preserve ordinary Series X tweaks
+  ---
+  duration_ms: 2.7754
+  type: 'test'
+  ...
+# Subtest: smart 2x requires verified runtimes for older RTX, respects Linux pins and never unlocks Blackwell or AMD
+ok 154 - smart 2x requires verified runtimes for older RTX, respects Linux pins and never unlocks Blackwell or AMD
+  ---
+  duration_ms: 8.5476
+  type: 'test'
+  ...
+# Subtest: smart presets use Streamline and preserve neural rendering when choosing 2x
+ok 155 - smart presets use Streamline and preserve neural rendering when choosing 2x
+  ---
+  duration_ms: 18.0594
+  type: 'test'
+  ...
+# Subtest: Play warns about a manual DLSS conflict before launch and clears it at native 2x
+ok 156 - Play warns about a manual DLSS conflict before launch and clears it at native 2x
+  ---
+  duration_ms: 3.1652
+  type: 'test'
+  ...
+# Subtest: Graphics shows the active preset, gated Pro and a profile-scoped one-step Undo
+ok 157 - Graphics shows the active preset, gated Pro and a profile-scoped one-step Undo
+  ---
+  duration_ms: 6.8827
+  type: 'test'
+  ...
+# Subtest: console switch and Undo leave Quality, independent frame generation, and the 8 GB default intact
+ok 158 - console switch and Undo leave Quality, independent frame generation, and the 8 GB default intact
+  ---
+  duration_ms: 14.9931
+  type: 'test'
+  ...
+# Subtest: INT8 install is offered once when DLSS uses it for both upscaling and frame generation
+ok 159 - INT8 install is offered once when DLSS uses it for both upscaling and frame generation
+  ---
+  duration_ms: 5.4647
+  type: 'test'
+  ...
+# Subtest: the Frame Warp install offer follows the active generator and upscaler
+ok 160 - the Frame Warp install offer follows the active generator and upscaler
+  ---
+  duration_ms: 1.1992
+  type: 'test'
+  ...
+# Subtest: experimental reset keeps curated Pro controls and targeted runtime installs track the GPU
+ok 161 - experimental reset keeps curated Pro controls and targeted runtime installs track the GPU
+  ---
+  duration_ms: 4.572
+  type: 'test'
+  ...
+# Subtest: Graphics distinguishes queued, installing and manual DLSS and updates only the progress text
+ok 162 - Graphics distinguishes queued, installing and manual DLSS and updates only the progress text
+  ---
+  duration_ms: 8.8462
+  type: 'test'
+  ...
+# Subtest: Custom survives multiple presets and restart, without forking Default twice or changing console details
+ok 163 - Custom survives multiple presets and restart, without forking Default twice or changing console details
+  ---
+  duration_ms: 5.6822
+  type: 'test'
+  ...
+# Subtest: a profile redraw stays usable after editing and a new custom mix replaces the old one
+ok 164 - a profile redraw stays usable after editing and a new custom mix replaces the old one
+  ---
+  duration_ms: 2.2668
+  type: 'test'
+  ...
+# Subtest: Custom respects new Linux pins and ignores unrelated keys from storage
+ok 165 - Custom respects new Linux pins and ignores unrelated keys from storage
+  ---
+  duration_ms: 2.1944
+  type: 'test'
+  ...
+# Subtest: the RTSS crash notice uses the translated Play card text
+ok 166 - the RTSS crash notice uses the translated Play card text
+  ---
+  duration_ms: 129.9349
+  type: 'test'
+  ...
+# Subtest: Card wait, timeout and NVIDIA driver notices use the translated Play card text
+ok 167 - Card wait, timeout and NVIDIA driver notices use the translated Play card text
+  ---
+  duration_ms: 1.8453
+  type: 'test'
+  ...
+# Subtest: Aspect controls and display hints are translated in every locale
+ok 168 - Aspect controls and display hints are translated in every locale
+  ---
+  duration_ms: 3.0103
+  type: 'test'
+  ...
+# Subtest: memory channel messages are translated in every locale
+ok 169 - memory channel messages are translated in every locale
+  ---
+  duration_ms: 9.5632
+  type: 'test'
+  ...
+# Subtest: Benchmark failures keep the exit status and log name in every language
+ok 170 - Benchmark failures keep the exit status and log name in every language
+  ---
+  duration_ms: 1.3454
+  type: 'test'
+  ...
+# Subtest: the driver cache row is translated in every locale
+ok 171 - the driver cache row is translated in every locale
+  ---
+  duration_ms: 6.4457
+  type: 'test'
+  ...
+# Subtest: lighting tile warnings preserve the release IDs and the repair in every locale
+ok 172 - lighting tile warnings preserve the release IDs and the repair in every locale
+  ---
+  duration_ms: 1.7501
+  type: 'test'
+  ...
+# Subtest: an old shader folder keeps its path, its reason and its next step in every locale
+ok 173 - an old shader folder keeps its path, its reason and its next step in every locale
+  ---
+  duration_ms: 1.3591
+  type: 'test'
+  ...
+# Subtest: an update stopped by a full drive names it in every locale
+ok 174 - an update stopped by a full drive names it in every locale
+  ---
+  duration_ms: 1.2795
+  type: 'test'
+  ...
+# Subtest: a start stopped by old shader files names the folder in use and the way back
+ok 175 - a start stopped by old shader files names the folder in use and the way back
+  ---
+  duration_ms: 62.8656
+  type: 'test'
+  ...
+# Subtest: native shader warnings keep the affected paths and point to the localized controls
+ok 176 - native shader warnings keep the affected paths and point to the localized controls
+  ---
+  duration_ms: 1.1797
+  type: 'test'
+  ...
+# Subtest: Windows display language, regional aliases and manual overrides
+ok 177 - Windows display language, regional aliases and manual overrides
+  ---
+  duration_ms: 4.7442
+  type: 'test'
+  ...
+# Subtest: Vietnamese covers the native descriptions used when the launcher has no shorter copy
+ok 178 - Vietnamese covers the native descriptions used when the launcher has no shorter copy
+  ---
+  duration_ms: 1.7983
+  type: 'test'
+  ...
+# Subtest: NVIDIA shader heap has exactly two persisted choices
+ok 179 - NVIDIA shader heap has exactly two persisted choices
+  ---
+  duration_ms: 0.3877
+  type: 'test'
+  ...
+# Subtest: Game Default labels only the upscaler and preserves the saved off value
+ok 180 - Game Default labels only the upscaler and preserves the saved off value
+  ---
+  duration_ms: 0.2716
+  type: 'test'
+  ...
+# Subtest: DLSS sharpener keeps RCAS as default and selects NIS in every language
+ok 181 - DLSS sharpener keeps RCAS as default and selects NIS in every language
+  ---
+  duration_ms: 1.3802
+  type: 'test'
+  ...
+# Subtest: FSR offers NIS on Radeon and RTX without changing the saved DLSS filter
+ok 182 - FSR offers NIS on Radeon and RTX without changing the saved DLSS filter
+  ---
+  duration_ms: 14.1115
+  type: 'test'
+  ...
+# Subtest: Series S native mode matches supported DLSS and FSR output sizes
+ok 183 - Series S native mode matches supported DLSS and FSR output sizes
+  ---
+  duration_ms: 0.1764
+  type: 'test'
+  ...
+# Subtest: DLSS preview follows the output resolution on both profiles
+ok 184 - DLSS preview follows the output resolution on both profiles
+  ---
+  duration_ms: 0.1354
+  type: 'test'
+  ...
+# Subtest: Auto with Ultrawide previews the native display size and its Series S native limit
+ok 185 - Auto with Ultrawide previews the native display size and its Series S native limit
+  ---
+  duration_ms: 0.153
+  type: 'test'
+  ...
+# Subtest: Auto follows the console for all host backends while explicit Performance and TAAU stay separate
+ok 186 - Auto follows the console for all host backends while explicit Performance and TAAU stay separate
+  ---
+  duration_ms: 0.2549
+  type: 'test'
+  ...
+# Subtest: localized Auto selection follows profile changes without overwriting the saved choice
+ok 187 - localized Auto selection follows profile changes without overwriting the saved choice
+  ---
+  duration_ms: 28.5058
+  type: 'test'
+  ...
+# Subtest: texture controls explain defaults and retain numeric values in every language
+ok 188 - texture controls explain defaults and retain numeric values in every language
+  ---
+  duration_ms: 15.8714
+  type: 'test'
+  ...
+# Subtest: rendering thread choices save numeric overrides and return to Auto
+ok 189 - rendering thread choices save numeric overrides and return to Auto
+  ---
+  duration_ms: 36.4422
+  type: 'test'
+  ...
+# Subtest: PlayStation input uses one localized select and preserves effects while SDL is selected
+ok 190 - PlayStation input uses one localized select and preserves effects while SDL is selected
+  ---
+  duration_ms: 80.8597
+  type: 'test'
+  ...
+# Subtest: Display groups the overlay shortcut with its saved mode and localizes the controls
+ok 191 - Display groups the overlay shortcut with its saved mode and localizes the controls
+  ---
+  duration_ms: 0.7951
+  type: 'test'
+  ...
+# Subtest: Raw reflections name their needs and what they hold in every locale
+ok 192 - Raw reflections name their needs and what they hold in every locale
+  ---
+  duration_ms: 0.445
+  type: 'test'
+  ...
+# Subtest: frame pacing is translated and described the same way in F10 and the launcher
+ok 193 - frame pacing is translated and described the same way in F10 and the launcher
+  ---
+  duration_ms: 1.1628
+  type: 'test'
+  ...
+# Subtest: All three performance alert modes and the F11 hint are localized
+ok 194 - All three performance alert modes and the F11 hint are localized
+  ---
+  duration_ms: 0.7338
+  type: 'test'
+  ...
+# Subtest: Frame Warp and reach show localized requirements and preserve degree choices
+ok 195 - Frame Warp and reach show localized requirements and preserve degree choices
+  ---
+  duration_ms: 61.0334
+  type: 'test'
+  ...
+# Subtest: the shared shell keeps preparation results and cancellation available during setup
+ok 196 - the shared shell keeps preparation results and cancellation available during setup
+  ---
+  duration_ms: 4.2662
+  type: 'test'
+  ...
+# Subtest: shader replacements folder help and bundled-folder notice are translated in all 14 locales
+ok 197 - shader replacements folder help and bundled-folder notice are translated in all 14 locales
+  ---
+  duration_ms: 0.9509
+  type: 'test'
+  ...
+# Subtest: shader progress toggle and drawer messages are translated in all 14 locales
+ok 198 - shader progress toggle and drawer messages are translated in all 14 locales
+  ---
+  duration_ms: 2.861
+  type: 'test'
+  ...
+# Subtest: the Prepare drawer localizes memory limits separately from progress and clears them between runs
+ok 199 - the Prepare drawer localizes memory limits separately from progress and clears them between runs
+  ---
+  duration_ms: 26.853
+  type: 'test'
+  ...
+# Subtest: shader preparation modes are available in Advanced and use translated labels
+ok 200 - shader preparation modes are available in Advanced and use translated labels
+  ---
+  duration_ms: 0.7766
+  type: 'test'
+  ...
+# Subtest: segmented controls translate visible labels without changing stored values
+ok 201 - segmented controls translate visible labels without changing stored values
+  ---
+  duration_ms: 4.4714
+  type: 'test'
+  ...
+# Subtest: DLSS choices preserve model letters, precision and sparsity in every language
+ok 202 - DLSS choices preserve model letters, precision and sparsity in every language
+  ---
+  duration_ms: 2.1433
+  type: 'test'
+  ...
+# Subtest: startup recovery renders localized notices and opens only the relevant destination
+ok 203 - startup recovery renders localized notices and opens only the relevant destination
+  ---
+  duration_ms: 83.1922
+  type: 'test'
+  ...
+# Subtest: GPU removal preserves the verified reason and reserves memory advice for VRAM
+ok 204 - GPU removal preserves the verified reason and reserves memory advice for VRAM
+  ---
+  duration_ms: 12.5563
+  type: 'test'
+  ...
+# Subtest: save import results and option changes render localized, escaped labels
+ok 205 - save import results and option changes render localized, escaped labels
+  ---
+  duration_ms: 19.6501
+  type: 'test'
+  ...
+# Subtest: trigger hints keep the correct pressure shortcuts in every language
+ok 206 - trigger hints keep the correct pressure shortcuts in every language
+  ---
+  duration_ms: 1.1071
+  type: 'test'
+  ...
+# Subtest: Map / View stays rebindable and explains the camera shortcuts in every language
+ok 207 - Map / View stays rebindable and explains the camera shortcuts in every language
+  ---
+  duration_ms: 14.4137
+  type: 'test'
+  ...
+# Subtest: Keyboard and mouse is the first Controls switch and reflects both states in every locale
+ok 208 - Keyboard and mouse is the first Controls switch and reflects both states in every locale
+  ---
+  duration_ms: 52.8393
+  type: 'test'
+  ...
+# Subtest: on-foot layout is a single localized switch reflecting the saved preference
+ok 209 - on-foot layout is a single localized switch reflecting the saved preference
+  ---
+  duration_ms: 16.4033
+  type: 'test'
+  ...
+# Subtest: conflict buttons name the binding they remove and distinguish multiple keys
+ok 210 - conflict buttons name the binding they remove and distinguish multiple keys
+  ---
+  duration_ms: 4.3056
+  type: 'test'
+  ...
+# Subtest: aircraft bindings match F10 defaults and have translated controls
+ok 211 - aircraft bindings match F10 defaults and have translated controls
+  ---
+  duration_ms: 40.7031
+  type: 'test'
+  ...
+# Subtest: all 14 catalogs and English fallback cover the stick messages
+ok 212 - all 14 catalogs and English fallback cover the stick messages
+  ---
+  duration_ms: 1.5146
+  type: 'test'
+  ...
+# Subtest: catalogs cover launcher controls, messages and runtime descriptions
+ok 213 - catalogs cover launcher controls, messages and runtime descriptions
+  ---
+  duration_ms: 94.8201
+  type: 'test'
+  ...
+# Subtest: PC Setup guides and reviewed-change details are translated in every catalog
+ok 214 - PC Setup guides and reviewed-change details are translated in every catalog
+  ---
+  duration_ms: 18.5399
+  type: 'test'
+  ...
+# Subtest: Play: repeated zero reads have a distinct localized archive hint
+ok 215 - Play: repeated zero reads have a distinct localized archive hint
+  ---
+  duration_ms: 2.0491
+  type: 'test'
+  ...
+# Subtest: Bindings: saving a stale edit explains how to recover in each language
+ok 216 - Bindings: saving a stale edit explains how to recover in each language
+  ---
+  duration_ms: 1.6438
+  type: 'test'
+  ...
+# Subtest: Play: the missing shader-replace launch error is localized and keeps its path
+ok 217 - Play: the missing shader-replace launch error is localized and keeps its path
+  ---
+  duration_ms: 1.1503
+  type: 'test'
+  ...
+# Subtest: Play: the first shader scan line is not shown as raw tool output
+ok 218 - Play: the first shader scan line is not shown as raw tool output
+  ---
+  duration_ms: 1.4727
+  type: 'test'
+  ...
+# Subtest: Updater: a failed download is not shown as a download in progress
+ok 219 - Updater: a failed download is not shown as a download in progress
+  ---
+  duration_ms: 5.2153
+  type: 'test'
+  ...
+# Subtest: key capture distinguishes numpad digits and respects layout letters
+ok 220 - key capture distinguishes numpad digits and respects layout letters
+  ---
+  duration_ms: 2.4414
+  type: 'test'
+  ...
+# Subtest: key capture records the virtual key of punctuation on any layout
+ok 221 - key capture records the virtual key of punctuation on any layout
+  ---
+  duration_ms: 1.9778
+  type: 'test'
+  ...
+# Subtest: every updater progress line is shown in the selected language
+ok 222 - every updater progress line is shown in the selected language
+  ---
+  duration_ms: 1.8829
+  type: 'test'
+  ...
+# Subtest: updater lines without a version are translated whole, never as a file name
+ok 223 - updater lines without a version are translated whole, never as a file name
+  ---
+  duration_ms: 1.3082
+  type: 'test'
+  ...
+# Subtest: profile labels, dialogs and errors use all 14 catalogs and keep stable option values
+ok 224 - profile labels, dialogs and errors use all 14 catalogs and keep stable option values
+  ---
+  duration_ms: 6.227
+  type: 'test'
+  ...
+# Subtest: the rendered Allow tearing row is disabled and explained in every language while VSync is on
+ok 225 - the rendered Allow tearing row is disabled and explained in every language while VSync is on
+  ---
+  duration_ms: 7.446
+  type: 'test'
+  ...
+# Subtest: log counts and Problems follow backend severity, including rollover and oversized batches
+ok 226 - log counts and Problems follow backend severity, including rollover and oversized batches
+  ---
+  duration_ms: 20.2786
+  type: 'test'
+  ...
+# Subtest: search is literal, case-insensitive and combines with the source and Problems filters
+ok 227 - search is literal, case-insensitive and combines with the source and Problems filters
+  ---
+  duration_ms: 0.3128
+  type: 'test'
+  ...
+# Subtest: filtered rows append once per frame, preserve matching text, and expire without another match
+ok 228 - filtered rows append once per frame, preserve matching text, and expire without another match
+  ---
+  duration_ms: 9.5713
+  type: 'test'
+  ...
+# Subtest: ANSI controls do not split matches or leak into copied log text
+ok 229 - ANSI controls do not split matches or leak into copied log text
+  ---
+  duration_ms: 0.7126
+  type: 'test'
+  ...
+# Subtest: both mission cards link to Saves without offering a switch or starting a backup
+ok 230 - both mission cards link to Saves without offering a switch or starting a backup
+  ---
+  duration_ms: 0.3634
+  type: 'test'
+  ...
+# Subtest: crash copy is escaped, conditional on confidence, ordered and honest about missing evidence
+ok 231 - crash copy is escaped, conditional on confidence, ordered and honest about missing evidence
+  ---
+  duration_ms: 0.2792
+  type: 'test'
+  ...
+# Subtest: a crash is announced once outside Play and never announced again after viewing the card
+ok 232 - a crash is announced once outside Play and never announced again after viewing the card
+  ---
+  duration_ms: 0.2987
+  type: 'test'
+  ...
+# Subtest: a crash replaces the failure notice, View log resets stale filters, and dismissal survives remount
+ok 233 - a crash replaces the failure notice, View log resets stale filters, and dismissal survives remount
+  ---
+  duration_ms: 0.4578
+  type: 'test'
+  ...
+# Subtest: both support actions use the diagnostics API and report copy failure without a success toast
+ok 234 - both support actions use the diagnostics API and report copy failure without a success toast
+  ---
+  duration_ms: 0.4454
+  type: 'test'
+  ...
+# Subtest: GitHub actions are separate from switches and only available on managed files
+ok 235 - GitHub actions are separate from switches and only available on managed files
+  ---
+  duration_ms: 5.032
+  type: 'test'
+  ...
+# Subtest: blocked and unreachable repositories do not hide independent results in any locale
+ok 236 - blocked and unreachable repositories do not hide independent results in any locale
+  ---
+  duration_ms: 131.5136
+  type: 'test'
+  ...
+# Subtest: manual checks isolate failures and discard late replies after refresh
+ok 237 - manual checks isolate failures and discard late replies after refresh
+  ---
+  duration_ms: 830.1811
+  type: 'test'
+  ...
+# Subtest: Mods safely renders every language and keeps file actions tied to their original paths
+ok 238 - Mods safely renders every language and keeps file actions tied to their original paths
+  ---
+  duration_ms: 25.6888
+  type: 'test'
+  ...
+# Subtest: the active headline excludes shadowed duplicates and conflicting native mods
+ok 239 - the active headline excludes shadowed duplicates and conflicting native mods
+  ---
+  duration_ms: 0.2354
+  type: 'test'
+  ...
+# Subtest: busy state prevents changes but leaves browsing and refresh available
+ok 240 - busy state prevents changes but leaves browsing and refresh available
+  ---
+  duration_ms: 0.2007
+  type: 'test'
+  ...
+# Subtest: mod profile buttons escape names, highlight one selection and respect locks
+ok 241 - mod profile buttons escape names, highlight one selection and respect locks
+  ---
+  duration_ms: 14.878
+  type: 'test'
+  ...
+# Subtest: only recommend packages needed by the selected GPU and features
+ok 242 - only recommend packages needed by the selected GPU and features
+  ---
+  duration_ms: 0.6483
+  type: 'test'
+  ...
+# Subtest: DLSS providers and openNR warnings track the selected generation path, including Auto
+ok 243 - DLSS providers and openNR warnings track the selected generation path, including Auto
+  ---
+  duration_ms: 0.5429
+  type: 'test'
+  ...
+# Subtest: RTX 20/30 load the unlocker only for active DLSS, while INT8 stays available
+ok 244 - RTX 20/30 load the unlocker only for active DLSS, while INT8 stays available
+  ---
+  duration_ms: 0.6609
+  type: 'test'
+  ...
+# Subtest: only the INT8 proxy needs standby packages
+ok 245 - only the INT8 proxy needs standby packages
+  ---
+  duration_ms: 0.7493
+  type: 'test'
+  ...
+# Subtest: FG package recommendations ignore stale unlocker flags and include INT8 even with FSR upscaling
+ok 246 - FG package recommendations ignore stale unlocker flags and include INT8 even with FSR upscaling
+  ---
+  duration_ms: 0.1911
+  type: 'test'
+  ...
+# Subtest: an installed package with a mismatched hash still needs repair
+ok 247 - an installed package with a mismatched hash still needs repair
+  ---
+  duration_ms: 0.1046
+  type: 'test'
+  ...
+# Subtest: DLSS frame generation alone does not install the DLSS upscaling package
+ok 248 - DLSS frame generation alone does not install the DLSS upscaling package
+  ---
+  duration_ms: 0.0953
+  type: 'test'
+  ...
+# Subtest: interrupted switches offer recovery instead of overwriting either profile
+ok 249 - interrupted switches offer recovery instead of overwriting either profile
+  ---
+  duration_ms: 0.2432
+  type: 'test'
+  ...
+# Subtest: launcher modules have no import cycles and pages never import the shell
+ok 250 - launcher modules have no import cycles and pages never import the shell
+  ---
+  duration_ms: 1.9968
+  type: 'test'
+  ...
+# Subtest: Benchmark is a Windows-only section of System and falls back to Health
+ok 251 - Benchmark is a Windows-only section of System and falls back to Health
+  ---
+  duration_ms: 2.5456
+  type: 'test'
+  ...
+# Subtest: legacy links focus the new tab and reveal the right System section
+ok 252 - legacy links focus the new tab and reveal the right System section
+  ---
+  duration_ms: 0.7187
+  type: 'test'
+  ...
+# Subtest: same-page and cross-page section selection show the panel named by Reset
+ok 253 - same-page and cross-page section selection show the panel named by Reset
+  ---
+  duration_ms: 1.3552
+  type: 'test'
+  ...
+# Subtest: System combines checks and runtime counts, and installation opens its own progress even after failure
+ok 254 - System combines checks and runtime counts, and installation opens its own progress even after failure
+  ---
+  duration_ms: 1.1996
+  type: 'test'
+  ...
+# Subtest: import shortcut opens Saves without running PC or runtime checks
+ok 255 - import shortcut opens Saves without running PC or runtime checks
+  ---
+  duration_ms: 0.6546
+  type: 'test'
+  ...
+# Subtest: finishing a PC fix unlocks imports if the player switched to Saves
+ok 256 - finishing a PC fix unlocks imports if the player switched to Saves
+  ---
+  duration_ms: 0.7862
+  type: 'test'
+  ...
+# Subtest: Manage profiles opens Settings, focuses the selector and removes the bar when leaving
+ok 257 - Manage profiles opens Settings, focuses the selector and removes the bar when leaving
+  ---
+  duration_ms: 0.6821
+  type: 'test'
+  ...
+# Subtest: the idle game file warning opens System Health even from a different System subtab
+ok 258 - the idle game file warning opens System Health even from a different System subtab
+  ---
+  duration_ms: 0.7911
+  type: 'test'
+  ...
+# Subtest: System opens the selected component or root by ID and never asks for a directory
+ok 259 - System opens the selected component or root by ID and never asks for a directory
+  ---
+  duration_ms: 7.0297
+  type: 'test'
+  ...
+# Subtest: manual releases exclude updater calls and Agility even with a stale catalog
+ok 260 - manual releases exclude updater calls and Agility even with a stale catalog
+  ---
+  duration_ms: 1.5175
+  type: 'test'
+  ...
+# Subtest: dry check, denied consent, confirmed install and failed recheck stay distinct
+ok 261 - dry check, denied consent, confirmed install and failed recheck stay distinct
+  ---
+  duration_ms: 1.0773
+  type: 'test'
+  ...
+# Subtest: Wine uses an unfiltered file picker, with validation before a durable runner edit
+ok 262 - Wine uses an unfiltered file picker, with validation before a durable runner edit
+  ---
+  duration_ms: 1.4515
+  type: 'test'
+  ...
+# Subtest: releasing a pin restores the previous value without a title settings write
+ok 263 - releasing a pin restores the previous value without a title settings write
+  ---
+  duration_ms: 0.6254
+  type: 'test'
+  ...
+# Subtest: cancelling both import choices leaves the prior settings pending
+ok 264 - cancelling both import choices leaves the prior settings pending
+  ---
+  duration_ms: 1.1306
+  type: 'test'
+  ...
+# Subtest: N01/N04 keyboard saves keep the selector mounted and unlock Play on success and rejection
+ok 265 - N01/N04 keyboard saves keep the selector mounted and unlock Play on success and rejection
+  ---
+  duration_ms: 1.6833
+  type: 'test'
+  ...
+# Subtest: N02 Changed counts and row/section resets use the shipped pins without changing title settings
+ok 266 - N02 Changed counts and row/section resets use the shipped pins without changing title settings
+  ---
+  duration_ms: 1.9169
+  type: 'test'
+  ...
+# Subtest: N06 busy transitions and failed saves keep the visible, checked and launched runner identical
+ok 267 - N06 busy transitions and failed saves keep the visible, checked and launched runner identical
+  ---
+  duration_ms: 1.2678
+  type: 'test'
+  ...
+# Subtest: N07/N08 Check waits for blur validation, restores keyboard position and focuses invalid input
+ok 268 - N07/N08 Check waits for blur validation, restores keyboard position and focuses invalid input
+  ---
+  duration_ms: 1.2661
+  type: 'test'
+  ...
+# Subtest: N12 deferred import has a focused review action and can resume without relaunching
+ok 269 - N12 deferred import has a focused review action and can resume without relaunching
+  ---
+  duration_ms: 0.8801
+  type: 'test'
+  ...
+# Subtest: N13/N14 only a current successful retry clears the required failure and permits launch
+ok 270 - N13/N14 only a current successful retry clears the required failure and permits launch
+  ---
+  duration_ms: 0.8625
+  type: 'test'
+  ...
+# Subtest: N14 a delayed background scan cannot reinstate an obsolete setup failure
+ok 271 - N14 a delayed background scan cannot reinstate an obsolete setup failure
+  ---
+  duration_ms: 0.6861
+  type: 'test'
+  ...
+# Subtest: a default saved under its own name does not count as changed
+ok 272 - a default saved under its own name does not count as changed
+  ---
+  duration_ms: 0.4793
+  type: 'test'
+  ...
+# Subtest: First-person view counts as changed only when enabled
+ok 273 - First-person view counts as changed only when enabled
+  ---
+  duration_ms: 0.5016
+  type: 'test'
+  ...
+# Subtest: Play when done is consumed once and only a successful current run establishes readiness
+ok 274 - Play when done is consumed once and only a successful current run establishes readiness
+  ---
+  duration_ms: 14.8407
+  type: 'test'
+  ...
+# Subtest: Benchmark remembers successful preparation for each profile and matching inputs
+ok 275 - Benchmark remembers successful preparation for each profile and matching inputs
+  ---
+  duration_ms: 4.1383
+  type: 'test'
+  ...
+# Subtest: readiness belongs to the console that Balanced and Full prepared pipelines for
+ok 276 - readiness belongs to the console that Balanced and Full prepared pipelines for
+  ---
+  duration_ms: 7.2841
+  type: 'test'
+  ...
+# Subtest: cancelling, failure, compatibility, incomplete output and changed paths never auto-launch
+ok 277 - cancelling, failure, compatibility, incomplete output and changed paths never auto-launch
+  ---
+  duration_ms: 27.8791
+  type: 'test'
+  ...
+# Subtest: shader drawer distinguishes preparation, compatibility translation and finishing
+ok 278 - shader drawer distinguishes preparation, compatibility translation and finishing
+  ---
+  duration_ms: 38.3608
+  type: 'test'
+  ...
+# Subtest: footer shows the current setup, can cancel with missing data, and estimates remaining time off Play
+ok 279 - footer shows the current setup, can cancel with missing data, and estimates remaining time off Play
+  ---
+  duration_ms: 6.2979
+  type: 'test'
+  ...
+# Subtest: first run keeps a secondary menu and keyboard preparation focuses the checkbox only once
+ok 280 - first run keeps a secondary menu and keyboard preparation focuses the checkbox only once
+  ---
+  duration_ms: 4.7807
+  type: 'test'
+  ...
+# Subtest: busy footer identifies the package and percentage regardless of prior failures
+ok 281 - busy footer identifies the package and percentage regardless of prior failures
+  ---
+  duration_ms: 1.4428
+  type: 'test'
+  ...
+# Subtest: inline downloads require a known missing runtime and never offer DLSS on another GPU
+ok 282 - inline downloads require a known missing runtime and never offer DLSS on another GPU
+  ---
+  duration_ms: 6.9752
+  type: 'test'
+  ...
+# Subtest: inline install targets only the active provider, including Auto and a custom unlocker
+ok 283 - inline install targets only the active provider, including Auto and a custom unlocker
+  ---
+  duration_ms: 12.3376
+  type: 'test'
+  ...
+# Subtest: Play and Settings install only missing components and preserve a custom graphics mix
+ok 284 - Play and Settings install only missing components and preserve a custom graphics mix
+  ---
+  duration_ms: 1.8922
+  type: 'test'
+  ...
+# Subtest: Play can join an automatic runtime download while manual installation and preparation stay exclusive
+ok 285 - Play can join an automatic runtime download while manual installation and preparation stay exclusive
+  ---
+  duration_ms: 0.7218
+  type: 'test'
+  ...
+# Subtest: DLSS frame generation needs Streamline only with FSR or TAAU upscaling on Ada at 2×
+ok 286 - DLSS frame generation needs Streamline only with FSR or TAAU upscaling on Ada at 2×
+  ---
+  duration_ms: 1.0486
+  type: 'test'
+  ...
+# Subtest: a failed game file check replaces idle readiness until the next successful check
+ok 287 - a failed game file check replaces idle readiness until the next successful check
+  ---
+  duration_ms: 0.5851
+  type: 'test'
+  ...
+# Subtest: Saves hides partial minutes and formats whole hours and minutes in every launcher locale
+ok 288 - Saves hides partial minutes and formats whole hours and minutes in every launcher locale
+  ---
+  duration_ms: 186.0567
+  type: 'test'
+  ...
+# Subtest: a delayed read cannot overwrite a newer checkpoint and unavailable totals are hidden
+ok 289 - a delayed read cannot overwrite a newer checkpoint and unavailable totals are hidden
+  ---
+  duration_ms: 1.0529
+  type: 'test'
+  ...
+# Subtest: reset requires confirmation and an idle launcher, and never writes config
+ok 290 - reset requires confirmation and an idle launcher, and never writes config
+  ---
+  duration_ms: 0.882
+  type: 'test'
+  ...
+# Subtest: saving a Rain Fix opt-out retains the one-time upgrade marker
+ok 291 - saving a Rain Fix opt-out retains the one-time upgrade marker
+  ---
+  duration_ms: 2.9338
+  type: 'test'
+  ...
+# Subtest: changing Default forks on launch or INI edits, leaving global settings and the DLL alone
+ok 292 - changing Default forks on launch or INI edits, leaving global settings and the DLL alone
+  ---
+  duration_ms: 6.5204
+  type: 'test'
+  ...
+# Subtest: controller settings stay out of profiles, so they leave Default alone and save once
+ok 293 - controller settings stay out of profiles, so they leave Default alone and save once
+  ---
+  duration_ms: 31.1551
+  type: 'test'
+  ...
+# Subtest: a queued save failure aborts the switch and leaves the original selection and Undo intact
+ok 294 - a queued save failure aborts the switch and leaves the original selection and Undo intact
+  ---
+  duration_ms: 4.5785
+  type: 'test'
+  ...
+# Subtest: game, shader preparation, startup, update and concurrent edits block profile actions
+ok 295 - game, shader preparation, startup, update and concurrent edits block profile actions
+  ---
+  duration_ms: 16.664
+  type: 'test'
+  ...
+# Subtest: delete requires confirmation, import errors reset the selector, export waits for pending writes
+ok 296 - delete requires confirmation, import errors reset the selector, export waits for pending writes
+  ---
+  duration_ms: 5.9216
+  type: 'test'
+  ...
+# Subtest: invisible names stay in the editor, while Unicode names keep their shaping characters
+ok 297 - invisible names stay in the editor, while Unicode names keep their shaping characters
+  ---
+  duration_ms: 9.5249
+  type: 'test'
+  ...
+# Subtest: import explains an invalid root and accepts the filename chosen by the backend on retry
+ok 298 - import explains an invalid root and accepts the filename chosen by the backend on retry
+  ---
+  duration_ms: 1.2078
+  type: 'test'
+  ...
+# Subtest: a profile swap waits for a machine-local DLL path still being validated on blur
+ok 299 - a profile swap waits for a machine-local DLL path still being validated on blur
+  ---
+  duration_ms: 11.5879
+  type: 'test'
+  ...
+# Subtest: mod switches queue behind saves, require delete confirmation and preserve config on rollback
+ok 300 - mod switches queue behind saves, require delete confirmation and preserve config on rollback
+  ---
+  duration_ms: 3.3514
+  type: 'test'
+  ...
+# Subtest: quick play restores the same recovery actions as a live exit without appending configPath
+ok 301 - quick play restores the same recovery actions as a live exit without appending configPath
+  ---
+  duration_ms: 3.1086
+  type: 'test'
+  ...
+# Subtest: an exit during UI startup wins over an active snapshot, with no dropped or duplicate events
+ok 302 - an exit during UI startup wins over an active snapshot, with no dropped or duplicate events
+  ---
+  duration_ms: 1.685
+  type: 'test'
+  ...
+# Subtest: Dawn waits for bootstrap even after the animation and a slow startup
+ok 303 - Dawn waits for bootstrap even after the animation and a slow startup
+  ---
+  duration_ms: 4.3506
+  type: 'test'
+  ...
+# Subtest: the launcher knows the same buttons as the game, and F10's actions in its groups and order
+ok 304 - the launcher knows the same buttons as the game, and F10's actions in its groups and order
+  ---
+  duration_ms: 2.8328
+  type: 'test'
+  ...
+# Subtest: nothing chosen or nonsense leaves every action on its own button
+ok 305 - nothing chosen or nonsense leaves every action on its own button
+  ---
+  duration_ms: 14.3032
+  type: 'test'
+  ...
+# Subtest: the buttons look like those of the pad in use, PlayStation ones with none
+ok 306 - the buttons look like those of the pad in use, PlayStation ones with none
+  ---
+  duration_ms: 3.0576
+  type: 'test'
+  ...
+# Subtest: a row shows the icons of the buttons that do its action, both where two do
+ok 307 - a row shows the icons of the buttons that do its action, both where two do
+  ---
+  duration_ms: 4.453
+  type: 'test'
+  ...
+# Subtest: every button has a PlayStation and an Xbox picture, and the D-pad points where it is pressed
+ok 308 - every button has a PlayStation and an Xbox picture, and the D-pad points where it is pressed
+  ---
+  duration_ms: 1.4268
+  type: 'test'
+  ...
+# Subtest: the controller buttons are read in the order of the rows
+ok 309 - the controller buttons are read in the order of the rows
+  ---
+  duration_ms: 0.9764
+  type: 'test'
+  ...
+# Subtest: an action row binds the next button pressed, Circle too, and swaps like F10; 5 seconds or Escape cancel
+ok 310 - an action row binds the next button pressed, Circle too, and swaps like F10; 5 seconds or Escape cancel
+  ---
+  duration_ms: 1.7747
+  type: 'test'
+  ...
+# Subtest: a controller that cannot be read ends the capture and says why
+ok 311 - a controller that cannot be read ends the capture and says why
+  ---
+  duration_ms: 2.53
+  type: 'test'
+  ...
+# Subtest: an aircraft's yaw and fire rows follow Aircraft bumper yaw, as in F10
+ok 312 - an aircraft's yaw and fire rows follow Aircraft bumper yaw, as in F10
+  ---
+  duration_ms: 2.1803
+  type: 'test'
+  ...
+# Subtest: each seat binds apart, and a row of every seat binds in all
+ok 313 - each seat binds apart, and a row of every seat binds in all
+  ---
+  duration_ms: 2.6951
+  type: 'test'
+  ...
+# Subtest: an action's reset puts it back on its own button, and a doubled button is undone
+ok 314 - an action's reset puts it back on its own button, and a doubled button is undone
+  ---
+  duration_ms: 1.4507
+  type: 'test'
+  ...
+# Subtest: remaps made before stay as they were, shown by action, in every seat
+ok 315 - remaps made before stay as they were, shown by action, in every seat
+  ---
+  duration_ms: 2.295
+  type: 'test'
+  ...
+# Subtest: reset gives back every button of every seat and nothing else
+ok 316 - reset gives back every button of every seat and nothing else
+  ---
+  duration_ms: 2.69
+  type: 'test'
+  ...
+# Subtest: closing before a deferred reply leaves a fresh picker untouched
+ok 317 - closing before a deferred reply leaves a fresh picker untouched
+  ---
+  duration_ms: 16.3828
+  type: 'test'
+  ...
+# Subtest: approval pins the selected tag across a concurrent latest check and waits for save completion
+ok 318 - approval pins the selected tag across a concurrent latest check and waits for save completion
+  ---
+  duration_ms: 2.0243
+  type: 'test'
+  ...
+# Subtest: busy or unsaved state stops a previously opened rollback
+ok 319 - busy or unsaved state stops a previously opened rollback
+  ---
+  duration_ms: 2.7876
+  type: 'test'
+  ...
+# Subtest: failed and empty histories never expose an install action and can be retried
+ok 320 - failed and empty histories never expose an install action and can be retried
+  ---
+  duration_ms: 0.8584
+  type: 'test'
+  ...
+# Subtest: user close stays available until files are being installed and returns on failure
+ok 321 - user close stays available until files are being installed and returns on failure
+  ---
+  duration_ms: 0.7129
+  type: 'test'
+  ...
+# Subtest: a failed runner save cannot redirect a later update or unrelated write
+ok 322 - a failed runner save cannot redirect a later update or unrelated write
+  ---
+  duration_ms: 2.5259
+  type: 'test'
+  ...
+# Subtest: rollback drains nested writes and ignores late path validation and stale picker replies
+ok 323 - rollback drains nested writes and ignores late path validation and stale picker replies
+  ---
+  duration_ms: 1.7904
+  type: 'test'
+  ...
+# Subtest: forward review guards double clicks, held keys, concurrent work and repeated approval
+ok 324 - forward review guards double clicks, held keys, concurrent work and repeated approval
+  ---
+  duration_ms: 2.0501
+  type: 'test'
+  ...
+# Subtest: manual checking keeps the trigger focusable, ignores duplicates and shows both versions
+ok 325 - manual checking keeps the trigger focusable, ignores duplicates and shows both versions
+  ---
+  duration_ms: 1.5706
+  type: 'test'
+  ...
+# Subtest: Later survives reload only for that release and manual checks always give feedback
+ok 326 - Later survives reload only for that release and manual checks always give feedback
+  ---
+  duration_ms: 1.9657
+  type: 'test'
+  ...
+# Subtest: a pending build choice blocks startup and Play installs until the selection is confirmed
+ok 327 - a pending build choice blocks startup and Play installs until the selection is confirmed
+  ---
+  duration_ms: 12.178
+  type: 'test'
+  ...
+# Subtest: all triggers use the recommended vendor stack and exclude optional and experimental packages
+ok 328 - all triggers use the recommended vendor stack and exclude optional and experimental packages
+  ---
+  duration_ms: 0.9571
+  type: 'test'
+  ...
+# Subtest: a saved Frame Warp preference only schedules Latewarp for compatible settings
+ok 329 - a saved Frame Warp preference only schedules Latewarp for compatible settings
+  ---
+  duration_ms: 0.6886
+  type: 'test'
+  ...
+# Subtest: suppresses busy, unchecked and unavailable installs, including shader and game processes
+ok 330 - suppresses busy, unchecked and unavailable installs, including shader and game processes
+  ---
+  duration_ms: 3.9854
+  type: 'test'
+  ...
+# Subtest: startup waits for the selection, tracks progress and skips verified packages
+ok 331 - startup waits for the selection, tracks progress and skips verified packages
+  ---
+  duration_ms: 1.2892
+  type: 'test'
+  ...
+# Subtest: the launcher-wide opt-out neither forks Default nor installs, and re-enabling schedules pending IDs
+ok 332 - the launcher-wide opt-out neither forks Default nor installs, and re-enabling schedules pending IDs
+  ---
+  duration_ms: 1.7416
+  type: 'test'
+  ...
+# Subtest: rapid edits coalesce, stale selections are skipped and one change can land mid-install
+ok 333 - rapid edits coalesce, stale selections are skipped and one change can land mid-install
+  ---
+  duration_ms: 1.5916
+  type: 'test'
+  ...
+# Subtest: offline failure includes the reason and suppresses automatic retries until selection changes
+ok 334 - offline failure includes the reason and suppresses automatic retries until selection changes
+  ---
+  duration_ms: 2.2882
+  type: 'test'
+  ...
+# Subtest: Play drains the debounce before launch and respects a setup failure arriving during download
+ok 335 - Play drains the debounce before launch and respects a setup failure arriving during download
+  ---
+  duration_ms: 2.2141
+  type: 'test'
+  ...
+# Subtest: Play joins a background download and does not retry the same failure
+ok 336 - Play joins a background download and does not retry the same failure
+  ---
+  duration_ms: 1.6927
+  type: 'test'
+  ...
+# Subtest: an edit during a long Play download installs the new selection once before starting
+ok 337 - an edit during a long Play download installs the new selection once before starting
+  ---
+  duration_ms: 1.4121
+  type: 'test'
+  ...
+# Subtest: manual installs remain available after opt-out and a late reply cannot replace a new folder’s status
+ok 338 - manual installs remain available after opt-out and a late reply cannot replace a new folder’s status
+  ---
+  duration_ms: 0.983
+  type: 'test'
+  ...
+# Subtest: a package the player replaced (installed but unverified) is never installed automatically
+ok 339 - a package the player replaced (installed but unverified) is never installed automatically
+  ---
+  duration_ms: 0.793
+  type: 'test'
+  ...
+# Subtest: a verification result that lands before the save does not swallow the settings change
+ok 340 - a verification result that lands before the save does not swallow the settings change
+  ---
+  duration_ms: 1.2089
+  type: 'test'
+  ...
+# Subtest: a change made while the game runs waits and installs once the game exits
+ok 341 - a change made while the game runs waits and installs once the game exits
+  ---
+  duration_ms: 1.2752
+  type: 'test'
+  ...
+# Subtest: a change made during a PC fix, mod action or profile edit waits and installs once it ends
+ok 342 - a change made during a PC fix, mod action or profile edit waits and installs once it ends
+  ---
+  duration_ms: 2.5591
+  type: 'test'
+  ...
+# Subtest: Play now cancels a joined download, waits for cleanup, and launches just once
+ok 343 - Play now cancels a joined download, waits for cleanup, and launches just once
+  ---
+  duration_ms: 2.6732
+  type: 'test'
+  ...
+# Subtest: a new core verifies and installs after an earlier failure with the same selection
+ok 344 - a new core verifies and installs after an earlier failure with the same selection
+  ---
+  duration_ms: 1.4846
+  type: 'test'
+  ...
+# Subtest: busy installs stay automatic and retry after contention clears without warning or a tight loop
+ok 345 - busy installs stay automatic and retry after contention clears without warning or a tight loop
+  ---
+  duration_ms: 1.2544
+  type: 'test'
+  ...
+# Subtest: external Play cancellation silently defers automatic packages until the game exits
+ok 346 - external Play cancellation silently defers automatic packages until the game exits
+  ---
+  duration_ms: 1.4355
+  type: 'test'
+  ...
+# Subtest: an automatic batch exposes the queued selection until the download finishes
+ok 347 - an automatic batch exposes the queued selection until the download finishes
+  ---
+  duration_ms: 1.1047
+  type: 'test'
+  ...
+# Subtest: manual install all shares one manual deadline across IPC calls
+ok 348 - manual install all shares one manual deadline across IPC calls
+  ---
+  duration_ms: 0.8108
+  type: 'test'
+  ...
+# Subtest: a pick during startup reports a miss despite automatic saves, then clears only its own warning
+ok 349 - a pick during startup reports a miss despite automatic saves, then clears only its own warning
+  ---
+  duration_ms: 6.6292
+  type: 'test'
+  ...
+# Subtest: startup names an old shader folder and never covers another notice
+ok 350 - startup names an old shader folder and never covers another notice
+  ---
+  duration_ms: 1.6531
+  type: 'test'
+  ...
+# Subtest: a finished save replaces the destination, and the old folder and its buttons count until then
+ok 351 - a finished save replaces the destination, and the old folder and its buttons count until then
+  ---
+  duration_ms: 1.7755
+  type: 'test'
+  ...
+# Subtest: using another folder checks it, changes only the setting and lists the old folder
+ok 352 - using another folder checks it, changes only the setting and lists the old folder
+  ---
+  duration_ms: 1.2951
+  type: 'test'
+  ...
+# Subtest: a switch that is cancelled or fails at any step keeps the old folder
+ok 353 - a switch that is cancelled or fails at any step keeps the old folder
+  ---
+  duration_ms: 4.0383
+  type: 'test'
+  ...
+# Subtest: a switch stays busy until it is written and looks once more right before that
+ok 354 - a switch stays busy until it is written and looks once more right before that
+  ---
+  duration_ms: 3.224
+  type: 'test'
+  ...
+# Subtest: a folder without a save the game shows keeps its path and points to the settings
+ok 355 - a folder without a save the game shows keeps its path and points to the settings
+  ---
+  duration_ms: 0.7393
+  type: 'test'
+  ...
+# Subtest: import is offered only for a folder without saves, and a lost folder points at its backup
+ok 356 - import is offered only for a folder without saves, and a lost folder points at its backup
+  ---
+  duration_ms: 14.9086
+  type: 'test'
+  ...
+# Subtest: a data folder change refreshes only bindings that follow the default location
+ok 357 - a data folder change refreshes only bindings that follow the default location
+  ---
+  duration_ms: 3.168
+  type: 'test'
+  ...
+# Subtest: first-run confirmation updates the live status before import settles
+ok 358 - first-run confirmation updates the live status before import settles
+  ---
+  duration_ms: 1.3338
+  type: 'test'
+  ...
+# Subtest: import success and late errors belong only to the original source and destination
+ok 359 - import success and late errors belong only to the original source and destination
+  ---
+  duration_ms: 3.6951
+  type: 'test'
+  ...
+# Subtest: discovery ignores the active directory, isolates read errors and preserves recovery
+ok 360 - discovery ignores the active directory, isolates read errors and preserves recovery
+  ---
+  duration_ms: 1.1433
+  type: 'test'
+  ...
+# Subtest: changing paths, switching tabs, cancellation and double-clicks cannot approve an import
+ok 361 - changing paths, switching tabs, cancellation and double-clicks cannot approve an import
+  ---
+  duration_ms: 2.3817
+  type: 'test'
+  ...
+# Subtest: backup, folder and restore actions use the current inventory and the returned undo ID
+ok 362 - backup, folder and restore actions use the current inventory and the returned undo ID
+  ---
+  duration_ms: 2.0571
+  type: 'test'
+  ...
+# Subtest: inline discovery failure replaces only the startup save notice and offers data folder repair
+ok 363 - inline discovery failure replaces only the startup save notice and offers data folder repair
+  ---
+  duration_ms: 1.344
+  type: 'test'
+  ...
+# Subtest: auto UI zoom scales cleanly across compact, default, 1080p, 1440p and 4K windows
+ok 364 - auto UI zoom scales cleanly across compact, default, 1080p, 1440p and 4K windows
+  ---
+  duration_ms: 1.0851
+  type: 'test'
+  ...
+# Subtest: header keeps the official domain visible until only icons fit and restores labels as space returns
+ok 365 - header keeps the official domain visible until only icons fit and restores labels as space returns
+  ---
+  duration_ms: 4.5962
+  type: 'test'
+  ...
+# Subtest: interface size survives redraws and resets with blocked storage
+ok 366 - interface size survives redraws and resets with blocked storage
+  ---
+  duration_ms: 1.1056
+  type: 'test'
+  ...
+# Subtest: interface size survives redraws and resets with read-only storage
+ok 367 - interface size survives redraws and resets with read-only storage
+  ---
+  duration_ms: 0.8963
+  type: 'test'
+  ...
+# Subtest: interface size validates stored preferences and persists the next choice after recovery
+ok 368 - interface size validates stored preferences and persists the next choice after recovery
+  ---
+  duration_ms: 0.8371
+  type: 'test'
+  ...
+# Subtest: a pending resize in Auto cannot undo a manual size choice
+ok 369 - a pending resize in Auto cannot undo a manual size choice
+  ---
+  duration_ms: 0.4852
+  type: 'test'
+  ...
+# Subtest: a late webview failure cannot apply an old CSS zoom over a new choice
+ok 370 - a late webview failure cannot apply an old CSS zoom over a new choice
+  ---
+  duration_ms: 0.5495
+  type: 'test'
+  ...
+# Subtest: returning to the same size does not revive an older webview failure
+ok 371 - returning to the same size does not revive an older webview failure
+  ---
+  duration_ms: 0.49
+  type: 'test'
+  ...
+# Subtest: a redraw preserves fallback until native zoom succeeds again
+ok 372 - a redraw preserves fallback until native zoom succeeds again
+  ---
+  duration_ms: 0.5878
+  type: 'test'
+  ...
+# Subtest: fallback scales relative to the last native zoom
+ok 373 - fallback scales relative to the last native zoom
+  ---
+  duration_ms: 0.6296
+  type: 'test'
+  ...
+# Subtest: a delayed native success respects a newer fallback zoom
+ok 374 - a delayed native success respects a newer fallback zoom
+  ---
+  duration_ms: 0.5394
+  type: 'test'
+  ...
+# Subtest: a delayed native success respects a newer native zoom
+ok 375 - a delayed native success respects a newer native zoom
+  ---
+  duration_ms: 0.3789
+  type: 'test'
+  ...
+# Subtest: the overlay can still take F5 through F8, including the default first-person key
+ok 376 - the overlay can still take F5 through F8, including the default first-person key
+  ---
+  duration_ms: 5.7311
+  type: 'test'
+  ...
+# Subtest: reset restores a shortcut even if an action now uses its default key
+ok 377 - reset restores a shortcut even if an action now uses its default key
+  ---
+  duration_ms: 0.7339
+  type: 'test'
+  ...
+# Subtest: the camera hint advertises F7 only while it switches views
+ok 378 - the camera hint advertises F7 only while it switches views
+  ---
+  duration_ms: 1.7635
+  type: 'test'
+  ...
+# Subtest: DLSS model selectors follow RR without losing the SR fallback
+ok 379 - DLSS model selectors follow RR without losing the SR fallback
+  ---
+  duration_ms: 1.5534
+  type: 'test'
+  ...
+# Subtest: the per-row reset shortcut cannot clear a locked DLSS choice
+ok 380 - the per-row reset shortcut cannot clear a locked DLSS choice
+  ---
+  duration_ms: 0.7892
+  type: 'test'
+  ...
+# Subtest: DLSS model choices match NGX 310.9.16
+ok 381 - DLSS model choices match NGX 310.9.16
+  ---
+  duration_ms: 0.1891
+  type: 'test'
+  ...
+# Subtest: Graphics controls wait for GPU detection before accepting Auto or reset, then save once
+ok 382 - Graphics controls wait for GPU detection before accepting Auto or reset, then save once
+  ---
+  duration_ms: 1.5591
+  type: 'test'
+  ...
+# Subtest: NVIDIA, unknown and failed probes unlock Auto without rewriting high multipliers
+ok 383 - NVIDIA, unknown and failed probes unlock Auto without rewriting high multipliers
+  ---
+  duration_ms: 1.8168
+  type: 'test'
+  ...
+# Subtest: probe completion cannot edit an Auto profile loaded during startup or undo a later Off choice
+ok 384 - probe completion cannot edit an Auto profile loaded during startup or undo a later Off choice
+  ---
+  duration_ms: 1.2228
+  type: 'test'
+  ...
+# Subtest: a debounced edit invalidates an older read and keeps its timer when detection settles
+ok 385 - a debounced edit invalidates an older read and keeps its timer when detection settles
+  ---
+  duration_ms: 1.0975
+  type: 'test'
+  ...
+# Subtest: switching from XeSS 4x to Auto on Intel saves the FSR limit with the generator change
+ok 386 - switching from XeSS 4x to Auto on Intel saves the FSR limit with the generator change
+  ---
+  duration_ms: 0.6148
+  type: 'test'
+  ...
+# Subtest: Auto on AMD, explicit FSR, Ditto and XeSS off Intel clamp high multipliers
+ok 387 - Auto on AMD, explicit FSR, Ditto and XeSS off Intel clamp high multipliers
+  ---
+  duration_ms: 2.0089
+  type: 'test'
+  ...
+# Subtest: Auto preserves the multiplier on NVIDIA and unknown GPUs, and valid choices stay untouched
+ok 388 - Auto preserves the multiplier on NVIDIA and unknown GPUs, and valid choices stay untouched
+  ---
+  duration_ms: 2.2533
+  type: 'test'
+  ...
+# Subtest: Raw reflections can be changed only on NVIDIA with DLSS and Ray Reconstruction on
+ok 389 - Raw reflections can be changed only on NVIDIA with DLSS and Ray Reconstruction on
+  ---
+  duration_ms: 3.7425
+  type: 'test'
+  ...
+# Subtest: manual multipliers and INT8 changes save only the effective unlocker and refresh its warning
+ok 390 - manual multipliers and INT8 changes save only the effective unlocker and refresh its warning
+  ---
+  duration_ms: 3.007
+  type: 'test'
+  ...
+# Subtest: the save confirmation names the selected default option
+ok 391 - the save confirmation names the selected default option
+  ---
+  duration_ms: 1.9155
+  type: 'test'
+  ...
+# Subtest: switching HDR off confirms Off, the label of the switch position
+ok 392 - switching HDR off confirms Off, the label of the switch position
+  ---
+  duration_ms: 0.6011
+  type: 'test'
+  ...
+# Subtest: HDR controls remain gated and use the runtime choices in the split renderer
+ok 393 - HDR controls remain gated and use the runtime choices in the split renderer
+  ---
+  duration_ms: 1.1092
+  type: 'test'
+  ...
+# Subtest: save feedback follows non-default option labels and retains ordinary Auto labels
+ok 394 - save feedback follows non-default option labels and retains ordinary Auto labels
+  ---
+  duration_ms: 5.0471
+  type: 'test'
+  ...
+# Subtest: the save flash uses the short label and keeps the full detail in the tooltip
+ok 395 - the save flash uses the short label and keeps the full detail in the tooltip
+  ---
+  duration_ms: 6.2387
+  type: 'test'
+  ...
+# Subtest: Neural Rendering recognizes only explicitly branded RTX workstation models
+ok 396 - Neural Rendering recognizes only explicitly branded RTX workstation models
+  ---
+  duration_ms: 1.9772
+  type: 'test'
+  ...
+# Subtest: Neural Rendering is opt-in on eligible native RTX GPUs with an upscaler and stale preferences can be disabled
+ok 397 - Neural Rendering is opt-in on eligible native RTX GPUs with an upscaler and stale preferences can be disabled
+  ---
+  duration_ms: 58.7943
+  type: 'test'
+  ...
+# Subtest: Frame Warp works with DLSS or Auto Frame Generation on NVIDIA regardless of upscaler brand
+ok 398 - Frame Warp works with DLSS or Auto Frame Generation on NVIDIA regardless of upscaler brand
+  ---
+  duration_ms: 11.3325
+  type: 'test'
+  ...
+# Subtest: FSR and XeSS block Frame Warp only while generating frames and allow clearing a saved conflict
+ok 399 - FSR and XeSS block Frame Warp only while generating frames and allow clearing a saved conflict
+  ---
+  duration_ms: 1.0986
+  type: 'test'
+  ...
+# Subtest: a saved Frame Warp preference says it is paused without upscaling and stays switchable
+ok 400 - a saved Frame Warp preference says it is paused without upscaling and stays switchable
+  ---
+  duration_ms: 1.296
+  type: 'test'
+  ...
+# Subtest: Frame Warp reports GPU and upscaler requirements before generator conflicts
+ok 401 - Frame Warp reports GPU and upscaler requirements before generator conflicts
+  ---
+  duration_ms: 1.4277
+  type: 'test'
+  ...
+# Subtest: Frame Warp is an NVIDIA switch that can always be turned off
+ok 402 - Frame Warp is an NVIDIA switch that can always be turned off
+  ---
+  duration_ms: 9.4126
+  type: 'test'
+  ...
+# Subtest: the FPS cap control offers exactly the runtime frame_rate choices, 120 included
+ok 403 - the FPS cap control offers exactly the runtime frame_rate choices, 120 included
+  ---
+  duration_ms: 1.1602
+  type: 'test'
+  ...
+# Subtest: PC Setup rolls back the saved console and reports a rejected INI write
+ok 404 - PC Setup rolls back the saved console and reports a rejected INI write
+  ---
+  duration_ms: 1.5996
+  type: 'test'
+  ...
+# Subtest: custom and native close drain debounce timers and call finish_close without unlistening
+ok 405 - custom and native close drain debounce timers and call finish_close without unlistening
+  ---
+  duration_ms: 11.1253
+  type: 'test'
+  ...
+# Subtest: a failed close flush keeps the window open, skips finish_close, and lets a second close exit
+ok 406 - a failed close flush keeps the window open, skips finish_close, and lets a second close exit
+  ---
+  duration_ms: 0.8625
+  type: 'test'
+  ...
+# Subtest: Neural Rendering live tuning controls expose passes, style, strength, detail and preset options
+ok 407 - Neural Rendering live tuning controls expose passes, style, strength, detail and preset options
+  ---
+  duration_ms: 12.7769
+  type: 'test'
+  ...
+# Subtest: Allow tearing shows the VSync precedence instead of rewriting either choice (\#4933)
+ok 408 - Allow tearing shows the VSync precedence instead of rewriting either choice (\#4933)
+  ---
+  duration_ms: 0.8458
+  type: 'test'
+  ...
+# Subtest: Resolution fallback matches the native catalog and prefers the live definitions
+ok 409 - Resolution fallback matches the native catalog and prefers the live definitions
+  ---
+  duration_ms: 1.7278
+  type: 'test'
+  ...
+# Subtest: Aspect edits persist only resolution, keep the toggle and update grouped choices and hints
+ok 410 - Aspect edits persist only resolution, keep the toggle and update grouped choices and hints
+  ---
+  duration_ms: 54.5929
+  type: 'test'
+  ...
+# Subtest: Arabic VRAM ranges isolate both ends together while each value stays isolated
+ok 411 - Arabic VRAM ranges isolate both ends together while each value stays isolated
+  ---
+  duration_ms: 15.5171
+  type: 'test'
+  ...
+# Subtest: the search box advertises all three shortcuts
+ok 412 - the search box advertises all three shortcuts
+  ---
+  duration_ms: 2.8272
+  type: 'test'
+  ...
+# Subtest: each editable launcher, title, path and binding setting has exactly one section
+ok 413 - each editable launcher, title, path and binding setting has exactly one section
+  ---
+  duration_ms: 1.0904
+  type: 'test'
+  ...
+# Subtest: Graphics offers all three console profiles and F10 retains the live rain override
+ok 414 - Graphics offers all three console profiles and F10 retains the live rain override
+  ---
+  duration_ms: 0.2838
+  type: 'test'
+  ...
+# Subtest: Display shows the live frame pacing switch directly below the frame rate limit
+ok 415 - Display shows the live frame pacing switch directly below the frame rate limit
+  ---
+  duration_ms: 0.2539
+  type: 'test'
+  ...
+# Subtest: Controller buttons has the actions in the groups and order of F10, then the Edge buttons
+ok 416 - Controller buttons has the actions in the groups and order of F10, then the Edge buttons
+  ---
+  duration_ms: 1.4953
+  type: 'test'
+  ...
+# Subtest: the Controller buttons page has the note before the first group and the swimming note, not when searching
+ok 417 - the Controller buttons page has the note before the first group and the swimming note, not when searching
+  ---
+  duration_ms: 10.0573
+  type: 'test'
+  ...
+# Subtest: Controller lists each live stick setting exactly once after DualSense
+ok 418 - Controller lists each live stick setting exactly once after DualSense
+  ---
+  duration_ms: 0.3979
+  type: 'test'
+  ...
+# Subtest: both curve controls select Linear for missing and explicit linear values
+ok 419 - both curve controls select Linear for missing and explicit linear values
+  ---
+  duration_ms: 0.7377
+  type: 'test'
+  ...
+# Subtest: percentage sliders round-trip runtime choices and respect custom defaults
+ok 420 - percentage sliders round-trip runtime choices and respect custom defaults
+  ---
+  duration_ms: 0.9752
+  type: 'test'
+  ...
+# Subtest: search combines translated and source hints, keys, raw settings, and safely highlighted punctuation
+ok 421 - search combines translated and source hints, keys, raw settings, and safely highlighted punctuation
+  ---
+  duration_ms: 5.4849
+  type: 'test'
+  ...
+# Subtest: both DLSS 5 spellings find every neural rendering control in every language
+ok 422 - both DLSS 5 spellings find every neural rendering control in every language
+  ---
+  duration_ms: 71.9361
+  type: 'test'
+  ...
+# Subtest: binding row defaults match Rust and resetting individual keys preserves the input switch
+ok 423 - binding row defaults match Rust and resetting individual keys preserves the input switch
+  ---
+  duration_ms: 0.6361
+  type: 'test'
+  ...
+# Subtest: aim sensitivity accepts its default and Controls and Keybinds both flag disabled native input
+ok 424 - aim sensitivity accepts its default and Controls and Keybinds both flag disabled native input
+  ---
+  duration_ms: 8.4896
+  type: 'test'
+  ...
+# Subtest: \#1564 Space and Shift stay available for on-foot prompts, with clashes on the same action context only
+ok 425 - \#1564 Space and Shift stay available for on-foot prompts, with clashes on the same action context only
+  ---
+  duration_ms: 0.7171
+  type: 'test'
+  ...
+# Subtest: \#278 Horn, driving, aircraft, crouch and dive respect seat-specific overrides and single-key slots
+ok 426 - \#278 Horn, driving, aircraft, crouch and dive respect seat-specific overrides and single-key slots
+  ---
+  duration_ms: 0.1521
+  type: 'test'
+  ...
+# Subtest: shortcuts share aliases and release F7 when disabled
+ok 427 - shortcuts share aliases and release F7 when disabled
+  ---
+  duration_ms: 0.3165
+  type: 'test'
+  ...
+# Subtest: adding a key already bound by virtual key code focuses the existing slot
+ok 428 - adding a key already bound by virtual key code focuses the existing slot
+  ---
+  duration_ms: 15.6427
+  type: 'test'
+  ...
+# Subtest: replacing a slot with an alias keeps the other slots and focuses the surviving key
+ok 429 - replacing a slot with an alias keeps the other slots and focuses the surviving key
+  ---
+  duration_ms: 4.2618
+  type: 'test'
+  ...
+# Subtest: capture keeps distinct keys even when their modifier bindings overlap
+ok 430 - capture keeps distinct keys even when their modifier bindings overlap
+  ---
+  duration_ms: 8.8132
+  type: 'test'
+  ...
+# Subtest: Clear removes one colliding slot and saves once, preserving unrelated keys and actions
+ok 431 - Clear removes one colliding slot and saves once, preserving unrelated keys and actions
+  ---
+  duration_ms: 4.5325
+  type: 'test'
+  ...
+# Subtest: Changed combines live edits, optional paths, bindings and raw settings without counting install paths
+ok 432 - Changed combines live edits, optional paths, bindings and raw settings without counting install paths
+  ---
+  duration_ms: 9.2281
+  type: 'test'
+  ...
+# Subtest: Graphics: switching ray_reconstruction back off clears the dot and Show changed count
+ok 433 - Graphics: switching ray_reconstruction back off clears the dot and Show changed count
+  ---
+  duration_ms: 13.9289
+  type: 'test'
+  ...
+# Subtest: Graphics: switching raw_reflections back off clears the dot and Show changed count
+ok 434 - Graphics: switching raw_reflections back off clears the dot and Show changed count
+  ---
+  duration_ms: 6.5171
+  type: 'test'
+  ...
+# Subtest: Graphics: switching neural_rendering back off clears the dot and Show changed count
+ok 435 - Graphics: switching neural_rendering back off clears the dot and Show changed count
+  ---
+  duration_ms: 6.0391
+  type: 'test'
+  ...
+# Subtest: Graphics: switching frame_warp back off clears the dot and Show changed count
+ok 436 - Graphics: switching frame_warp back off clears the dot and Show changed count
+  ---
+  duration_ms: 6.6745
+  type: 'test'
+  ...
+# Subtest: Graphics reset clears Pro detail with the tier and preserves Display edits
+ok 437 - Graphics reset clears Pro detail with the tier and preserves Display edits
+  ---
+  duration_ms: 5.6068
+  type: 'test'
+  ...
+# Subtest: confirmed Graphics reset invalidates both Undo paths even when console is unchanged
+ok 438 - confirmed Graphics reset invalidates both Undo paths even when console is unchanged
+  ---
+  duration_ms: 8.1964
+  type: 'test'
+  ...
+# Subtest: section reset requires confirmation, cannot run through filters and only resets that section
+ok 439 - section reset requires confirmation, cannot run through filters and only resets that section
+  ---
+  duration_ms: 5.1588
+  type: 'test'
+  ...
+# Subtest: the six settings tabs link to distinct subviews and expose automatic runtime installation
+ok 440 - the six settings tabs link to distinct subviews and expose automatic runtime installation
+  ---
+  duration_ms: 0.1866
+  type: 'test'
+  ...
+# Subtest: resetting Controls saves mouse and keyboard preferences together and keeps custom keys
+ok 441 - resetting Controls saves mouse and keyboard preferences together and keeps custom keys
+  ---
+  duration_ms: 4.4854
+  type: 'test'
+  ...
+# Subtest: the overlay shortcut stays editable when the launch overlay is off
+ok 442 - the overlay shortcut stays editable when the launch overlay is off
+  ---
+  duration_ms: 4.5231
+  type: 'test'
+  ...
+# Subtest: the F10 rain override is hidden at default, counted when set, and cleared by Game reset
+ok 443 - the F10 rain override is hidden at default, counted when set, and cleared by Game reset
+  ---
+  duration_ms: 7.0328
+  type: 'test'
+  ...
+# Subtest: a malformed bindings file can be reset after confirmation, preserving the source revision
+ok 444 - a malformed bindings file can be reset after confirmation, preserving the source revision
+  ---
+  duration_ms: 5.6943
+  type: 'test'
+  ...
+# Subtest: picker labels reflect controller events and TAA flags, and preset help describes its scope
+ok 445 - picker labels reflect controller events and TAA flags, and preset help describes its scope
+  ---
+  duration_ms: 0.3619
+  type: 'test'
+  ...
+# Subtest: settings shortcuts follow keyboard focus even after hover and ignore modified keys
+ok 446 - settings shortcuts follow keyboard focus even after hover and ignore modified keys
+  ---
+  duration_ms: 9.5175
+  type: 'test'
+  ...
+# Subtest: Enter on a conflicting binding starts capture once and never clicks Remove
+ok 447 - Enter on a conflicting binding starts capture once and never clicks Remove
+  ---
+  duration_ms: 18.4927
+  type: 'test'
+  ...
+# Subtest: holding Enter into key capture waits for a fresh key press
+ok 448 - holding Enter into key capture waits for a fresh key press
+  ---
+  duration_ms: 9.0335
+  type: 'test'
+  ...
+# Subtest: Enter on Console focuses Series X without selecting Series S
+ok 449 - Enter on Console focuses Series X without selecting Series S
+  ---
+  duration_ms: 10.0886
+  type: 'test'
+  ...
+# Subtest: Enter on a custom Theme focuses the first available chip without applying its colors
+ok 450 - Enter on a custom Theme focuses the first available chip without applying its colors
+  ---
+  duration_ms: 9.22
+  type: 'test'
+  ...
+# Subtest: Enter respects the pressed Theme and skips disabled chips
+ok 451 - Enter respects the pressed Theme and skips disabled chips
+  ---
+  duration_ms: 16.8826
+  type: 'test'
+  ...
+# Subtest: Enter opens only enabled native pickers
+ok 452 - Enter opens only enabled native pickers
+  ---
+  duration_ms: 14.8579
+  type: 'test'
+  ...
+# Subtest: removing a focused F10 override selects Rain fix even after hovering another row
+ok 453 - removing a focused F10 override selects Rain fix even after hovering another row
+  ---
+  duration_ms: 1.59
+  type: 'test'
+  ...
+# Subtest: setting announcements include just the label and value while the visible description stays available
+ok 454 - setting announcements include just the label and value while the visible description stays available
+  ---
+  duration_ms: 4.893
+  type: 'test'
+  ...
+# Subtest: the light crash details are offered only where the launcher can record them
+ok 455 - the light crash details are offered only where the launcher can record them
+  ---
+  duration_ms: 2.0891
+  type: 'test'
+  ...
+# Subtest: frame generation disclaimers render in the right inspector instead of inline in the left list
+ok 456 - frame generation disclaimers render in the right inspector instead of inline in the left list
+  ---
+  duration_ms: 4.6316
+  type: 'test'
+  ...
+# Subtest: renderInspectorNotes shows frame generation warnings and runtime callouts on the right panel
+ok 457 - renderInspectorNotes shows frame generation warnings and runtime callouts on the right panel
+  ---
+  duration_ms: 1.2728
+  type: 'test'
+  ...
+# Subtest: settings redraw stays at the top and keeps the selected row in place once scrolled
+ok 458 - settings redraw stays at the top and keeps the selected row in place once scrolled
+  ---
+  duration_ms: 3.41
+  type: 'test'
+  ...
+# Subtest: sliders keep pointer capture during input and restore focus when dependent rows refresh on commit
+ok 459 - sliders keep pointer capture during input and restore focus when dependent rows refresh on commit
+  ---
+  duration_ms: 7.419
+  type: 'test'
+  ...
+# Subtest: index.html avoids inline <style> tags and Tauri CSP explicitly allows style-src-attr so VRAM bar inline styles always apply
+ok 460 - index.html avoids inline <style> tags and Tauri CSP explicitly allows style-src-attr so VRAM bar inline styles always apply
+  ---
+  duration_ms: 1.1782
+  type: 'test'
+  ...
+# Subtest: only zero keyboard gas rise displays Off
+ok 461 - only zero keyboard gas rise displays Off
+  ---
+  duration_ms: 0.163
+  type: 'test'
+  ...
+# Subtest: compile limits change and recover without replacing preparation progress
+ok 462 - compile limits change and recover without replacing preparation progress
+  ---
+  duration_ms: 40.3466
+  type: 'test'
+  ...
+# Subtest: cold and warm runs process the same containers and count skips separately
+ok 463 - cold and warm runs process the same containers and count skips separately
+  ---
+  duration_ms: 0.2832
+  type: 'test'
+  ...
+# Subtest: compatibility output reports translations and per-stage pipelines, not cache hits
+ok 464 - compatibility output reports translations and per-stage pipelines, not cache hits
+  ---
+  duration_ms: 0.1237
+  type: 'test'
+  ...
+# Subtest: partial and interrupted runs retain progress without inventing counts
+ok 465 - partial and interrupted runs retain progress without inventing counts
+  ---
+  duration_ms: 0.1363
+  type: 'test'
+  ...
+# Subtest: zero containers and explicit legacy counters keep their zeroes
+ok 466 - zero containers and explicit legacy counters keep their zeroes
+  ---
+  duration_ms: 0.1021
+  type: 'test'
+  ...
+# Subtest: a final prepared report supersedes compatibility progress and can be relabeled
+ok 467 - a final prepared report supersedes compatibility progress and can be relabeled
+  ---
+  duration_ms: 0.274
+  type: 'test'
+  ...
+# Subtest: Ctrl/Cmd+F and K switch from Logs and focus search before ordinary row shortcuts
+ok 468 - Ctrl/Cmd+F and K switch from Logs and focus search before ordinary row shortcuts
+  ---
+  duration_ms: 47.6518
+  type: 'test'
+  ...
+# Subtest: changing or clearing a filter resets both scroll containers after redraw
+ok 469 - changing or clearing a filter resets both scroll containers after redraw
+  ---
+  duration_ms: 10.7409
+  type: 'test'
+  ...
+# Subtest: Updates opens above its trigger in the bottom bar, starts at its edge and stays within the resized viewport in either direction
+ok 470 - Updates opens above its trigger in the bottom bar, starts at its edge and stays within the resized viewport in either direction
+  ---
+  duration_ms: 3.8511
+  type: 'test'
+  ...
+# Subtest: System puts failures first, keeps info visible and collapses only successful checks
+ok 471 - System puts failures first, keeps info visible and collapses only successful checks
+  ---
+  duration_ms: 2.8074
+  type: 'test'
+  ...
+# Subtest: reviewed PC Setup changes get their own Review and Restore buttons and never join bulk fixes
+ok 472 - reviewed PC Setup changes get their own Review and Restore buttons and never join bulk fixes
+  ---
+  duration_ms: 1.3088
+  type: 'test'
+  ...
+# Subtest: System shows the preferred adapter driver even without an NVIDIA setup check
+ok 473 - System shows the preferred adapter driver even without an NVIDIA setup check
+  ---
+  duration_ms: 0.501
+  type: 'test'
+  ...
+# Subtest: components group by plan and preserve each secondary action and inline progress
+ok 474 - components group by plan and preserve each secondary action and inline progress
+  ---
+  duration_ms: 0.7524
+  type: 'test'
+  ...
+# Subtest: Recheck all refreshes both inventories and never wipes a save result
+ok 475 - Recheck all refreshes both inventories and never wipes a save result
+  ---
+  duration_ms: 0.5851
+  type: 'test'
+  ...
+# Subtest: confirmation shows exact slot identities, age, escaping and the scope of restore
+ok 476 - confirmation shows exact slot identities, age, escaping and the scope of restore
+  ---
+  duration_ms: 11.3644
+  type: 'test'
+  ...
+# Subtest: PC Setup helper outcomes for a refused approval or a held lock are explained, never an unknown error
+ok 477 - PC Setup helper outcomes for a refused approval or a held lock are explained, never an unknown error
+  ---
+  duration_ms: 5.9405
+  type: 'test'
+  ...
+# Subtest: the shader folder fix only clears the setting and says the old folder was kept
+ok 478 - the shader folder fix only clears the setting and says the old folder was kept
+  ---
+  duration_ms: 1.5985
+  type: 'test'
+  ...
+# Subtest: PC fixes wait for automatic install cleanup only when taking the installation lock
+ok 479 - PC fixes wait for automatic install cleanup only when taking the installation lock
+  ---
+  duration_ms: 3.0474
+  type: 'test'
+  ...
+# Subtest: both pickers offer six named presets that need no saved overrides
+ok 480 - both pickers offer six named presets that need no saved overrides
+  ---
+  duration_ms: 1.2067
+  type: 'test'
+  ...
+# Subtest: legacy themes retain their saved surfaces and overrides outside the pickers
+ok 481 - legacy themes retain their saved surfaces and overrides outside the pickers
+  ---
+  duration_ms: 0.4776
+  type: 'test'
+  ...
+# Subtest: theme defaults keep descriptions and warnings readable on their actual surfaces
+ok 482 - theme defaults keep descriptions and warnings readable on their actual surfaces
+  ---
+  duration_ms: 2.7003
+  type: 'test'
+  ...
+# Subtest: header links keep readable opaque text at rest and on hover in every theme
+ok 483 - header links keep readable opaque text at rest and on hover in every theme
+  ---
+  duration_ms: 1.4071
+  type: 'test'
+  ...
+# Subtest: theme readout sees the new pressed chip on each transition to and from Custom
+ok 484 - theme readout sees the new pressed chip on each transition to and from Custom
+  ---
+  duration_ms: 23.6966
+  type: 'test'
+  ...
+# Subtest: Play, shader preparation and driver profile require only their own validated paths
+ok 485 - Play, shader preparation and driver profile require only their own validated paths
+  ---
+  duration_ms: 0.8866
+  type: 'test'
+  ...
+# Subtest: binary switches preserve the exact Off writes and never absorb an Auto position
+ok 486 - binary switches preserve the exact Off writes and never absorb an Auto position
+  ---
+  duration_ms: 1.0048
+  type: 'test'
+  ...
+# Subtest: one enabled radio is tabbable even with an unavailable or unknown selection
+ok 487 - one enabled radio is tabbable even with an unavailable or unknown selection
+  ---
+  duration_ms: 0.5232
+  type: 'test'
+  ...
+# Subtest: arrow navigation wraps and mirrors only horizontal keys in RTL
+ok 488 - arrow navigation wraps and mirrors only horizontal keys in RTL
+  ---
+  duration_ms: 0.1712
+  type: 'test'
+  ...
+# Subtest: Arabic labels, keybind and console data bindings survive shared rendering
+ok 489 - Arabic labels, keybind and console data bindings survive shared rendering
+  ---
+  duration_ms: 9.3684
+  type: 'test'
+  ...
+# Subtest: first-person FOV includes default and every angle in both slider directions
+ok 490 - first-person FOV includes default and every angle in both slider directions
+  ---
+  duration_ms: 0.4118
+  type: 'test'
+  ...
+# Subtest: HDR sliders follow HDR10 and step through the runtime choices with their unit
+ok 491 - HDR sliders follow HDR10 and step through the runtime choices with their unit
+  ---
+  duration_ms: 1.0174
+  type: 'test'
+  ...
+1..491
+# tests 491
+# suites 0
+# pass 491
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2895.9648
+rc=0
