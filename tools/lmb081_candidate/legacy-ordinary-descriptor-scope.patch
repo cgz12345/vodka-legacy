@@ -1,0 +1,167 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index b9bd66e..0f2178d 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -6474,6 +6474,14 @@ impl State {
+     /// compute binding bank. Keep every title lookup on its own bank while
+     /// issuing root calls to the actual host bind point.
+     fn bind_at(&mut self, list: &HostList, p: &HostPipeline, compute: bool, title_compute: bool, resource_free: bool) -> bool {
++        if !list.legacy_barriers() {return self.bind_at_impl(list,p,compute,title_compute,resource_free);}
++        let scope=LegacyTextureScope::begin(std::ptr::from_ref(list) as usize)
++            .unwrap_or_else(|e|crate::host::fail(format_args!("ordinary descriptor proof refused: {e}")));
++        let ok=self.bind_at_impl(list,p,compute,title_compute,resource_free);
++        scope.finish(list,ok)
++    }
++
++    fn bind_at_impl(&mut self, list: &HostList, p: &HostPipeline, compute: bool, title_compute: bool, resource_free: bool) -> bool {
+         let use_provenance = crate::perf_flags::store_provenance();
+         let use_bind_plan = bind_plan_enabled();
+         if crate::uber_guard::enabled() && p.stages.iter().any(|stage| {
+@@ -6561,7 +6569,7 @@ impl State {
+         let ci = usize::from(compute);
+         let raw_token = self.raw_bind_token(p, compute);
+         #[cfg(not(feature = "diagnostics"))]
+-        let fast_bind = compute == title_compute && p.scratch_binding.is_none() && fast_bind_enabled() && p.fast_bind_const_only && p.stages.len() <= 2;
++        let fast_bind = !list.legacy_barriers() && compute == title_compute && p.scratch_binding.is_none() && fast_bind_enabled() && p.fast_bind_const_only && p.stages.len() <= 2;
+         #[cfg(not(feature = "diagnostics"))]
+         if fast_bind {
+             let pso = p.bound_pso(raw_token).as_raw() as usize;
+@@ -16196,6 +16204,105 @@ pub(crate) fn store_provenance_canary_uav(
+     crate::barriers::flush_store_prov_tls_counters();
+ }
+ 
++/// The ordinary binding receipt is private to one recording thread and
++/// one actual native-list owner. No title journal changes while a bind
++/// is still resolving its descriptors; success commits one atomic group.
++struct LegacyTextureProof {
++    key:usize,
++    resources:Vec<usize>,
++    uses:Vec<crate::barriers::LegacyTitleTextureUse>,
++}
++
++thread_local! {
++    static LEGACY_TEXTURE_PROOF:std::cell::RefCell<Option<LegacyTextureProof>>=const{std::cell::RefCell::new(None)};
++}
++
++struct LegacyTextureScope {key:usize}
++
++impl LegacyTextureScope {
++    fn begin(key:usize)->Result<Self,&'static str> {
++        LEGACY_TEXTURE_PROOF.with_borrow_mut(|slot|{
++            if key==0 || slot.is_some() {return Err("nested or missing ordinary bind owner");}
++            *slot=Some(LegacyTextureProof{key,resources:Vec::new(),uses:Vec::new()});
++            Ok(Self{key})
++        })
++    }
++
++    fn note(key:usize,resource:usize,request:crate::barriers::LegacyTitleTextureUse)->Result<(),&'static str> {
++        LEGACY_TEXTURE_PROOF.with_borrow_mut(|slot|{
++            let proof=slot.as_mut().filter(|p|p.key==key).ok_or("ordinary texture used outside its bind owner")?;
++            proof.resources.push(resource);
++            proof.uses.push(request);
++            Ok(())
++        })
++    }
++
++    fn take(&self)->Result<LegacyTextureProof,&'static str> {
++        LEGACY_TEXTURE_PROOF.with_borrow_mut(|slot|{
++            if !slot.as_ref().is_some_and(|p|p.key==self.key) {return Err("ordinary bind owner changed");}
++            slot.take().ok_or("ordinary bind receipt missing")
++        })
++    }
++
++    fn finish(self,list:&HostList,ok:bool)->bool {
++        if self.key!=std::ptr::from_ref(list) as usize {crate::host::fail(format_args!("ordinary binding list changed"));}
++        let proof=self.take().unwrap_or_else(|e|crate::host::fail(format_args!("ordinary binding proof refused: {e}")));
++        if !ok {return false;}
++        if proof.resources.len()!=proof.uses.len() {crate::host::fail(format_args!("ordinary bind proof count changed"));}
++        for (&resource,request) in proof.resources.iter().zip(&proof.uses) {
++            if !crate::resource::host_copy_made(resource as This).is_some_and(|copy|std::sync::Arc::ptr_eq(&copy,&request.copy)) {
++                crate::host::fail(format_args!("ordinary bound descriptor owner changed"));
++            }
++        }
++        if !proof.uses.is_empty() {
++            list.legacy_title_use_group(&proof.uses)
++                .unwrap_or_else(|e|crate::host::fail(format_args!("ordinary descriptor state preflight failed ({e})")));
++        }
++        for (resource,request) in proof.resources.into_iter().zip(proof.uses) {
++            list.uses(resource as This,&request.copy,request.wanted);
++        }
++        true
++    }
++}
++
++impl Drop for LegacyTextureScope {
++    fn drop(&mut self) {
++        // Failure, unwind or an early return cannot leak a partial proof
++        // into another command or list. A successful take already emptied it.
++        LEGACY_TEXTURE_PROOF.with_borrow_mut(|slot|{
++            if slot.as_ref().is_some_and(|p|p.key==self.key) {*slot=None;}
++        });
++    }
++}
++
++#[test]
++fn legacy_adapter_descriptor_scope_is_owned_and_discarded() {
++    {
++        let a=LegacyTextureScope::begin(10).unwrap();
++        assert!(LegacyTextureScope::begin(20).is_err());
++        let wrong=LegacyTextureScope{key:20};
++        assert!(wrong.take().is_err());
++        drop(wrong);
++        assert!(LegacyTextureScope::begin(30).is_err());
++        drop(a);
++    }
++    let b=LegacyTextureScope::begin(20).unwrap();
++    let proof=b.take().unwrap();
++    assert_eq!(proof.key,20);
++    assert!(proof.resources.is_empty()&&proof.uses.is_empty());
++    drop(b);
++    assert!(LegacyTextureScope::begin(30).is_ok());
++}
++
++/// Ordinary object textures must use the positively resolved descriptor
++/// that the actual bind found, not a guessed or reconstructed range.
++fn note_legacy_texture_view(list:&HostList,resource:usize,view:&View,side:&crate::descriptor::host::TextureSide,placed:bool) {
++    let request=side.legacy_title_use(view,placed)
++        .unwrap_or_else(|e|crate::host::fail(format_args!("ordinary texture descriptor refused: {e}")));
++    LegacyTextureScope::note(std::ptr::from_ref(list) as usize,resource,request)
++        .unwrap_or_else(|e|crate::host::fail(format_args!("ordinary descriptor proof refused: {e}")));
++}
++
+ /// `staged`: the staged view the list took for `view`. What its making
+ /// resolved is used in place of resolving the view again: a buffer view's
+ /// copy (`crate::descriptor::stage`'s `Answer`), and what a use of a texture
+@@ -16261,6 +16368,9 @@ fn readable(
+         }
+     };
+     let view = placed.unwrap_or(view);
++    if list.legacy_barriers() && matches!(view,View::Placed(_,r,_) if r[0]!=1) {
++        crate::host::fail(format_args!("ordinary descriptor cannot prove a placed texture object"));
++    }
+     // Buffer views read title memory: their range is copied at submission;
+     // what shaders write through unordered access goes back to it after.
+     let fresh;
+@@ -16373,6 +16483,11 @@ fn readable(
+                 Some(kept) => &kept.side,
+                 None => &*asked.insert(crate::descriptor::host::TextureSide::of(view, placed.is_some())),
+             };
++            if list.legacy_barriers() && crate::resource::buffer_bytes(this).is_none() {
++                note_legacy_texture_view(list,*resource,view,side,placed.is_some());
++                // Never advertise an ordinary texture proof as steady.
++                return None;
++            }
+             #[cfg(feature = "diagnostics")]
+             drawstat::add(drawstat::TEXTURE_RESOLVED, u64::from(side.copy.is_some()));
+             // A view the title placed, in another format, in the memory of
+@@ -16440,6 +16555,10 @@ fn readable(
+                 Some(kept) => &kept.side,
+                 None => &*asked.insert(crate::descriptor::host::TextureSide::of(view, placed.is_some())),
+             };
++            if list.legacy_barriers() && crate::resource::buffer_bytes(*resource as This).is_none() {
++                note_legacy_texture_view(list,*resource,view,side,placed.is_some());
++                return None;
++            }
+             #[cfg(feature = "diagnostics")]
+             if let Some(copy) = &side.copy {
+                 drawstat::add(drawstat::TEXTURE_RESOLVED, 1);
