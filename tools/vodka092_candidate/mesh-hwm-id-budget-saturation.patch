@@ -1,0 +1,131 @@
+diff --git a/crates/larp-gpu/src/mesh_emu.rs b/crates/larp-gpu/src/mesh_emu.rs
+index 2fe86fa..d8a079c 100644
+--- a/crates/larp-gpu/src/mesh_emu.rs
++++ b/crates/larp-gpu/src/mesh_emu.rs
+@@ -169,9 +169,57 @@ const HWM_BYTES: u64 = (MAX_EMU_PIPELINES * 4) as u64;
+ static NEXT_EMU_ID: AtomicU32 = AtomicU32::new(1);
+ static PIPELINE_HWM: [AtomicU32; MAX_EMU_PIPELINES] = [const { AtomicU32::new(0) }; MAX_EMU_PIPELINES];
+ 
++// No live pipeline may share the last valid feedback word merely because
++// the table is full. The prep shader already rejects emu_id >= 16384.
++const HWM_UNTRACKED:u32=MAX_EMU_PIPELINES as u32;
++
++fn alloc_hwm_id(next:&AtomicU32)->u32 {
++    next.fetch_update(Ordering::Relaxed,Ordering::Relaxed,|id|
++        (id>0&&id<HWM_UNTRACKED).then(||id+1)).unwrap_or(HWM_UNTRACKED)
++}
++
+ pub(crate) fn alloc_emu_id() -> u32 {
+-    let id = NEXT_EMU_ID.fetch_add(1, Ordering::Relaxed);
+-    id.min((MAX_EMU_PIPELINES - 1) as u32)
++    let id=alloc_hwm_id(&NEXT_EMU_ID);
++    if id==HWM_UNTRACKED {
++        static WARNED:std::sync::atomic::AtomicBool=std::sync::atomic::AtomicBool::new(false);
++        if !WARNED.swap(true,Ordering::Relaxed) {
++            tracing::warn!("mesh high-water table exhausted; untracked pipelines retain full adaptive scratch capacity");
++        }
++    }
++    id
++}
++
++// An untracked pipeline cannot learn a safe small budget from another
++// pipeline's feedback. Keep its maximum capacity (not the cold 2 MiB
++// guess), without changing tracked/cold or adaptive-disabled behavior.
++fn hwm_budget_value(id:u32,adaptive:bool,load:impl FnOnce(usize)->u32)->u32 {
++    if !adaptive {0}
++    else if id>0&&id<HWM_UNTRACKED {load(id as usize)}
++    else {65535}
++}
++
++#[test]
++fn hwm_ids_saturate_without_aliasing_and_untracked_budget_is_conservative() {
++    let next=std::sync::Arc::new(AtomicU32::new(HWM_UNTRACKED-2));
++    let mut workers=Vec::new();
++    for _ in 0..8 {
++        let next=next.clone();
++        workers.push(std::thread::spawn(move||alloc_hwm_id(&next)));
++    }
++    let mut ids=workers.into_iter().map(|t|t.join().unwrap()).collect::<Vec<_>>();
++    ids.sort_unstable();
++    assert_eq!(&ids[..2],&[HWM_UNTRACKED-2,HWM_UNTRACKED-1]);
++    assert!(ids[2..].iter().all(|&id|id==HWM_UNTRACKED));
++    assert_eq!(next.load(Ordering::Relaxed),HWM_UNTRACKED);
++    assert_eq!(alloc_hwm_id(&next),HWM_UNTRACKED);
++    assert_eq!(hwm_budget_value(7,true,|i|{assert_eq!(i,7);42}),42);
++    assert_eq!(hwm_budget_value(7,true,|_|0),0);
++    assert_eq!(hwm_budget_value(HWM_UNTRACKED,true,|_|panic!("untracked read")),65535);
++    assert_eq!(hwm_budget_value(HWM_UNTRACKED,false,|_|panic!("disabled read")),0);
++    let cold=adaptive_indirect_budget(32<<20,4096,0,true);
++    let untracked=adaptive_indirect_budget(32<<20,4096,hwm_budget_value(HWM_UNTRACKED,true,|_|unreachable!()),true);
++    assert_eq!(untracked,(8192,32<<20));
++    assert!(cold.0<untracked.0);
+ }
+ 
+ pub(crate) fn adaptive_wide_enabled() -> bool {
+@@ -299,12 +347,9 @@ impl Buffers {
+     /// compact arena slices (256 KiB–2 MiB) so batches stay full while giving
+     /// large pipelines full 32 MiB (4x wide) single-dispatch anti-flicker coverage.
+     pub(crate) fn indirect_single_budget(&self, emu_id: u32, group_bytes: u32) -> (u32, u64) {
+-        let hwm = if adaptive_wide_enabled() && (emu_id as usize) < MAX_EMU_PIPELINES {
+-            PIPELINE_HWM[emu_id as usize].load(Ordering::Relaxed)
+-        } else {
+-            0
+-        };
+-        adaptive_indirect_budget(self.output_bytes, group_bytes, hwm, adaptive_wide_enabled())
++        let adaptive=adaptive_wide_enabled();
++        let hwm=hwm_budget_value(emu_id,adaptive,|i|PIPELINE_HWM[i].load(Ordering::Relaxed));
++        adaptive_indirect_budget(self.output_bytes, group_bytes, hwm, adaptive)
+     }
+ 
+     pub(crate) fn claim_hwm_copy(&self, recording: u64) -> Option<u8> {
+@@ -355,11 +400,12 @@ pub(crate) fn adaptive_indirect_budget(
+         return (0, ARENA_ALIGN);
+     }
+     let gb = u64::from(group_bytes);
+-    let max_cap = (max_output_bytes / gb).min(u64::from(MAX_GROUP_CAP * 4)).max(1) as u32;
++    let max_cap = (max_output_bytes / gb).min(u64::from(MAX_GROUP_CAP * 4)) as u32;
++    if max_cap==0 {return (0,0);}
+     if !adaptive {
+         let base_bytes = max_output_bytes.min(8 << 20);
+-        let cap = (base_bytes / gb).min(u64::from(MAX_GROUP_CAP)).max(1) as u32;
+-        return (cap, align_arena(u64::from(cap) * gb));
++        let cap = (base_bytes / gb).min(u64::from(MAX_GROUP_CAP)) as u32;
++        return (cap, if cap==0{0}else{align_arena(u64::from(cap)*gb).min(base_bytes)});
+     }
+     let target_bytes = if hwm == 0 {
+         // Unseen pipeline on frame 1: start at 2 MiB so batches stay full while
+@@ -371,13 +417,33 @@ pub(crate) fn adaptive_indirect_budget(
+         // Avoids next_power_of_two() 2x-4x arena bloat so batches never overflow.
+         let headroom = hwm.saturating_add((hwm / 4).max(32));
+         let raw = u64::from(headroom).saturating_mul(gb);
+-        raw.next_multiple_of(64 << 10).clamp(128 << 10, max_output_bytes)
++        raw.next_multiple_of(64 << 10).clamp((128 << 10).min(max_output_bytes), max_output_bytes)
+     };
+     let cap = (target_bytes / gb).min(u64::from(max_cap)).max(1) as u32;
+     let reserve = align_arena(u64::from(cap).saturating_mul(gb)).min(max_output_bytes);
+     (cap, reserve)
+ }
+ 
++#[test]
++fn adaptive_budget_never_claims_a_group_that_cannot_fit() {
++    assert_eq!(adaptive_indirect_budget(512,1024,0,true),(0,0));
++    assert_eq!(adaptive_indirect_budget(512,1024,0,false),(0,0));
++    assert_eq!(adaptive_indirect_budget(512,128,100,true),(4,512));
++    assert_eq!(adaptive_indirect_budget(32<<20,9<<20,0,false),(0,0));
++    assert_eq!(adaptive_indirect_budget(32<<20,9<<20,0,true),(1,9<<20));
++    for bytes in [256u64,512,1024,2<<20,8<<20,32<<20] {
++        for group in [32,128,256,1024,4096,8192,1<<20] {
++            for adaptive in [false,true] {
++                for hwm in [0,1,32,4096,65535] {
++                    let (cap,reserve)=adaptive_indirect_budget(bytes,group,hwm,adaptive);
++                    assert!(reserve<=bytes);
++                    assert!(u64::from(cap)*u64::from(group)<=reserve);
++                }
++            }
++        }
++    }
++}
++
+ fn bounded_group_cap(output_bytes: u64, group_bytes: u32, limit: u32) -> u32 {
+     if group_bytes == 0 {
+         return 0;

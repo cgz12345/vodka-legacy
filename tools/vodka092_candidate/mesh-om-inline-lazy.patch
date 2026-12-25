@@ -1,0 +1,233 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index b53a115..7a6fb46 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -8705,14 +8705,14 @@ impl State {
+         self.viewports.clear();
+         self.viewports.extend_from_slice(viewports);
+         if !self.pending_replay
+-            && !list.mesh_emu_defer_om(crate::mesh_emu::OmChange::Viewports(viewports.to_vec()))
++            && !list.mesh_emu_defer_om(||crate::mesh_emu::OmChange::viewports(viewports))
+         {
+             crate::draw::viewports(list, viewports);
+         }
+     }
+ 
+     pub(crate) fn set_scissors(&mut self, list: &HostList, rects: &[RECT]) {
+-        if self.note_scissors(rects) && !list.mesh_emu_defer_om(crate::mesh_emu::OmChange::Scissors(rects.to_vec())) {
++        if self.note_scissors(rects) && !list.mesh_emu_defer_om(||crate::mesh_emu::OmChange::scissors(rects)) {
+             crate::draw::scissors(list, rects);
+         }
+     }
+@@ -8740,7 +8740,7 @@ impl State {
+         }
+         self.blend = Some(next);
+         if !self.pending_replay
+-            && !list.mesh_emu_defer_om(crate::mesh_emu::OmChange::BlendFactor(Some(next)))
++            && !list.mesh_emu_defer_om(||crate::mesh_emu::OmChange::BlendFactor(Some(next)))
+         {
+             crate::draw::blend_factor(list, Some(&next));
+         }
+@@ -8752,7 +8752,7 @@ impl State {
+         }
+         self.stencil = Some(reference);
+         if !self.pending_replay
+-            && !list.mesh_emu_defer_om(crate::mesh_emu::OmChange::StencilRef(reference))
++            && !list.mesh_emu_defer_om(||crate::mesh_emu::OmChange::StencilRef(reference))
+         {
+             crate::draw::stencil_ref(list, reference);
+         }
+@@ -8765,7 +8765,7 @@ impl State {
+         }
+         self.depth_bounds = Some(next);
+         if !self.pending_replay
+-            && !list.mesh_emu_defer_om(crate::mesh_emu::OmChange::DepthBounds(min, max))
++            && !list.mesh_emu_defer_om(||crate::mesh_emu::OmChange::DepthBounds(min, max))
+         {
+             crate::draw::depth_bounds(list, min, max);
+         }
+@@ -12398,7 +12398,7 @@ impl State {
+         if hidden || self.quad_hidden {
+             self.ensure_mesh_emu_heaps(list);
+             if let Some(rects) = self.quad_scissors(hidden) {
+-                if !list.mesh_emu_defer_om(crate::mesh_emu::OmChange::Scissors(rects.to_vec())) {
++                if !list.mesh_emu_defer_om(||crate::mesh_emu::OmChange::scissors(rects)) {
+                     crate::draw::scissors(list, rects);
+                 }
+             }
+@@ -12897,7 +12897,7 @@ impl State {
+                     fused_index_param: fused.map(|f| f.cs_ib_param),
+                     gfx_root: p.root.clone(),
+                     gfx_srv_param: emu.gfx_srv_param,
+-                    pre_om: Vec::new(),
++                    pre_om: Default::default(),
+                     dred_label: HostList::close_trace_enabled().then(|| p.name.to_string()),
+                     profile_label: crate::mesh_emu::pipeline_profile_enabled().then(|| p.name.to_string()),
+                 });
+@@ -12942,7 +12942,7 @@ impl State {
+                         fused_index_param: fused.map(|f| f.cs_ib_param),
+                         gfx_root: p.root.clone(),
+                         gfx_srv_param: emu.gfx_srv_param,
+-                        pre_om: Vec::new(),
++                        pre_om: Default::default(),
+                         dred_label: HostList::close_trace_enabled().then(|| p.name.to_string()),
+                         profile_label: crate::mesh_emu::pipeline_profile_enabled().then(|| p.name.to_string()),
+                     });
+@@ -13468,7 +13468,7 @@ impl State {
+                     fused_index_param: None,
+                     gfx_root: p.root.clone(),
+                     gfx_srv_param: emu.gfx_srv_param,
+-                    pre_om: Vec::new(),
++                    pre_om: Default::default(),
+                     dred_label: HostList::close_trace_enabled().then(|| p.name.to_string()),
+                     profile_label: crate::mesh_emu::pipeline_profile_enabled().then(|| p.name.to_string()),
+                 });
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 896e95c..2b5f858 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -10579,7 +10579,7 @@ struct Deferred {
+     mesh_emu_compact_read: u64,
+     mesh_emu_batch: Vec<crate::mesh_emu::PendingMeshDraw>,
+     mesh_emu_batch_mask: u64,
+-    mesh_emu_om_tail: Vec<crate::mesh_emu::OmChange>,
++    mesh_emu_om_tail: crate::mesh_emu::OmChanges,
+ }
+ 
+ /// Batched handle for deferring multiple buffer refreshes / owned holds under one
+@@ -20024,16 +20024,16 @@ impl HostList {
+     /// Defers a rasterizer/OM state change into the open emulated mesh batch so
+     /// viewport/scissor/stencil/blend/depth-bounds changes never force a flush.
+     /// Returns `false` if no mesh batch is open (caller should emit immediately).
+-    pub(crate) fn mesh_emu_defer_om(&self, change: crate::mesh_emu::OmChange) -> bool {
++    pub(crate) fn mesh_emu_defer_om(&self, make: impl FnOnce()->crate::mesh_emu::OmChange) -> bool {
++        // Ordinary/native draws never construct a deferred payload. Even
++        // when the latch is still set during a flush, the empty batch
++        // refuses the closure before cloning any view or scissor.
+         if !self.mesh_emu_holding.load(Ordering::Relaxed) {
+             return false;
+         }
+         let mut d = self.deferred();
+-        if d.mesh_emu_batch.is_empty() {
+-            return false;
+-        }
+-        d.mesh_emu_om_tail.push(change);
+-        true
++        let pending=!d.mesh_emu_batch.is_empty();
++        crate::mesh_emu::record_om_if_pending(&mut d.mesh_emu_om_tail,pending,make)
+     }
+ 
+     /// Stash an emulated mesh draw for batched 3-phase processing on
+diff --git a/crates/larp-gpu/src/mesh_emu.rs b/crates/larp-gpu/src/mesh_emu.rs
+index 6ef369c..2fe86fa 100644
+--- a/crates/larp-gpu/src/mesh_emu.rs
++++ b/crates/larp-gpu/src/mesh_emu.rs
+@@ -414,6 +414,16 @@ impl<T: Copy + Default, const N: usize> InlineList<T, N> {
+         }
+     }
+ 
++    pub(crate) fn from_slice(values:&[T]) -> Self {
++        if values.len() <= N {
++            let mut buf=[T::default();N];
++            buf[..values.len()].copy_from_slice(values);
++            Self::Inline {buf,len:values.len() as u8}
++        }else{
++            Self::Heap(values.to_vec())
++        }
++    }
++
+     pub(crate) fn push(&mut self, value: T) {
+         match self {
+             Self::Inline { buf, len } => {
+@@ -630,18 +640,78 @@ fn mesh_split_bindings_share_only_immutable_spilled_replays() {
+ /// mesh batch is open so viewport, scissor, stencil, blend, and depth-bounds
+ /// updates never force a Compute<->Graphics pipeline flush.
+ pub(crate) enum OmChange {
+-    Viewports(Vec<D3D12_VIEWPORT>),
+-    Scissors(Vec<windows::Win32::Foundation::RECT>),
++    Viewports(InlineList<D3D12_VIEWPORT,1>),
++    Scissors(InlineList<windows::Win32::Foundation::RECT,1>),
+     BlendFactor(Option<[f32; 4]>),
+     StencilRef(u32),
+     DepthBounds(f32, f32),
+ }
+ 
++impl OmChange {
++    pub(crate) fn viewports(v:&[D3D12_VIEWPORT])->Self {
++        Self::Viewports(InlineList::from_slice(v))
++    }
++    pub(crate) fn scissors(r:&[windows::Win32::Foundation::RECT])->Self {
++        Self::Scissors(InlineList::from_slice(r))
++    }
++}
++
++/// Most title changes specify one viewport/scissor and one change before
++/// the next draw. Preserve all ordering and values, spilling only when
++/// needed rather than allocating at both levels for every queued change.
++pub(crate) type OmChanges=smallvec::SmallVec<[OmChange;1]>;
++
++pub(crate) fn record_om_if_pending(tail:&mut OmChanges,pending:bool,make:impl FnOnce()->OmChange)->bool {
++    if !pending {return false;}
++    tail.push(make());
++    true
++}
++
++#[test]
++fn om_change_laziness_and_inline_spill_preserve_order() {
++    use windows::Win32::Foundation::RECT;
++    let mut tail=OmChanges::new();
++    let mut called=0;
++    assert!(!record_om_if_pending(&mut tail,false,||{called+=1;OmChange::StencilRef(8)}));
++    assert_eq!(called,0);
++    assert!(tail.is_empty());
++    let a=D3D12_VIEWPORT{TopLeftX:-0.0,TopLeftY:1.0,Width:1280.0,Height:720.0,MinDepth:0.0,MaxDepth:1.0};
++    assert!(record_om_if_pending(&mut tail,true,||OmChange::viewports(&[a])));
++    assert!(!tail.spilled());
++    match &tail[0] {
++        OmChange::Viewports(v)=>{
++            assert!(!v.spilled());
++            assert_eq!(v.as_slice()[0].TopLeftX.to_bits(),(-0.0f32).to_bits());
++            assert_eq!(v.as_slice()[0].Width,1280.0);
++        },
++        _=>panic!("viewport order"),
++    }
++    let rects=[RECT{left:1,top:2,right:3,bottom:4},RECT{left:5,top:6,right:7,bottom:8}];
++    assert!(record_om_if_pending(&mut tail,true,||OmChange::scissors(&rects)));
++    assert!(tail.spilled());
++    match &tail[1] {
++        OmChange::Scissors(r)=>{
++            assert!(r.spilled());
++            assert_eq!(r.as_slice().len(),2);
++            for (found,want) in r.as_slice().iter().zip(rects) {
++                assert_eq!((found.left,found.top,found.right,found.bottom),(want.left,want.top,want.right,want.bottom));
++            }
++        },
++        _=>panic!("scissor order"),
++    }
++    // Empty arrays must remain empty; no accidental default viewport/rect.
++    let OmChange::Scissors(empty)=OmChange::scissors(&[]) else{unreachable!()};
++    assert!(empty.as_slice().is_empty()&&!empty.spilled());
++    let moved=std::mem::take(&mut tail);
++    assert!(tail.is_empty()&&!tail.spilled());
++    assert_eq!(moved.len(),2);
++}
++
+ fn apply_om(list: &crate::host::HostList, changes: &[OmChange]) {
+     for change in changes {
+         match change {
+-            OmChange::Viewports(v) => crate::draw::viewports(list, v),
+-            OmChange::Scissors(r) => crate::draw::scissors(list, r),
++            OmChange::Viewports(v) => crate::draw::viewports(list, v.as_slice()),
++            OmChange::Scissors(r) => crate::draw::scissors(list, r.as_slice()),
+             OmChange::BlendFactor(f) => crate::draw::blend_factor(list, f.as_ref()),
+             OmChange::StencilRef(r) => crate::draw::stencil_ref(list, *r),
+             OmChange::DepthBounds(min, max) => crate::draw::depth_bounds(list, *min, *max),
+@@ -681,7 +751,7 @@ pub(crate) struct PendingMeshDraw {
+     pub(crate) fused_index_param: Option<u32>,
+     pub(crate) gfx_root: ID3D12RootSignature,
+     pub(crate) gfx_srv_param: u32,
+-    pub(crate) pre_om: Vec<OmChange>,
++    pub(crate) pre_om: OmChanges,
+     /// Pipeline name recorded only when `LARP_D3D12_DRED=1` (`None` during normal play).
+     pub(crate) dred_label: Option<String>,
+     pub(crate) profile_label: Option<String>,

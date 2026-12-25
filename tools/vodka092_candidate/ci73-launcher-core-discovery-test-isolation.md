@@ -1,0 +1,6 @@
+# CI73: isolate profile persistence from discovered runner
+
+- Actual V100 local-report commit 6c565190ce894ef46b2d007b4ae538a5314bc845, tests/reports/vodka-092-v100-1225/logs/13-launcher-tauri-test.log: all four red profile tests expected empty core path, but Config::load discovered a real debug/deps/vodka.exe and saved it. Decoding controller test's raw before/after JSON arrays shows exactly one changed field (paths.larpExe); the other three Config comparisons show the same change. No evidence of broken profile contents.
+- Preserve production migration and build stamp validation. Pass actual executable directory explicitly through Config::load, while profile fixtures pass None; a distinct Windows fixture supplies a real temporary stamped core file and asserts no unrelated writes, correct persistence, idempotence, and unchanged profile fields. No assertion relaxed and no tests skipped.
+- Source diff checked; exact reconstruction verified. Local Windows launcher check could not run: Linux cross toolchain lacks MSVC lib.exe during a native dependency build. The real Windows launcher regression gate must pass; no claim that the four user tests have passed yet.
+- Base e1fda412587b27174ff479fcc7421f0d39e4bb6a, output 95ee9554150bdeebcdf7cfa404bd0eb84f3d307b.

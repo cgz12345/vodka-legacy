@@ -1,0 +1,115 @@
+diff --git a/crates/larp-gpu/src/mesh_emu.rs b/crates/larp-gpu/src/mesh_emu.rs
+index ff324f5..8b9024c 100644
+--- a/crates/larp-gpu/src/mesh_emu.rs
++++ b/crates/larp-gpu/src/mesh_emu.rs
+@@ -40,6 +40,10 @@ static STAT_PREP_ROOT_ELIDED: AtomicU64 = AtomicU64::new(0);
+ static STAT_EXTRA_ROOT_ELIDED: AtomicU64 = AtomicU64::new(0);
+ pub(crate) static STAT_ARENA_OVERFLOW: AtomicU64 = AtomicU64::new(0);
+ static STAT_SHARED_SPLIT_SNAPSHOTS: AtomicU64 = AtomicU64::new(0);
++static STAT_HWM_SAMPLES:AtomicU64=AtomicU64::new(0);
++static STAT_HWM_NEW_MAXIMA:AtomicU64=AtomicU64::new(0);
++static STAT_HWM_PEAK_OVER_CAP:AtomicU64=AtomicU64::new(0);
++static STAT_HWM_PEAK_GAP:AtomicU32=AtomicU32::new(0);
+ 
+ /// Logs per-frame mesh emulation breakdown alongside `host.rs`'s 5s FPS summary.
+ pub(crate) fn report(frames: f64) {
+@@ -69,7 +73,11 @@ pub(crate) fn report(frames: f64) {
+     let extra_root = STAT_EXTRA_ROOT_ELIDED.swap(0, Ordering::Relaxed);
+     let arena_ovf = STAT_ARENA_OVERFLOW.swap(0, Ordering::Relaxed);
+     let shared_split = STAT_SHARED_SPLIT_SNAPSHOTS.swap(0, Ordering::Relaxed);
+-    if db + di + ib + ii + sk + fl == 0 {
++    let samples=STAT_HWM_SAMPLES.swap(0,Ordering::Relaxed);
++    let new_maxima=STAT_HWM_NEW_MAXIMA.swap(0,Ordering::Relaxed);
++    let peak_over_cap=STAT_HWM_PEAK_OVER_CAP.swap(0,Ordering::Relaxed);
++    let peak_gap=STAT_HWM_PEAK_GAP.swap(0,Ordering::Relaxed);
++    if db + di + ib + ii + sk + fl + samples + peak_over_cap == 0 {
+         return;
+     }
+     let active = (NEXT_EMU_ID.load(Ordering::Relaxed) as usize).min(MAX_EMU_PIPELINES);
+@@ -116,6 +124,10 @@ pub(crate) fn report(frames: f64) {
+         extra_root as f64 / frames,
+         shared_split as f64 / frames,
+     );
++    // A historical peak over today's budget is evidence of a capacity
++    // concern, not proof that this frame actually clipped geometry.
++    tracing::info!("mesh HWM/frame: feedback_samples={:.2}, feedback_new_maxima={:.0}, budget_peak_over_cap={:.2}, peak_gap_groups={}",
++        samples as f64/frames,new_maxima as f64/frames,peak_over_cap as f64/frames,peak_gap);
+ }
+ 
+ use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
+@@ -211,6 +223,43 @@ pub(crate) fn prep_feedback_floor(id:u32)->u32 {
+ 
+ pub(crate) const PREP_FAST_DWORDS:u32=6;
+ 
++// Completed samples repeat most of the same maxima. A relaxed load
++// avoids a needless cache-line-writing RMW; the atomic max still guards
++// a race in the uncommon growing case.
++fn merge_hwm_sample(entry:&AtomicU32,value:u32)->bool {
++    (1..=65535).contains(&value)
++        && value>entry.load(Ordering::Relaxed)
++        && entry.fetch_max(value,Ordering::Relaxed)<value
++}
++
++fn observed_peak_gap(id:u32,adaptive:bool,hwm:u32,cap:u32)->u32 {
++    if adaptive&&id>0&&id<HWM_UNTRACKED&&(1..=65535).contains(&hwm) {
++        hwm.saturating_sub(cap)
++    }else{0}
++}
++
++#[test]
++fn hwm_sample_merges_only_new_valid_maxima_and_distinguishes_observed_capacity() {
++    let x=AtomicU32::new(0);
++    for (value,changed,expected) in [(0,false,0),(8,true,8),(8,false,8),(4,false,8),
++        (65536,false,8),(u32::MAX,false,8),(33,true,33),(17,false,33)] {
++        assert_eq!(merge_hwm_sample(&x,value),changed);
++        assert_eq!(x.load(Ordering::Relaxed),expected);
++    }
++    let x=std::sync::Arc::new(x);
++    let workers=[7,55,22,99,71].map(|value|{
++        let x=x.clone();std::thread::spawn(move||merge_hwm_sample(&x,value))
++    });
++    for t in workers{t.join().unwrap();}
++    assert_eq!(x.load(Ordering::Relaxed),99);
++    assert_eq!(observed_peak_gap(1,true,99,64),35);
++    assert_eq!(observed_peak_gap(1,true,99,100),0);
++    assert_eq!(observed_peak_gap(HWM_UNTRACKED,true,65535,1),0);
++    assert_eq!(observed_peak_gap(1,false,99,64),0);
++    assert_eq!(observed_peak_gap(1,true,0,0),0);
++    assert_eq!(observed_peak_gap(1,true,u32::MAX,64),0);
++}
++
+ #[test]
+ fn prep_feedback_floor_only_skips_already_observed_or_disabled_maxima() {
+     assert_eq!(feedback_floor(1,true,|i|{assert_eq!(i,1);0}),0);
+@@ -371,7 +420,13 @@ impl Buffers {
+     pub(crate) fn indirect_single_budget(&self, emu_id: u32, group_bytes: u32) -> (u32, u64) {
+         let adaptive=adaptive_wide_enabled();
+         let hwm=hwm_budget_value(emu_id,adaptive,|i|PIPELINE_HWM[i].load(Ordering::Relaxed));
+-        adaptive_indirect_budget(self.output_bytes, group_bytes, hwm, adaptive)
++        let budget=adaptive_indirect_budget(self.output_bytes, group_bytes, hwm, adaptive);
++        let gap=observed_peak_gap(emu_id,adaptive,hwm,budget.0);
++        if gap!=0 {
++            STAT_HWM_PEAK_OVER_CAP.fetch_add(1,Ordering::Relaxed);
++            STAT_HWM_PEAK_GAP.fetch_max(gap,Ordering::Relaxed);
++        }
++        budget
+     }
+ 
+     pub(crate) fn claim_hwm_copy(&self, recording: u64) -> Option<u8> {
+@@ -395,11 +450,12 @@ impl Buffers {
+             // completed, the persistent mapping is live, and the slot is
+             // not available for another recording during this CPU read.
+             let slice = unsafe { std::slice::from_raw_parts(self.hwm_ptrs[s], active) };
+-            for (id, &val) in slice.iter().enumerate() {
+-                if (1..=65535).contains(&val) {
+-                    PIPELINE_HWM[id].fetch_max(val, Ordering::Relaxed);
+-                }
++            let mut changed=0u64;
++            for (id, &val) in slice.iter().enumerate().skip(1) {
++                changed+=u64::from(merge_hwm_sample(&PIPELINE_HWM[id],val));
+             }
++            STAT_HWM_SAMPLES.fetch_add(1,Ordering::Relaxed);
++            if changed!=0{STAT_HWM_NEW_MAXIMA.fetch_add(changed,Ordering::Relaxed);}
+         });
+     }
+ 

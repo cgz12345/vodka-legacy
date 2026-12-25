@@ -1,0 +1,5 @@
+# CI68: skip already observed Mesh GPU HWM atomics
+
+- The exact CPU high-water value was read only after a real GPU copy fence and never decreases for a live, unique emulated pipeline ID. PREP_FAST now receives that value in a sixth root constant; it executes InterlockedMax only when the requested group count actually exceeds the confirmed floor. Stale feedback causes an extra update rather than loss of new information, and disabled/untracked pipelines omit all updates. Geometry, indirect counts, buffer transitions, and tracked/adaptive budget policy are unchanged.
+- One production floor-policy test passes; actual PREP_FAST HLSL compiled with DXC cs_6_0 and generated unsigned greater-than + conditional atomic. All native fast preparation binds updated consistently. Extended WARP D3DCompile cs_5_1 fixture uses a zero-initialized native HWM resource, exact indirect arguments, disabled floor and a rising peak; actual native execution not yet run. Scoped Windows normal27.48s/diagnostics28.01s typechecks pass. Actual GPU time/FPS not measured.
+- Base 1c65bff9d5284e5768f0223fddcaa21b4647a30a, output c5c4ea9f36d9b5bdef47aa3244c3bc523d59fd6c.

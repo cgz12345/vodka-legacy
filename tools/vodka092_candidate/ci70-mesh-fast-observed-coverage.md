@@ -1,0 +1,5 @@
+# CI70: retain observed indirect mesh coverage
+
+- Single-record vertex-recompute fast path previously compared only the fixed baseline cap, not the larger ordinary adaptive capacity already available when same-pipeline GPU feedback had established a historical peak beyond the index/scratch limit. Retain fast path for cold, counted, adaptive-disabled and fully covered draws. Prefer the ordinary path only when its existing allocation can cover more groups than the fast path and the tracked peak exceeds the fast cap (untracked IDs use the existing conservative maximum). No new allocations or GPU readback. Log the number of route fallbacks, not inferred current-frame clipped groups.
+- Production pure route test 1/1 passed (boundary matrix and actual 32 MiB adaptive budget example). Scoped Windows normal 29.81s / diagnostics 31.29s typechecks passed. No physical GPU or performance claims; real game checks still required.
+- Base f0d3707b9001e7c303f82dbf8ec1421dfdbff4fe, output 671dadae3656ebf47770ce8bec9ba18b207d13d5.
