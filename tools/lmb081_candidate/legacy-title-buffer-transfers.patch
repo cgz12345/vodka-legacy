@@ -1,0 +1,655 @@
+diff --git a/crates/larp-gpu/src/barriers.rs b/crates/larp-gpu/src/barriers.rs
+index 8321bc9..477c25c 100644
+--- a/crates/larp-gpu/src/barriers.rs
++++ b/crates/larp-gpu/src/barriers.rs
+@@ -102,7 +102,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
+ mod legacy_state;
+ #[allow(dead_code)]
+ mod legacy;
+-pub(crate) use legacy::{ResourceDevice, desc1 as texture_desc1};
++pub(crate) use legacy::{ResourceDevice, TitleBuffers as LegacyTitleBuffers, desc1 as texture_desc1};
+ 
+ use crate::host::HostList;
+ 
+diff --git a/crates/larp-gpu/src/barriers/legacy.rs b/crates/larp-gpu/src/barriers/legacy.rs
+index a29d091..d30e6ee 100644
+--- a/crates/larp-gpu/src/barriers/legacy.rs
++++ b/crates/larp-gpu/src/barriers/legacy.rs
+@@ -4,6 +4,8 @@
+ //! These helpers deliberately reject cases they cannot yet represent.
+ 
+ use std::mem::ManuallyDrop;
++use std::collections::HashMap;
++use windows::core::{GUID, Interface};
+ use windows::Win32::Graphics::Direct3D12::*;
+ use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
+ use windows::Win32::Foundation::E_INVALIDARG;
+@@ -148,6 +150,24 @@ impl Texture {
+     }
+ }
+ 
++// Positive evidence of a committed title allocation made by this backend,
++// not merely a default heap or ALLOW_UNORDERED_ACCESS resource. Placed and
++// tiled memory needs alias ownership and initialization before it can use
++// this tracker, so no marker is written for those allocations.
++const TITLE_BUFFER_STATE: GUID = GUID::from_u128(0x1d545667_476d_4cbe_a8a3_c8ee81904011);
++const TITLE_COMMITTED_COMMON: u8 = 1;
++
++fn tag_title_buffer(buffer: &ID3D12Resource) -> windows::core::Result<()> {
++    let mark = TITLE_COMMITTED_COMMON;
++    unsafe { buffer.SetPrivateData(&TITLE_BUFFER_STATE, 1, Some(std::ptr::from_ref(&mark).cast())) }
++}
++
++fn title_buffer_tag(buffer: &ID3D12Resource) -> bool {
++    let (mut value, mut size) = (0u8, 1u32);
++    unsafe { buffer.GetPrivateData(&TITLE_BUFFER_STATE, &mut size, Some(std::ptr::from_mut(&mut value).cast())) }
++        .is_ok() && size == 1 && value == TITLE_COMMITTED_COMMON
++}
++
+ /// The production resource creation route. The backend is chosen before an
+ /// allocation, never by retrying a failed enhanced API using a different state
+ /// model. In the legacy case the ordinary DESC + explicit initial state is used.
+@@ -179,7 +199,11 @@ impl<'a> ResourceDevice<'a> {
+             self.placed(heap, offset, &desc, layout, None, &[])
+         } else {
+             let heap=D3D12_HEAP_PROPERTIES { Type:D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
+-            self.committed(&heap,D3D12_HEAP_FLAG_NONE,&desc,layout,None,&[])
++            let made = self.committed(&heap,D3D12_HEAP_FLAG_NONE,&desc,layout,None,&[])?;
++            if matches!(self, Self::Legacy(_)) && let Some(buffer) = &made {
++                tag_title_buffer(buffer)?;
++            }
++            Ok(made)
+         }
+     }
+ 
+@@ -314,6 +338,151 @@ impl Buffer {
+     }
+ }
+ 
++/// Per-native-list state for positively identified ordinary title resources.
++/// The recorder owns this table; successful close restores tracked defaults
++/// to COMMON and reset drops the retained references. Unknown private default
++/// buffers are not guessed to be COMMON.
++#[derive(Default)]
++pub(crate) struct TitleBuffers {
++    buffers: HashMap<usize, Buffer>,
++}
++
++struct Use {
++    key: usize,
++    next: u32,
++    actions: Vec<Action>,
++}
++
++struct CopyLeg {
++    source: Use,
++    destination: Use,
++    source_offset: u64,
++    destination_offset: u64,
++    len: u64,
++}
++
++impl TitleBuffers {
++    fn attach(&mut self, resource: &ID3D12Resource, scratch: bool) -> windows::core::Result<usize> {
++        let key = resource.as_raw() as usize;
++        if self.buffers.contains_key(&key) { return Ok(key); }
++        let desc = unsafe { resource.GetDesc() };
++        if desc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER { return Err(invalid("copy endpoint is not a buffer")); }
++        let mut props = D3D12_HEAP_PROPERTIES::default();
++        unsafe { resource.GetHeapProperties(Some(&mut props), None)?; }
++        let initial = match props.Type {
++            D3D12_HEAP_TYPE_DEFAULT if (scratch || title_buffer_tag(resource))
++                && desc.Flags.0 & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS.0 != 0 => D3D12_RESOURCE_STATE_COMMON,
++            D3D12_HEAP_TYPE_UPLOAD => D3D12_RESOURCE_STATE_GENERIC_READ,
++            D3D12_HEAP_TYPE_READBACK => D3D12_RESOURCE_STATE_COPY_DEST,
++            // Neither an arbitrary default resource nor a shared/title
++            // alias placement has a proven COMMON state here.
++            _ => return Err(invalid("untracked buffer ownership in legacy title copy")),
++        };
++        self.buffers.insert(key, Buffer::from_created(resource.clone(), initial)?);
++        Ok(key)
++    }
++
++    fn range(resource: &ID3D12Resource, offset: u64, len: u64) -> windows::core::Result<()> {
++        let width = unsafe { resource.GetDesc().Width };
++        if len == 0 || offset.checked_add(len).is_none_or(|end| end > width) {
++            return Err(invalid("title copy outside backing resource"));
++        }
++        Ok(())
++    }
++
++    fn plan_use(sim: &mut HashMap<usize, BufferState>, key: usize, access: u32) -> Result<Use, Error> {
++        let state = sim.get_mut(&key).ok_or(Error::Heap)?;
++        let (next, action) = state.plan(access, Queue::Direct, false)?;
++        let mut actions: Vec<_> = action.into_iter().collect();
++        if actions.is_empty() && state.heap() == Heap::Default
++            && state.current() == next && next == D3D12_RESOURCE_STATE_COPY_DEST.0 as u32 {
++            // Conservatively order overlapping writes to a default buffer.
++            actions.push(Action::Transition { sub:u32::MAX, from:next, to:0 });
++            actions.push(Action::Transition { sub:u32::MAX, from:0, to:next });
++        }
++        state.apply(next);
++        Ok(Use {key,next,actions})
++    }
++
++    fn plan_leg(sim: &mut HashMap<usize, BufferState>, source:usize, source_offset:u64,
++        destination:usize, destination_offset:u64, len:u64) -> Result<CopyLeg, Error> {
++        if source == destination { return Err(Error::Access); }
++        let source=Self::plan_use(sim,source,super::ACCESS_COPY_SOURCE)?;
++        let destination=Self::plan_use(sim,destination,super::ACCESS_COPY_DEST)?;
++        Ok(CopyLeg {source,destination,source_offset,destination_offset,len})
++    }
++
++    fn emit_use(&mut self, list:&ID3D12GraphicsCommandList, planned:Use) {
++        let tracked=self.buffers.get_mut(&planned.key).expect("validated title buffer");
++        for action in planned.actions { emit(list, tracked.resource(), action); }
++        tracked.state.apply(planned.next);
++    }
++
++    /// The caller has just allocated a private COMMON scratch buffer.
++    /// It is retained with the title list and restored on close.
++    pub(crate) fn register_private_scratch(&mut self, resource:&ID3D12Resource) -> windows::core::Result<()> {
++        let key = resource.as_raw() as usize;
++        if self.buffers.contains_key(&key) { return Err(invalid("scratch is already tracked")); }
++        self.attach(resource,true).map(|_| ())
++    }
++
++    /// A placed texture footprint needs the same source or destination
++    /// whole-buffer state as a CopyBufferRegion. The footprint's caller
++    /// validates its offset, pitch and range.
++    pub(crate) fn use_for_copy(&mut self, list:&ID3D12GraphicsCommandList,
++        resource:&ID3D12Resource, access:u32) -> windows::core::Result<()> {
++        if queue(list).map_err(invalid)? != Queue::Direct
++            || !matches!(access, super::ACCESS_COPY_SOURCE | super::ACCESS_COPY_DEST) {
++            return Err(invalid("unsupported legacy title footprint access"));
++        }
++        let key=self.attach(resource,false)?;
++        let mut sim=HashMap::from([(key,self.buffers[&key].state)]);
++        let usage=Self::plan_use(&mut sim,key,access).map_err(invalid)?;
++        self.emit_use(list,usage);
++        Ok(())
++    }
++
++    /// All endpoints and both legs are validated before the first native
++    /// command, including same-resource memmove through a fresh scratch
++    /// allocation. No enhanced Barrier or global UAV stand-in is recorded.
++    pub(crate) fn copy(&mut self, list:&ID3D12GraphicsCommandList, src:&ID3D12Resource, src_offset:u64,
++        dst:&ID3D12Resource, dst_offset:u64, len:u64, scratch:Option<&ID3D12Resource>) -> windows::core::Result<()> {
++        if queue(list).map_err(invalid)? != Queue::Direct { return Err(invalid("legacy title copy needs direct queue ownership")); }
++        Self::range(src,src_offset,len)?;
++        Self::range(dst,dst_offset,len)?;
++        let from=self.attach(src,false)?;
++        let to=self.attach(dst,false)?;
++        let mut sim=HashMap::from([(from,self.buffers[&from].state),(to,self.buffers[&to].state)]);
++        let mut legs=Vec::with_capacity(2);
++        if from == to {
++            let scratch=scratch.ok_or_else(|| invalid("same-resource copy needs scratch"))?;
++            Self::range(scratch,0,len)?;
++            if scratch.as_raw() as usize == from { return Err(invalid("scratch aliases source")); }
++            let mid=self.attach(scratch,true)?;
++            sim.insert(mid,self.buffers[&mid].state);
++            legs.push(Self::plan_leg(&mut sim,from,src_offset,mid,0,len).map_err(invalid)?);
++            legs.push(Self::plan_leg(&mut sim,mid,0,to,dst_offset,len).map_err(invalid)?);
++        } else {
++            if scratch.is_some() { return Err(invalid("unnecessary scratch for distinct resources")); }
++            legs.push(Self::plan_leg(&mut sim,from,src_offset,to,dst_offset,len).map_err(invalid)?);
++        }
++        for leg in legs {
++            let (from,to)=(leg.source.key,leg.destination.key);
++            self.emit_use(list,leg.source);
++            self.emit_use(list,leg.destination);
++            unsafe { list.CopyBufferRegion(self.buffers[&to].resource(),leg.destination_offset,
++                self.buffers[&from].resource(),leg.source_offset,leg.len); }
++        }
++        Ok(())
++    }
++
++    pub(crate) fn finish(&mut self,list:&ID3D12GraphicsCommandList) -> windows::core::Result<()> {
++        for tracked in self.buffers.values_mut() { tracked.finish(list).map_err(invalid)?; }
++        Ok(())
++    }
++
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+@@ -428,7 +597,7 @@ mod tests {
+             let raw_placed=route.title_buffer((PITCH*ROWS) as u64,Some((&title_heap,0))).unwrap().unwrap();
+             let mut placed_buf=Buffer::from_created(raw_placed,D3D12_RESOURCE_STATE_COMMON).unwrap();
+             let mut buffer_back=make_buffer(D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_NONE);
+-            let mut tex_back=make_buffer(D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_NONE);
++            let tex_back=make_buffer(D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_NONE);
+             let mut p=std::ptr::null_mut();
+             upload.resource().Map(0,None,Some(&mut p)).unwrap();
+             for y in 0..ROWS { std::ptr::write_bytes(p.cast::<u8>().add(PITCH*y),(0x40+y) as u8,PITCH); }
+@@ -446,6 +615,28 @@ mod tests {
+             list.CopyBufferRegion(buffer_back.resource(),0,placed_buf.resource(),0,(ROWS*PITCH) as u64);
+             placed_buf.finish(&list).unwrap();
+             buf.finish(&list).unwrap(); upload.finish(&list).unwrap(); buffer_back.finish(&list).unwrap();
++            // The actual per-title-list route, using the same resource
++            // creation marker and scratch contract as copy_owned. Shift
++            // seven rows within one physical title buffer.
++            let title_a=route.title_buffer((ROWS*PITCH) as u64,None).unwrap().unwrap();
++            let title_b=route.title_buffer((ROWS*PITCH) as u64,None).unwrap().unwrap();
++            assert!(title_buffer_tag(&title_a) && title_buffer_tag(&title_b));
++            assert!(!title_buffer_tag(placed_buf.resource()));
++            let fresh_scratch=make_buffer(D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
++            let tracked_back=make_buffer(D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_NONE);
++            let mut title_states=TitleBuffers::default();
++            assert!(title_states.copy(&list,upload.resource(),0,placed_buf.resource(),0,64,None).is_err());
++            assert!(title_states.copy(&list,upload.resource(),0,fresh_scratch.resource(),0,64,None).is_err());
++            assert!(title_states.copy(&list,upload.resource(),u64::MAX,&title_a,0,64,None).is_err());
++            title_states.copy(&list,upload.resource(),0,&title_a,0,(ROWS*PITCH) as u64,None).unwrap();
++            title_states.copy(&list,&title_a,0,&title_b,0,(ROWS*PITCH) as u64,None).unwrap();
++            // A repeat write to the destination covers the same bytes:
++            // ordering must not rely on a no-op state transition.
++            title_states.copy(&list,&title_a,0,&title_b,0,PITCH as u64,None).unwrap();
++            assert!(title_states.copy(&list,&title_b,0,&title_b,PITCH as u64,((ROWS-1)*PITCH) as u64,None).is_err());
++            title_states.copy(&list,&title_b,0,&title_b,PITCH as u64,((ROWS-1)*PITCH) as u64,Some(fresh_scratch.resource())).unwrap();
++            title_states.copy(&list,&title_b,0,tracked_back.resource(),0,(ROWS*PITCH) as u64,None).unwrap();
++            title_states.finish(&list).unwrap();
+             let d=desc();
+             let default_heap=heapprops(D3D12_HEAP_TYPE_DEFAULT);
+             // The production allocator also uses this route for Device10.
+@@ -527,9 +718,15 @@ mod tests {
+                     Offset:0,Footprint:D3D12_SUBRESOURCE_FOOTPRINT{Format:d.Format,Width:16,Height:8,Depth:1,RowPitch:PITCH as u32}
+                 }},
+             };
+-            // Explicit legacy texture state and actual GPU upload.
++            // Actual legacy footprint source through a fresh scratch
++            // allocation, using the production list tracker before the
++            // texture copy (the title texture bracket is independently tested).
++            let foot_scratch=make_buffer(D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
++            title_states.register_private_scratch(foot_scratch.resource()).unwrap();
++            title_states.copy(&list,&title_a,0,foot_scratch.resource(),0,(ROWS*PITCH) as u64,None).unwrap();
++            title_states.use_for_copy(&list,foot_scratch.resource(),0x800).unwrap();
+             src.record(&list,request(0,8,[0,0x400]),false).unwrap();
+-            list.CopyTextureRegion(&sub(src.resource()),0,0,0,&rows(upload.resource()),None);
++            list.CopyTextureRegion(&sub(src.resource()),0,0,0,&rows(foot_scratch.resource()),None);
+             // Access-only write ordering preserves COPY_DEST via actual COMMON round-trip.
+             src.record(&list,request(u32::MAX,u32::MAX,[0x400,0x400]),false).unwrap();
+             src.record(&list,request(8,7,[0x400,0x800]),false).unwrap();
+@@ -541,15 +738,28 @@ mod tests {
+             dst.record(&list,activate,false).unwrap();
+             list.CopyResource(dst.resource(),src.resource());
+             dst.record(&list,request(8,7,[0x400,0x800]),false).unwrap();
+-            tex_back.record(&list,0x400,false).unwrap();
+-            list.CopyTextureRegion(&rows(tex_back.resource()),0,0,0,&sub(dst.resource()),None);
++            let footprint_title=route.title_buffer((ROWS*PITCH) as u64,None).unwrap().unwrap();
++            title_states.use_for_copy(&list,&footprint_title,0x400).unwrap();
++            list.CopyTextureRegion(&rows(&footprint_title),0,0,0,&sub(dst.resource()),None);
++            title_states.copy(&list,&footprint_title,0,tex_back.resource(),0,(ROWS*PITCH) as u64,None).unwrap();
++            title_states.finish(&list).unwrap();
+             src.record(&list,request(7,0,[0x800,0]),false).unwrap();
+             dst.record(&list,request(7,0,[0x800,0]),false).unwrap();
+-            tex_back.finish(&list).unwrap();
+             list.Close().unwrap();
++            // A real submission tail starts after native title-list close
++            // restored its positively tracked default buffers to COMMON.
++            let tail_alloc:ID3D12CommandAllocator=device.CreateCommandAllocator(kind).unwrap();
++            let tail:ID3D12GraphicsCommandList=device.CreateCommandList(0,kind,&tail_alloc,None).unwrap();
++            let tail_back=make_buffer(D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_NONE);
++            let mut tail_states=TitleBuffers::default();
++            tail_states.copy(&tail,&title_b,0,tail_back.resource(),0,(ROWS*PITCH) as u64,None).unwrap();
++            tail_states.copy(&tail,&title_b,0,tail_back.resource(),0,PITCH as u64,None).unwrap();
++            tail_states.finish(&tail).unwrap();
++            tail.Close().unwrap();
+             let fence:ID3D12Fence=device.CreateFence(0,D3D12_FENCE_FLAG_NONE).unwrap();
+             let cmd:ID3D12CommandList=list.cast().unwrap();
+-            queue.ExecuteCommandLists(&[Some(cmd)]);queue.Signal(&fence,1).unwrap();
++            let tail_cmd:ID3D12CommandList=tail.cast().unwrap();
++            queue.ExecuteCommandLists(&[Some(cmd),Some(tail_cmd)]);queue.Signal(&fence,1).unwrap();
+             let deadline=std::time::Instant::now()+std::time::Duration::from_secs(20);
+             while fence.GetCompletedValue()<1 {
+                 device.GetDeviceRemovedReason().unwrap();assert!(std::time::Instant::now()<deadline);
+@@ -564,6 +774,15 @@ mod tests {
+                 }
+                 r.Unmap(0,None);
+             }
++            for back in [tracked_back.resource(),tail_back.resource()] {
++                p=std::ptr::null_mut();
++                back.Map(0,None,Some(&mut p)).unwrap();
++                for y in 0..ROWS {
++                    let row=std::slice::from_raw_parts(p.cast::<u8>().add(y*PITCH),PITCH);
++                    assert!(row.iter().all(|&v| v==(0x40+y.saturating_sub(1)) as u8),"title memmove readback row {y}");
++                }
++                back.Unmap(0,None);
++            }
+             if let Ok(info)=device.cast::<ID3D12InfoQueue>() {
+                 for i in 0..info.GetNumStoredMessages() {
+                     let mut size=0;
+diff --git a/crates/larp-gpu/src/barriers/legacy_state.rs b/crates/larp-gpu/src/barriers/legacy_state.rs
+index c639b2a..086c490 100644
+--- a/crates/larp-gpu/src/barriers/legacy_state.rs
++++ b/crates/larp-gpu/src/barriers/legacy_state.rs
+@@ -268,7 +268,7 @@ fn buffer_state(access: u32, queue: Queue, flags: u32) -> Result<u32, Error> {
+     Ok(state)
+ }
+ 
+-#[derive(Debug)]
++#[derive(Clone, Copy, Debug)]
+ pub(super) struct BufferState { heap: Heap, current: u32, flags: u32 }
+ 
+ impl BufferState {
+@@ -306,6 +306,8 @@ impl BufferState {
+     }
+ 
+     pub(super) fn apply(&mut self, next: u32) { self.current = next; }
++    pub(super) fn current(self) -> u32 { self.current }
++    pub(super) fn heap(self) -> Heap { self.heap }
+ }
+ 
+ #[cfg(test)]
+diff --git a/crates/larp-gpu/src/copyback.rs b/crates/larp-gpu/src/copyback.rs
+index 1f03e02..e7ed80d 100644
+--- a/crates/larp-gpu/src/copyback.rs
++++ b/crates/larp-gpu/src/copyback.rs
+@@ -257,21 +257,25 @@ pub(crate) fn behind(
+     let list = last.record_behind(|list| {
+         // Fuse pre-copy texture + buffer barriers into one Barrier call (and
+         // post-copy barriers into one) on `ID3D12GraphicsCommandList7`.
+-        if let Ok(list7) = windows::core::Interface::cast::<
+-            windows::Win32::Graphics::Direct3D12::ID3D12GraphicsCommandList7,
+-        >(list)
+-        {
++        if host.barrier_mode() == crate::host::BarrierMode::Legacy {
++            // Title texture history/alias activation is the next port
++            // stage. No enhanced barriers or generic UAV stand-in may be
++            // used on an ordinary device.
++            if !kept.is_empty() {
++                crate::host::fail(format_args!("legacy title texture copyback needs layout-state integration"));
++            }
++            readbacks::record_legacy(list,&buffer_copies)
++                .unwrap_or_else(|e| crate::host::fail(format_args!("legacy title buffer readback could not establish states ({e})")));
++        } else {
++            let list7 = windows::core::Interface::cast::<
++                windows::Win32::Graphics::Direct3D12::ID3D12GraphicsCommandList7,
++            >(list).unwrap_or_else(|e| crate::host::fail(format_args!("enhanced readback list has no List7 ({e})")));
+             let buf_before = readbacks::before_barriers(&buffer_copies);
+             let buf_after = readbacks::after_barriers(&buffer_copies);
+             crate::barriers::record_buffers_and_textures(&list7, &buf_before, &to);
+             buffers::record(list, &kept);
+             readbacks::record_copies_only(list, &buffer_copies);
+             crate::barriers::record_buffers_and_textures(&list7, &buf_after, &from);
+-        } else {
+-            crate::barriers::record_textures(list, &to);
+-            buffers::record(list, &kept);
+-            crate::barriers::record_textures(list, &from);
+-            readbacks::record(list, &buffer_copies);
+         }
+     });
+     let Some(list) = list else {
+diff --git a/crates/larp-gpu/src/copyback/readbacks.rs b/crates/larp-gpu/src/copyback/readbacks.rs
+index 62e816b..ff9b3b1 100644
+--- a/crates/larp-gpu/src/copyback/readbacks.rs
++++ b/crates/larp-gpu/src/copyback/readbacks.rs
+@@ -547,25 +547,17 @@ pub(super) fn record_copies_only(list: &ID3D12GraphicsCommandList, copies: &[Cop
+     }
+ }
+ 
+-/// Records `copies` on `list`, behind what the submission's shaders wrote.
+-pub(super) fn record(list: &ID3D12GraphicsCommandList, copies: &[Copy]) {
+-    use windows::core::Interface;
+-    if copies.is_empty() {
+-        return;
+-    }
+-    if let Ok(list7) = list.cast::<windows::Win32::Graphics::Direct3D12::ID3D12GraphicsCommandList7>() {
+-        let before = before_barriers(copies);
+-        let after = after_barriers(copies);
+-        crate::barriers::record_buffers_and_textures(&list7, &before, &[]);
+-        record_copies_only(list, copies);
+-        crate::barriers::record_buffers_and_textures(&list7, &after, &[]);
+-    } else {
+-        // SAFETY: an open list; the card buffers are live while the copies hold them.
+-        unsafe {
+-            list.ResourceBarrier(&[D3D12_RESOURCE_BARRIER { Type: D3D12_RESOURCE_BARRIER_TYPE_UAV, ..Default::default() }]);
++/// Real ordinary readback from a dedicated post-close list. The title
++/// recorder has restored positively tagged committed buffers to COMMON;
++/// the destination remains the immutable READBACK heap's COPY_DEST.
++pub(super) fn record_legacy(list:&ID3D12GraphicsCommandList, copies:&[Copy]) -> windows::core::Result<()> {
++    let mut tracker=crate::barriers::LegacyTitleBuffers::default();
++    for copy in copies {
++        for &(from,to) in &copy.ranges {
++            tracker.copy(list,&copy.shadow.buffer,from as u64,&copy.buffer,from as u64,(to-from) as u64,None)?;
+         }
+-        record_copies_only(list, copies);
+     }
++    tracker.finish(list)
+ }
+ 
+ /// The list holding `copies` could not be recorded.
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 45fb196..4a78aa6 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -6938,6 +6938,8 @@ struct HostRecording {
+     /// Buffered title/RT/copy barriers deferred until the next GPU work command
+     /// (Loom C50A/C51/C56/C67A/C67B).
+     pending_barriers: crate::barriers::PendingBarriers,
++    /// Actual ordinary title-buffer states, only on the Legacy backend.
++    legacy_title_buffers: crate::barriers::LegacyTitleBuffers,
+ }
+ 
+ // SAFETY: D3D12 COM objects kept in `Deferred::kept` (pipelines, root signatures,
+@@ -17204,6 +17206,25 @@ impl Drop for HostList {
+ impl HostList {
+     #[inline]
+     pub(crate) fn enhanced_list(&self) -> &ID3D12GraphicsCommandList7 { self.interfaces.require_enhanced() }
++    pub(crate) fn legacy_barriers(&self) -> bool { self.interfaces.enhanced().is_none() }
++
++    pub(crate) fn legacy_title_copy(&self, src:&ID3D12Resource, src_offset:u64,
++        dst:&ID3D12Resource, dst_offset:u64, len:u64, scratch:Option<&ID3D12Resource>) -> windows::core::Result<()> {
++        if !self.legacy_barriers() {
++            return Err(windows::Win32::Foundation::E_INVALIDARG.into());
++        }
++        self.rec_mut(false).legacy_title_buffers.copy(&self.list,src,src_offset,dst,dst_offset,len,scratch)
++    }
++    pub(crate) fn legacy_title_footprint(&self, buffer:&ID3D12Resource, access:u32) -> windows::core::Result<()> {
++        if !self.legacy_barriers() { return Err(windows::Win32::Foundation::E_INVALIDARG.into()); }
++        self.rec_mut(false).legacy_title_buffers.use_for_copy(&self.list,buffer,access)
++    }
++
++    pub(crate) fn legacy_title_scratch(&self, buffer:&ID3D12Resource) -> windows::core::Result<()> {
++        if !self.legacy_barriers() { return Err(windows::Win32::Foundation::E_INVALIDARG.into()); }
++        self.rec_mut(false).legacy_title_buffers.register_private_scratch(buffer)
++    }
++
+     #[inline]
+     pub(crate) fn list1(&self) -> &ID3D12GraphicsCommandList1 { self.interfaces.one(&self.list) }
+     #[inline]
+@@ -17413,6 +17434,11 @@ impl HostList {
+         self.deferred().at_close.run(true);
+         // After everything else the list records. This only emits GPU barriers.
+         self.own_back();
++        if self.legacy_barriers()
++            && let Err(error) = self.rec_mut(false).legacy_title_buffers.finish(&self.list)
++        {
++            fail(format_args!("legacy title buffers did not restore COMMON at close ({error:?})"));
++        }
+         if crate::perf_flags::host_offlock_prep() {
+             self.close_refresh_prep();
+         }
+@@ -17576,7 +17602,7 @@ impl HostList {
+         if depth_twin_stats() {
+             *self.depth_twin_census.recording.lock().unwrap_or_else(|e| e.into_inner()) = DepthTwinRecording::default();
+         }
+-        let (mut dropped_copies, dropped_chunks) = {
++        let (mut dropped_copies, dropped_chunks, legacy_buffers) = {
+             let mut rec = self.rec_mut(false);
+             let copies = std::mem::take(&mut rec.deferred.copies);
+             rec.deferred.clear();
+@@ -17591,11 +17617,14 @@ impl HostList {
+             rec.named.clear();
+             rec.entries.clear();
+             rec.pending_barriers.clear();
++            let legacy_buffers = std::mem::take(&mut rec.legacy_title_buffers);
+             (rec.scratch.current, rec.scratch.used) = (0, 0);
+             let chunks = std::mem::take(&mut rec.scratch.chunks);
+             rec.clear_owner();
+-            (copies, chunks)
++            (copies, chunks, legacy_buffers)
+         };
++        // Drop the retained COM resources outside the fused recording gate.
++        drop(legacy_buffers);
+         // Drop deferred steps (which may hold RT/Arc closures) and return scratch
+         // chunks to the global pool strictly outside the list recording gate.
+         dropped_copies.reuse();
+diff --git a/crates/larp-gpu/src/list.rs b/crates/larp-gpu/src/list.rs
+index 4d30cc2..4ed8a1c 100644
+--- a/crates/larp-gpu/src/list.rs
++++ b/crates/larp-gpu/src/list.rs
+@@ -2488,6 +2488,19 @@ pub(crate) fn copy_owned(list: &crate::host::HostList, dst: u64, src: u64, len:
+         crate::regions::refused(crate::regions::Refused::Copy, dst as usize, n);
+         return true;
+     }
++    // Distinct Shadows may name separate slices of one real D3D12
++    // resource. Allocate the scratch before recording/declaring a write.
++    use windows::core::Interface;
++    let scratch = if from.buffer.as_raw() == to.buffer.as_raw() {
++        let Some(buffer) = host.uav_buffer(crate::hostmem::Pool::Bind, len) else {
++            if owned_side {
++                crate::host::fail(format_args!("required title copy scratch could not allocate ({len} bytes)"));
++            }
++            crate::regions::refused(crate::regions::Refused::Copy, dst as usize, n);
++            return true;
++        };
++        Some(buffer)
++    } else { None };
+     from.refresh(list, src, len, crate::askwhy::Ask::sized(crate::askwhy::Who::CopySource, len));
+     to.refresh(list, dst, len, crate::askwhy::Ask::sized(crate::askwhy::Who::CopyDest, len));
+     to.gpu_writes(list, dst, len);
+@@ -2499,25 +2512,34 @@ pub(crate) fn copy_owned(list: &crate::host::HostList, dst: u64, src: u64, len:
+     } else {
+         list.note_op(|| format!("title copy {src:#x} -> {dst:#x} ({len:#x} bytes) on the card, from a buffer object's copy"));
+     }
++    if list.legacy_barriers() {
++        // Any previously queued title barrier must be recorded first. The
++        // copy itself uses explicitly tracked ordinary resource states,
++        // never the enhanced BufferCopyBefore/After waits.
++        crate::barriers::flush(list);
++        list.legacy_title_copy(&from.buffer, at, &to.buffer, into, len, scratch.as_ref())
++            .unwrap_or_else(|error| crate::host::fail(format_args!("legacy title copy could not establish states ({error})")));
++        list.mark_work();
++        list.bump_indirect_epoch();
++        if let Some(scratch) = scratch { list.keep(&scratch); }
++        return true;
++    }
+     crate::barriers::wait(list, crate::barriers::Wait::BufferCopyBefore);
+     list.mark_work();
+     list.bump_indirect_epoch();
+     // SAFETY: an open list; the ranges lie in the live buffers (checked
+     // above), which the list keeps.
+     unsafe {
+-        if std::sync::Arc::ptr_eq(&from, &to) {
+-            // One buffer: through one of the list's own.
++        if let Some(through) = scratch {
++            // One actual buffer: through one of the list's own.
+             use windows::Win32::Graphics::Direct3D12::{D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COPY_SOURCE};
+-            let Some(through) = host.uav_buffer(crate::hostmem::Pool::Bind, len) else {
+-                crate::regions::refused(crate::regions::Refused::Copy, dst as usize, n);
+-                return true;
+-            };
+             list.list.CopyBufferRegion(&through, 0, &from.buffer, at, len);
+-            // The temporary becomes the source and the original buffer
+-            // becomes the destination within this ExecuteCommandLists scope.
++            // The private ordinary scratch changes state; the actual title
++            // buffer stays in the enhanced model. CopyBetween orders both
++            // source/destination accesses in either direction, so do not
++            // mix a legacy transition into the enhanced title buffer.
+             list.list.ResourceBarrier(&[
+                 crate::host::transition(&through, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COPY_SOURCE),
+-                crate::host::transition(&from.buffer, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_COPY_DEST),
+             ]);
+             crate::barriers::wait(list, crate::barriers::Wait::CopyBetween);
+             list.list.CopyBufferRegion(&to.buffer, into, &through, 0, len);
+@@ -2802,6 +2824,24 @@ fn owned_footprint_source(
+     #[cfg(feature = "diagnostics")]
+     crate::regions::on_card(0, data as usize, bytes as usize);
+     let at = shadow.offset(data);
++    if list.legacy_barriers() {
++        crate::barriers::flush(list);
++        if at.is_multiple_of(u64::from(D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT)) {
++            list.legacy_title_footprint(&shadow.buffer, crate::barriers::ACCESS_COPY_SOURCE)
++                .unwrap_or_else(|e| crate::host::fail(format_args!("legacy footprint source has no valid state ({e})")));
++            return Some((shadow.buffer.clone(), at));
++        }
++        let through = host.uav_buffer(crate::hostmem::Pool::Bind, bytes)
++            .unwrap_or_else(|| crate::host::fail(format_args!("legacy footprint scratch allocation failed ({bytes} bytes)")));
++        list.legacy_title_scratch(&through)
++            .and_then(|()| list.legacy_title_copy(&shadow.buffer, at, &through, 0, bytes, None))
++            .and_then(|()| list.legacy_title_footprint(&through, crate::barriers::ACCESS_COPY_SOURCE))
++            .unwrap_or_else(|e| crate::host::fail(format_args!("legacy footprint scratch state failed ({e})")));
++        list.mark_work();
++        list.bump_indirect_epoch();
++        list.keep(&through);
++        return Some((through, 0));
++    }
+     crate::barriers::wait(list, crate::barriers::Wait::BufferCopyBefore);
+     if at.is_multiple_of(u64::from(D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT)) {
+         return Some((shadow.buffer.clone(), at));
+@@ -2893,7 +2933,13 @@ fn read_back(
+         to.resource = buffer.as_raw().cast_const().cast();
+         to.footprint = placed;
+         let host_box = (!source_box.is_null()).then(|| source_box.cast::<D3D12_BOX>());
+-        crate::barriers::wait(list, crate::barriers::Wait::BufferCopyBefore);
++        if list.legacy_barriers() {
++            crate::barriers::flush(list);
++            list.legacy_title_footprint(&buffer, crate::barriers::ACCESS_COPY_DEST)
++                .unwrap_or_else(|e| crate::host::fail(format_args!("legacy readback into title buffer has no valid state ({e})")));
++        } else {
++            crate::barriers::wait(list, crate::barriers::Wait::BufferCopyBefore);
++        }
+         list.mark_work();
+         list.bump_indirect_epoch();
+         // SAFETY: an open list; both locations in the host's layout, naming
+@@ -2904,7 +2950,9 @@ fn read_back(
+             list.list
+                 .CopyTextureRegion((&raw const to).cast(), 0, 0, 0, (&raw const from).cast(), host_box)
+         };
+-        crate::barriers::wait(list, crate::barriers::Wait::BufferCopyAfter);
++        if !list.legacy_barriers() {
++            crate::barriers::wait(list, crate::barriers::Wait::BufferCopyAfter);
++        }
+         return Ok(());
+     }
+     let buffer = host.read_back_buffer(crate::hostmem::Pool::ReadBack, size).ok_or("no read-back buffer")?;
+diff --git a/crates/larp-gpu/src/shadow.rs b/crates/larp-gpu/src/shadow.rs
+index ccbb8bd..49042b1 100644
+--- a/crates/larp-gpu/src/shadow.rs
++++ b/crates/larp-gpu/src/shadow.rs
+@@ -2623,8 +2623,15 @@ impl Shadow {
+     /// console, and it is not zeroed.
+     fn owned_copy(start: u64, len: u64, window: bool) -> Option<Shadow> {
+         let size = len.next_multiple_of(1 << 16);
++        // Provisional Legacy baseline: no private slab/suballocation reuse
++        // until its activation/zeroing and queue ownership are migrated.
++        // Preserve genuine title alias placements; their copy use is
++        // explicitly refused by the tracker until alias state is supported.
++        // Enhanced allocations remain unchanged.
++        let host = host()?;
++        let legacy = host.barrier_mode() == crate::host::BarrierMode::Legacy;
+         let pooled = if window { None } else { crate::poolheap::buffer(start as usize, size) }.and_then(|(heap, offset)| {
+-            let buffer = host()?.owned_title_buffer(size, Some((&heap, offset))).filter(|buffer| crate::poolheap::hold(buffer, &heap));
++            let buffer = host.owned_title_buffer(size, Some((&heap, offset))).filter(|buffer| crate::poolheap::hold(buffer, &heap));
+             if buffer.is_none() {
+                 crate::poolheap::refused();
+             }
+@@ -2634,14 +2641,14 @@ impl Shadow {
+         let readback = taken.then(|| crate::copyback::readbacks::of(start as usize, len as usize)).flatten();
+         // Aliased buffers retain the pool's resource and taken readback objects
+         // use resource-relative readback ranges starting at zero.
+-        let mut shadow = if pooled.is_none() && taken
++        let mut shadow = if !legacy && pooled.is_none() && taken
+             && let Some(slice) = crate::directslab::alloc(crate::directslab::PoolKind::Taken, len, readback.is_some())
+         {
+             Self::direct_copy(start, len, slice)
+         } else {
+-            let buffer = match pooled.or_else(|| crate::ownedslab::owned_buffer(size)) {
++            let buffer = match pooled.or_else(|| (!legacy).then(|| crate::ownedslab::owned_buffer(size)).flatten()) {
+                 Some(buffer) => buffer,
+-                None => host()?.owned_title_buffer(size, None)?,
++                None => host.owned_title_buffer(size, None)?,
+             };
+             crate::host::name(&buffer, || format!("title memory {start:#x}+{len:#x}, the GPU's"));
+             // SAFETY: a live buffer.
