@@ -10,7 +10,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 OVERLAY = HERE / "lmb081_candidate"
-UPSTREAM = "82a3657af3d76bd4daaa305663344a59ff32d8b5"
+UPSTREAM = "eb5ba05611369b495a6cdffde0dd7fe9fd794485"
 UPSTREAM_TREE = "52cc80ae81eef6891def36861bb824ea835d0864"
 
 

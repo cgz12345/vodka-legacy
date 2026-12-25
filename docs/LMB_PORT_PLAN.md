@@ -6,7 +6,7 @@ Status: source audit complete; implementation and native GPU validation pending.
 
 - LMB upstream: https://git.gtahub.st/larp-more-better/larp-more-better (GPL-3.0-or-later; upstream README, LICENSE, and CREDITS retained).
 - Mirror: https://github.com/larp-more-better/larp-more-better
-- v0.8.1 tag and both remote HEADs resolved to commit 82a3657af3d76bd4daaa305663344a59ff32d8b5 on 2026-12-24 UTC; tree 52cc80ae81eef6891def36861bb824ea835d0864.
+- v0.8.1 tag and both remote HEADs resolved to commit 82a3657af3d76bd4daaa305663344a59ff32d8b5 on 2026-12-24 UTC; tree 52cc80ae81eef6891def36861bb824ea835d0864. On 2026-12-25 UTC, both remotes rewrote that tag and HEAD to eb5ba05611369b495a6cdffde0dd7fe9fd794485, with byte-identical tree (parent/timezone metadata changed). Current reconstruction pins the latter commit; the original audit remains source-tree identical.
 - Reference only: Vodka upstream v0.9.2, commit 330ec3044bb28214297d22537148ecd81efd78fd / tree f298391192a514a1f11ae6a69754fc774bd2d2e1.
 - Reference only: Legacy dev wrapper ec2e4491713733f49666e5a6bfe9e5c22d251eca, reconstructed source tree 212ae65ba8a76632a19e78897ca7087b0a120441.
 - No title data, proprietary game assets, game executables, or foreign shader caches in the branch.

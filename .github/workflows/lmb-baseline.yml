@@ -23,12 +23,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Verify and reconstruct pinned LMB source
+        id: source
         run: |
           git config --global core.autocrlf false
           git config --global core.longpaths true
           git init lmb-upstream
-          git -C lmb-upstream fetch --depth=1 https://github.com/larp-more-better/larp-more-better.git refs/tags/v0.8.1:refs/tags/v0.8.1
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $pin = (Get-Content -Raw -LiteralPath 'tools/lmb081_candidate/manifest.json' | ConvertFrom-Json).upstream_commit
+          if ($pin -notmatch '^[0-9a-f]{40}$') { throw 'Invalid pinned LMB commit' }
+          git -C lmb-upstream fetch --depth=1 https://github.com/larp-more-better/larp-more-better.git $pin
+          if ($LASTEXITCODE -ne 0) {
+            git -C lmb-upstream fetch --depth=1 https://git.gtahub.st/larp-more-better/larp-more-better $pin
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
           python tools/prepare-lmb081.py --lmb lmb-upstream --out lmb-candidate --ledger lmb-candidate.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $header = 'lmb-candidate/third-party/opus-1.5.2/celt/x86/x86cpu.h'
@@ -47,7 +53,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo check --locked -p larp-gpu --tests --features diagnostics
       - name: Runtime CPU shader fixtures
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
         working-directory: lmb-candidate
         env:
           RUST_TEST_THREADS: '1'
@@ -97,7 +103,7 @@ jobs:
           cargo test --locked -p larp-gpu --lib legacy_adapter_ -- --test-threads=1 2>&1 | Tee-Object -FilePath legacy-adapter-tests.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Select-String -LiteralPath legacy-adapter-tests.log -Pattern 'test result: ok\. 17 passed; 0 failed; 0 ignored' -Quiet)) {
-            throw 'Expected twelve actual Legacy adapter tests'
+            throw 'Expected seventeen actual Legacy adapter tests'
           }
           if (-not (Select-String -LiteralPath legacy-adapter-tests.log -Pattern 'legacy_adapter_warp_exact_texture_and_buffer_readback.*ok' -Quiet)) {
             throw 'Legacy WARP actual texture and buffer readback was not executed'
@@ -124,11 +130,11 @@ jobs:
           RUST_TEST_THREADS: '1'
         run: cargo test --locked -p larp-hle --lib
       - name: Independent native launcher typecheck
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
         working-directory: lmb-candidate/launcher
         run: cargo check --locked --workspace --tests
       - name: Launcher settings and runtime policy fixtures
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
         working-directory: lmb-candidate/launcher
         env:
           RUST_TEST_THREADS: '1'

@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 
 PINS = {
-    "lmb": ("82a3657af3d76bd4daaa305663344a59ff32d8b5", "52cc80ae81eef6891def36861bb824ea835d0864"),
+    "lmb": ("eb5ba05611369b495a6cdffde0dd7fe9fd794485", "52cc80ae81eef6891def36861bb824ea835d0864"),
     "vodka": ("330ec3044bb28214297d22537148ecd81efd78fd", "f298391192a514a1f11ae6a69754fc774bd2d2e1"),
     "legacy": ("23a0dce8b38aed665926beb3491b249218bfcde9", "212ae65ba8a76632a19e78897ca7087b0a120441"),
 }
