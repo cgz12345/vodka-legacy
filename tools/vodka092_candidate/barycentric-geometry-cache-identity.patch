@@ -1,0 +1,85 @@
+diff --git a/crates/larp-gpu/src/pipeline/host.rs b/crates/larp-gpu/src/pipeline/host.rs
+index bcea83b..accb7fd 100644
+--- a/crates/larp-gpu/src/pipeline/host.rs
++++ b/crates/larp-gpu/src/pipeline/host.rs
+@@ -3477,27 +3477,13 @@ impl HostPipeline {
+             SampleDesc: g.samples,
+             ..Default::default()
+         };
+-        // A pipeline with the geometry stage or zero-GS rectangle expansion
+-        // has a name of its own on disk; the others keep theirs.
+-        let name = |gs: Option<&Vec<u8>>| match gs {
+-            Some(gs) => super::blobs::name(
+-                "graphics rectangles",
+-                &root_blob,
+-                &[code_bytes(&code(0)), code_bytes(&code(1)), &gs[..]],
+-                &blob_state,
+-            ),
+-            None if zero_gs_rect => super::blobs::name(
+-                "graphics rectangles zero-gs",
+-                &root_blob,
+-                &[code_bytes(&code(0)), code_bytes(&code(1))],
+-                &blob_state,
+-            ),
+-            None => super::blobs::name(
+-                "graphics",
+-                &root_blob,
+-                &[code_bytes(&code(0)), code_bytes(&code(1))],
+-                &blob_state,
+-            ),
++        // The cached description includes the actual generated geometry stage,
++        // including barycentric emulation. Retain ordinary and rectangle keys.
++        let name = |rect: Option<&Vec<u8>>| {
++            graphics_blob_name(
++                &root_blob, code_bytes(&code(0)), code_bytes(&code(1)),
++                rect.map(Vec::as_slice), bary_gs.as_deref(), zero_gs_rect, &blob_state,
++            )
+         };
+         let make = |desc: &D3D12_GRAPHICS_PIPELINE_STATE_DESC, name: &str| {
+             if depth_bounds {
+@@ -3819,6 +3805,45 @@ fn mesh_pipeline(
+     }
+ }
+ 
++/// Keep cache keys tied to every bytecode stage in the resulting PSO. A
++/// generated barycentric GS used to be omitted from the on-disk key even
++/// though the D3D12 description included it. A new generator revision must
++/// not load the previous geometry-stage blob under identical VS/PS bytes.
++fn graphics_blob_name(
++    root: &[u8], vs: &[u8], ps: &[u8], rect: Option<&[u8]>, bary: Option<&[u8]>,
++    zero_gs_rect: bool, state: &str,
++) -> String {
++    debug_assert!(rect.is_none() || bary.is_none());
++    if let Some(gs) = rect {
++        super::blobs::name("graphics rectangles", root, &[vs, ps, gs], state)
++    } else if let Some(gs) = bary {
++        super::blobs::name("graphics barycentrics", root, &[vs, ps, gs], state)
++    } else if zero_gs_rect {
++        super::blobs::name("graphics rectangles zero-gs", root, &[vs, ps], state)
++    } else {
++        super::blobs::name("graphics", root, &[vs, ps], state)
++    }
++}
++
++#[test]
++fn graphics_blob_keys_include_generated_barycentric_shader_and_keep_existing_modes() {
++    let (root, vs, ps, gs, other): (&[u8], &[u8], &[u8], &[u8], &[u8]) =
++        (b"root", b"vertex", b"pixel", b"geometry", b"new geometry");
++    let state = "state";
++    let plain = graphics_blob_name(root, vs, ps, None, None, false, state);
++    let rect = graphics_blob_name(root, vs, ps, Some(gs), None, false, state);
++    let zero = graphics_blob_name(root, vs, ps, None, None, true, state);
++    let bary = graphics_blob_name(root, vs, ps, None, Some(gs), false, state);
++    assert_eq!(plain, super::blobs::name("graphics", root, &[vs, ps], state));
++    assert_eq!(rect, super::blobs::name("graphics rectangles", root, &[vs, ps, gs], state));
++    assert_eq!(zero, super::blobs::name("graphics rectangles zero-gs", root, &[vs, ps], state));
++    assert_ne!(bary, plain);
++    assert_ne!(bary, rect);
++    assert_ne!(bary, zero);
++    assert_ne!(bary, graphics_blob_name(root, vs, ps, None, Some(other), false, state));
++    assert_eq!(bary, graphics_blob_name(root, vs, ps, None, Some(gs), false, state));
++}
++
+ /// The bytes of shader code (none for an absent stage).
+ fn code_bytes<'a>(code: &'a D3D12_SHADER_BYTECODE) -> &'a [u8] {
+     if code.pShaderBytecode.is_null() {
