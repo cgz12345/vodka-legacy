@@ -56,3 +56,16 @@ visible bugs, a photometric calibration, WARP parity, improved gameplay,
 or correct scene geometry. The next step after the current maintainer
 test is a separate opt-in implementation, native WARP comparison, then
 same-camera user visual evaluation. No current release change.
+
+## Independent GPU arithmetic contract
+
+`chromatic_contract.hlsl` implements the alternative floor, bounded probe
+tint and stable miss tint as a standalone SM6.0 compute fixture. The
+Windows WARP runner `warp_test.cpp` checks 4,104 cases (eight explicit
+warm/cool/neutral/black/invalid cases and 4,096 deterministic random
+cases) against independent double-precision C++ reference calculations
+and the energy and ratio invariants, with an explicit fenced readback.
+The 4,096 source-extracted C++ arithmetic checks also passed locally
+under g++ C++17 with warnings treated as errors. Full Windows compilation
+and GPU execution are tracked by the separate research workflow; neither
+this shader nor the runner is wired into the game package under test.
