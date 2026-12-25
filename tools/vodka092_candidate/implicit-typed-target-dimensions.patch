@@ -1,0 +1,100 @@
+diff --git a/crates/larp-gpu/src/descriptor.rs b/crates/larp-gpu/src/descriptor.rs
+index 0767ebc..971af7a 100644
+--- a/crates/larp-gpu/src/descriptor.rs
++++ b/crates/larp-gpu/src/descriptor.rs
+@@ -668,34 +668,29 @@ impl RtvRecord {
+     pub(crate) fn desc(
+         &self,
+     ) -> Option<windows::Win32::Graphics::Direct3D12::D3D12_RENDER_TARGET_VIEW_DESC> {
+-        const TEXTURE_2D: u32 = 4;
+-        self.host_desc(TEXTURE_2D)
++        self.host_desc(false)
+     }
+ 
+     /// The depth view description in the host's type (the same layout).
+     pub(crate) fn depth_desc(
+         &self,
+     ) -> Option<windows::Win32::Graphics::Direct3D12::D3D12_DEPTH_STENCIL_VIEW_DESC> {
+-        const TEXTURE_2D: u32 = 3;
+-        self.host_desc(TEXTURE_2D)
++        self.host_desc(true)
+     }
+ 
+     /// The description words as a host type, the format as the host has it.
+-    /// Without one, a typeless host copy gets a 2D view (`dimension`) in
+-    /// the title's format, which the host needs spelled out.
+-    fn host_desc<T>(&self, dimension: u32) -> Option<T> {
++    /// A typeless host copy needs an explicit typed view matching its
++    /// actual native dimension, mip-zero array extent and sample count.
++    fn host_desc<T>(&self, depth: bool) -> Option<T> {
+         assert!(size_of::<T>() <= size_of::<[u32; 6]>());
+         let mut words = if self.described != 0 {
+             self.desc
+         } else {
+-            [
+-                crate::resource::view_format(self.resource)?,
+-                dimension,
+-                0,
+-                0,
+-                0,
+-                0,
+-            ]
++            let format=crate::resource::view_format(self.resource)?;
++            // view_format made the actual host copy if needed. Avoid
++            // guessing 2D or making another driver query for geometry.
++            let copy=crate::resource::host_copy_made(self.resource)?;
++            implicit_target_words(format,copy.copy_geometry(),depth)?
+         };
+         // A target or depth view: of a target, in its stand-in format.
+         words[0] = crate::resource::target_format(crate::resource::pc_format(words[0]));
+@@ -704,6 +699,50 @@ impl RtvRecord {
+     }
+ }
+ 
++/// D3D12 default typed view of a typeless texture, expressed using the
++/// distinct RTV/DSV union layouts; mip zero, all array/depth slices.
++fn implicit_target_words(format:u32,g:crate::resource::NativeCopyGeometry,depth:bool)->Option<[u32;6]> {
++    let slices=g.depth_or_array;
++    if format==0||g.samples==0||slices==0{return None;}
++    if depth {
++        Some(match (g.dimension,g.samples,slices) {
++            (2,1,1)=>[format,1,0,0,0,0],
++            (2,1,_)=>[format,2,0,0,0,slices],
++            (3,1,1)=>[format,3,0,0,0,0],
++            (3,1,_)=>[format,4,0,0,0,slices],
++            (3,_,1)=>[format,5,0,0,0,0],
++            (3,_,_)=>[format,6,0,0,slices,0],
++            _=>return None,
++        })
++    } else {
++        Some(match (g.dimension,g.samples,slices) {
++            (2,1,1)=>[format,2,0,0,0,0],
++            (2,1,_)=>[format,3,0,0,slices,0],
++            (3,1,1)=>[format,4,0,0,0,0],
++            (3,1,_)=>[format,5,0,0,slices,0],
++            (3,_,1)=>[format,6,0,0,0,0],
++            (3,_,_)=>[format,7,0,slices,0,0],
++            (4,1,_)=>[format,8,0,0,slices,0],
++            _=>return None,
++        })
++    }
++}
++
++#[test]
++fn compat_implicit_typeless_target_preserves_native_array_and_msaa_dimension() {
++    use crate::resource::NativeCopyGeometry as G;
++    let g=G{width:32,height:16,depth_or_array:4,dimension:3,format:39,samples:1,sample_quality:0};
++    assert_eq!(implicit_target_words(40,g,true),Some([40,4,0,0,0,4]));
++    assert_eq!(implicit_target_words(40,G{samples:4,..g},true),Some([40,6,0,0,4,0]));
++    assert_eq!(implicit_target_words(40,G{samples:4,depth_or_array:1,..g},true),Some([40,5,0,0,0,0]));
++    assert_eq!(implicit_target_words(28,g,false),Some([28,5,0,0,4,0]));
++    assert_eq!(implicit_target_words(28,G{samples:4,..g},false),Some([28,7,0,4,0,0]));
++    assert_eq!(implicit_target_words(28,G{dimension:4,..g},false),Some([28,8,0,0,4,0]));
++    assert_eq!(implicit_target_words(40,G{dimension:4,..g},true),None);
++    assert_eq!(implicit_target_words(28,G{dimension:2,samples:4,..g},false),None);
++    assert_eq!(implicit_target_words(28,G{depth_or_array:0,..g},false),None);
++}
++
+ /// Device method: records the view at `handle` (descriptor memory).
+ pub(crate) extern "system" fn create_rtv(
+     _: This,
