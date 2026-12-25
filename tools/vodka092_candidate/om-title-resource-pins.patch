@@ -1,0 +1,176 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index c547350..6b1d717 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -885,6 +885,10 @@ pub(crate) struct State {
+     /// descriptors since.
+     target_views: Vec<crate::descriptor::RtvRecord>,
+     depth_view: Option<crate::descriptor::RtvRecord>,
++    /// Actual live title texture pins for the captured OM records. The
++    /// descriptor memory only carries raw addresses; deferred replay
++    /// must not follow one after the title's final resource release.
++    target_holds: Vec<crate::resource::Held>,
+     /// Cached `(tex_w, tex_h, first_array_slice)` of the current depth target
+     /// when rendering depth-only, for O(1) cascade-selective shadow skipping.
+     depth_shadow_meta: (u32, u32, u32),
+@@ -7385,6 +7389,15 @@ fn compat_om_binding_rejects_compacted_or_missing_targets() {
+     assert!(!om_slots_complete(true,0,0,true,0));
+ }
+ 
++/// Capture one live title texture identity without touching a stale raw
++/// pointer. Duplicate RTV/DSV references reuse the previous pin.
++pub(crate) fn retain_om_texture(owners:&mut Vec<crate::resource::Held>,resource:This)->bool {
++    if resource.is_null() || owners.iter().any(|h|h.get()==resource){return true;}
++    let Some(held)=crate::resource::held_texture(resource as usize) else{return false;};
++    owners.push(held);
++    true
++}
++
+ // A missing record compacts target_views. A later, shorter binding can
+ // match all surviving views but must still publish the complete set to RR.
+ fn same_target_views<T: PartialEq>(
+@@ -7493,6 +7506,7 @@ impl State {
+             targets_set,
+             target_views,
+             depth_view,
++            target_holds,
+             depth_shadow_meta,
+             viewports,
+             scissors,
+@@ -7614,6 +7628,7 @@ impl State {
+         *targets_set = false;
+         target_views.reuse();
+         *depth_view = None;
++        target_holds.clear();
+         *depth_shadow_meta = (0, 0, 0);
+         viewports.reuse();
+         scissors.reuse();
+@@ -7779,6 +7794,7 @@ impl State {
+             targets_set,
+             target_views,
+             depth_view,
++            target_holds,
+             depth_shadow_meta,
+             viewports,
+             scissors,
+@@ -7917,6 +7933,7 @@ impl State {
+         *targets_set = false;
+         target_views.reuse();
+         *depth_view = None;
++        target_holds.clear();
+         *depth_shadow_meta = (0, 0, 0);
+         viewports.reuse();
+         scissors.reuse();
+@@ -8414,14 +8431,21 @@ impl State {
+                 continue;
+             }
+             match crate::descriptor::rtv_record(h) {
+-                Some(record) => self.target_views.push(record),
+-                None => once!(
++                Some(record) if retain_om_texture(&mut self.target_holds,record.resource) =>
++                    self.target_views.push(record),
++                _ => once!(
+                     handle = format_args!("{h:#x}"),
+-                    "render target: no recorded view"
++                    "render target: no live recorded view"
+                 ),
+             }
+         }
+-        self.depth_view = next_depth;
++        self.depth_view = next_depth.filter(|r|retain_om_texture(&mut self.target_holds,r.resource));
++        // Old targets have been flushed above. Keep their pins until every
++        // new record was captured, even when the same texture changed slots.
++        let views=&self.target_views;
++        let depth=self.depth_view;
++        self.target_holds.retain(|h| views.iter().any(|r|r.resource==h.get())
++            ||depth.is_some_and(|r|r.resource==h.get()));
+         if self.depth_view.is_some_and(|record| crate::resource::depth_and_unordered(record.resource)) {
+             crate::resource::DEPTH_UNORDERED[1].fetch_add(1, Ordering::Relaxed);
+         }
+@@ -8446,9 +8470,12 @@ impl State {
+         rtvs.clear();
+         let collect_rr = crate::rr::gbuffer::active(self.target_handles.len(), self.depth_view.is_some());
+         let mut gb_slots = smallvec::SmallVec::<[(usize, u32); 8]>::new();
++        let pinned=|r:&crate::descriptor::RtvRecord|r.resource.is_null()
++            ||self.target_holds.iter().any(|h|h.get()==r.resource);
+         let mut valid=self.target_views.len()==self.target_handles.len()
+             && self.target_handles.len()<=D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT as usize
+-            && (self.depth_handle==0||self.depth_view.is_some());
++            && (self.depth_handle==0||self.depth_view.is_some())
++            && self.target_views.iter().all(pinned) && self.depth_view.as_ref().is_none_or(pinned);
+         for (slot,record) in self.target_views.iter().enumerate() {
+             // An incomplete record vector may already be shifted. Do not
+             // even create native views at the wrong output positions.
+@@ -8461,7 +8488,7 @@ impl State {
+                 } else {valid=false;}
+                 continue;
+             }
+-            let Some(texture) = crate::resource::host_resource(record.resource) else {
++            let Some(copy) = crate::resource::host_copy(record.resource) else {
+                 // A live title target whose native allocation is missing
+                 // is NOT a positively null RTV. Never silently discard the
+                 // pixel shader output that should write it.
+@@ -8469,8 +8496,7 @@ impl State {
+                 break;
+             };
+             let desc = record.desc();
+-            if !crate::resource::host_copy_made(record.resource).is_some_and(|copy|
+-                crate::host::native_rtv_view_valid(&copy,desc.as_ref())) {
++            if !crate::host::native_rtv_view_valid(&copy,desc.as_ref()) {
+                 valid=false;
+                 break;
+             }
+@@ -8481,17 +8507,17 @@ impl State {
+             self.targets.push(record.resource as usize);
+             #[cfg(feature = "diagnostics")]
+             crate::capture::note_target(record.resource);
+-            rtvs.push(host.rtv(slot as u32, Some(texture), desc.as_ref()));
++            rtvs.push(host.rtv(slot as u32, Some(&copy.texture), desc.as_ref()));
+         }
+         self.depth = 0;
+         self.depth_state = DEPTH_WRITE;
+         self.depth_shadow_meta = (0, 0, 0);
+         let mut gb_depth_fmt = 0u32;
+         let dsv = self.depth_view.filter(|r|valid&&!r.resource.is_null()).and_then(|record| {
+-            let Some(texture)=crate::resource::host_resource(record.resource) else {valid=false;return None;};
++            let Some(copy)=crate::resource::host_copy(record.resource) else {valid=false;return None;};
++            let texture=&copy.texture;
+             let dd = record.depth_desc();
+-            if !crate::resource::host_copy_made(record.resource).is_some_and(|copy|
+-                crate::host::native_dsv_view_valid(&copy,dd.as_ref())) {
++            if !crate::host::native_dsv_view_valid(&copy,dd.as_ref()) {
+                 valid=false;
+                 return None;
+             }
+diff --git a/crates/larp-gpu/src/resource.rs b/crates/larp-gpu/src/resource.rs
+index e68106c..13f673b 100644
+--- a/crates/larp-gpu/src/resource.rs
++++ b/crates/larp-gpu/src/resource.rs
+@@ -4496,6 +4496,27 @@ pub(crate) mod placed_unmap_tests {
+         Held(out)
+     }
+ 
++    #[test]
++    fn compat_om_target_pin_survives_title_release_and_rejects_stale_address() {
++        if crate::descriptor::stage::run_isolated(
++            "resource::placed_unmap_tests::compat_om_target_pin_survives_title_release_and_rejects_stale_address",
++        ){return;}
++        let memory=Box::new([0u8;256]);
++        let owner=anchor(memory.as_ptr() as u64);
++        let id=owner.get();
++        let mut pins=Vec::new();
++        assert!(crate::draw::retain_om_texture(&mut pins,id));
++        assert!(crate::draw::retain_om_texture(&mut pins,id));
++        assert!(crate::draw::retain_om_texture(&mut pins,std::ptr::null()));
++        assert_eq!(pins.len(),1);
++        drop(owner);
++        assert!(held_texture(id as usize).is_some());
++        pins.clear();
++        assert!(held_texture(id as usize).is_none());
++        assert!(!crate::draw::retain_om_texture(&mut pins,id));
++        assert!(pins.is_empty());
++    }
++
+     #[test]
+     fn hairtables_forget_on_final_texture_release() {
+         if crate::descriptor::stage::run_isolated(
