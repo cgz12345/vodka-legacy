@@ -1,0 +1,12 @@
+# Next maintenance integration: isolated, not a release
+
+The actual hardware-test candidate remains wrapper `48781ba0291b5df13038c95b5fe5bb5511f4238e`, source tree `2a0348b98be14bae03a85ac560e6e0e6fec7fd49`. Do not rebuild a different source and report it as that candidate. The maintainer has not received its real GPU report yet.
+
+Three independently verified changes are prepared together here:
+- [XeSS missing-resource mutex deadlock](../upscaler/xess-missing-resource/README.md) (unconditional actual fix; [Windows CI 51826329679](https://github.com/cgz12345/vodka-legacy/actions/runs/51826329679)).
+- [Earlier streaming relief](../memory-pressure/early-stream-relief/README.md) (off by default, opt in with `LARP_STREAM_EARLY_RELIEF=1`; [CI 51823144794](https://github.com/cgz12345/vodka-legacy/actions/runs/51823144794)).
+- [Exact prior-profile PSO stall prewarming](../pipeline-latency/stall-replay/README.md) (off by default, opt in with `LARP_PSO_STALL_REPLAY=1` plus an appropriate cache-local profile; [CI 51823891187](https://github.com/cgz12345/vodka-legacy/actions/runs/51823891187)).
+
+The sequential git-index application was checked locally on the exact base. The new combined tree is `dcfb99455becb40f9d279fe70979414725d8ea75`, modifying exactly three runtime files; no conflicts or new whitespace errors. The original candidate manifest is untouched. Stage code accepts only the original copied manifest with the pinned SHA-256 and exact base tree. It verifies all three patch hashes and every expected intermediate tree, rejects duplicate/replayed staging and refuses to alter the live manifest. The existing reconstruction script creates the deterministic source commit. The independent Windows job runs the normal portable build/package/shader/Build-ID/PDB checks, both runtime typechecks, full runtime and launcher tests and keeps artifacts distinctly named maintenance research. Both research switches are explicitly **off** during the standard regression. No Compact or release publication is requested.
+
+This anticipates the next development round without moving the current V100 test goalposts. The separate artifact (if CI passes) is not a substitute for the existing physical report, not a formal release, and does not establish that #321, PSO stalls, or the stale phone camera issue are resolved on hardware. The current release and candidate package stay unchanged. Once the current hardware report arrives, decide which fixes to roll into the next candidate and whether additional fixes are required.
