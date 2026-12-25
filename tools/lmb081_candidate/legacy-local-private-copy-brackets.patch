@@ -1,0 +1,272 @@
+diff --git a/crates/larp-gpu/src/barriers.rs b/crates/larp-gpu/src/barriers.rs
+index d2ccfbf..1cd90b6 100644
+--- a/crates/larp-gpu/src/barriers.rs
++++ b/crates/larp-gpu/src/barriers.rs
+@@ -102,7 +102,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
+ mod legacy_state;
+ #[allow(dead_code)]
+ mod legacy;
+-pub(crate) use legacy::{ResourceDevice, JournaledTexture as LegacyJournaledTexture, TitleBuffers as LegacyTitleBuffers, TitleTextures as LegacyTitleTextures, TitleTextureSubmission as LegacyTitleTextureSubmission, prepare_title_texture_copy_brackets as legacy_title_texture_copy_brackets, validate_texture_transfer_buffer as legacy_validate_texture_transfer_buffer, TitleTextureRequest as LegacyTitleTextureRequest, TitleTextureUse as LegacyTitleTextureUse, TitleBarrierRequest as LegacyTitleBarrierRequest, desc1 as texture_desc1};
++pub(crate) use legacy::{ResourceDevice, JournaledTexture as LegacyJournaledTexture, TitleBuffers as LegacyTitleBuffers, TitleTextures as LegacyTitleTextures, TitleTextureSubmission as LegacyTitleTextureSubmission, prepare_title_texture_copy_brackets as legacy_title_texture_copy_brackets, validate_texture_transfer_buffer as legacy_validate_texture_transfer_buffer, TitleTextureRequest as LegacyTitleTextureRequest, TitleTextureUse as LegacyTitleTextureUse, LocalTextureCopyBracket as LegacyLocalTextureCopyBracket, TitleBarrierRequest as LegacyTitleBarrierRequest, desc1 as texture_desc1};
+ 
+ use crate::host::HostList;
+ 
+diff --git a/crates/larp-gpu/src/barriers/legacy.rs b/crates/larp-gpu/src/barriers/legacy.rs
+index 73214b3..b70d20f 100644
+--- a/crates/larp-gpu/src/barriers/legacy.rs
++++ b/crates/larp-gpu/src/barriers/legacy.rs
+@@ -514,12 +514,44 @@ impl TitleTextures {
+         Ok(())
+     }
+ 
++    /// Use only an exact retained actual recording of this physical
++    /// texture; no submitted-state lock or enhanced metadata consulted.
++    pub(crate) fn local_copy_bracket(&self,list:&ID3D12GraphicsCommandList,
++        copy:&std::sync::Arc<crate::resource::HostTexture>,sub:u32,destination:bool)
++        ->windows::core::Result<LocalTextureCopyBracket> {
++        if queue(list).map_err(invalid)?!=Queue::Direct {return Err(invalid(Error::Queue));}
++        let key=copy.texture.as_raw() as usize;
++        let owner=self.owners.get(&key).ok_or_else(||invalid("no recorded ordinary texture owner"))?;
++        let r=self.batch.recordings.get(&key).ok_or_else(||invalid("no recorded ordinary texture state"))?;
++        if !std::sync::Arc::ptr_eq(owner,copy) || r.resource.as_raw() as usize!=key || r.list.as_raw()!=list.as_raw()
++            || r.shape!=Shape(copy.shape()) || r.flags!=copy.flags() {return Err(invalid(Error::BeforeMismatch));}
++        let (before,after)=r.journal.local_copy_bracket(sub,destination).map_err(invalid)?;
++        Ok(LocalTextureCopyBracket{owner:copy.clone(),list:list.clone(),before,after})
++    }
++
+     #[cfg(test)]
+     fn record_group(&mut self,list:&ID3D12GraphicsCommandList,requests:&[TitleTextureRequest])->windows::core::Result<()> {
+         self.record_barriers(list,&requests.iter().cloned().map(TitleBarrierRequest::Texture).collect::<Vec<_>>())
+     }
+ }
+ 
++/// Private record-local COPY_SOURCE/COPY_DEST round trip. Carries the
++/// exact owner/list identity; never publishes new title layout state.
++pub(crate) struct LocalTextureCopyBracket {
++    owner: std::sync::Arc<crate::resource::HostTexture>,
++    list: ID3D12GraphicsCommandList,
++    before:Vec<Action>,after:Vec<Action>,
++}
++impl LocalTextureCopyBracket {
++    pub(crate) fn record_before(&self,list:&ID3D12GraphicsCommandList)->windows::core::Result<()> {self.record(list,&self.before)}
++    pub(crate) fn record_after(&self,list:&ID3D12GraphicsCommandList)->windows::core::Result<()> {self.record(list,&self.after)}
++    fn record(&self,list:&ID3D12GraphicsCommandList,actions:&[Action])->windows::core::Result<()> {
++        if list.as_raw()!=self.list.as_raw() || queue(list).map_err(invalid)?!=Queue::Direct {return Err(invalid(Error::Queue));}
++        for &action in actions {emit(list,&self.owner.texture,action);}
++        Ok(())
++    }
++}
++
+ /// Actual production title-resource plan, assembled under the host submit
+ /// owner before any queue work. Snapshots do not hold the fused recording
+ /// gate while owner locks are acquired. Physical COM resources have exactly
+@@ -1622,6 +1654,19 @@ mod tests {
+                 sub:[0,3,1,1,0,1]}]).is_err());
+             array_list.SetDescriptorHeaps(&[Some(array_gpu.clone())]);
+             array_list.ClearUnorderedAccessViewFloat(array_gpu.GetGPUDescriptorHandleForHeapStart(),cpu,&array.texture,&[1.,0.,0.,1.],&[]);
++            // Private readback with no title COPY_SOURCE transition. Its
++            // native roundtrip must restore the exact local UAV state.
++            let private_back=make_buffer(D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_NONE);
++            assert!(array_snapshot.local_copy_bracket(&array_list,&array,4,false).is_err());
++            assert!(array_snapshot.local_copy_bracket(&actual_first,&array,3,false).is_err());
++            let local=array_snapshot.local_copy_bracket(&array_list,&array,3,false).unwrap();
++            assert!(local.record_before(&actual_first).is_err());
++            local.record_before(&array_list).unwrap();
++            let private_source=D3D12_TEXTURE_COPY_LOCATION{pResource:std::mem::transmute_copy(&array.texture),
++                Type:D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,Anonymous:D3D12_TEXTURE_COPY_LOCATION_0{SubresourceIndex:3}};
++            array_list.CopyTextureRegion(&rows(private_back.resource()),0,0,0,&private_source,None);
++            local.record_after(&array_list).unwrap();
++            array_snapshot.require_group(&array_list,&[TitleTextureUse{copy:array.clone(),wanted:state::UAV,sub:sub_range}]).unwrap();
+             array_snapshot.record_group(&array_list,&[access_req([3,7],[0x10,0x800])]).unwrap();
+             let actual_copy=crate::list::legacy_copy_request_for_owner(array.clone(),&array.texture,Some(3),state::COPY_SOURCE).unwrap().unwrap();
+             assert_eq!(actual_copy.sub,[3,0,0,0,0,0]);
+@@ -1641,12 +1686,14 @@ mod tests {
+             while fence.GetCompletedValue()<2 {
+                 device.GetDeviceRemovedReason().unwrap();assert!(std::time::Instant::now()<deadline);std::thread::yield_now();
+             }
+-            p=std::ptr::null_mut();array_back.resource().Map(0,None,Some(&mut p)).unwrap();
+-            for y in 0..ROWS {
+-                let row=std::slice::from_raw_parts(p.cast::<u8>().add(PITCH*y),ROW_BYTES);
+-                assert!(row.chunks_exact(4).all(|rgba|rgba==[255,0,0,255]),"array UAV readback row {y}");
++            for back in [array_back.resource(),private_back.resource()] {
++                p=std::ptr::null_mut();back.Map(0,None,Some(&mut p)).unwrap();
++                for y in 0..ROWS {
++                    let row=std::slice::from_raw_parts(p.cast::<u8>().add(PITCH*y),ROW_BYTES);
++                    assert!(row.chunks_exact(4).all(|rgba|rgba==[255,0,0,255]),"array UAV readback row {y}");
++                }
++                back.Unmap(0,None);
+             }
+-            array_back.resource().Unmap(0,None);
+             // The neighbor remained COMMON and still needs a private read bracket.
+             assert_eq!(array.lock_legacy_journal().unwrap().submitted.copy_bracket(3,false).unwrap().0.len(),0);
+             assert_eq!(array.lock_legacy_journal().unwrap().submitted.copy_bracket(4,false).unwrap().0.len(),1);
+diff --git a/crates/larp-gpu/src/barriers/legacy_state.rs b/crates/larp-gpu/src/barriers/legacy_state.rs
+index 3103c74..68fb8eb 100644
+--- a/crates/larp-gpu/src/barriers/legacy_state.rs
++++ b/crates/larp-gpu/src/barriers/legacy_state.rs
+@@ -240,16 +240,7 @@ impl TextureStates {
+     /// A same-state destination write is ordered on both sides of the copy.
+     fn copy_bracket(&self,sub:u32,destination:bool)->Result<(Vec<Action>,Vec<Action>),Error> {
+         let from=*self.states.get(sub as usize).ok_or(Error::Range)?;
+-        let target=if destination {COPY_DEST} else {COPY_SOURCE};
+-        if !destination && from & COPY_SOURCE != 0 {
+-            return Ok((Vec::new(),Vec::new()));
+-        }
+-        let transition=|from,to|Action::Transition{sub,from,to};
+-        if destination && from==COPY_DEST {
+-            let order=vec![transition(COPY_DEST,COMMON),transition(COMMON,COPY_DEST)];
+-            return Ok((order.clone(),order));
+-        }
+-        Ok((vec![transition(from,target)],vec![transition(target,from)]))
++        Ok(copy_bracket_from(sub,from,destination))
+     }
+ 
+     /// Only called after the exact plan was successfully recorded.
+@@ -258,6 +249,18 @@ impl TextureStates {
+     }
+ }
+ 
++/// Native temporary transfer from a positively known exact state.
++fn copy_bracket_from(sub:u32,from:u32,destination:bool)->(Vec<Action>,Vec<Action>) {
++    let target=if destination {COPY_DEST} else {COPY_SOURCE};
++    if !destination && from & COPY_SOURCE != 0 {return (Vec::new(),Vec::new());}
++    let transition=|from,to|Action::Transition{sub,from,to};
++    if destination && from==COPY_DEST {
++        let order=vec![transition(COPY_DEST,COMMON),transition(COMMON,COPY_DEST)];
++        return (order.clone(),order);
++    }
++    (vec![transition(from,target)],vec![transition(target,from)])
++}
++
+ /// Per-list state history independent of the order in which command lists
+ /// are recorded. Only explicitly transitioned, non-simultaneous, committed
+ /// textures on the direct queue may use it. No implicit promotion or decay.
+@@ -341,6 +344,21 @@ impl TextureJournal {
+         Ok(())
+     }
+ 
++    /// A private transfer while recording the title list may use an
++    /// exact locally established state. Unknown initial state cannot be
++    /// turned into a guessed native transition. An existing read-subset
++    /// requirement already containing COPY_SOURCE needs no transition.
++    /// The caller records both halves together; title history is unchanged.
++    pub(super) fn local_copy_bracket(&self,sub:u32,destination:bool)->Result<(Vec<Action>,Vec<Action>),Error> {
++        let i=sub as usize;
++        let first=self.first.get(i).ok_or(Error::Range)?.ok_or(Error::BeforeMismatch)?;
++        if let Some(from)=self.last[i] {return Ok(copy_bracket_from(sub,from,destination));}
++        if !destination && matches!(first,FirstUse::Read{required} if required&COPY_SOURCE!=0) {
++            return Ok((Vec::new(),Vec::new()));
++        }
++        Err(Error::BeforeMismatch)
++    }
++
+     /// Plan and update only this list's journal, never the submitted state.
+     /// Reject alias/discard until the real renderer's initialization is wired.
+     /// Unknown-before first use can start from COMMON only via a real
+@@ -751,6 +769,29 @@ mod tests {
+         assert!(matches!(owner.prepare(&writes),Err(Error::BeforeMismatch)));
+     }
+ 
++    #[test]
++    fn legacy_adapter_local_private_bracket_uses_only_proved_recording_state() {
++        let shape=Shape([2,1,1]);let mut j=TextureJournal::new(shape,FLAG_UAV).unwrap();
++        let transition=|sub,from,to|Action::Transition{sub,from,to};
++        assert_eq!(j.local_copy_bracket(0,false),Err(Error::BeforeMismatch));
++        assert_eq!(j.local_copy_bracket(2,false),Err(Error::Range));
++        let mip0=[0,0,0,0,0,0];let mip1=[1,0,0,0,0,0];
++        j.record(req(0,3,[0,ACC_UAV],mip0)).unwrap();
++        let before=j.clone();
++        assert_eq!(j.local_copy_bracket(0,false),Ok((vec![transition(0,UAV,COPY_SOURCE)],vec![transition(0,COPY_SOURCE,UAV)])));
++        assert_eq!(j.local_copy_bracket(1,false),Err(Error::BeforeMismatch));
++        assert_eq!(j.first,before.first);assert_eq!(j.last,before.last);
++        j.require(mip0,UAV).unwrap();
++        j.record(req(3,8,[ACC_UAV,0x400],mip0)).unwrap();
++        let order=vec![transition(0,COPY_DEST,COMMON),transition(0,COMMON,COPY_DEST)];
++        assert_eq!(j.local_copy_bracket(0,true),Ok((order.clone(),order)));
++        j.require(mip1,PIXEL).unwrap();
++        assert_eq!(j.local_copy_bracket(1,false),Err(Error::BeforeMismatch));
++        j.require(mip1,COPY_SOURCE).unwrap();
++        assert_eq!(j.local_copy_bracket(1,false),Ok((vec![],vec![])));
++        assert_eq!(j.local_copy_bracket(1,true),Err(Error::BeforeMismatch));
++    }
++
+     #[test]
+     fn legacy_adapter_texture_journal_rejects_partial_invalid_and_discard() {
+         let shape=Shape([2,1,1]);
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 0ea3127..a8ec06c 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -17388,6 +17388,14 @@ impl HostList {
+         self.rec_mut(true).legacy_title_textures.require_group(&self.list,requests)
+     }
+ 
++    /// The exact locally established native state, not the enhanced
++    /// layout or a guessed current submitted state.
++    pub(crate) fn legacy_local_texture_copy_bracket(&self,copy:&std::sync::Arc<crate::resource::HostTexture>,
++        sub:u32,destination:bool)->windows::core::Result<crate::barriers::LegacyLocalTextureCopyBracket> {
++        if !self.legacy_barriers() {return Err(windows::Win32::Foundation::E_INVALIDARG.into());}
++        self.rec_ref(true).legacy_title_textures.local_copy_bracket(&self.list,copy,sub,destination)
++    }
++
+     /// Copy the immutable per-list journal before taking any actual
+     /// submitted-texture mutex. The real submit lock owns ordering.
+     fn legacy_texture_snapshot(&self)->crate::barriers::LegacyTitleTextures {
+diff --git a/crates/larp-gpu/src/list.rs b/crates/larp-gpu/src/list.rs
+index 1c50200..9beca53 100644
+--- a/crates/larp-gpu/src/list.rs
++++ b/crates/larp-gpu/src/list.rs
+@@ -3106,12 +3106,14 @@ pub(crate) fn copy_into_block(
+     };
+     let _scope = list.recording_scope();
+     let texture = &copy.texture;
+-    if list.legacy_barriers() && copy.rest().is_none() {
+-        // This private readback can run without a title COPY_SOURCE
+-        // transition; its enhanced layout bracket is not ordinary state.
+-        // Refuse until the record-local private bracket is represented.
+-        crate::host::fail(format_args!("legacy private texture readback block requires an ordinary local state bracket"));
++    if list.legacy_barriers() {
++        crate::barriers::legacy_validate_texture_transfer_buffer(buffer,false)
++            .unwrap_or_else(|e|crate::host::fail(format_args!("legacy private readback destination is not a native readback buffer ({e})")));
+     }
++    let legacy_bracket=if list.legacy_barriers() && copy.rest().is_none() {
++        Some(list.legacy_local_texture_copy_bracket(&copy,subresource,false)
++            .unwrap_or_else(|e|crate::host::fail(format_args!("legacy private texture readback has no proved local state ({e})"))))
++    } else {None};
+     #[cfg(feature = "diagnostics")]
+     if crate::texture::title_written(texture) {
+         crate::texture::used(resource);
+@@ -3121,7 +3123,7 @@ pub(crate) fn copy_into_block(
+     // layout (e.g. RENDER_TARGET or UNORDERED_ACCESS) when `copy_into_block`
+     // fires inside a title list. Bracket the subresource around the copy, or
+     // emit CopyBefore/CopyAfter waits when the layout already holds COPY_SOURCE.
+-    let bracket = if copy.rest().is_none() {
++    let bracket = if legacy_bracket.is_none() && copy.rest().is_none() {
+         list.layout_of_now(&copy, subresource)
+             .filter(|&l| !crate::barriers::holds(l, crate::barriers::ACCESS_COPY_SOURCE))
+             .map(|l| {
+@@ -3139,7 +3141,11 @@ pub(crate) fn copy_into_block(
+     list.note_op(|| format!("copy of {resource:?} sub {subresource} into a readback item's block"));
+     list.mark_work();
+     list.bump_indirect_epoch();
+-    if let Some([to_barrier, _]) = bracket {
++    if let Some(legacy)=&legacy_bracket {
++        crate::barriers::flush(list);
++        legacy.record_before(&list.list)
++            .unwrap_or_else(|e|crate::host::fail(format_args!("legacy private readback before ({e})")));
++    } else if let Some([to_barrier, _]) = bracket {
+         crate::barriers::flush(list);
+         crate::barriers::record_textures(&list.list, &[to_barrier]);
+     } else if copy.rest().is_none() {
+@@ -3162,7 +3168,10 @@ pub(crate) fn copy_into_block(
+         };
+         list.list.CopyTextureRegion(&to, 0, 0, 0, &from, None);
+     }
+-    if let Some([_, from_barrier]) = bracket {
++    if let Some(legacy)=&legacy_bracket {
++        legacy.record_after(&list.list)
++            .unwrap_or_else(|e|crate::host::fail(format_args!("legacy private readback restore ({e})")));
++    } else if let Some([_, from_barrier]) = bracket {
+         crate::barriers::record_textures(&list.list, &[from_barrier]);
+     } else if copy.rest().is_none() {
+         crate::barriers::wait(list, crate::barriers::Wait::CopyAfter);
