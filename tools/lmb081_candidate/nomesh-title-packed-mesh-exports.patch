@@ -1,0 +1,211 @@
+diff --git a/crates/larp-shader/src/emit/lower.rs b/crates/larp-shader/src/emit/lower.rs
+index 6008ee1..2bf24c0 100644
+--- a/crates/larp-shader/src/emit/lower.rs
++++ b/crates/larp-shader/src/emit/lower.rs
+@@ -4987,7 +4987,7 @@ pub(super) fn reads_mask_as_data(st: &Structured, i: &Inst) -> bool {
+ }
+ 
+ /// A 128-vertex mesh with SV_Position can carry at most 60 other scalars.
+-fn packed_f16_pair_ids(elems: &[SigElement]) -> HashSet<usize> {
++pub(super) fn packed_f16_pair_ids(elems: &[SigElement]) -> HashSet<usize> {
+     let scalars: usize = elems.iter()
+         .filter(|e| e.kind == 0 && e.row.is_some())
+         .map(|e| usize::from(e.cols))
+@@ -6495,7 +6495,6 @@ impl<'a> Lower<'a> {
+             half_outputs: &fixed.half_outputs,
+             packed_f16_pairs: match x.native.stage {
+                 HwStage::Ps => packed_f16_pair_ids(&x.inputs),
+-                HwStage::Ms if mesh_emu.is_some() => HashSet::default(),
+                 HwStage::Ms | HwStage::Vs | HwStage::Es | HwStage::Gs => packed_f16_pair_ids(&x.outputs),
+                 _ => HashSet::default(),
+             },
+@@ -21470,6 +21469,12 @@ impl<'a> Lower<'a> {
+             let packed = !self.s.pixel && !primitive && self.packed_f16_pairs.contains(&id);
+             let mut x = self.i32_of(value)?;
+             if packed {
++                // The private scratch record stores whole words. Do not
++                // allow one export to overwrite a partner half from an
++                // earlier export. The native route retains its own policy.
++                if self.mesh_emu.is_some() && col % 2 != 0 {
++                    return Err("a NoMesh packed export starts with an unmatched high half");
++                }
+                 let mut halves = [None; 2];
+                 halves[usize::from(col % 2)] = Some((x, half.ok_or("a packed output without a half")?));
+                 if col % 2 == 0
+@@ -21477,6 +21482,9 @@ impl<'a> Lower<'a> {
+                 {
+                     halves[1] = Some((self.i32_of(v)?, h.ok_or("a packed output without a half")?));
+                 }
++                if self.mesh_emu.is_some() && col + 1 < self.s.outputs[id].cols && halves[1].is_none() {
++                    return Err("a NoMesh packed export is missing its partner half");
++                }
+                 x = self.pack_output_halves(halves);
+                 col /= 2;
+             }
+@@ -24867,7 +24875,7 @@ mod static_view_promo_tests {
+ }
+ 
+ #[cfg(test)]
+-mod emulated_mesh_barycentric_tests {
++pub(super) mod emulated_mesh_barycentric_tests {
+     use super::*;
+     use crate::{io,ir,resource,structure,Container,FourCC};
+     use super::super::{MeshEmu,MeshOutput,mesh_unpack_vertex_shader_with_barycentrics};
+@@ -24882,7 +24890,7 @@ mod emulated_mesh_barycentric_tests {
+             row:None,col:0,cols:3,usage:0,half:false}
+     }
+ 
+-    fn fixture(packed:bool)->Vec<u8> {
++    pub(in crate::emit) fn fixture(packed:bool)->Vec<u8> {
+         let native=NativeProgram{stage:HwStage::Ps,wave64:false,vgprs:16,
+             layout:vec![],used:vec![],
+             io:StageIo::Ps{inputs:vec![],input_addr:0,db_shader_control:0,cb_shader_mask:0,patches:vec![]},
+diff --git a/crates/larp-shader/src/emit/mesh_compute.rs b/crates/larp-shader/src/emit/mesh_compute.rs
+index c78948a..7f669c5 100644
+--- a/crates/larp-shader/src/emit/mesh_compute.rs
++++ b/crates/larp-shader/src/emit/mesh_compute.rs
+@@ -514,6 +514,90 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn title_packed_half_exports_reach_real_private_scratch_and_barycentric_pair() {
++        use crate::{io, ir, resource, structure};
++        use crate::native::{HwStage, MeshIo, NativeProgram, StageIo, Usage, VsOutput};
++        use super::super::container::{self, SigElement};
++        let mov = |dest: u32, src: u32| 0x7e00_0200 | dest << 17 | src;
++        let mut words = vec![mov(0,241),mov(1,240),mov(2,128),mov(3,242),
++            mov(4,255),0x4000_3c00,mov(5,255),0x4400_4200,
++            mov(6,255),(1<<10)|(2<<20),0xf800_00cf,0x0302_0100];
++        let mut native_rows = Vec::new();
++        let mut outputs = vec![SigElement{name:"SV_Position".into(),index:0,kind:3,comp:9,
++            interp:4,row:Some(0),col:0,cols:4,usage:15,half:false}];
++        // 64 logical generic components exceed the native 60-scalar limit;
++        // the first row is an actual title packed export, not a hand-made
++        // post-lowering MeshOutput. All other rows are distinct full floats.
++        for param in 0..16u8 {
++            let row=param+1;
++            let packed=param==0;
++            native_rows.push(VsOutput{usage:Usage::Generic,row,param,fp16:packed,pack2:packed});
++            outputs.push(SigElement{name:if packed{"TEXCOORD".into()}else{format!("ATTR{row}")},
++                index:if packed{7}else{u32::from(row)},kind:0,comp:if packed{8}else{9},
++                interp:if packed{1}else{2},row:Some(u32::from(row)),col:0,cols:4,usage:15,half:packed});
++            words.extend([0xf800_020f | (u32::from(param)<<4),if packed{0x0302_0504}else{0x0302_0100}]);
++        }
++        words.extend([0xf800_0941,6,0xbf81_0000]);
++        let native=NativeProgram{stage:HwStage::Ms,wave64:false,vgprs:8,layout:vec![],used:vec![],
++            io:StageIo::Ms(MeshIo{outputs:native_rows,clip_cntl:0,threads:32,max_vertices:3,
++                max_primitives:1,topology:2,lds_bytes:0}),code:words.into_iter().flat_map(u32::to_le_bytes).collect()};
++        let osg=container::signature(&outputs,false);
++        let c=Container{digest:[0;16],version:(0,0),size:0,raw:&[],parts:vec![
++            crate::dxbc::Part{fourcc:FourCC::OSG1,offset:0,data:&osg}]};
++        let p=ir::build(&native.code,native.wave64,native.vgprs).unwrap();
++        let st=structure::structure(&p).unwrap();
++        let io=io::raise(&p,&native).unwrap();
++        let res=resource::track(&p,&native.layout,native.stage,Some(&st)).unwrap();
++        let (shader,emu)=super::super::emit_mesh_emulated(&c,&native,&p,&st,&io,&res).expect("packed title mesh");
++        assert_eq!(emu.vertex_dwords,66);
++        let packed=&emu.vertex_outputs[1];
++        assert_eq!((packed.comp,packed.cols,packed.dword_offset),(5,2,4));
++        assert_eq!(emu.vertex_outputs[2].dword_offset,6);
++        assert!(shader.store_provenance.is_read_only());
++        let pixel=super::super::lower::with_emulated_mesh_barycentrics(||
++            super::super::lower::emulated_mesh_barycentric_tests::fixture(true));
++        let unpack=super::super::mesh_unpack_vertex_shader_with_barycentrics(&emu,&pixel).unwrap();
++        // A one-half export into the first of two packed logical components
++        // must never erase the other half. Exercise the actual decoder path.
++        let mut incomplete=native.clone();
++        let StageIo::Ms(ms)=&mut incomplete.io else {unreachable!()};
++        ms.outputs[0].pack2=false;
++        incomplete.code[48..52].copy_from_slice(&0xf800_0201u32.to_le_bytes());
++        let p=ir::build(&incomplete.code,incomplete.wave64,incomplete.vgprs).unwrap();
++        let st=structure::structure(&p).unwrap();
++        let io=io::raise(&p,&incomplete).unwrap();
++        let res=resource::track(&p,&incomplete.layout,incomplete.stage,Some(&st)).unwrap();
++        let error=super::super::emit_mesh_emulated(&c,&incomplete,&p,&st,&io,&res)
++            .err().expect("partial packed export must fail closed");
++        assert!(format!("{error:?}").contains("missing its partner half"),"{error:?}");
++        if let Some(dir)=std::env::var_os("LMB_TEST_DXIL_OUT") {
++            for (name,bytes) in [("lmb-actual-packed-mesh.cs.dxil",&shader.dxil),
++                ("lmb-actual-packed-mesh.vs.dxil",&unpack),("lmb-actual-packed-mesh.ps.dxil",&pixel)] {
++                std::fs::write(std::path::Path::new(&dir).join(name),bytes).unwrap();
++            }
++        }
++        #[cfg(windows)]
++        {
++            use super::super::validator::Validator;
++            match Validator::load(Validator::default_path().as_deref()) {
++                Ok(mut v)=>{
++                    let mut cs=shader.dxil;let mut vs=unpack;let mut ps=pixel;
++                    v.validate(&mut cs).unwrap();v.validate(&mut vs).unwrap();v.validate(&mut ps).unwrap();
++                    let pos=[(-0.5f32).to_bits(),0.5f32.to_bits(),0,1.0f32.to_bits()];
++                    let mut expected=vec![(1<<10)|(2<<20)];
++                    for _ in 0..3 {
++                        expected.extend(pos);expected.extend([0x4000_3c00,0x4400_4200]);
++                        for _ in 0..15 {expected.extend(pos);}
++                    }
++                    warp_scratch(&cs,&expected,None);
++                }
++                Err(error) if std::env::var_os("LMB_REQUIRE_DXIL_VALIDATOR").is_some()=>panic!("{error}"),
++                Err(_)=>{}
++            }
++        }
++    }
++
+     #[test]
+     fn console_corner_policy_preserves_indices_and_culls_unwritten_lanes() {
+         let triangle = (1 << 10) | (2 << 20);
+diff --git a/crates/larp-shader/src/emit/mesh_layout.rs b/crates/larp-shader/src/emit/mesh_layout.rs
+index 7df784a..76ee27c 100644
+--- a/crates/larp-shader/src/emit/mesh_layout.rs
++++ b/crates/larp-shader/src/emit/mesh_layout.rs
+@@ -123,6 +123,24 @@ impl MeshEmu {
+     }
+ }
+ 
++/// Same packed-pair selection and element ordering as the native lowerer.
++/// The original signature remains in the export map; this is the physical
++/// scratch shape after two logical half components share one raw dword.
++/// Ordinary widened half and primitive output rows retain their old layout.
++pub(super) fn packed_vertex_signature(original: &[SigElement]) -> Vec<SigElement> {
++    let packed = super::lower::packed_f16_pair_ids(original);
++    original.iter().enumerate().map(|(id, original)| {
++        let mut e = original.clone();
++        if packed.contains(&id) {
++            e.cols = e.cols.div_ceil(2);
++            e.comp = 5;
++            e.interp = 1;
++            e.half = false;
++        }
++        e
++    }).collect()
++}
++
+ /// Pack the native shader's actual OSG1/PSG1 signature rows into distinct
+ /// dword records, preserving semantic indices, component and interpolation.
+ /// Called by the upcoming NoMesh lowering; no native path opts in yet.
+diff --git a/crates/larp-shader/src/emit/mod.rs b/crates/larp-shader/src/emit/mod.rs
+index 90e31de..f22eaf9 100644
+--- a/crates/larp-shader/src/emit/mod.rs
++++ b/crates/larp-shader/src/emit/mod.rs
+@@ -2585,8 +2585,8 @@ fn emit_program_target(
+             return Err(ShaderError::Unsupported { offset: 0, what: "NoMesh requires mesh stage IO" });
+         };
+         // Preserve LMB's lane-owned maxima and don't introduce extra
+-        // executable lanes. The direct route does not yet support mixed
+-        // native packed-FP16 links or mesh system-value varyings.
++        // executable lanes. Packed rows use exactly the native lowerer's
++        // standalone-pair policy, projected onto the private raw scratch.
+         if native.stage != HwStage::Ms || mesh.threads > 128
+             || mesh.max_vertices > 256 || mesh.max_primitives > 256
+             || !inputs.is_empty()
+@@ -2598,7 +2598,8 @@ fn emit_program_target(
+         mesh.max_vertices = mesh.max_vertices.min(mesh.threads);
+         mesh.max_primitives = mesh.max_primitives.min(mesh.threads);
+         let group = io.inputs.iter().any(|(_, input)| matches!(input, io::Input::MeshGroup));
+-        let mut layout = mesh_layout::from_native(&mesh, native.wave64, &outputs, &prims, group)?;
++        let scratch_outputs = mesh_layout::packed_vertex_signature(&outputs);
++        let mut layout = mesh_layout::from_native(&mesh, native.wave64, &scratch_outputs, &prims, group)?;
+         layout.mapped_group_id = mapped_mesh && group;
+         if layout.threads != mesh.threads {
+             return Err(ShaderError::Unsupported { offset: 0, what: "NoMesh would add executable lanes" });
