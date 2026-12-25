@@ -1,0 +1,343 @@
+diff --git a/crates/larp-gpu/src/barriers/legacy.rs b/crates/larp-gpu/src/barriers/legacy.rs
+index aeeb46e..3533afa 100644
+--- a/crates/larp-gpu/src/barriers/legacy.rs
++++ b/crates/larp-gpu/src/barriers/legacy.rs
+@@ -972,6 +972,9 @@ impl Buffer {
+ #[derive(Default)]
+ pub(crate) struct TitleBuffers {
+     buffers: HashMap<usize, Buffer>,
++    // Only fresh private constant staging buffers fully initialized by
++    // this recorder. Exact extent and final read access, not a title tag.
++    private_constant_reads: HashMap<usize,(u64,u32)>,
+ }
+ 
+ struct Use {
+@@ -1105,50 +1108,106 @@ impl TitleBuffers {
+         Ok(())
+     }
+ 
+-    /// Prepare one fresh private CBV from a proved immutable UPLOAD source.
+-    /// Plan both native copies and the CBV transition atomically before
+-    /// emitting anything. No enhanced copy helper or assumed UAV state.
++    /// Validate a copy source for the ordinary constant path. UPLOAD
++    /// state is invariant; a DEFAULT source qualifies only if it is a
++    /// private, fully initialized constant stage of this very recording
++    /// and its recorded state is still exactly its original read state.
++    fn constant_source(&self,resource:&ID3D12Resource,offset:u64,len:u64,allow_private:bool)
++        ->windows::core::Result<Option<u32>> {
++        Self::range(resource,offset,len)?;
++        let desc=unsafe{resource.GetDesc()};
++        if desc.Dimension!=D3D12_RESOURCE_DIMENSION_BUFFER{return Err(invalid("constant source is not a buffer"));}
++        let mut props=D3D12_HEAP_PROPERTIES::default();
++        unsafe{resource.GetHeapProperties(Some(&mut props),None)?;}
++        if props.Type==D3D12_HEAP_TYPE_UPLOAD{return Ok(None);}
++        if allow_private && props.Type==D3D12_HEAP_TYPE_DEFAULT {
++            let key=resource.as_raw() as usize;
++            if let (Some(&(extent,read)),Some(tracked))=(self.private_constant_reads.get(&key),self.buffers.get(&key))
++                && offset.checked_add(len).is_some_and(|end|end<=extent)
++                && matches!(tracked.state.plan(read,Queue::Direct,false),Ok((_,None))) {
++                return Ok(Some(read));
++            }
++        }
++        Err(invalid("ordinary constant source has no proved native read state"))
++    }
++
++    pub(crate) fn valid_constant_stage(bytes:Option<u64>,room:u64,shader_read:bool)->bool {
++        state::constant_stage_shape(bytes,room,shader_read)
++    }
++
++    pub(crate) fn can_stage_constant_source(&self,resource:&ID3D12Resource,offset:u64,len:u64)->bool {
++        self.constant_source(resource,offset,len,true).is_ok()
++    }
++
++    /// Existing finite scalar CBV route still accepts only UPLOAD.
+     pub(crate) fn padded_upload_cbv(&mut self,list:&ID3D12GraphicsCommandList,
+         source:&ID3D12Resource,offset:u64,len:u64,zero:&ID3D12Resource,dst:&ID3D12Resource)
+         ->windows::core::Result<()> {
+-        if queue(list).map_err(invalid)?!=Queue::Direct || len==0 || len>65536 {
+-            return Err(invalid("ordinary padded CBV requires direct list and bounded length"));
++        if len==0||len>65536{return Err(invalid("ordinary padded CBV bounded length"));}
++        self.stage_constants(list,Some((source,offset,len)),len.next_multiple_of(256),Some(zero),dst,false,false)
++    }
++
++    /// Stage the exact initialized extent in a new private native buffer.
++    /// No guessed DEFAULT title state. An already tracked private constant
++    /// may be copied again only with the exact prior read state restored.
++    /// Fully preflight both copies and all transitions before any command.
++    pub(crate) fn stage_constants(&mut self,list:&ID3D12GraphicsCommandList,
++        source:Option<(&ID3D12Resource,u64,u64)>,room:u64,zero:Option<&ID3D12Resource>,
++        dst:&ID3D12Resource,shader_read:bool,allow_private:bool)
++        ->windows::core::Result<()> {
++        let bytes=source.map_or(0,|(_,_,len)|len);
++        if queue(list).map_err(invalid)?!=Queue::Direct
++            || !Self::valid_constant_stage(source.map(|(_,_,len)|len),room,shader_read) {
++            return Err(invalid("ordinary constant stage requires direct list and bounded aligned extent"));
+         }
+-        let room=len.next_multiple_of(256);
+-        Self::range(source,offset,len)?;
+         Self::range(dst,0,room)?;
+-        if room>len {Self::range(zero,0,room-len)?;}
+-        let source_key=source.as_raw() as usize;
+-        let zero_key=zero.as_raw() as usize;
++        let desc=unsafe{dst.GetDesc()};
++        let mut props=D3D12_HEAP_PROPERTIES::default();
++        unsafe{dst.GetHeapProperties(Some(&mut props),None)?;}
+         let dst_key=dst.as_raw() as usize;
+-        if self.buffers.contains_key(&dst_key)||dst_key==source_key||dst_key==zero_key {
+-            return Err(invalid("ordinary padded CBV destination is not fresh"));
+-        }
+-        // Reject any default/copy-destination source before a marker or
+-        // speculative transition is made; only actual immutable upload
+-        // ownership has a positively known native source state here.
+-        for r in [source,zero] {
+-            let mut props=D3D12_HEAP_PROPERTIES::default();
+-            unsafe{r.GetHeapProperties(Some(&mut props),None)?;}
+-            if props.Type!=D3D12_HEAP_TYPE_UPLOAD {
+-                return Err(invalid("ordinary padded CBV source is not immutable UPLOAD"));
+-            }
++        if props.Type!=D3D12_HEAP_TYPE_DEFAULT || desc.Dimension!=D3D12_RESOURCE_DIMENSION_BUFFER
++            || desc.Flags.0&D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS.0==0
++            || (shader_read && desc.Flags.0&D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE.0!=0)
++            || self.buffers.contains_key(&dst_key)
++            || source.is_some_and(|(r,_,_)|r.as_raw() as usize==dst_key) {
++            return Err(invalid("ordinary constant stage destination is not fresh compatible default"));
+         }
+-        let from=self.attach(source,false)?;
+-        let zeros=self.attach(zero,false)?;
++        let restore_access=match source {
++            Some((r,off,len))=>self.constant_source(r,off,len,allow_private)?,
++            None=>None,
++        };
++        let zero=if room>bytes {
++            let z=zero.ok_or_else(||invalid("ordinary constant stage has no zero padding source"))?;
++            if z.as_raw() as usize==dst_key{return Err(invalid("ordinary constant padding aliases destination"));}
++            self.constant_source(z,0,room-bytes,false)?;
++            Some(z)
++        }else{None};
++        let from=source.map(|(r,_,_)|self.attach(r,false)).transpose()?;
++        let zeros=zero.map(|r|self.attach(r,false)).transpose()?;
+         let to=self.attach(dst,true)?;
+-        let mut sim=HashMap::from([(from,self.buffers[&from].state),(zeros,self.buffers[&zeros].state),
+-            (to,self.buffers[&to].state)]);
+-        let mut legs=vec![Self::plan_leg(&mut sim,from,offset,to,0,len).map_err(invalid)?];
+-        if room>len {legs.push(Self::plan_leg(&mut sim,zeros,0,to,len,room-len).map_err(invalid)?);}
+-        let cbv=Self::plan_use(&mut sim,to,super::ACCESS_CONSTANT_BUFFER).map_err(invalid)?;
++        let mut sim=HashMap::new();
++        for key in [from,zeros,Some(to)].into_iter().flatten(){sim.insert(key,self.buffers[&key].state);}
++        let mut legs=Vec::with_capacity(2);
++        if let (Some(from),Some((_,off,len)))=(from,source) {
++            legs.push(Self::plan_leg(&mut sim,from,off,to,0,len).map_err(invalid)?);
++        }
++        if let Some(zeros)=zeros {
++            legs.push(Self::plan_leg(&mut sim,zeros,0,to,bytes,room-bytes).map_err(invalid)?);
++        }
++        let restore=if let (Some(from),Some(access))=(from,restore_access) {
++            Some(Self::plan_use(&mut sim,from,access).map_err(invalid)?)
++        }else{None};
++        let final_access=super::ACCESS_CONSTANT_BUFFER|if shader_read {super::ACCESS_SHADER_RESOURCE}else{0};
++        let ready=Self::plan_use(&mut sim,to,final_access).map_err(invalid)?;
+         for leg in legs {
+             let (from,to)=(leg.source.key,leg.destination.key);
+             self.emit_use(list,leg.source);self.emit_use(list,leg.destination);
+             unsafe{list.CopyBufferRegion(self.buffers[&to].resource(),leg.destination_offset,
+                 self.buffers[&from].resource(),leg.source_offset,leg.len);}
+         }
+-        self.emit_use(list,cbv);
++        if let Some(restore)=restore{self.emit_use(list,restore);}
++        self.emit_use(list,ready);
++        self.private_constant_reads.insert(to,(room,final_access));
+         Ok(())
+     }
+ 
+@@ -1241,7 +1300,10 @@ mod tests {
+             let zero=make(D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ,D3D12_RESOURCE_FLAG_NONE);
+             let dest=make(D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+             let bad=make(D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+-            let back=make(D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_NONE);
++            let combined=make(D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
++            let restaged=make(D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
++            let cleared=make(D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
++            let backs=[0,1,2,3].map(|_|make(D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_NONE));
+             for (r,v) in [(&source,0x5bu8),(&zero,0)]{
+                 let mut p=std::ptr::null_mut();r.Map(0,None,Some(&mut p)).unwrap();
+                 std::ptr::write_bytes(p.cast::<u8>(),v,256);r.Unmap(0,None);
+@@ -1252,17 +1314,35 @@ mod tests {
+             tracker.padded_upload_cbv(&list,&source,7,17,&zero,&dest).unwrap();
+             assert_eq!(tracker.buffers[&(dest.as_raw() as usize)].state.current(),D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER.0 as u32);
+             assert!(tracker.padded_upload_cbv(&list,&source,7,17,&zero,&dest).is_err());
+-            tracker.use_for_copy(&list,&dest,super::super::ACCESS_COPY_SOURCE).unwrap();
+-            list.CopyBufferRegion(&back,0,&dest,0,256);
++            assert!(!tracker.can_stage_constant_source(&bad,0,16));
++            assert!(tracker.stage_constants(&list,Some((&bad,0,16)),256,Some(&zero),&combined,true,true).is_err());
++            assert!(tracker.stage_constants(&list,Some((&source,7,17)),256,None,&combined,true,true).is_err());
++            tracker.stage_constants(&list,Some((&source,7,17)),256,Some(&zero),&combined,true,true).unwrap();
++            let combined_state=(D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER|D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE|
++                D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE).0 as u32;
++            assert_eq!(tracker.buffers[&(combined.as_raw() as usize)].state.current(),combined_state);
++            assert!(tracker.can_stage_constant_source(&combined,8,8));
++            assert!(!tracker.can_stage_constant_source(&combined,252,8));
++            tracker.stage_constants(&list,Some((&combined,8,8)),256,Some(&zero),&restaged,false,true).unwrap();
++            assert_eq!(tracker.buffers[&(combined.as_raw() as usize)].state.current(),combined_state);
++            assert_eq!(tracker.buffers[&(restaged.as_raw() as usize)].state.current(),D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER.0 as u32);
++            tracker.stage_constants(&list,None,256,Some(&zero),&cleared,false,true).unwrap();
++            for (resource,back) in [&dest,&combined,&restaged,&cleared].into_iter().zip(&backs) {
++                tracker.use_for_copy(&list,resource,super::super::ACCESS_COPY_SOURCE).unwrap();
++                list.CopyBufferRegion(back,0,resource,0,256);
++            }
+             tracker.finish(&list).unwrap();list.Close().unwrap();
+             let command:ID3D12CommandList=list.cast().unwrap();queue.ExecuteCommandLists(&[Some(command)]);
+             let fence:ID3D12Fence=device.CreateFence(0,D3D12_FENCE_FLAG_NONE).unwrap();queue.Signal(&fence,1).unwrap();
+             let deadline=std::time::Instant::now()+std::time::Duration::from_secs(30);
+             while fence.GetCompletedValue()<1{device.GetDeviceRemovedReason().unwrap();assert!(std::time::Instant::now()<deadline);std::thread::yield_now();}
+             device.GetDeviceRemovedReason().unwrap();
+-            let mut p=std::ptr::null_mut();back.Map(0,None,Some(&mut p)).unwrap();
+-            let bytes=std::slice::from_raw_parts(p.cast::<u8>(),256);
+-            assert_eq!(&bytes[..17],&[0x5b;17]);assert_eq!(&bytes[17..],&[0;239]);back.Unmap(0,None);
++            for (back,filled) in backs.iter().zip([17usize,17,8,0]) {
++                let mut p=std::ptr::null_mut();back.Map(0,None,Some(&mut p)).unwrap();
++                let bytes=std::slice::from_raw_parts(p.cast::<u8>(),256);
++                assert!(bytes[..filled].iter().all(|&x| x==0x5b));
++                assert!(bytes[filled..].iter().all(|&x|x==0));back.Unmap(0,None);
++            }
+             if let Ok(info)=device.cast::<ID3D12InfoQueue>() {
+                 for i in 0..info.GetNumStoredMessages(){
+                     let mut size=0;if info.GetMessage(i,None,&mut size).is_err()||size==0{continue;}
+diff --git a/crates/larp-gpu/src/barriers/legacy_state.rs b/crates/larp-gpu/src/barriers/legacy_state.rs
+index 68fb8eb..fd67c26 100644
+--- a/crates/larp-gpu/src/barriers/legacy_state.rs
++++ b/crates/larp-gpu/src/barriers/legacy_state.rs
+@@ -559,6 +559,13 @@ pub(super) enum Queue { Direct, Compute, Copy }
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub(super) enum Heap { Default, Upload, Readback }
+ 
++/// Fully initialized staging extent: CBV only is bounded by 64 KiB;
++/// a raw/constant combined view may use the existing 1 MiB card chunk.
++pub(super) fn constant_stage_shape(bytes:Option<u64>,room:u64,shader_read:bool)->bool {
++    room!=0 && room%256==0 && room<=if shader_read {1<<20}else{65536}
++        && bytes.is_none_or(|n|n>0&&n<=room)
++}
++
+ fn buffer_state(access: u32, queue: Queue, flags: u32) -> Result<u32, Error> {
+     if access == 0 || access == ACC_NO_ACCESS { return Ok(COMMON); }
+     if access & ACC_NO_ACCESS != 0 { return Err(Error::Access); }
+@@ -884,5 +891,28 @@ mod tests {
+         let c=BufferState::new(Heap::Default,COMMON,0).unwrap();
+         assert_eq!(c.plan(0x80,Queue::Compute,false).unwrap().0,NON_PIXEL);
+         assert_eq!(c.plan(0x4,Queue::Compute,false),Err(Error::Queue));
++        for (bytes,room,shader_read,want) in [
++            (Some(17),256,false,true),(None,256,false,true),(Some(0),256,false,false),
++            (Some(257),256,false,false),(Some(1),255,false,false),(Some(1),0,false,false),
++            (Some(65536),65536,false,true),(Some(65537),65792,false,false),
++            (Some(65537),65792,true,true),(None,1<<20,true,true),
++            (Some(1), (1<<20)+256,true,false),(Some(u64::MAX),256,true,false),
++        ] {assert_eq!(constant_stage_shape(bytes,room,shader_read),want);}
++        // Fresh private native constant/raw stage and a later same-list
++        // re-stage: COPY_DEST -> read, read -> COPY_SOURCE -> exact read.
++        let mut scratch=BufferState::new(Heap::Default,COMMON,FLAG_UAV).unwrap();
++        let (next,action)=scratch.plan(0x400,Queue::Direct,false).unwrap();
++        assert_eq!(action,Some(Action::Transition{sub:ALL,from:COMMON,to:COPY_DEST}));scratch.apply(next);
++        let read=VERTEX_CONSTANT|NON_PIXEL|PIXEL;
++        let (next,action)=scratch.plan(0x2|0x80,Queue::Direct,false).unwrap();
++        assert_eq!(next,read);assert_eq!(action,Some(Action::Transition{sub:ALL,from:COPY_DEST,to:read}));scratch.apply(next);
++        assert_eq!(scratch.plan(0x2|0x80,Queue::Direct,false),Ok((read,None)));
++        let (next,action)=scratch.plan(0x800,Queue::Direct,false).unwrap();
++        assert_eq!(action,Some(Action::Transition{sub:ALL,from:read,to:COPY_SOURCE}));scratch.apply(next);
++        let (next,action)=scratch.plan(0x2|0x80,Queue::Direct,false).unwrap();
++        assert_eq!(action,Some(Action::Transition{sub:ALL,from:COPY_SOURCE,to:read}));scratch.apply(next);
++        assert_eq!(scratch.plan(0,Queue::Direct,false),Ok((COMMON,Some(Action::Transition{sub:ALL,from:read,to:COMMON}))));
++        let denied=BufferState::new(Heap::Default,COMMON,FLAG_DENY_SHADER).unwrap();
++        assert_eq!(denied.plan(0x2|0x80,Queue::Direct,false),Err(Error::Flags));
+     }
+ }
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 6f57486..39ab603 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -3309,7 +3309,7 @@ fn buffer_width(buffer: &ID3D12Resource) -> u64 {
+     unsafe { buffer.GetDesc() }.Width
+ }
+ 
+-fn zero_cb() -> Option<&'static (ID3D12Resource, u64)> {
++pub(crate) fn zero_cb() -> Option<&'static (ID3D12Resource, u64)> {
+     static ZERO_CB: std::sync::OnceLock<(ID3D12Resource, u64)> = std::sync::OnceLock::new();
+     static MAKING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+     if let Some(buf) = ZERO_CB.get() {
+@@ -3671,6 +3671,10 @@ fn table_constants(
+     }
+     if crate::regions::touches_owned(address as usize, size as usize) {
+         crate::regions::refused(crate::regions::Refused::Constants, address as usize, size as usize);
++        // A GPU-only title region cannot take the CPU fill fallback just
++        // because the ordinary native copy could not be proved. Ordinary
++        // system-backed deferred fills still use upstream landing order.
++        if list.legacy_barriers(){return None;}
+     }
+     if min_reach > u64::from(size).next_multiple_of(PROMO_ALIGN) {
+         let alloc = u64::from(size).max(min_reach).next_multiple_of(PROMO_ALIGN);
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 9f1194f..0f84314 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -17511,6 +17511,25 @@ impl HostList {
+         self.mark_work();
+         Ok(())
+     }
++    /// Ordinary-only private constant stage. The tracker recognizes just
++    /// actual UPLOAD or its own exact initialized native constant scratch.
++    /// Unknown title DEFAULT or GPU-written sources never enter enhanced
++    /// copy helpers or guessed COMMON/UAV barriers on this backend.
++    fn legacy_stage_constants(&self,source:Option<(&ID3D12Resource,u64,u64)>,room:u64,shader_read:bool)
++        ->Option<ID3D12Resource> {
++        if !self.legacy_barriers()||
++            !crate::barriers::LegacyTitleBuffers::valid_constant_stage(source.map(|(_,_,len)|len),room,shader_read) {return None;}
++        let bytes=source.map_or(0,|(_,_,len)|len);
++        if let Some((buffer,off,len))=source
++            && !self.rec_ref(false).legacy_title_buffers.can_stage_constant_source(buffer,off,len) {return None;}
++        let zero=if room>bytes{Some(&crate::draw::zero_cb()?.0)}else{None};
++        let dst=host()?.uav_buffer(crate::hostmem::Pool::Bind,room)?;
++        crate::barriers::flush(self);
++        self.rec_mut(false).legacy_title_buffers.stage_constants(&self.list,source,room,zero,&dst,shader_read,true).ok()?;
++        self.mark_work();
++        Some(dst)
++    }
++
+     pub(crate) fn legacy_title_footprint(&self, buffer:&ID3D12Resource, access:u32) -> windows::core::Result<()> {
+         if !self.legacy_barriers() { return Err(windows::Win32::Foundation::E_INVALIDARG.into()); }
+         self.rec_mut(false).legacy_title_buffers.use_for_copy(&self.list,buffer,access)
+@@ -19124,6 +19143,12 @@ impl HostList {
+             return None;
+         }
+         let room = reach.next_multiple_of(256);
++        if self.legacy_barriers() {
++            let source=(bytes!=0).then_some((source,offset,bytes));
++            let dst=self.legacy_stage_constants(source,room,false)?;
++            PROMO_CBV_STATS[1].fetch_add(1, Ordering::Relaxed);
++            return Some(unsafe{dst.GetGPUVirtualAddress()});
++        }
+         let enhanced = promoted_enhanced_barrier_on();
+         if enhanced {
+             crate::barriers::flush(self);
+@@ -19210,7 +19235,15 @@ impl HostList {
+         if len == 0 || len > BIND_CHUNK || shadow.left(address) < len {
+             return None;
+         }
++        let title_end=address.checked_add(len)?;
+         let room = len.next_multiple_of(256);
++        if self.legacy_barriers() {
++            let buffer=self.legacy_stage_constants(Some((&shadow.buffer,offset,len)),room,true)?;
++            self.card_reads.lock().unwrap_or_else(|e|e.into_inner()).push((
++                std::ptr::from_ref(shadow) as usize,address as usize,title_end as usize,
++            ));
++            return Some((buffer,0));
++        }
+         // Flush deferred title/copy/RT barriers before acquiring the bind lock
+         // so lock order stays clean and prior deferred writes are visible.
+         crate::barriers::flush(self);
+@@ -19229,7 +19262,7 @@ impl HostList {
+         self.card_reads.lock().unwrap_or_else(|e| e.into_inner()).push((
+             std::ptr::from_ref(shadow) as usize,
+             address as usize,
+-            (address + len) as usize,
++            title_end as usize,
+         ));
+         Some((buffer.clone(), at))
+     }

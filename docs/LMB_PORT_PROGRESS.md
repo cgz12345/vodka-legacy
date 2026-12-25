@@ -422,3 +422,11 @@ Extend only the Windows shader test harness: the actual translated direct Resour
 Local scoped Windows normal 29.07s and diagnostics 20.87s passed. Native GPU execution is pending GitHub CI; the previous CPU suite is unchanged (789 passed, 9 ignored). This is a test fixture, not evidence yet of actual WARP success or playable GPU support.
 
 Base a24bfea1b9e10a92ef5a36da9b988785f5c397db, output 3d0d30f04ceb1c8856a7b5a3653275d41407962b.
+
+### Stage 37: ordinary private constant staging and restaging
+
+Route ordinary card_constants_at and stage_promoted_cbv away from enhanced copy barriers and the legacy global-UAV fallback. Stage in fresh private native DEFAULT scratch using positively identified native UPLOAD or a same-recording fully initialized private constant owner whose exact current read state was proved by the state tracker; never guess arbitrary title DEFAULT/GPU-written state. Preflight source/zero and destination ranges, copy legs and final states as one group. Copy or zero-pad to checked 256-byte extent; raw/constant combined reads get both CBV and pixel/nonpixel SRV states; repeated private-source staging restores its previous read state, and close restores COMMON. Zero-only staging supported. Refuse the CPU-fill fallback only for an actual GPU-only title region; existing system-backed deferred fills retain upstream landing order. Enhanced copy behavior unchanged apart from checked title end.
+
+Actual local BufferState, shape and existing planner fixtures 10/10 passed, final scoped Windows normal 29.02s and diagnostics 26.69s passed. Extended the actual native padded CBV WARP fixture using native UPLOAD, combined read destination, same-list restaging, source restoration, zero-only copy, exact bytes and rejected unknown/reused/invalid resources. Native execution pending. No shader modification or playable gate change.
+
+Base 3d0d30f04ceb1c8856a7b5a3653275d41407962b, output 9a8c0fe0e070e6af9af65945a621e28dd44cdda5.
