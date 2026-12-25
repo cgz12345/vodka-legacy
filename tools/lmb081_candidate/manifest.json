@@ -1,7 +1,7 @@
 {
   "upstream_commit": "eb5ba05611369b495a6cdffde0dd7fe9fd794485",
   "upstream_tree": "52cc80ae81eef6891def36861bb824ea835d0864",
-  "source_tree": "9a8c0fe0e070e6af9af65945a621e28dd44cdda5",
+  "source_tree": "60751e8205bb7c3233ed7c17657cef214f92d673",
   "candidate": true,
   "production_ready": false,
   "post_patches": [
@@ -289,6 +289,11 @@
       "name": "legacy-private-constant-staging.patch",
       "sha256": "0cdfccc6909ac8bdf5ddf405ae5b28fe47bcf19ff968d96fb47c7ad4c0f384d3",
       "source_tree": "9a8c0fe0e070e6af9af65945a621e28dd44cdda5"
+    },
+    {
+      "name": "legacy-exact-buffer-read-scope.patch",
+      "sha256": "d5bec67fad7ed4b5242a781f7619f02701c7c1de4b7be4f6279404adeeead750",
+      "source_tree": "60751e8205bb7c3233ed7c17657cef214f92d673"
     }
   ]
 }

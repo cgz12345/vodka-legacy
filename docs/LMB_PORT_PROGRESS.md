@@ -430,3 +430,11 @@ Route ordinary card_constants_at and stage_promoted_cbv away from enhanced copy 
 Actual local BufferState, shape and existing planner fixtures 10/10 passed, final scoped Windows normal 29.02s and diagnostics 26.69s passed. Extended the actual native padded CBV WARP fixture using native UPLOAD, combined read destination, same-list restaging, source restoration, zero-only copy, exact bytes and rejected unknown/reused/invalid resources. Native execution pending. No shader modification or playable gate change.
 
 Base 3d0d30f04ceb1c8856a7b5a3653275d41407962b, output 9a8c0fe0e070e6af9af65945a621e28dd44cdda5.
+
+### Stage 38: ordinary direct native buffer read proof
+
+Preflight compatible CBV/SRV accesses together for the actual retained native buffer object, merging read masks by exact COM identity. Actual UPLOAD can enter the state owner as GENERIC_READ; DEFAULT must already have a proven native state in the same recording (e.g. a real title copy or private constant stage). Reject unknown default, non-buffer, UAV/write and invalid native flags. No native transition or new tracker is published until the whole group is validated and the binding is about to succeed; stale preflight is refused. Direct scalar/raw and vector snapshots, including privately padded CBVs, now record this exact read proof in the existing binding scope, before the draw/dispatch can run. An unproved default read refuses the bind rather than assuming COMMON. This does not yet prove every ordinary table, root, UAV or IA path; their implementation remains necessary before the game selector can open.
+
+Actual pure state tests 10/10 incl merged incompatible/read access, combined state and restore; scoped Windows normal 31.89s and diagnostics 35.06s passed. Extended actual native WARP fixture for grouped CBV+SRV, UPLOAD read, unknown default/UAV refusal, stale preflight and combined native state before exact buffer readbacks. Native execution still pending.
+
+Base 9a8c0fe0e070e6af9af65945a621e28dd44cdda5, output 60751e8205bb7c3233ed7c17657cef214f92d673.

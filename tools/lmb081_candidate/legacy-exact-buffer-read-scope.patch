@@ -1,0 +1,269 @@
+diff --git a/crates/larp-gpu/src/barriers.rs b/crates/larp-gpu/src/barriers.rs
+index ca97a6b..1b6287f 100644
+--- a/crates/larp-gpu/src/barriers.rs
++++ b/crates/larp-gpu/src/barriers.rs
+@@ -102,7 +102,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
+ mod legacy_state;
+ #[allow(dead_code)]
+ mod legacy;
+-pub(crate) use legacy::{ResourceDevice, JournaledTexture as LegacyJournaledTexture, TitleBuffers as LegacyTitleBuffers, TitleTextures as LegacyTitleTextures, TitleTextureSubmission as LegacyTitleTextureSubmission, prepare_title_texture_copy_brackets as legacy_title_texture_copy_brackets, validate_texture_transfer_buffer as legacy_validate_texture_transfer_buffer, TitleTextureRequest as LegacyTitleTextureRequest, TitleTextureUse as LegacyTitleTextureUse, LocalTextureCopyBracket as LegacyLocalTextureCopyBracket, TitleBarrierRequest as LegacyTitleBarrierRequest, present_read_brackets as legacy_present_read_brackets, desc1 as texture_desc1};
++pub(crate) use legacy::{ResourceDevice, JournaledTexture as LegacyJournaledTexture, TitleBuffers as LegacyTitleBuffers, PreparedBufferReads as LegacyPreparedBufferReads, TitleTextures as LegacyTitleTextures, TitleTextureSubmission as LegacyTitleTextureSubmission, prepare_title_texture_copy_brackets as legacy_title_texture_copy_brackets, validate_texture_transfer_buffer as legacy_validate_texture_transfer_buffer, TitleTextureRequest as LegacyTitleTextureRequest, TitleTextureUse as LegacyTitleTextureUse, LocalTextureCopyBracket as LegacyLocalTextureCopyBracket, TitleBarrierRequest as LegacyTitleBarrierRequest, present_read_brackets as legacy_present_read_brackets, desc1 as texture_desc1};
+ 
+ use crate::host::HostList;
+ 
+@@ -133,7 +133,7 @@ const SYNC_HAS_COMPUTE: u32 = SYNC_COMPUTE_SHADING | SYNC_ALL_SHADING | SYNC_NON
+ // D3D12_BARRIER_ACCESS bits.
+ pub(crate) const ACCESS_COMMON: u32 = 0;
+ const ACCESS_VERTEX_BUFFER: u32 = 0x1;
+-const ACCESS_CONSTANT_BUFFER: u32 = 0x2;
++pub(crate) const ACCESS_CONSTANT_BUFFER: u32 = 0x2;
+ const ACCESS_INDEX_BUFFER: u32 = 0x4;
+ const ACCESS_RENDER_TARGET: u32 = 0x8;
+ pub(crate) const ACCESS_UNORDERED_ACCESS: u32 = 0x10;
+diff --git a/crates/larp-gpu/src/barriers/legacy.rs b/crates/larp-gpu/src/barriers/legacy.rs
+index 3533afa..9e64838 100644
+--- a/crates/larp-gpu/src/barriers/legacy.rs
++++ b/crates/larp-gpu/src/barriers/legacy.rs
+@@ -983,6 +983,15 @@ struct Use {
+     actions: Vec<Action>,
+ }
+ 
++/// A descriptor bind owns fully preflighted reads until its actual
++/// command is ready. New UPLOAD holds and native transitions are not
++/// published merely because a shader descriptor was looked up.
++pub(crate) struct PreparedBufferReads {
++    additions: Vec<(usize,Buffer)>,
++    existing: Vec<(usize,u32)>,
++    uses: Vec<Use>,
++}
++
+ struct CopyLeg {
+     source: Use,
+     destination: Use,
+@@ -1108,6 +1117,66 @@ impl TitleBuffers {
+         Ok(())
+     }
+ 
++    /// Coalesce read-compatible CBV/SRV uses of exactly one native buffer
++    /// before a draw/dispatch. Actual UPLOAD is always GENERIC_READ; a
++    /// DEFAULT must have been tracked by the same recording (e.g. a
++    /// validated title copy or a private constant stage). No first-use
++    /// COMMON guess for title buffers touched by still-unported commands.
++    pub(crate) fn prepare_shader_reads(&self,list:&ID3D12GraphicsCommandList,
++        requests:&[(ID3D12Resource,u32)])->windows::core::Result<PreparedBufferReads> {
++        if queue(list).map_err(invalid)?!=Queue::Direct{return Err(invalid("ordinary shader reads require direct queue owner"));}
++        let mut order:Vec<(&ID3D12Resource,u32)>=Vec::new();
++        let mut positions=HashMap::new();
++        for (r,access) in requests {
++            let key=r.as_raw() as usize;
++            if let Some(&i)=positions.get(&key) {
++                let (_,current)=&mut order[i as usize];
++                *current=state::merge_shader_read_access(*current,*access).map_err(invalid)?;
++            }else{
++                let mask=state::merge_shader_read_access(0,*access).map_err(invalid)?;
++                positions.insert(key,order.len());
++                order.push((r,mask));
++            }
++        }
++        let mut prepared=PreparedBufferReads{additions:Vec::new(),existing:Vec::new(),uses:Vec::new()};
++        for (r,access) in order {
++            let key=r.as_raw() as usize;
++            let desc=unsafe{r.GetDesc()};
++            if desc.Dimension!=D3D12_RESOURCE_DIMENSION_BUFFER{return Err(invalid("ordinary shader read is not a buffer"));}
++            let native_state=if let Some(tracked)=self.buffers.get(&key) {
++                prepared.existing.push((key,tracked.state.current()));
++                tracked.state
++            }else{
++                let mut props=D3D12_HEAP_PROPERTIES::default();
++                unsafe{r.GetHeapProperties(Some(&mut props),None)?;}
++                if props.Type!=D3D12_HEAP_TYPE_UPLOAD {
++                    return Err(invalid("ordinary shader read has no proved default-buffer state"));
++                }
++                let made=Buffer::from_created(r.clone(),D3D12_RESOURCE_STATE_GENERIC_READ)?;
++                let native_state=made.state;
++                prepared.additions.push((key,made));
++                native_state
++            };
++            let (next,action)=native_state.plan(access,Queue::Direct,false).map_err(invalid)?;
++            prepared.uses.push(Use{key,next,actions:action.into_iter().collect()});
++        }
++        Ok(prepared)
++    }
++
++    /// Exact previous state must still match the preflight. With the
++    /// recording owner held no other shader binding can change it.
++    pub(crate) fn commit_shader_reads(&mut self,list:&ID3D12GraphicsCommandList,
++        prepared:PreparedBufferReads)->windows::core::Result<()> {
++        if queue(list).map_err(invalid)?!=Queue::Direct
++            ||prepared.existing.iter().any(|(key,before)|self.buffers.get(key).is_none_or(|r|r.state.current()!=*before))
++            ||prepared.additions.iter().any(|(key,_)|self.buffers.contains_key(key)) {
++            return Err(invalid("ordinary shader read preflight no longer owns the native state"));
++        }
++        self.buffers.extend(prepared.additions);
++        for usage in prepared.uses{self.emit_use(list,usage);}
++        Ok(())
++    }
++
+     /// Validate a copy source for the ordinary constant path. UPLOAD
+     /// state is invariant; a DEFAULT source qualifies only if it is a
+     /// private, fully initialized constant stage of this very recording
+@@ -1327,6 +1396,17 @@ mod tests {
+             assert_eq!(tracker.buffers[&(combined.as_raw() as usize)].state.current(),combined_state);
+             assert_eq!(tracker.buffers[&(restaged.as_raw() as usize)].state.current(),D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER.0 as u32);
+             tracker.stage_constants(&list,None,256,Some(&zero),&cleared,false,true).unwrap();
++            let both=[(dest.clone(),super::super::ACCESS_CONSTANT_BUFFER),(dest.clone(),super::super::ACCESS_SHADER_RESOURCE),
++                (source.clone(),super::super::ACCESS_SHADER_RESOURCE)];
++            assert!(tracker.prepare_shader_reads(&list,&[(bad.clone(),super::super::ACCESS_SHADER_RESOURCE)]).is_err());
++            assert!(tracker.prepare_shader_reads(&list,&[(dest.clone(),super::super::ACCESS_UNORDERED_ACCESS)]).is_err());
++            let stale=tracker.prepare_shader_reads(&list,&both).unwrap();
++            tracker.use_for_copy(&list,&dest,super::super::ACCESS_COPY_SOURCE).unwrap();
++            assert!(tracker.commit_shader_reads(&list,stale).is_err());
++            let ready=tracker.prepare_shader_reads(&list,&both).unwrap();
++            tracker.commit_shader_reads(&list,ready).unwrap();
++            assert_eq!(tracker.buffers[&(dest.as_raw() as usize)].state.current(),combined_state);
++            assert_eq!(tracker.buffers[&(source.as_raw() as usize)].state.current(),D3D12_RESOURCE_STATE_GENERIC_READ.0 as u32);
+             for (resource,back) in [&dest,&combined,&restaged,&cleared].into_iter().zip(&backs) {
+                 tracker.use_for_copy(&list,resource,super::super::ACCESS_COPY_SOURCE).unwrap();
+                 list.CopyBufferRegion(back,0,resource,0,256);
+diff --git a/crates/larp-gpu/src/barriers/legacy_state.rs b/crates/larp-gpu/src/barriers/legacy_state.rs
+index fd67c26..cc24910 100644
+--- a/crates/larp-gpu/src/barriers/legacy_state.rs
++++ b/crates/larp-gpu/src/barriers/legacy_state.rs
+@@ -566,6 +566,14 @@ pub(super) fn constant_stage_shape(bytes:Option<u64>,room:u64,shader_read:bool)-
+         && bytes.is_none_or(|n|n>0&&n<=room)
+ }
+ 
++/// Ordinary shader reads can share the same native buffer state.
++/// Do not combine a UAV, copy or other write dependency into this proof.
++pub(super) fn merge_shader_read_access(previous:u32,next:u32)->Result<u32,Error> {
++    const READ:u32=0x2|0x80;
++    if next==0 || next&!READ!=0 || previous&!READ!=0{return Err(Error::Access);}
++    Ok(previous|next)
++}
++
+ fn buffer_state(access: u32, queue: Queue, flags: u32) -> Result<u32, Error> {
+     if access == 0 || access == ACC_NO_ACCESS { return Ok(COMMON); }
+     if access & ACC_NO_ACCESS != 0 { return Err(Error::Access); }
+@@ -898,6 +906,13 @@ mod tests {
+             (Some(65537),65792,true,true),(None,1<<20,true,true),
+             (Some(1), (1<<20)+256,true,false),(Some(u64::MAX),256,true,false),
+         ] {assert_eq!(constant_stage_shape(bytes,room,shader_read),want);}
++        assert_eq!(merge_shader_read_access(0,0x2),Ok(0x2));
++        assert_eq!(merge_shader_read_access(0x2,0x80),Ok(0x82));
++        assert_eq!(merge_shader_read_access(0x82,0x2),Ok(0x82));
++        assert_eq!(merge_shader_read_access(0,ACC_UAV),Err(Error::Access));
++        assert_eq!(merge_shader_read_access(0x80,0x400),Err(Error::Access));
++        assert_eq!(merge_shader_read_access(ACC_UAV,0x80),Err(Error::Access));
++        assert_eq!(merge_shader_read_access(0,0),Err(Error::Access));
+         // Fresh private native constant/raw stage and a later same-list
+         // re-stage: COPY_DEST -> read, read -> COPY_SOURCE -> exact read.
+         let mut scratch=BufferState::new(Heap::Default,COMMON,FLAG_UAV).unwrap();
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 39ab603..7796d25 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -7268,6 +7268,7 @@ impl State {
+             shadow.refresh(list,address,len,Ask::sized(Who::TableCbv,len));
+             list.legacy_padded_upload_cbv(&shadow.buffer,offset,len,zero,&fresh).ok()?;
+             if !host.legacy_scalar_cbv_at(slot,&fresh,0,room){return None;}
++            LegacyTextureScope::note_buffer(std::ptr::from_ref(list) as usize,&fresh,crate::barriers::ACCESS_CONSTANT_BUFFER).ok()?;
+             self.held.push(HeldResource(fresh,None));
+             return Some(([slot,0,0],false));
+         }
+@@ -7279,6 +7280,8 @@ impl State {
+         }
+         // Refresh/hold exactly the copy that the descriptor addresses; no
+         // second lookup that could select a different page or native owner.
++        let access=if cbv {crate::barriers::ACCESS_CONSTANT_BUFFER}else{crate::barriers::ACCESS_SHADER_RESOURCE};
++        LegacyTextureScope::note_buffer(std::ptr::from_ref(list) as usize,&shadow.buffer,access).ok()?;
+         let who=if cbv {Who::TableCbv}else{Who::TableSrv};
+         shadow.refresh(list,address,len,Ask::sized(who,len));
+         self.held.push(HeldResource(shadow.buffer.clone(),None));
+@@ -16541,6 +16544,7 @@ struct LegacyTextureProof {
+     key:usize,
+     resources:Vec<usize>,
+     uses:Vec<crate::barriers::LegacyTitleTextureUse>,
++    buffer_reads:Vec<(ID3D12Resource,u32)>,
+ }
+ 
+ thread_local! {
+@@ -16553,7 +16557,7 @@ impl LegacyTextureScope {
+     fn begin(key:usize)->Result<Self,&'static str> {
+         LEGACY_TEXTURE_PROOF.with_borrow_mut(|slot|{
+             if key==0 || slot.is_some() {return Err("nested or missing ordinary bind owner");}
+-            *slot=Some(LegacyTextureProof{key,resources:Vec::new(),uses:Vec::new()});
++            *slot=Some(LegacyTextureProof{key,resources:Vec::new(),uses:Vec::new(),buffer_reads:Vec::new()});
+             Ok(Self{key})
+         })
+     }
+@@ -16567,6 +16571,14 @@ impl LegacyTextureScope {
+         })
+     }
+ 
++    fn note_buffer(key:usize,resource:&ID3D12Resource,access:u32)->Result<(),&'static str> {
++        LEGACY_TEXTURE_PROOF.with_borrow_mut(|slot|{
++            let proof=slot.as_mut().filter(|p|p.key==key).ok_or("ordinary buffer read outside its bind owner")?;
++            proof.buffer_reads.push((resource.clone(),access));
++            Ok(())
++        })
++    }
++
+     fn take(&self)->Result<LegacyTextureProof,&'static str> {
+         LEGACY_TEXTURE_PROOF.with_borrow_mut(|slot|{
+             if !slot.as_ref().is_some_and(|p|p.key==self.key) {return Err("ordinary bind owner changed");}
+@@ -16584,10 +16596,23 @@ impl LegacyTextureScope {
+                 crate::host::fail(format_args!("ordinary bound descriptor owner changed"));
+             }
+         }
++        let prepared_buffers=if proof.buffer_reads.is_empty(){None}else{
++            match list.legacy_prepare_buffer_reads(&proof.buffer_reads) {
++                Ok(prepared)=>Some(prepared),
++                Err(e)=>{
++                    once!(error=%e,"ordinary buffer descriptor has no proved native read state");
++                    return false;
++                }
++            }
++        };
+         if !proof.uses.is_empty() {
+             list.legacy_title_use_group(&proof.uses)
+                 .unwrap_or_else(|e|crate::host::fail(format_args!("ordinary descriptor state preflight failed ({e})")));
+         }
++        if let Some(prepared)=prepared_buffers {
++            list.legacy_commit_buffer_reads(prepared)
++                .unwrap_or_else(|e|crate::host::fail(format_args!("ordinary buffer descriptor state changed after preflight ({e})")));
++        }
+         for (resource,request) in proof.resources.into_iter().zip(proof.uses) {
+             list.uses(resource as This,&request.copy,request.wanted);
+         }
+@@ -16619,7 +16644,7 @@ fn legacy_adapter_descriptor_scope_is_owned_and_discarded() {
+     let b=LegacyTextureScope::begin(20).unwrap();
+     let proof=b.take().unwrap();
+     assert_eq!(proof.key,20);
+-    assert!(proof.resources.is_empty()&&proof.uses.is_empty());
++    assert!(proof.resources.is_empty()&&proof.uses.is_empty()&&proof.buffer_reads.is_empty());
+     drop(b);
+     assert!(LegacyTextureScope::begin(30).is_ok());
+ }
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 0f84314..7f3c1e2 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -17482,6 +17482,18 @@ impl HostList {
+         self.rec_mut(true).legacy_title_textures.require_group(&self.list,requests)
+     }
+ 
++    pub(crate) fn legacy_prepare_buffer_reads(&self,requests:&[(ID3D12Resource,u32)])
++        ->windows::core::Result<crate::barriers::LegacyPreparedBufferReads> {
++        if !self.legacy_barriers(){return Err(windows::Win32::Foundation::E_INVALIDARG.into());}
++        self.rec_ref(false).legacy_title_buffers.prepare_shader_reads(&self.list,requests)
++    }
++
++    pub(crate) fn legacy_commit_buffer_reads(&self,prepared:crate::barriers::LegacyPreparedBufferReads)
++        ->windows::core::Result<()> {
++        if !self.legacy_barriers(){return Err(windows::Win32::Foundation::E_INVALIDARG.into());}
++        self.rec_mut(false).legacy_title_buffers.commit_shader_reads(&self.list,prepared)
++    }
++
+     /// The exact locally established native state, not the enhanced
+     /// layout or a guessed current submitted state.
+     pub(crate) fn legacy_local_texture_copy_bracket(&self,copy:&std::sync::Arc<crate::resource::HostTexture>,
