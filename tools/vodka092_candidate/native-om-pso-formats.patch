@@ -1,0 +1,207 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 1d08201..a5b984a 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -840,6 +840,10 @@ pub(crate) struct State {
+     /// Actual native sample count of the live OM attachments. Zero
+     /// means no live image (e.g. all explicitly null outputs).
+     target_samples:u32,
++    /// Actual typed native color slots and depth view, unknown/absent
++    /// slots are zero. Compare once per real graphics PSO/OM bind.
++    target_formats:[u32;9],
++    target_formats_pso:usize,
+     /// What the bound depth view needs of its texture ([`depth_state`]):
+     /// `DEPTH_WRITE` or `DEPTH_READ`.
+     depth_state: u32,
+@@ -7412,6 +7416,27 @@ fn compat_om_sample_count_is_actual_and_pipeline_compatible() {
+     assert!(!om_samples_match(single,4));
+ }
+ 
++/// Compare only two positively specified native types. An inactive
++/// PSO slot or null/absent output does not prove a format mismatch.
++fn known_om_formats_match(bound:&[u32;9],pipeline:&[u32;9])->bool {
++    bound.iter().zip(pipeline).all(|(&actual,&expected)|actual==0||expected==0||actual==expected)
++}
++
++#[test]
++fn compat_om_formats_match_typed_native_slots_not_families() {
++    let mut actual=[0u32;9]; actual[0]=28;actual[3]=10;actual[8]=40;
++    let mut expected=actual;
++    assert!(known_om_formats_match(&actual,&expected));
++    expected[0]=29; // Different typed format in the same DXGI family.
++    assert!(!known_om_formats_match(&actual,&expected));
++    expected[0]=28;expected[8]=55;
++    assert!(!known_om_formats_match(&actual,&expected));
++    expected[8]=0;expected[1]=87; // no common live type to contradict
++    assert!(known_om_formats_match(&actual,&expected));
++    expected[3]=28;
++    assert!(!known_om_formats_match(&actual,&expected));
++}
++
+ fn om_slots_complete(set:bool,requested:usize,actual:usize,depth_required:bool,bound_depth:usize)->bool {
+     !set || (requested==actual && (!depth_required||bound_depth!=0))
+ }
+@@ -7529,6 +7554,8 @@ impl State {
+             depth,
+             targets_key,
+             target_samples,
++            target_formats,
++            target_formats_pso,
+             depth_state,
+             targets_noted,
+             topology,
+@@ -7653,6 +7680,8 @@ impl State {
+         *depth = 0;
+         *targets_key = 0;
+         *target_samples = 0;
++        *target_formats=[0;9];
++        *target_formats_pso=0;
+         *depth_state = 0;
+         *targets_noted = None;
+         *topology = 0;
+@@ -7820,6 +7849,8 @@ impl State {
+             depth,
+             targets_key,
+             target_samples,
++            target_formats,
++            target_formats_pso,
+             depth_state,
+             targets_noted,
+             topology,
+@@ -7966,6 +7997,8 @@ impl State {
+         *depth = 0;
+         *targets_key = 0;
+         *target_samples = 0;
++        *target_formats=[0;9];
++        *target_formats_pso=0;
+         *depth_state = 0;
+         *targets_noted = None;
+         *topology = 0;
+@@ -8136,6 +8169,7 @@ impl State {
+             self.pending_replay=true;
+             self.targets_noted=None;
+         }
++        if self.pipeline!=pipeline as usize {self.target_formats_pso=0;}
+         self.pipeline = pipeline as usize;
+         // A pipeline set puts its own sample mask back on the four pixels of
+         // the quad.
+@@ -8459,6 +8493,7 @@ impl State {
+         self.targets_set=true;
+         self.targets_invalid=true;
+         self.target_samples=0;
++        self.target_formats=[0;9];self.target_formats_pso=0;
+         self.target_views.clear();
+         self.depth_view=None;
+         self.target_holds.clear();
+@@ -8530,6 +8565,7 @@ impl State {
+         #[cfg(feature = "diagnostics")]
+         CELLS_READ.with(|c| c.set((0, 0, 0)));
+         self.targets_noted = None;
++        self.target_formats=[0;9];self.target_formats_pso=0;
+         self.targets.clear();
+         let mut rtvs = std::mem::take(&mut self.scratch.rtvs);
+         rtvs.clear();
+@@ -8567,6 +8603,8 @@ impl State {
+                 valid=false;
+                 break;
+             }
++            self.target_formats[slot]=desc.as_ref().map(|d|d.Format.0 as u32)
++                .filter(|&f|f!=0).unwrap_or(copy.copy_geometry().format);
+             if collect_rr {
+                 let fmt = desc.as_ref().map_or(0, |d| d.Format.0 as u32);
+                 gb_slots.push((record.resource as usize, fmt));
+@@ -8590,6 +8628,8 @@ impl State {
+                 return None;
+             }
+             self.depth = record.resource as usize;
++            self.target_formats[8]=dd.as_ref().map(|d|d.Format.0 as u32)
++                .filter(|&f|f!=0).unwrap_or(copy.copy_geometry().format);
+             gb_depth_fmt = dd.as_ref().map_or(0, |d| d.Format.0 as u32);
+             self.depth_state = depth_state(texture, dd.as_ref());
+             if self.targets.is_empty() {
+@@ -8617,6 +8657,7 @@ impl State {
+             rtvs.clear();
+             self.targets.clear();
+             self.depth=0;
++            self.target_formats=[0;9];self.target_formats_pso=0;
+             self.depth_shadow_meta=(0,0,0);
+         }
+         if collect_rr {
+@@ -9243,6 +9284,14 @@ impl State {
+             once!(bound=self.target_samples,pipeline=p.samples,"graphics draw: native OM/PSO sample count mismatch");
+             return false;
+         }
++        let pso=p.pso.as_raw() as usize;
++        if self.target_formats_pso!=pso {
++            if !known_om_formats_match(&self.target_formats,&p.om_formats) {
++                once!(bound=?self.target_formats,pipeline=?p.om_formats,"graphics draw: native OM/PSO typed format mismatch");
++                return false;
++            }
++            self.target_formats_pso=pso;
++        }
+         // Observe native and emulated mesh draws even when the target-state
+         // tracker has already seen this depth buffer on the current list.
+         if self.depth != 0 && self.depth_state != DEPTH_READ && self.targets.is_empty() {
+diff --git a/crates/larp-gpu/src/pipeline/host.rs b/crates/larp-gpu/src/pipeline/host.rs
+index e347270..878067f 100644
+--- a/crates/larp-gpu/src/pipeline/host.rs
++++ b/crates/larp-gpu/src/pipeline/host.rs
+@@ -1341,6 +1341,18 @@ impl FirstBind {
+     }
+ }
+ 
++/// Native formats actually declared in the built graphics PSO. Inactive
++/// slots stay unknown (0); the last element is its depth-stencil format.
++fn graphics_om_formats(g:&GraphicsState)->[u32;9] {
++    let mut formats=[0u32;9];
++    let count=(g.targets.NumRenderTargets as usize).min(8);
++    for (dst,fmt) in formats[..count].iter_mut().zip(g.targets.RTFormats.iter()) {
++        *dst=fmt.0 as u32;
++    }
++    formats[8]=g.depth_format.0 as u32;
++    formats
++}
++
+ /// Device objects and binding locations produced by the root/PSO builder.
+ pub(crate) struct BuiltPipeline {
+     pub(crate) bind_trace: Option<Box<BindTrace>>,
+@@ -1373,6 +1385,7 @@ pub(crate) struct BuiltPipeline {
+     /// compute): what the quad sample mask is compared with
+     /// (`crate::draw::State::quad_class`).
+     pub(crate) samples: u32,
++    pub(crate) om_formats:[u32;9],
+     pub(crate) sample_mask: u32,
+     /// A quad mask variant (`super::quad_pipeline`) of a title pipeline with
+     /// no pixel stage, which it was given (`super::quad_mask_stage`).
+@@ -2838,6 +2851,7 @@ impl HostPipeline {
+                 rects: RectMode::None,
+                 state,
+                 samples: g.samples.Count.max(1),
++                om_formats:graphics_om_formats(g),
+                 sample_mask: g.sample_mask,
+                 quad_stage: quad_stage.is_some(),
+                 card_name: std::sync::OnceLock::new(),
+@@ -3426,6 +3440,7 @@ impl HostPipeline {
+                 rects: RectMode::None,
+                 state: String::new(),
+                 samples: 1,
++                om_formats:[0;9],
+                 sample_mask: u32::MAX,
+                 quad_stage: false,
+                 card_name: std::sync::OnceLock::new(),
+@@ -3496,6 +3511,7 @@ impl HostPipeline {
+                 rects: RectMode::None,
+                 state: String::new(),
+                 samples: g.samples.Count.max(1),
++                om_formats:graphics_om_formats(g),
+                 sample_mask: g.sample_mask,
+                 quad_stage: quad_stage.is_some(),
+                 card_name: std::sync::OnceLock::new(),
+@@ -3654,6 +3670,7 @@ impl HostPipeline {
+                 RectMode::None
+             },
+             samples: g.samples.Count.max(1),
++                om_formats:graphics_om_formats(g),
+             sample_mask: g.sample_mask,
+             quad_stage: quad_stage.is_some(),
+             card_name: std::sync::OnceLock::new(),
