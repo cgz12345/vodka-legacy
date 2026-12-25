@@ -1,0 +1,186 @@
+diff --git a/crates/larp-gpu/src/barriers/legacy.rs b/crates/larp-gpu/src/barriers/legacy.rs
+index 087d9ad..73214b3 100644
+--- a/crates/larp-gpu/src/barriers/legacy.rs
++++ b/crates/larp-gpu/src/barriers/legacy.rs
+@@ -1623,7 +1623,11 @@ mod tests {
+             array_list.SetDescriptorHeaps(&[Some(array_gpu.clone())]);
+             array_list.ClearUnorderedAccessViewFloat(array_gpu.GetGPUDescriptorHandleForHeapStart(),cpu,&array.texture,&[1.,0.,0.,1.],&[]);
+             array_snapshot.record_group(&array_list,&[access_req([3,7],[0x10,0x800])]).unwrap();
+-            array_snapshot.require_group(&array_list,&[TitleTextureUse{copy:array.clone(),wanted:state::COPY_SOURCE,sub:sub_range}]).unwrap();
++            let actual_copy=crate::list::legacy_copy_request_for_owner(array.clone(),&array.texture,Some(3),state::COPY_SOURCE).unwrap().unwrap();
++            assert_eq!(actual_copy.sub,[3,0,0,0,0,0]);
++            assert!(crate::list::legacy_copy_request_for_owner(array.clone(),&array.texture,Some(9),state::COPY_SOURCE).is_err());
++            assert!(crate::list::legacy_copy_request_for_owner(array.clone(),&actual_a.texture,Some(3),state::COPY_SOURCE).is_err());
++            array_snapshot.require_group(&array_list,&[actual_copy]).unwrap();
+             let location=D3D12_TEXTURE_COPY_LOCATION{pResource:std::mem::transmute_copy(&array.texture),
+                 Type:D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,Anonymous:D3D12_TEXTURE_COPY_LOCATION_0{SubresourceIndex:3}};
+             array_list.CopyTextureRegion(&rows(array_back.resource()),0,0,0,&location,None);
+diff --git a/crates/larp-gpu/src/list.rs b/crates/larp-gpu/src/list.rs
+index 4ed8a1c..1c50200 100644
+--- a/crates/larp-gpu/src/list.rs
++++ b/crates/larp-gpu/src/list.rs
+@@ -2413,6 +2413,69 @@ pub(crate) fn uses(list: &crate::host::HostList, resource: This, state: u32) {
+ const COPY_DEST: u32 = 0x400;
+ const COPY_SOURCE: u32 = 0x800;
+ 
++/// Native CopyResource covers the entire texture; CopyTextureRegion
++/// names one flattened subresource. Do not clip an invalid index.
++fn legacy_copy_subresource(shape:[u32;3],sub:Option<u32>)->Option<[u32;6]> {
++    let end=shape[0].checked_mul(shape[1])?.checked_mul(shape[2])?;
++    if end==0 || end>1<<20 {return None;}
++    match sub {
++        Some(i) if i<end=>Some([i,0,0,0,0,0]),
++        Some(_)=>None,
++        None=>Some(crate::barriers::WHOLE),
++    }
++}
++
++/// A copy's actual COM resource, positively retained owner and exact
++/// range. The layer's own resting-state textures retain their existing
++/// own_use/own_back behavior; exclusive title state owners use the
++/// ordinary journal. Other title resources remain explicitly unsupported.
++pub(crate) fn legacy_copy_request_for_owner(copy:std::sync::Arc<crate::resource::HostTexture>,
++    native:&windows::Win32::Graphics::Direct3D12::ID3D12Resource, sub:Option<u32>,wanted:u32)
++    ->Result<Option<crate::barriers::LegacyTitleTextureUse>,&'static str> {
++    use windows::core::Interface;
++    if copy.texture.as_raw()!=native.as_raw() {return Err("copy resource identity changed");}
++    if !matches!(wanted,COPY_DEST|COPY_SOURCE) {return Err("copy use is not a copy state");}
++    let sub=legacy_copy_subresource(copy.shape(),sub).ok_or("copy subresource outside actual texture")?;
++    if copy.rest().is_some() {return Ok(None);}
++    if !copy.has_legacy_journal() || copy.in_alias_pool() {
++        return Err("copy texture has no exclusive ordinary state owner");
++    }
++    Ok(Some(crate::barriers::LegacyTitleTextureUse{copy,wanted,sub}))
++}
++
++fn legacy_copy_request_made(resource:This,native:&windows::Win32::Graphics::Direct3D12::ID3D12Resource,
++    sub:Option<u32>,wanted:u32)->Option<crate::barriers::LegacyTitleTextureUse> {
++    let copy=crate::resource::host_copy_made(resource)
++        .unwrap_or_else(||crate::host::fail(format_args!("legacy title copy has no current actual texture")));
++    legacy_copy_request_for_owner(copy,native,sub,wanted)
++        .unwrap_or_else(|e|crate::host::fail(format_args!("legacy title copy refused: {e}")))
++}
++
++fn legacy_copy_preflight(list:&crate::host::HostList,requests:&[crate::barriers::LegacyTitleTextureUse]) {
++    if requests.is_empty() {return;}
++    list.legacy_title_use_group(requests)
++        .unwrap_or_else(|e|crate::host::fail(format_args!("legacy title copy state preflight failed ({e})")));
++}
++
++fn legacy_copy_whole_compatible(to:&windows::Win32::Graphics::Direct3D12::D3D12_RESOURCE_DESC,
++    from:&windows::Win32::Graphics::Direct3D12::D3D12_RESOURCE_DESC)->bool {
++    to.Dimension==from.Dimension && to.Width==from.Width && to.Height==from.Height
++        && to.DepthOrArraySize==from.DepthOrArraySize && to.MipLevels==from.MipLevels
++        && to.SampleDesc==from.SampleDesc
++        && crate::resource::family(to.Format.0 as u32)==crate::resource::family(from.Format.0 as u32)
++}
++
++#[test]
++fn legacy_adapter_copy_flattened_range_is_exact() {
++    assert_eq!(legacy_copy_subresource([3,2,2],Some(11)),Some([11,0,0,0,0,0]));
++    assert_eq!(legacy_copy_subresource([3,2,2],Some(12)),None);
++    assert_eq!(legacy_copy_subresource([3,2,2],None),Some(crate::barriers::WHOLE));
++    assert_eq!(legacy_copy_subresource([0,2,2],None),None);
++    assert_eq!(legacy_copy_subresource([u32::MAX,2,1],Some(0)),None);
++    assert_eq!(legacy_copy_subresource([1<<20,2,1],Some(0)),None);
++}
++
++
+ /// `len` bytes at `offset` of a title buffer, if they are inside it.
+ fn buffer_range(buffer: This, offset: u64, len: u64) -> Option<*mut u8> {
+     let (data, size) = crate::resource::buffer_bytes(buffer)?;
+@@ -2606,6 +2669,16 @@ extern "system" fn copy_resource(this: This, dst: This, src: This) {
+         if to.as_raw() == from.as_raw() || unlike(dst, src) {
+             return;
+         }
++        if list.legacy_barriers() {
++            // SAFETY: both native resources have just been resolved.
++            if !legacy_copy_whole_compatible(&unsafe {to.GetDesc()},&unsafe {from.GetDesc()}) {
++                crate::host::fail(format_args!("legacy CopyResource native texture shapes/formats disagree"));
++            }
++            let requests=[legacy_copy_request_made(dst,to,None,COPY_DEST),
++                legacy_copy_request_made(src,from,None,COPY_SOURCE)]
++                .into_iter().flatten().collect::<Vec<_>>();
++            legacy_copy_preflight(list,&requests);
++        }
+         // A source the title fills holds what its statements put there
+         // (diagnostics: a use before any, counted).
+         #[cfg(feature = "diagnostics")]
+@@ -2705,6 +2778,13 @@ extern "system" fn copy_texture_region(
+     if unlike(dst.resource, src.resource) {
+         return;
+     }
++    let mut legacy_requests=Vec::new();
++    if list.legacy_barriers() {
++        if dst.kind!=0 || !matches!(src.kind,0|FOOTPRINT) {
++            crate::host::fail(format_args!("legacy CopyTextureRegion unsupported location kinds"));
++        }
++        legacy_requests.extend(legacy_copy_request_made(dst.resource,to,Some(dst.footprint.offset as u32),COPY_DEST));
++    }
+     let mut from = src;
+     let _upload; // keeps the source alive while this call records it
+     #[cfg(feature = "diagnostics")]
+@@ -2754,9 +2834,15 @@ extern "system" fn copy_texture_region(
+         if crate::texture::title_written(texture) {
+             crate::texture::used(src.resource);
+         }
+-        uses(list, src.resource, COPY_SOURCE);
++        if list.legacy_barriers() {
++            legacy_requests.extend(legacy_copy_request_made(src.resource,texture,Some(src.footprint.offset as u32),COPY_SOURCE));
++        }
+         from.resource = texture.as_raw().cast_const().cast();
+     }
++    // Only after both actual resources (or the footprint upload) exist;
++    // the entire texture use group is validated before the native copy.
++    if list.legacy_barriers() {legacy_copy_preflight(list,&legacy_requests);}
++    if src.kind!=FOOTPRINT {uses(list,src.resource,COPY_SOURCE);}
+     uses(list, dst.resource, COPY_DEST);
+     crate::texture::host_written(dst.resource);
+     let mut to_location = dst;
+@@ -2884,6 +2970,9 @@ fn read_back(
+     if dst.kind != FOOTPRINT || src.kind == FOOTPRINT {
+         return Err("not a texture subresource into a placed footprint");
+     }
++    if list.legacy_barriers() && src.kind!=0 {
++        crate::host::fail(format_args!("legacy texture readback has unsupported source location"));
++    }
+     if (x, y, z) != (0, 0, 0) {
+         return Err("a destination corner other than the footprint's");
+     }
+@@ -2926,6 +3015,11 @@ fn read_back(
+         if crate::texture::title_written(texture) {
+             crate::texture::used(src.resource);
+         }
++        if list.legacy_barriers() {
++            let requests=legacy_copy_request_made(src.resource,texture,Some(src.footprint.offset as u32),COPY_SOURCE)
++                .into_iter().collect::<Vec<_>>();
++            legacy_copy_preflight(list,&requests);
++        }
+         uses(list, src.resource, COPY_SOURCE);
+         let mut from = src;
+         from.resource = texture.as_raw().cast_const().cast();
+@@ -2960,6 +3054,11 @@ fn read_back(
+     if crate::texture::title_written(texture) {
+         crate::texture::used(src.resource);
+     }
++    if list.legacy_barriers() {
++        let requests=legacy_copy_request_made(src.resource,texture,Some(src.footprint.offset as u32),COPY_SOURCE)
++            .into_iter().collect::<Vec<_>>();
++        legacy_copy_preflight(list,&requests);
++    }
+     uses(list, src.resource, COPY_SOURCE);
+     let mut from = src;
+     from.resource = texture.as_raw().cast_const().cast();
+@@ -3007,6 +3106,12 @@ pub(crate) fn copy_into_block(
+     };
+     let _scope = list.recording_scope();
+     let texture = &copy.texture;
++    if list.legacy_barriers() && copy.rest().is_none() {
++        // This private readback can run without a title COPY_SOURCE
++        // transition; its enhanced layout bracket is not ordinary state.
++        // Refuse until the record-local private bracket is represented.
++        crate::host::fail(format_args!("legacy private texture readback block requires an ordinary local state bracket"));
++    }
+     #[cfg(feature = "diagnostics")]
+     if crate::texture::title_written(texture) {
+         crate::texture::used(resource);
