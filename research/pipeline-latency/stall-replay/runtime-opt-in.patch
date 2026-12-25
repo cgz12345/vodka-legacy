@@ -1,0 +1,190 @@
+--- a/crates/larp-gpu/src/pipeline/make.rs
++++ b/crates/larp-gpu/src/pipeline/make.rs
+@@ -1978,6 +1978,7 @@
+ struct Predictions {
+     cuts: bool,
+     siblings: bool,
++    stalls: bool,
+ }
+ 
+ fn predictions() -> Predictions {
+@@ -1986,13 +1987,61 @@
+         let enabled = |name| std::env::var_os(name).is_some_and(|v| v == "1");
+         let cuts = enabled("LARP_CUT_PSO_PRELOAD");
+         let siblings = enabled("LARP_WARM_SIBLINGS");
+-        if (cuts || siblings) && preload_no_depth_mode() == PreloadNoDepthMode::Auto {
+-            Predictions { cuts, siblings }
++        let requested_stalls = enabled("LARP_PSO_STALL_REPLAY");
++        if !(cuts || siblings || requested_stalls) || preload_no_depth_mode() != PreloadNoDepthMode::Auto {
++            return Predictions::default();
++        }
++        let stalls = requested_stalls && lazy_pipelines() && !stall_replay_keys().is_empty();
++        Predictions { cuts, siblings, stalls }
++    })
++}
++
++// An optional offline profile names exact base PSO keys, not shader
++// permutations. Never create arbitrary keys; select only recorded title
++// creations and retain them under the existing prediction memory gates.
++const STALL_REPLAY_LIMIT: usize = 64;
++const STALL_REPLAY_BYTES: usize = STALL_REPLAY_LIMIT * 34;
++fn parse_stall_replay_keys(bytes: &[u8]) -> Option<HashSet<String>> {
++    if bytes.len() > STALL_REPLAY_BYTES { return None; }
++    let text = std::str::from_utf8(bytes).ok()?;
++    let mut keys = HashSet::new();
++    for line in text.lines() {
++        if line.len() != 32 || !line.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
++            return None;
++        }
++        keys.insert(line.to_owned());
++        if keys.len() > STALL_REPLAY_LIMIT { return None; }
++    }
++    Some(keys)
++}
++fn stall_replay_keys() -> &'static HashSet<String> {
++    static KEYS: OnceLock<HashSet<String>> = OnceLock::new();
++    KEYS.get_or_init(|| {
++        use std::io::Read;
++        let Some(dir) = super::blobs::dir() else { return HashSet::new(); };
++        let Ok(file) = std::fs::File::open(dir.join("stall-pipelines.txt")) else { return HashSet::new(); };
++        let mut bytes = Vec::new();
++        let keys = file.take((STALL_REPLAY_BYTES + 1) as u64).read_to_end(&mut bytes)
++            .ok().and_then(|_| parse_stall_replay_keys(&bytes));
++        if let Some(keys) = keys {
++            tracing::info!(count=keys.len(), "pipelines: exact stall replay profile loaded");
++            keys
+         } else {
+-            Predictions::default()
++            tracing::warn!("pipelines: invalid or oversized stall replay profile ignored");
++            HashSet::new()
+         }
+     })
+ }
++fn mark_stall_prediction(p: &Pending, lazy: bool, keys: &HashSet<String>) -> bool {
++    if !lazy || p.computes() || p.culls() || p.lasting() || p.base.is_some() || !keys.contains(p.key()) {
++        return false;
++    }
++    let tier = p.preload_tier();
++    // Keep normal drawn history and existing predicted entries. A known
++    // shadow PSO is eligible even though the sibling policy excludes tier 2.
++    if !matches!(tier, TIER_NO_DEPTH_SHADOW | TIER_NO_DEPTH_OTHER) { return false; }
++    p.preload_tier.compare_exchange(tier, TIER_PREDICTED, Ordering::Relaxed, Ordering::Relaxed).is_ok()
++}
+ 
+ // Per process, base PSOs only. Avoid the much broader 1,536-sibling
+ // working set and never manufacture quad history from a prediction.
+@@ -2056,7 +2105,7 @@
+             && std::env::var_os("LARP_LAZY_DRAWN_REPLAY").is_some_and(|v| v == "1")
+             && preload_floor_for(preload_no_depth_mode(), TIER_DRAWN).is_some()
+             && (!prior_draws().is_empty() || !prior_quads().is_empty());
+-        let predict_list = plan.cuts || (plan.siblings && !prior_draws().is_empty());
++        let predict_list = plan.cuts || plan.stalls || (plan.siblings && !prior_draws().is_empty());
+         if lazy && !replay_drawn && !predict_list {
+             if !no_hold() { set_worker_phase(&HOLD, true); }
+             tracing::info!(drawn = prior_draws().len(), "pipelines: selective startup for lazy compilation");
+@@ -2069,7 +2118,7 @@
+     let p = shared(p);
+     if !p.computes() && prior_draws().contains(p.key()) {
+         p.mark_preload_drawn();
+-    } else if plan.cuts {
++    } else if !(plan.stalls && mark_stall_prediction(&p, lazy, stall_replay_keys())) && plan.cuts {
+         mark_prediction(&p, lazy, true, false, &CUTS);
+     }
+     if queue_on_creation(&p, lazy) {
+@@ -2173,7 +2222,7 @@
+         if !lazy {
+             super::manifest::load();
+         }
+-        let predict = (plan.cuts || plan.siblings)
++        let predict = (plan.cuts || plan.siblings || plan.stalls)
+             && prediction_room(avail_memory_headroom(), crate::cardmem::fresh_figures());
+         if lazy && !replay_drawn && !predict {
+             tracing::info!("pipelines: skipped prediction replay for lack of memory headroom");
+@@ -2188,13 +2237,16 @@
+         } else {
+             HashSet::new()
+         };
++        let empty_stalls = HashSet::new();
++        let stalls = if predict && plan.stalls { stall_replay_keys() } else { &empty_stalls };
++        let exact_predictions: HashSet<String> = siblings.union(stalls).cloned().collect();
+         // Some world geometry is created for the first time mid-drive.
+         // Lazy creation alone cannot prepare it before the immediate draw.
+         // Filter before resolving shaders so unused permutations retain
+         // neither a container nor a shared Pending for the entire session.
+         let mut containers = if lazy {
+             let history = replay_drawn.then_some((drawn_keys, with_variant));
+-            select_lazy(&mut list, history, &siblings, predict && plan.cuts);
++            select_lazy(&mut list, history, &exact_predictions, predict && plan.cuts);
+             let hashes = list.iter().flat_map(|record| record.shaders.iter().map(|(_, h)| h.as_str())).collect();
+             super::created::selected_containers(&hashes)
+         } else {
+@@ -2237,14 +2289,17 @@
+             Some(shared(p))
+         });
+         let mut related_preloads = 0;
++        let mut stall_preloads = 0;
+         let mut enqueue = |p: Arc<Pending>, variant: bool| {
+             if (lazy && variant) || drawn_keys.contains(p.key()) {
+                 p.mark_preload_drawn();
+                 drawn_marked += 1;
+             } else if predict {
+                 let sibling = siblings.contains(p.key());
+-                mark_prediction(&p, lazy, plan.cuts, sibling, &CUTS);
+-                if sibling && p.preload_tier() == TIER_PREDICTED {
++                if !mark_stall_prediction(&p, lazy, stalls) {
++                    mark_prediction(&p, lazy, plan.cuts, sibling, &CUTS);
++                }
++                if sibling && p.preload_tier() == TIER_PREDICTED && !stalls.contains(p.key()) {
+                     related_preloads += 1;
+                 }
+             }
+@@ -2252,7 +2307,9 @@
+                 return;
+             }
+             if !no_hold() || drawn_keys.contains(p.key()) {
+-                queued += u64::from(queue(&p));
++                let admitted = queue(&p);
++                queued += u64::from(admitted);
++                stall_preloads += u64::from(admitted && stalls.contains(p.key()));
+             }
+             if variant {
+                 let q = shared(Pending::quad_of(&p));
+@@ -2287,6 +2344,7 @@
+             listed = count,
+             drawn_only = lazy && replay_drawn && !predict,
+             related_preloads,
++            stall_preloads,
+             selected,
+             stored_shaders,
+             queued,
+@@ -5506,6 +5564,30 @@
+         assert_eq!(p.preload_tier(), TIER_DRAWN);
+     }
+ 
++    #[test]
++    fn stall_profile_is_bounded_and_exact() {
++        let key = "00000000000000000000000000000001";
++        let crlf = format!("{key}\r\n{key}\n");
++        assert_eq!(parse_stall_replay_keys(crlf.as_bytes()).unwrap().len(), 1);
++        assert!(parse_stall_replay_keys(b"bad").is_none());
++        assert!(parse_stall_replay_keys(b"0000000000000000000000000000000A").is_none());
++        assert!(parse_stall_replay_keys(&vec![b'0'; STALL_REPLAY_BYTES + 1]).is_none());
++        let too_many = (0..STALL_REPLAY_LIMIT + 1).map(|n|format!("{n:032x}\n")).collect::<String>();
++        assert!(parse_stall_replay_keys(too_many.as_bytes()).is_none());
++        let p = Arc::new(Pending::new(vec![test_shader("vertex","0123456789abcdef")],
++            Some(Arc::new(GraphicsState::default()))));
++        let keys=HashSet::from([p.key().to_owned()]);
++        assert!(!mark_stall_prediction(&p, true, &HashSet::new()));
++        assert!(!mark_stall_prediction(&p, false, &keys));
++        assert_eq!(p.preload_tier(), TIER_NO_DEPTH_SHADOW);
++        assert!(mark_stall_prediction(&p, true, &keys));
++        assert_eq!(p.preload_tier(), TIER_PREDICTED);
++        assert!(!mark_stall_prediction(&Pending::quad_of(&p), true, &keys));
++        p.mark_preload_drawn();
++        assert!(!mark_stall_prediction(&p, true, &keys));
++        assert_eq!(p.preload_tier(), TIER_DRAWN);
++    }
++
+     #[test]
+     fn predictions_need_both_ram_limits_and_the_cards_streaming_reserve() {
+         let floor = PRELOAD_UNSEEN_FLOOR_BYTES;

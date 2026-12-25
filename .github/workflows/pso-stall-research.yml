@@ -1,0 +1,104 @@
+name: Exact PSO stall replay research
+on:
+  workflow_dispatch:
+  push:
+    branches: [vodka-dev]
+    paths:
+      - 'research/pipeline-latency/stall-replay/**'
+      - '.github/workflows/pso-stall-research.yml'
+permissions:
+  contents: read
+jobs:
+  cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify log-derived profile and actual parser policy
+        run: |
+          git config --global core.autocrlf false
+          git init vodka-base
+          git -C vodka-base fetch --depth=1 https://git.gtahub.st/github/git.vodka.build--skuza--vodka.git refs/tags/v0.9.2:refs/tags/v0.9.2
+          git -C vodka-base fetch --depth=1 https://git.gtahub.st/github/git.vodka.build--skuza--vodka.git refs/tags/v0.8.1:refs/tags/v0.8.1
+          git fetch --depth=1 origin 48781ba0291b5df13038c95b5fe5bb5511f4238e
+          test "$(git rev-parse FETCH_HEAD)" = 48781ba0291b5df13038c95b5fe5bb5511f4238e
+          mkdir fixed092
+          git archive FETCH_HEAD tools larp/shaders/replace | tar -x -C fixed092
+          python fixed092/tools/prepare-vodka092.py --vodka vodka-base --out vodka-candidate --ledger ledger092.json
+          python -c 'import json; assert json.load(open("ledger092.json"))["source_tree"]=="2a0348b98be14bae03a85ac560e6e0e6fec7fd49"'
+          python research/pipeline-latency/stall-replay/extract_profile.py tests/reports/vodka-092-v100-1225-playtest-63min/err-clean.txt.gz --profile /tmp/profile.txt --summary /tmp/profile.json
+          cmp /tmp/profile.txt research/pipeline-latency/stall-replay/stall-pipelines.txt
+          cmp /tmp/profile.json research/pipeline-latency/stall-replay/profile-summary.json
+          rustup toolchain install 1.98.1 --profile minimal
+          rustup run 1.98.1 python research/pipeline-latency/stall-replay/check_profile.py --source vodka-candidate
+  windows-integration:
+    runs-on: windows-2025
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Apply prototype only to isolated pinned 0.9.2
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+          git init vodka-base
+          git -C vodka-base fetch --depth=1 https://git.gtahub.st/github/git.vodka.build--skuza--vodka.git refs/tags/v0.9.2:refs/tags/v0.9.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git -C vodka-base fetch --depth=1 https://git.gtahub.st/github/git.vodka.build--skuza--vodka.git refs/tags/v0.8.1:refs/tags/v0.8.1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git fetch --depth=1 origin 48781ba0291b5df13038c95b5fe5bb5511f4238e
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((git rev-parse FETCH_HEAD) -ne '48781ba0291b5df13038c95b5fe5bb5511f4238e') { throw 'wrong research source' }
+          New-Item -ItemType Directory fixed092 | Out-Null
+          git archive --format=tar --output=fixed092.tar FETCH_HEAD tools larp/shaders/replace
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          tar -xf fixed092.tar -C fixed092
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python fixed092/tools/prepare-vodka092.py --vodka vodka-base --out vodka-candidate --ledger ledger092.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-Content ledger092.json -Raw | ConvertFrom-Json).source_tree -ne '2a0348b98be14bae03a85ac560e6e0e6fec7fd49') { throw 'wrong source tree' }
+          $patch = (Resolve-Path 'research/pipeline-latency/stall-replay/runtime-opt-in.patch').Path
+          git -C vodka-candidate apply --check --whitespace=error-all $patch
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git -C vodka-candidate apply --whitespace=error-all $patch
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash vodka-candidate/crates/larp-gpu/src/pipeline/make.rs -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'eb1daecddd364000e98ac80dd6bd5dc6ac447da72ec37070eaa8dc4b24c18dc8') { throw 'wrong prototype source' }
+      - uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: vodka092-cargo-sources-${{ runner.os }}-${{ hashFiles('vodka-candidate/Cargo.lock', 'vodka-candidate/launcher/src-tauri/Cargo.lock', 'vodka-candidate/rust-toolchain.toml') }}
+          restore-keys: vodka092-cargo-sources-${{ runner.os }}-
+      - uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: vodka-candidate/target/ffx-fg-v2.4.0/stock
+          key: vodka092-ffx-${{ runner.os }}-${{ hashFiles('vodka-candidate/crates/larp-gpu/build.rs') }}
+      - name: Fetch verified pinned shader SDK
+        working-directory: vodka-candidate
+        shell: powershell
+        run: ./tools/fetch-ffx.ps1
+      - name: Verify actual runtime typecheck and targeted PSO tests
+        working-directory: vodka-candidate
+        env:
+          RUST_TEST_THREADS: '1'
+          LARP_PSO_STALL_REPLAY: '0'
+        run: |
+          cargo check --locked -p larp -p larp-gpu -p larp-hle -p larp-game --tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo check --locked -p larp -p larp-gpu -p larp-hle -p larp-game --tests --features larp/diagnostics,larp/replay
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -p larp-gpu --lib pipeline::make::tests::stall_profile_is_bounded_and_exact -- --exact --nocapture 2>&1 | Tee-Object stall-profile-test.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path stall-profile-test.log -SimpleMatch '1 passed; 0 failed; 0 ignored')) { throw 'exact stall profile test did not execute' }
+          cargo test --locked -p larp-gpu --lib pipeline::make::tests::lazy_transition_uses_one_base_slot_and_preserves_draw_history -- --exact --nocapture 2>&1 | Tee-Object prior-transition-test.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path prior-transition-test.log -SimpleMatch '1 passed; 0 failed; 0 ignored')) { throw 'prior transition test did not execute' }
