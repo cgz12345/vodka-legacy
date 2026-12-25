@@ -1,0 +1,214 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index e115008..02d116d 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -10412,7 +10412,7 @@ impl State {
+         // Largest window first, so no late growth is required. A rejected
+         // allocation here has not emitted any part of the title command.
+         let largest = *plans.first().ok_or(Reason::ClampFailed)?;
+-        crate::indirect::NomeshWindowScratch::ensure(&mut self.nomesh_window_scratch, list, largest)
++        crate::indirect::NomeshWindowScratch::ensure(&mut self.nomesh_window_scratch, list, largest, layout.mapped_group_id)
+             .ok_or(Reason::ClampFailed)?;
+         args.refresh(list, arguments, span, Ask::sized(Who::Indirect, span));
+         list.keep(&args.buffer);
+@@ -10428,7 +10428,7 @@ impl State {
+             if gpu == 0 || !gpu.is_multiple_of(16) { return Err(Reason::BindFailed); }
+             for plan in plans {
+                 let output = self.nomesh_window_scratch.as_mut().ok_or(Reason::ClampFailed)?
+-                    .record(list, plan, source, count, &dispatch_sig).ok_or(Reason::ClampFailed)?;
++                    .record(list, plan, source, count, &dispatch_sig, layout.mapped_group_id).ok_or(Reason::ClampFailed)?;
+                 self.host_compute_lost();
+                 for part in 0..plan.packets {
+                     let packet_at = plan.packet_at(part).ok_or(Reason::ClampFailed)?;
+diff --git a/crates/larp-gpu/src/indirect/nomesh_window.rs b/crates/larp-gpu/src/indirect/nomesh_window.rs
+index 9ff1f83..5a73b9a 100644
+--- a/crates/larp-gpu/src/indirect/nomesh_window.rs
++++ b/crates/larp-gpu/src/indirect/nomesh_window.rs
+@@ -296,29 +296,31 @@ pub(crate) struct NomeshWindowScratch {
+     output: ID3D12Resource,
+     output_bytes: u64,
+     output_state: D3D12_RESOURCE_STATES,
+-    map: ID3D12Resource,
++    map: Option<ID3D12Resource>,
+     map_bytes: u64,
+     map_state: D3D12_RESOURCE_STATES,
+ }
+ 
+ impl NomeshWindowScratch {
+-    fn allocate(list: &crate::host::HostList, plan: NomeshWindow) -> Option<Self> {
++    fn allocate(list: &crate::host::HostList, plan: NomeshWindow, mapped: bool) -> Option<Self> {
+         let host = crate::host::host()?;
+         let output = host.uav_buffer(crate::hostmem::Pool::Bind, plan.output_bytes)?;
+-        let map = host.uav_buffer(crate::hostmem::Pool::Bind, plan.map_bytes)?;
++        let map = if mapped {
++            Some(host.uav_buffer(crate::hostmem::Pool::Bind, plan.map_bytes)?)
++        } else { None };
+         list.keep(&output);
+-        list.keep(&map);
++        if let Some(map) = &map { list.keep(map); }
+         Some(Self { list_id: list.id(), output, output_bytes: plan.output_bytes,
+-            output_state: D3D12_RESOURCE_STATE_COMMON, map, map_bytes: plan.map_bytes,
++            output_state: D3D12_RESOURCE_STATE_COMMON, map, map_bytes: if mapped {plan.map_bytes}else{0},
+             map_state: D3D12_RESOURCE_STATE_COMMON })
+     }
+ 
+     /// Grow only as needed for this list, holding older resources until its
+     /// reset (the already-recorded GPU commands may still refer to them).
+-    pub(crate) fn ensure(slot: &mut Option<Box<Self>>, list: &crate::host::HostList, plan: NomeshWindow) -> Option<()> {
++    pub(crate) fn ensure(slot: &mut Option<Box<Self>>, list: &crate::host::HostList, plan: NomeshWindow, mapped: bool) -> Option<()> {
+         if slot.as_ref().is_none_or(|s| s.list_id != list.id()
+-            || s.output_bytes < plan.output_bytes || s.map_bytes < plan.map_bytes) {
+-            *slot = Some(Box::new(Self::allocate(list, plan)?));
++            || s.output_bytes < plan.output_bytes || (mapped && (s.map.is_none() || s.map_bytes < plan.map_bytes))) {
++            *slot = Some(Box::new(Self::allocate(list, plan, mapped)?));
+         }
+         Some(())
+     }
+@@ -334,16 +336,24 @@ impl NomeshWindowScratch {
+     // root VAs are validated before this function emits commands.
+     fn record_on(&mut self, l: &ID3D12GraphicsCommandList, prep: &NomeshWindowPipelines,
+         plan: NomeshWindow, src: u64, count: Option<u64>, budget: u64,
+-        dispatch_sig: &ID3D12CommandSignature) {
++        dispatch_sig: &ID3D12CommandSignature, mapped: bool) {
+         Self::transition(l, &self.output, &mut self.output_state, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+-        Self::transition(l, &self.map, &mut self.map_state, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
++        // A GroupID-independent compute program has no map root parameter.
++        // Preserve prefix/packet count and order, but skip entirely unused
++        // per-group map writes and resource transitions.
++        let map = mapped.then(||self.map.as_ref().expect("preflight map"));
++        if let Some(map) = map {
++            Self::transition(l, map, &mut self.map_state, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
++        }
+         let output_va = unsafe { self.output.GetGPUVirtualAddress() };
+         prep.prefix(l, plan, src, count, output_va, budget);
+         unsafe { l.ResourceBarrier(&[uav_wait(&self.output)]) };
+         prep.packets(l, plan, output_va, src, budget);
+         Self::transition(l, &self.output, &mut self.output_state, args_read_state());
+-        prep.map(l, plan, &self.output, 0, unsafe { self.map.GetGPUVirtualAddress() }, dispatch_sig);
+-        Self::transition(l, &self.map, &mut self.map_state, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
++        if let Some(map)=map {
++            prep.map(l, plan, &self.output, 0, unsafe { map.GetGPUVirtualAddress() }, dispatch_sig);
++            Self::transition(l, map, &mut self.map_state, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
++        }
+     }
+ 
+     /// Actual list-recording entry point for the gated packed title path.
+@@ -352,9 +362,9 @@ impl NomeshWindowScratch {
+     /// call and invalidates its host compute-binding cache afterwards.
+     pub(crate) fn record(&mut self, list: &crate::host::HostList, plan: NomeshWindow,
+         src: (&ID3D12Resource, u64), count: Option<(&ID3D12Resource, u64)>,
+-        dispatch_sig: &ID3D12CommandSignature) -> Option<NomeshWindowOutput> {
++        dispatch_sig: &ID3D12CommandSignature, mapped: bool) -> Option<NomeshWindowOutput> {
+         if self.list_id != list.id() || self.output_bytes < plan.output_bytes
+-            || self.map_bytes < plan.map_bytes
++            || (mapped && self.map_bytes < plan.map_bytes)
+             || unsafe { list.list.GetType() } != D3D12_COMMAND_LIST_TYPE_DIRECT { return None; }
+         let desc = unsafe { src.0.GetDesc() };
+         if desc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER { return None; }
+@@ -365,7 +375,7 @@ impl NomeshWindowScratch {
+             None => None,
+         };
+         checked_va(&self.output, 0, plan.output_bytes, 16)?;
+-        let map_gpu_base = checked_va(&self.map, 0, plan.map_bytes, 16)?;
++        let map_gpu_base = if mapped {Some(checked_va(self.map.as_ref()?, 0, plan.map_bytes, 16)?)}else{None};
+         static PREP: std::sync::OnceLock<Option<NomeshWindowPipelines>> = std::sync::OnceLock::new();
+         let prep = PREP.get_or_init(|| NomeshWindowPipelines::new(&crate::host::host()?.device).ok()).as_ref()?;
+         let budget = list.budget().filter(|va| *va != 0 && va.is_multiple_of(4))?;
+@@ -373,9 +383,9 @@ impl NomeshWindowScratch {
+         if let Some((buf, _)) = count { list.keep(buf); }
+         crate::barriers::flush_for_dispatch(list);
+         list.mark_work();
+-        self.record_on(&list.list, prep, plan, src_va, count_va, budget, dispatch_sig);
++        self.record_on(&list.list, prep, plan, src_va, count_va, budget, dispatch_sig, mapped);
+         list.budget_charged();
+-        Some(NomeshWindowOutput { plan, packets: self.output.clone(), groups_map: self.map.clone(), map_gpu_base })
++        Some(NomeshWindowOutput { plan, packets: self.output.clone(), groups_map: mapped.then(||self.map.as_ref().expect("preflight map").clone()), map_gpu_base })
+     }
+ }
+ 
+@@ -393,8 +403,8 @@ pub(crate) struct NomeshWindowOutput {
+     pub plan: NomeshWindow,
+     pub packets: ID3D12Resource,
+     // Keep the resource itself alive as well as its validated base VA.
+-    pub groups_map: ID3D12Resource,
+-    map_gpu_base: u64,
++    pub groups_map: Option<ID3D12Resource>,
++    map_gpu_base: Option<u64>,
+ }
+ 
+ impl NomeshWindowOutput {
+@@ -403,7 +413,7 @@ impl NomeshWindowOutput {
+         // preparation. Avoid two COM queries per worst-case packet.
+         let at = self.plan.map_at(part)?;
+         if at.checked_add(u64::from(self.plan.map_stride) * 4)? > self.plan.map_bytes { return None; }
+-        let va = self.map_gpu_base.checked_add(at)?;
++        let va = self.map_gpu_base?.checked_add(at)?;
+         (va != 0 && va.is_multiple_of(16)).then_some(va)
+     }
+ }
+@@ -488,6 +498,11 @@ void main(uint3 group : SV_GroupID) {
+     InterlockedAdd(budget[11], group_map[group.x], old);
+ }
+ "#).expect("packet indirect marker reading the actual chunk map");
++            let unmapped_marker = make_from(&device, r#"
++RWStructuredBuffer<uint> budget : register(u1);
++[numthreads(1,1,1)]
++void main() { uint old; InterlockedAdd(budget[10], 1u, old); }
++"#).expect("packet marker without a GroupID map");
+             let argument = D3D12_INDIRECT_ARGUMENT_DESC {
+                 Type: D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH, ..Default::default()
+             };
+@@ -510,7 +525,8 @@ void main(uint3 group : SV_GroupID) {
+                 device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, state, None, &mut out).unwrap();
+                 out.unwrap()
+             };
+-            for (count, initial_budget) in cases {
++            for (mapped, (count, initial_budget)) in [true,false].into_iter().flat_map(|mapped|
++                cases.into_iter().map(move |case|(mapped,case))) {
+                 // Native budget whole-record policy, in title order.
+                 let active = count.map_or(plan.records, |c| c.saturating_sub(plan.first).min(plan.records));
+                 let mut expected_budget = initial_budget;
+@@ -527,8 +543,10 @@ void main(uint3 group : SV_GroupID) {
+                     for group in 0..n {
+                         let packed = total + group;
+                         let at = packed / plan.cap * plan.map_stride + packed % plan.cap;
+-                        expected_map[at as usize] = group;
+-                        expected_group_sum = expected_group_sum.wrapping_add(group);
++                        if mapped {
++                            expected_map[at as usize] = group;
++                            expected_group_sum = expected_group_sum.wrapping_add(group);
++                        }
+                     }
+                     total += n;
+                     expected_prefix.push(total);
+@@ -564,22 +582,24 @@ void main(uint3 group : SV_GroupID) {
+                 let budget_va = budget.GetGPUVirtualAddress();
+                 let mut scratch = NomeshWindowScratch { list_id: 0,
+                     output: output.clone(), output_bytes: plan.output_bytes, output_state: D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+-                    map: map.clone(), map_bytes: plan.map_bytes, map_state: D3D12_RESOURCE_STATE_UNORDERED_ACCESS };
+-                scratch.record_on(&list, &prep, plan, source, count.map(|_| source + 128), budget_va, &sig);
++                    map: mapped.then(||map.clone()), map_bytes: if mapped{plan.map_bytes}else{0}, map_state: D3D12_RESOURCE_STATE_UNORDERED_ACCESS };
++                scratch.record_on(&list, &prep, plan, source, count.map(|_| source + 128), budget_va, &sig, mapped);
+                 assert_eq!(scratch.output_state, args_read_state());
+-                assert_eq!(scratch.map_state, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
++                assert_eq!(scratch.map_state, if mapped{D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE}else{D3D12_RESOURCE_STATE_UNORDERED_ACCESS});
+                 list.ResourceBarrier(&[uav_wait(&budget)]);
+                 // Independent actual ExecuteIndirect consumes every bounded
+                 // packet's count AND reads its original GroupID through the
+                 // same per-chunk map VA routine the packed runtime uses.
+-                let read = NomeshWindowOutput { plan, packets: output.clone(), groups_map: map.clone(),
+-                    map_gpu_base: checked_va(&map, 0, plan.map_bytes, 16).unwrap() };
++                let read = NomeshWindowOutput { plan, packets: output.clone(), groups_map: mapped.then(||map.clone()),
++                    map_gpu_base: mapped.then(||checked_va(&map, 0, plan.map_bytes, 16).unwrap()) };
++                let marker = if mapped{&marker}else{&unmapped_marker};
+                 list.SetComputeRootSignature(&marker.root);
+                 list.SetPipelineState(&marker.pso);
+                 list.SetComputeRootUnorderedAccessView(4, budget_va);
+                 for part in 0..plan.packets {
+                     let at = plan.packet_at(part).unwrap();
+-                    list.SetComputeRootShaderResourceView(1, read.map_gpu(part).unwrap());
++                    if mapped {list.SetComputeRootShaderResourceView(1, read.map_gpu(part).unwrap());}
++                    else {assert!(read.map_gpu(part).is_none());}
+                     list.ExecuteIndirect(&sig, 1, &output, at, Some(&output), at + super::super::NOMESH_COUNT_OFFSET);
+                 }
+                 list.ResourceBarrier(&[

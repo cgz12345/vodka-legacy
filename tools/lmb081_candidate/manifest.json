@@ -1,7 +1,7 @@
 {
   "upstream_commit": "eb5ba05611369b495a6cdffde0dd7fe9fd794485",
   "upstream_tree": "52cc80ae81eef6891def36861bb824ea835d0864",
-  "source_tree": "0eb3821e22bb19fbd52d86a6b67bfc233dcd3470",
+  "source_tree": "b6b8e03f79c7f24a544a6952612e78d53d0dd6fd",
   "candidate": true,
   "production_ready": false,
   "post_patches": [
@@ -334,6 +334,11 @@
       "name": "ordinary-barycentric-capability-retry.patch",
       "sha256": "fb7aec47e368480c615deca06d7c6daebd232b449feb835cb0e3cd980635fb0b",
       "source_tree": "0eb3821e22bb19fbd52d86a6b67bfc233dcd3470"
+    },
+    {
+      "name": "nomesh-omit-unused-group-map.patch",
+      "sha256": "f3c7ffcff045de85fdc25812fb2df647d6a5a2fce84f501619a7d1bbe63f39f5",
+      "source_tree": "b6b8e03f79c7f24a544a6952612e78d53d0dd6fd"
     }
   ]
 }

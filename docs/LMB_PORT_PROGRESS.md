@@ -614,3 +614,18 @@ passed, 0 failed, 9 ignored; normal and diagnostic Windows-target Rust
 typechecks passed (56.96s/37.84s, SDK-free disposable copy). No claim that
 all 1,258 PSOs or real gameplay are fixed; actual native CI and hardware
 retest still required.
+
+### Stage 48: omit unused packed GroupID map work
+
+A GroupID-independent packed program has no map SRV root but the old
+recorder still allocated a per-window map, dispatched the per-group map
+kernel and transitioned the unused allocation. Use the exact already-proven
+layout.mapped_group_id and retain prefix, budget and packet generation.
+Only mapped programs allocate/use a GroupID map; an existing map can remain
+unused across unmapped windows without a state change. The original WARP
+fixture now tests both modes, compares the same real prefix/packet counts
+and dispatch group count, checks exact mapped GroupID sums, and verifies an
+external sentinel map remains unchanged on the unmapped path. No extra
+title metadata, no generation-count inference. Windows-target normal and
+diagnostics Rust typechecks passed 30.49s/34.86s; native WARP and V100
+gameplay remain pending.
