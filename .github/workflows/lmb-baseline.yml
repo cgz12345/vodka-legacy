@@ -74,8 +74,18 @@ jobs:
         run: |
           cargo test --locked -p larp-gpu --lib nomesh_ -- --test-threads=1 2>&1 | Tee-Object -FilePath nomesh-tests.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (-not (Select-String -LiteralPath nomesh-tests.log -Pattern 'test result: ok\. 11 passed; 0 failed; 0 ignored' -Quiet)) {
-            throw 'Expected all eleven actual NoMesh root/bank/indirect/window and barycentric policy tests'
+          $summary = Select-String -LiteralPath nomesh-tests.log -Pattern 'test result: ok\. (\d+) passed; 0 failed; 0 ignored' | Select-Object -Last 1
+          if (-not $summary -or [int]$summary.Matches[0].Groups[1].Value -lt 14) {
+            throw 'Expected at least fourteen actual NoMesh tests, no failures or skips'
+          }
+          foreach ($required in @(
+            'nomesh_private_variant_cells_separate_modes_and_build_once',
+            'nomesh_scratch_growth_respects_budget_and_reduces_exact_packet_count',
+            'nomesh_share_packed_requires_exact_unmapped_read_only_abi'
+          )) {
+            if (-not (Select-String -LiteralPath nomesh-tests.log -Pattern "$required.*ok" -Quiet)) {
+              throw "Required NoMesh fixture missing: $required"
+            }
           }
           if (-not (Select-String -LiteralPath nomesh-tests.log -Pattern 'nomesh_single_indirect_packets_warp_exact_readback.*ok' -Quiet)) {
             throw 'NoMesh actual WARP indirect dispatch/readback was not executed'

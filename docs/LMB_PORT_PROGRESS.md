@@ -576,3 +576,21 @@ tests passed (disposable SDK-free copy, pure BLAKE3). This is a static
 command-count reduction, not measured gameplay FPS. Full native validation
 and real V100 retest remain required. Further work must eliminate inactive
 packets rather than infer or truncate the GPU-generated group count.
+
+### Stage 46: reuse proven group-independent packed pipeline
+
+Cold compile previously constructed two private compute/raster pairs for each
+title mesh graphics state when packed execution was enabled. If the exact direct
+layout does not consume GroupID, neither compute nor raster scratch roots
+contain group constants or a map, and both translated programs are read-only,
+the packed recorder can use that same resident pair. Do not change the GPU
+prefix count, group ordering, geometry or raster state. When any predicate is
+unproven, retain the existing independently built mapped sibling or refusal.
+The pure selector fixture exercises all five required conditions. This reduces
+redundant translation/link/PSO work, not proven gameplay frame time.
+
+Normal and diagnostics Windows-target Rust checks passed; exact source replay
+matched. Native validation's old fixed eleven-test assertion would reject a
+successful run merely for adding tests. Require at least fourteen passing,
+zero failed/ignored, and explicitly name the three new Stage 44–46 fixtures
+as well as retaining both mandatory exact WARP readback checks.

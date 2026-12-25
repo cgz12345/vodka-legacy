@@ -1,0 +1,163 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 5e942ee..e115008 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -708,17 +708,6 @@ fn nomesh_scratch_preference(dedicated:u64,budget:u64,used:u64,read_only:bool)->
+     NOMESH_BASE_SCRATCH
+ }
+ 
+-/// Both private programs must have proven no title writes before changing
+-/// how many original mesh groups share a compute/raster packet.
+-fn nomesh_read_only_pair(compute:&HostPipeline,raster:&HostPipeline)->bool {
+-    [compute,raster].into_iter().all(|p|p.sibling.is_none() && p.stages.iter().all(|s|{
+-        let t=s.translated();
+-        !t.replaced && !t.stores && !t.stores_images && !t.stores_by_address
+-            && t.host.store_provenance.is_read_only() && t.host.root_uavs.is_empty()
+-            && t.host.static_views.is_empty()
+-    }))
+-}
+-
+ #[test]
+ fn nomesh_scratch_growth_respects_budget_and_reduces_exact_packet_count() {
+     let gib=1u64<<30;
+@@ -10295,7 +10284,7 @@ impl State {
+         // Larger geometry slices retain the exact 65,535-group envelope,
+         // shader layout and GPU-prepared count. They merely reduce its
+         // number of packets, root binds and scratch transitions.
+-        let bytes=self.ensure_nomesh_indirect_scratch(list,nomesh_read_only_pair(&emu.compute,p))
++        let bytes=self.ensure_nomesh_indirect_scratch(list,crate::pipeline::host::nomesh_read_only_pair(&emu.compute,p))
+             .ok_or(Reason::BindFailed)?;
+         // GPU prep selects the actual active subrange (possibly zero).
+ 
+@@ -10384,7 +10373,7 @@ impl State {
+         arguments: u64, counter: Option<u64>,
+     ) -> Result<(), crate::list::indirect_drops::Reason> {
+         use crate::list::indirect_drops::Reason;
+-        let Some(pair) = p.nomesh_direct.as_ref().and_then(|e| e.packed.as_ref()) else {
++        let Some((layout, compute, raster)) = p.nomesh_direct.as_ref().and_then(|e| e.packed_pair(p)) else {
+             once!("NoMesh packed indirect unavailable (experiment disabled or incompatible title shader)");
+             return Err(Reason::MeshIndirectUnsupported);
+         };
+@@ -10395,18 +10384,18 @@ impl State {
+         if unsafe { list.list.GetType() } != D3D12_COMMAND_LIST_TYPE_DIRECT || self.quad_mask.is_some() {
+             return Err(Reason::BindFailed);
+         }
+-        let cs_binding = pair.compute.scratch_binding.ok_or(Reason::BindFailed)?;
+-        let vs_binding = pair.raster.scratch_binding.ok_or(Reason::BindFailed)?;
+-        if pair.layout.reads_group_id != pair.layout.mapped_group_id
+-            || pair.layout.mapped_group_id != cs_binding.map_param.is_some()
++        let cs_binding = compute.scratch_binding.ok_or(Reason::BindFailed)?;
++        let vs_binding = raster.scratch_binding.ok_or(Reason::BindFailed)?;
++        if layout.reads_group_id != layout.mapped_group_id
++            || layout.mapped_group_id != cs_binding.map_param.is_some()
+             || cs_binding.group_param.is_some() || vs_binding.map_param.is_some() || vs_binding.group_param.is_some() {
+             return Err(Reason::BindFailed);
+         }
+-        let bytes=self.ensure_nomesh_indirect_scratch(list,nomesh_read_only_pair(&pair.compute,&pair.raster))
++        let bytes=self.ensure_nomesh_indirect_scratch(list,crate::pipeline::host::nomesh_read_only_pair(compute,raster))
+             .ok_or(Reason::BindFailed)?;
+-        let cap = larp_shader::emit::MeshDirectChunks::new(&pair.layout, 0, 65535, bytes)
++        let cap = larp_shader::emit::MeshDirectChunks::new(layout, 0, 65535, bytes)
+             .and_then(|mut chunks| chunks.next()).ok_or(Reason::BindFailed)?.groups;
+-        let verts = pair.layout.max_primitives.checked_mul(3).ok_or(Reason::BindFailed)?;
++        let verts = layout.max_primitives.checked_mul(3).ok_or(Reason::BindFailed)?;
+         let Some((plans, span)) = crate::indirect::nomesh_window_plans(max, stride, cap, verts) else {
+             once!(max, stride, cap, "NoMesh packed indirect refused before recording: experimental work bound");
+             return Err(Reason::MeshIndirectUnsupported);
+@@ -10446,7 +10435,7 @@ impl State {
+                     let mapped = if cs_binding.map_param.is_some() {
+                         Some(output.map_gpu(part).ok_or(Reason::ClampFailed)?)
+                     } else { None };
+-                    if !self.bind_at(list, &pair.compute, true, false, false) { return Err(Reason::BindFailed); }
++                    if !self.bind_at(list, compute, true, false, false) { return Err(Reason::BindFailed); }
+                     let commands = &list.list;
+                     list.mark_work();
+                     if scratch.state != D3D12_RESOURCE_STATE_UNORDERED_ACCESS {
+@@ -10469,7 +10458,7 @@ impl State {
+                             D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE)]);
+                     }
+                     scratch.state = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+-                    if !self.bind_at(list, &pair.raster, false, false, false) { return Err(Reason::BindFailed); }
++                    if !self.bind_at(list, raster, false, false, false) { return Err(Reason::BindFailed); }
+                     self.targets_used(list);
+                     emit_topology_dedup(list, &mut self.sent, 4);
+                     unsafe { commands.SetGraphicsRootShaderResourceView(vs_binding.buffer_param, gpu) };
+diff --git a/crates/larp-gpu/src/pipeline/host.rs b/crates/larp-gpu/src/pipeline/host.rs
+index 47713b3..2595959 100644
+--- a/crates/larp-gpu/src/pipeline/host.rs
++++ b/crates/larp-gpu/src/pipeline/host.rs
+@@ -1134,6 +1134,49 @@ pub(crate) struct NoMeshDirect {
+     pub(crate) compute: HostPipeline,
+     /// Read-only packed sibling, never selected by direct/single draws.
+     pub(crate) packed: Option<Box<NoMeshPipelines>>,
++    /// GroupID-independent, read-only title stages need no mapped root or
++    /// alternate PSO. Reuse the direct pair instead of translating and
++    /// constructing two identical pipelines for every graphics state.
++    pub(crate) packed_reuses_direct: bool,
++}
++
++impl NoMeshDirect {
++    pub(crate) fn packed_pair<'a>(&'a self, primary: &'a HostPipeline)
++        -> Option<(&'a larp_shader::emit::MeshEmu, &'a HostPipeline, &'a HostPipeline)> {
++        if let Some(pair) = self.packed.as_ref() {
++            return Some((&pair.layout, &pair.compute, &pair.raster));
++        }
++        if self.packed_reuses_direct {
++            return Some((&self.layout, &self.compute, primary));
++        }
++        None
++    }
++}
++
++/// Both private programs must have proven no title writes before changing
++/// their scratch packet layout or sharing an unmapped pair for packed work.
++pub(crate) fn nomesh_read_only_pair(compute: &HostPipeline, raster: &HostPipeline) -> bool {
++    [compute, raster].into_iter().all(|p| p.sibling.is_none() && p.stages.iter().all(|s| {
++        let t = s.translated();
++        !t.replaced && !t.stores && !t.stores_images && !t.stores_by_address
++            && t.host.store_provenance.is_read_only() && t.host.root_uavs.is_empty()
++            && t.host.static_views.is_empty()
++    }))
++}
++
++fn nomesh_share_packed(enabled: bool, reads_group_id: bool, mapped_group_id: bool,
++    read_only: bool, direct_binding: bool) -> bool {
++    enabled && !reads_group_id && !mapped_group_id && read_only && direct_binding
++}
++
++#[test]
++fn nomesh_share_packed_requires_exact_unmapped_read_only_abi() {
++    assert!(nomesh_share_packed(true, false, false, true, true));
++    for args in [(false,false,false,true,true), (true,true,false,true,true),
++        (true,false,true,true,true), (true,false,false,false,true),
++        (true,false,false,true,false)] {
++        assert!(!nomesh_share_packed(args.0,args.1,args.2,args.3,args.4));
++    }
+ }
+ 
+ // Missing native mesh is a capability decision, not an optimization.
+@@ -1692,7 +1735,14 @@ impl HostPipeline {
+             }
+             let g = g?;
+             let NoMeshPipelines { layout, compute, mut raster } = Self::nomesh_pair(shaders, g)?;
+-            let packed = if packed_nomesh_experiment() {
++            let packed_enabled = packed_nomesh_experiment();
++            let direct_binding = [compute.scratch_binding, raster.scratch_binding]
++                .into_iter().all(|binding| binding.is_some_and(|b|
++                    b.map_param.is_none() && b.group_param.is_none()));
++            let packed_reuses_direct = nomesh_share_packed(packed_enabled,
++                layout.reads_group_id, layout.mapped_group_id,
++                nomesh_read_only_pair(&compute, &raster), direct_binding);
++            let packed = if packed_enabled && !packed_reuses_direct {
+                 Self::nomesh_pair_mapped(shaders, g).and_then(|mut pair| {
+                     let mut expected = layout.clone();
+                     expected.mapped_group_id = expected.reads_group_id;
+@@ -1705,7 +1755,7 @@ impl HostPipeline {
+                 })
+             } else { None };
+             raster.mesh = true; // title pipeline kind, not the backend PSO kind
+-            raster.nomesh_direct = Some(Box::new(NoMeshDirect { layout, compute, packed }));
++            raster.nomesh_direct = Some(Box::new(NoMeshDirect { layout, compute, packed, packed_reuses_direct }));
+             return Some(raster);
+         }
+         let policy = if allow_zero_gs {
