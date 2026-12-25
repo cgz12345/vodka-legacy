@@ -1,0 +1,213 @@
+diff --git a/launcher/src-tauri/src/config.rs b/launcher/src-tauri/src/config.rs
+index caa43c9075578f33157b48ace92875ee0e4614d7..43788d900741f8b24997d469eecb19ae023f22fe 100644
+--- a/launcher/src-tauri/src/config.rs
++++ b/launcher/src-tauri/src/config.rs
+@@ -320,6 +320,8 @@ impl SettingsProfile {
+     }
+ }
+ 
++fn is_false(value: &bool) -> bool { !*value }
++
+ #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+ #[serde(default)]
+ pub struct Config {
+@@ -330,6 +332,10 @@ pub struct Config {
+     // Missing on disk means a pre-0.9.0 save, even though new configs start migrated.
+     #[serde(default, rename = "rainFixDefaultV090")]
+     pub rain_fix_default_v090: bool,
++    // New Windows installations use a different built-in profile default.
++    // Legacy files without this marker keep their original Full baseline.
++    #[serde(default, rename = "balancedDefaultV092", skip_serializing_if = "is_false")]
++    pub balanced_default_v092: bool,
+     // The active profile lives in launch + settings.ini. Only inactive copies go in profiles.
+     #[serde(rename = "activeProfile", alias = "active_profile")]
+     pub active_profile: String,
+@@ -349,6 +355,7 @@ impl Default for Config {
+             paths: Paths::default(),
+             launch: LaunchOptions::default(),
+             rain_fix_default_v090: true,
++            balanced_default_v092: false,
+             active_profile: "Default".into(),
+             profiles: BTreeMap::new(),
+             theme: Theme::default(),
+@@ -359,6 +366,18 @@ impl Default for Config {
+ }
+ 
+ impl Config {
++    pub(crate) fn default_launch(&self) -> LaunchOptions {
++        let mut launch = LaunchOptions::default();
++        if cfg!(windows) && self.balanced_default_v092 {
++            launch.prepare_mode = "balanced".into();
++        }
++        launch
++    }
++
++    pub(crate) fn default_profile(&self) -> SettingsProfile {
++        SettingsProfile { launch: self.default_launch(), settings: Default::default() }
++    }
++
+     pub fn initial(base: &Path) -> Self {
+         let mut config = crate::platform::initial(base);
+         // Many older GPUs targeted by NoMesh cannot warm native mesh PSOs.
+@@ -367,7 +386,10 @@ impl Config {
+         // Change only the initial configuration, NOT serde defaults or
+         // the stored selection of existing users/profiles.
+         #[cfg(target_os = "windows")]
+-        { config.launch.prepare_mode = "balanced".into(); }
++        {
++            config.balanced_default_v092 = true;
++            config.launch.prepare_mode = "balanced".into();
++        }
+         config.migrate_profiles();
+         config
+     }
+@@ -424,7 +446,7 @@ impl Config {
+         // Settings that no profile carries do not make one either: Default
+         // stays chosen beside them.
+         let data = &self.paths.data_dir;
+-        let customized = self.launch.portable() != LaunchOptions::default()
++        let customized = self.launch.portable() != self.default_launch()
+             || (!data.as_os_str().is_empty()
+                 && settings::load(data)
+                     .map_or(true, |values| values.keys().any(|key| settings::in_profiles(key))));
+@@ -1165,12 +1187,21 @@ mod tests {
+         let dir=tempfile::tempdir().unwrap();
+         let mut config=Config::load_with_core_location(dir.path(),None).unwrap();
+         assert_eq!(config.launch.prepare_mode,"balanced");
++        assert_eq!(config.active_profile,"Default");
++        assert!(config.balanced_default_v092);
++        config.save(dir.path()).unwrap();
++        config=Config::load_with_core_location(dir.path(),None).unwrap();
++        assert_eq!(config.active_profile,"Default");
++        assert_eq!(config.default_launch().prepare_mode,"balanced");
+         for mode in ["full","fast","balanced"] {
+             config.launch.prepare_mode=mode.into();
+             config.save(dir.path()).unwrap();
+             let saved=Config::load_with_core_location(dir.path(),None).unwrap();
+             assert_eq!(saved.launch.prepare_mode,mode);
+         }
++        let legacy: Config = serde_json::from_str(r#"{"launch":{"prepareMode":"full"}}"#).unwrap();
++        assert!(!legacy.balanced_default_v092);
++        assert_eq!(legacy.default_launch().prepare_mode, "full");
+     }
+ 
+     #[test]
+diff --git a/launcher/src-tauri/src/main.rs b/launcher/src-tauri/src/main.rs
+index 48a62fea2a5d87fbd7a1e275056a4f91ee4ea038..ec05767bbe9129bbb221a2baae64210395c3a65e 100644
+--- a/launcher/src-tauri/src/main.rs
++++ b/launcher/src-tauri/src/main.rs
+@@ -167,6 +167,7 @@ fn load_when_available(state: &Launcher, waiting: impl FnOnce()) -> Reply<Bootst
+         Ok(config) => (config, None),
+         Err(error) => (Config::initial(&state.base), Some(format!("{error:#}"))),
+     };
++    let default_launch = config.default_launch();
+     Ok(Bootstrap {
+         platform: platform::capabilities(&state.base, &config),
+         first_run: first_run && notice.is_none(),
+@@ -174,7 +175,7 @@ fn load_when_available(state: &Launcher, waiting: impl FnOnce()) -> Reply<Bootst
+         system_language: config::system_language(),
+         config,
+         config_path,
+-        default_launch: LaunchOptions::default(),
++        default_launch,
+         single_key_actions: bindings::SINGLE_KEY_ACTIONS,
+         definitions: settings::definitions(),
+         notice,
+diff --git a/launcher/src-tauri/src/profiles.rs b/launcher/src-tauri/src/profiles.rs
+index 53859a26264848c01e4432b0a913a5d756a3cb0f..b35211cf29b038004648fd6e8ebbbe670d1f2d90 100644
+--- a/launcher/src-tauri/src/profiles.rs
++++ b/launcher/src-tauri/src/profiles.rs
+@@ -351,7 +351,7 @@ pub(crate) fn edit(base: &Path, mut config: Config, action: Action) -> Result<(C
+         let kept = if outgoing != "Default" {
+             outgoing
+         } else if let Some(incoming) = incoming
+-            && (!profile.settings.is_empty() || profile.launch != LaunchOptions::default())
++            && (!profile.settings.is_empty() || profile.launch != config.default_launch())
+             && *incoming != profile
+             && !config.profiles.values().any(|other| *other == profile)
+         {
+@@ -421,7 +421,7 @@ pub(crate) fn edit(base: &Path, mut config: Config, action: Action) -> Result<(C
+         }
+         Action::Select(name) => {
+             let selected = if name == "Default" {
+-                SettingsProfile::default()
++                config.default_profile()
+             } else {
+                 config
+                     .profiles
+@@ -437,7 +437,7 @@ pub(crate) fn edit(base: &Path, mut config: Config, action: Action) -> Result<(C
+                 "The Default profile cannot be deleted."
+             );
+             config.active_profile = "Default".into();
+-            Some(SettingsProfile::default())
++            Some(config.default_profile())
+         }
+     };
+     if let Some(mut selected) = selected {
+@@ -694,6 +694,24 @@ mod tests {
+         assert!(!config.profiles.contains_key("Default"));
+     }
+ 
++    #[cfg(windows)]
++    #[test]
++    fn fresh_balanced_default_survives_profile_switch_and_reload() {
++        let root = tempfile::tempdir().unwrap();
++        let base = root.path();
++        let config = Config::load_with_core_location(base,None).unwrap();
++        assert_eq!(config.active_profile, "Default");
++        let (mut config, _) = edit(base, config, Action::Create("Full prep".into())).unwrap();
++        config.launch.prepare_mode = "full".into();
++        let (config, _) = edit(base, config, Action::Select("Default".into())).unwrap();
++        assert_eq!(config.launch.prepare_mode, "balanced");
++        assert_eq!(config.profiles["Full prep"].launch.prepare_mode, "full");
++        let loaded = Config::load_with_core_location(base,None).unwrap();
++        assert_eq!(loaded.active_profile, "Default");
++        assert_eq!(loaded.default_launch().prepare_mode, "balanced");
++        assert_eq!(loaded, config);
++    }
++
+     #[test]
+     fn leaving_default_keeps_changes_made_in_game() {
+         let root = tempfile::tempdir().unwrap();
+diff --git a/launcher/src/types.ts b/launcher/src/types.ts
+index 6da37c66a96041ec7db05afa2059739956b879ae..57eab7d9acea1708fc7c1b9d6d8ad8cb4900a94a 100644
+--- a/launcher/src/types.ts
++++ b/launcher/src/types.ts
+@@ -125,6 +125,7 @@ export interface PlatformFacts {
+ export interface Config {
+   linux?: LinuxOptions
+   rainFixDefaultV090: boolean
++  balancedDefaultV092?: boolean
+   rememberWindowState: boolean
+   paths: Paths
+   launch: LaunchOptions
+diff --git a/launcher/tests/profiles.test.mjs b/launcher/tests/profiles.test.mjs
+index 43647016367e84d8ad4751dba746469357cca8a3..3c17f7a0068c25bb295527b8eb5f114546189eb2 100644
+--- a/launcher/tests/profiles.test.mjs
++++ b/launcher/tests/profiles.test.mjs
+@@ -52,6 +52,25 @@ test('saving a Rain Fix opt-out retains the one-time upgrade marker', async () =
+   assert.equal(saved.rainFixDefaultV090, true)
+ })
+ 
++test('fresh Balanced setup stays Default until the user changes preparation mode', async () => {
++  const app = fixture()
++  app.config.balancedDefaultV092 = true
++  app.boot.defaultLaunch.prepareMode = 'balanced'
++  app.config.launch.prepareMode = 'balanced'
++  let saved
++  app.invoke = async (command, args) => {
++    if (command === 'save_config') saved = args.config
++  }
++  await app.saveConfig()
++  assert.equal(saved.activeProfile, 'Default')
++  assert.equal(saved.balancedDefaultV092, true)
++  app.config.launch.prepareMode = 'full'
++  await app.saveConfig()
++  assert.equal(saved.activeProfile, 'Profile 2')
++  assert.equal(saved.launch.prepareMode, 'full')
++  assert.equal(saved.balancedDefaultV092, true)
++})
++
+ test('changing Default forks on launch or INI edits, leaving global settings and the DLL alone', async () => {
+   const launch = fixture()
+   launch.boot.defaultLaunch.steadierSound = false

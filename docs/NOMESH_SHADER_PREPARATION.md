@@ -23,6 +23,19 @@ and explicit-mode persistence regression; native CI and real cold-cache
 timing remain to be checked. The change does not promise a game FPS boost
 or eliminate the first-time real PSO compilation.
 
+The first Windows CI for this default change
+([51804529008](https://github.com/cgz12345/vodka-legacy/actions/runs/51804529008))
+passed runtime validation but failed one launcher regression: a fresh
+Balanced configuration was incorrectly treated as an edited legacy
+Default and renamed Profile 1 (647 passed, 1 failed, 11 ignored).
+The follow-up persists a per-installation `balancedDefaultV092` marker
+only for new Windows installations. Native profile migration, explicit
+Default selection/deletion and frontend bootstrap all use that same
+baseline. Old configs without the marker keep Full, explicit choices
+remain stored, and fresh Balanced settings stay on Default until changed.
+New native save/reload and profile-switch cases and a frontend save test
+cover the distinction; Windows rerun remains required.
+
 For development builds only, CI now caches Cargo registry index/archive
 downloads (no compiled workspace outputs) and validates the normal
 runtime before building and verifying the portable package. The optional
