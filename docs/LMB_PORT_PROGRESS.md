@@ -650,3 +650,21 @@ Stage 44 and 45 native logs confirmed all 12 and 13 selected tests respectively
 passed, including both WARP readbacks, before the obsolete fixed-eleven gate
 rejected the successful result. The newer workflow fixes that assertion and
 keeps named fixture and zero-failure requirements.
+
+### Stage 50: exact ordinary barycentric indirect triangle draw
+
+The Stage 47 recovered ordinary triangle GS previously refused every
+ExecuteIndirect command, despite exact direct triangle support. Allow only
+native Draw/DrawIndexed with explicit triangle-list topology and a whole
+quad; preserve the existing prepare_bound_pipeline check, original argument
+and count buffer, vertex/index ordering and native D3D12 signature. Do not
+permit rectangles, strips, partial quad, dispatch or mesh kinds. The exact
+shape-policy fixture passed. Existing native GS raster fixture now also
+generates actual counted Draw and DrawIndexed commands with real GPU-visible
+argument/count/index allocations and checks unchanged corner/material/weight
+pixel readback, second viewport and outside-triangle coverage. Windows-target
+shader test typecheck passed (2m18s), Linux generated shader fixture passed.
+Native execution will be validated on Windows, not inferred from Linux.
+
+Windows-target GPU normal and diagnostic Rust test typechecks passed
+(46.58s/39.83s, SDK-free disposable copy). Exact replay matched.

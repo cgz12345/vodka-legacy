@@ -75,15 +75,16 @@ jobs:
           cargo test --locked -p larp-gpu --lib nomesh_ -- --test-threads=1 2>&1 | Tee-Object -FilePath nomesh-tests.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $summary = Select-String -LiteralPath nomesh-tests.log -Pattern 'test result: ok\. (\d+) passed; 0 failed; 0 ignored' | Select-Object -Last 1
-          if (-not $summary -or [int]$summary.Matches[0].Groups[1].Value -lt 16) {
-            throw 'Expected at least sixteen actual NoMesh tests, no failures or skips'
+          if (-not $summary -or [int]$summary.Matches[0].Groups[1].Value -lt 17) {
+            throw 'Expected at least seventeen actual NoMesh tests, no failures or skips'
           }
           foreach ($required in @(
             'nomesh_private_variant_cells_separate_modes_and_build_once',
             'nomesh_scratch_growth_respects_budget_and_reduces_exact_packet_count',
             'nomesh_share_packed_requires_exact_unmapped_read_only_abi',
             'nomesh_ordinary_bary_requires_exact_pixel_feature_word',
-            'nomesh_recorder_metrics_count_partial_recording_and_maxima'
+            'nomesh_recorder_metrics_count_partial_recording_and_maxima',
+            'nomesh_ordinary_bary_indirect_requires_exact_triangle_draws'
           )) {
             if (-not (Select-String -LiteralPath nomesh-tests.log -Pattern "$required.*ok" -Quiet)) {
               throw "Required NoMesh fixture missing: $required"

@@ -1,0 +1,142 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index cfc9cb8..93d6d1c 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -759,6 +759,23 @@ pub(crate) fn report_nomesh_record_metrics() {
+     }
+ }
+ 
++// The GS passes one original triangle in original vertex order, regardless
++// of whether its vertex IDs came from native DRAW or DRAW_INDEXED arguments.
++// No rectangle transformation, group split or count rewriting is allowed.
++fn ordinary_bary_indirect_supported(kind:u32, topology_set:bool, topology:u32, whole_quad:bool)->bool {
++    matches!(kind,0|1) && topology_set && topology==4 && whole_quad
++}
++
++#[test]
++fn nomesh_ordinary_bary_indirect_requires_exact_triangle_draws() {
++    for kind in [0,1,2,10,105] {
++        for (set,topology,whole) in [(true,4,true),(false,4,true),(true,5,true),(true,19,true),(true,4,false)] {
++            assert_eq!(ordinary_bary_indirect_supported(kind,set,topology,whole),
++                kind<=1 && set && topology==4 && whole);
++        }
++    }
++}
++
+ #[test]
+ fn nomesh_recorder_metrics_count_partial_recording_and_maxima() {
+     let mut t=NomeshRecordTotals::default();
+@@ -14958,8 +14975,9 @@ impl State {
+             crate::pipeline::note_drop(self.pipeline as This);
+             return dropped(reason);
+         };
+-        if p.ordinary_bary_gs {
+-            why("ordinary barycentric pair does not support indirect execution");
++        if p.ordinary_bary_gs && !ordinary_bary_indirect_supported(kind,self.topology_set,self.topology,
++            matches!(self.quad_class(p),Quad::Whole)) {
++            why("ordinary barycentric pair refuses non-triangle-list, partial quad or non-draw indirect");
+             return dropped(Reason::PipelineMismatch);
+         }
+         if p.nomesh_direct.is_some() {
+diff --git a/crates/larp-shader/src/emit/mesh_raster_tests.rs b/crates/larp-shader/src/emit/mesh_raster_tests.rs
+index 54f2ab6..c072957 100644
+--- a/crates/larp-shader/src/emit/mesh_raster_tests.rs
++++ b/crates/larp-shader/src/emit/mesh_raster_tests.rs
+@@ -106,7 +106,7 @@ fn direct_mesh_compute_to_raster_two_chunks() {
+                 for shader in [&mut cs, &mut vs, &mut ps] {
+                     v.validate(shader).expect("direct raster DXIL validation");
+                 }
+-                warp_render(&cs,&vs,None,&ps,&chunks,false);
++                warp_render(&cs,&vs,None,&ps,&chunks,false,RasterDraw::Direct);
+             }
+             Err(error) if std::env::var_os("LMB_REQUIRE_DXIL_VALIDATOR").is_some() => panic!("{error}"),
+             Err(_) => {},
+@@ -155,7 +155,7 @@ fn direct_mesh_synthetic_barycentrics_rasterize_actual_weights() {
+             Ok(mut v)=>{
+                 let (mut cs,mut vs,mut ps)=(cs,vs,ps);
+                 for s in [&mut cs,&mut vs,&mut ps] {v.validate(s).expect("barycentric raster DXIL validation");}
+-                warp_render(&cs,&vs,None,&ps,&chunks,true);
++                warp_render(&cs,&vs,None,&ps,&chunks,true,RasterDraw::Direct);
+             }
+             Err(e) if std::env::var_os("LMB_REQUIRE_DXIL_VALIDATOR").is_some()=>panic!("{e}"),
+             Err(_)=>{},
+@@ -228,7 +228,11 @@ fn ordinary_triangle_geometry_emits_true_packed_corners_and_weights() {
+             Ok(mut v)=>{
+                 let (mut cs,mut vs,mut gs,mut ps)=(cs,vs,gs,ps);
+                 for shader in [&mut cs,&mut vs,&mut gs,&mut ps] {v.validate(shader).expect("triangle GS DXIL validation");}
+-                warp_render(&cs,&vs,Some(&gs),&ps,&chunks,true);
++                warp_render(&cs,&vs,Some(&gs),&ps,&chunks,true,RasterDraw::Direct);
++                // Same emitted geometry and exact readback, actual native
++                // counted Draw and DrawIndexed ExecuteIndirect commands.
++                warp_render(&cs,&vs,Some(&gs),&ps,&chunks,true,RasterDraw::Indirect{indexed:false});
++                warp_render(&cs,&vs,Some(&gs),&ps,&chunks,true,RasterDraw::Indirect{indexed:true});
+             }
+             Err(error) if std::env::var_os("LMB_REQUIRE_DXIL_VALIDATOR").is_some()=>panic!("{error}"),
+             Err(_)=>{},
+@@ -237,7 +241,11 @@ fn ordinary_triangle_geometry_emits_true_packed_corners_and_weights() {
+ }
+ 
+ #[cfg(windows)]
+-fn warp_render(cs: &[u8], vs: &[u8], gs:Option<&[u8]>, ps: &[u8], chunks: &[super::MeshDirectChunk], bary:bool) {
++#[derive(Clone, Copy)]
++enum RasterDraw { Direct, Indirect { indexed: bool } }
++
++#[cfg(windows)]
++fn warp_render(cs: &[u8], vs: &[u8], gs:Option<&[u8]>, ps: &[u8], chunks: &[super::MeshDirectChunk], bary:bool, draw:RasterDraw) {
+     use windows::Win32::Foundation::RECT;
+     use windows::Win32::Graphics::Direct3D::*;
+     use windows::Win32::Graphics::Direct3D12::*;
+@@ -310,6 +318,37 @@ fn warp_render(cs: &[u8], vs: &[u8], gs:Option<&[u8]>, ps: &[u8], chunks: &[supe
+             MipLevels: 1, SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+             Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR, Flags: flags, ..Default::default()
+         };
++        // GPU-visible upload memory is GENERIC_READ (includes indirect
++        // and index access). One counted native command, count=1 at byte 32;
++        // retain the buffers and signature until the real fence completes.
++        let indirect = if let RasterDraw::Indirect{indexed}=draw {
++            assert!(chunks.iter().all(|c|c.draw_vertices==3));
++            let args=resource(D3D12_HEAP_TYPE_UPLOAD,buffer(64,D3D12_RESOURCE_FLAG_NONE),
++                D3D12_RESOURCE_STATE_GENERIC_READ);
++            let mut ptr=std::ptr::null_mut();
++            args.Map(0,None,Some(&mut ptr)).expect("map indirect args");
++            let words=std::slice::from_raw_parts_mut(ptr.cast::<u32>(),16);
++            words.fill(0);words[..5].copy_from_slice(&[3,1,0,0,0]);words[8]=1;
++            args.Unmap(0,None);
++            let index=if indexed {
++                let ib=resource(D3D12_HEAP_TYPE_UPLOAD,buffer(16,D3D12_RESOURCE_FLAG_NONE),
++                    D3D12_RESOURCE_STATE_GENERIC_READ);
++                let mut ptr=std::ptr::null_mut();
++                ib.Map(0,None,Some(&mut ptr)).expect("map index buffer");
++                std::slice::from_raw_parts_mut(ptr.cast::<u32>(),4).copy_from_slice(&[0,1,2,0]);
++                ib.Unmap(0,None);
++                Some(ib)
++            }else{None};
++            let argument=D3D12_INDIRECT_ARGUMENT_DESC {
++                Type:if indexed{D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED}else{D3D12_INDIRECT_ARGUMENT_TYPE_DRAW},
++                ..Default::default()
++            };
++            let mut sig:Option<ID3D12CommandSignature>=None;
++            device.CreateCommandSignature(&D3D12_COMMAND_SIGNATURE_DESC{
++                ByteStride:if indexed{20}else{16},NumArgumentDescs:1,pArgumentDescs:&argument,NodeMask:0,
++            },None::<&ID3D12RootSignature>,&mut sig).expect("native draw signature");
++            Some((args,index,sig.unwrap()))
++        }else{None};
+         let scratch = resource(D3D12_HEAP_TYPE_DEFAULT,buffer(u64::from(chunks[0].scratch_bytes),
+             D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS),D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+         let target = resource(D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_DESC {
+@@ -360,7 +399,14 @@ fn warp_render(cs: &[u8], vs: &[u8], gs:Option<&[u8]>, ps: &[u8], chunks: &[supe
+             list.RSSetViewports(&[D3D12_VIEWPORT { TopLeftX:left as f32,TopLeftY:0.0,
+                 Width:8.0,Height:H as f32,MinDepth:0.0,MaxDepth:1.0 }]);
+             list.RSSetScissorRects(&[RECT { left,top:0,right:left+8,bottom:H as i32 }]);
+-            list.DrawInstanced(chunk.draw_vertices,1,0,0);
++            if let Some((args,index,sig))=&indirect {
++                if let Some(ib)=index {
++                    list.IASetIndexBuffer(Some(&D3D12_INDEX_BUFFER_VIEW{
++                        BufferLocation:ib.GetGPUVirtualAddress(),SizeInBytes:12,Format:DXGI_FORMAT_R32_UINT
++                    }));
++                }
++                list.ExecuteIndirect(sig,1,args,0,Some(args),32);
++            }else{list.DrawInstanced(chunk.draw_vertices,1,0,0);}
+         }
+         transition(&target,D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_COPY_SOURCE);
+         let dst = D3D12_TEXTURE_COPY_LOCATION {
