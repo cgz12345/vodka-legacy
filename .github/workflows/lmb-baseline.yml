@@ -106,10 +106,10 @@ jobs:
           # the entire outer suite, zero failures/ignored, and the actual
           # fixture names; future added tests must not fail a stale equality.
           $counts = @(Select-String -LiteralPath legacy-adapter-tests.log -Pattern 'test result: ok\. (\d+) passed; 0 failed; 0 ignored' | ForEach-Object { [int]$_.Matches[0].Groups[1].Value })
-          if ($counts.Count -eq 0 -or ($counts | Measure-Object -Maximum).Maximum -lt 23) {
-            throw 'Expected at least 23 actual Legacy adapter tests with none failed or ignored'
+          if ($counts.Count -eq 0 -or ($counts | Measure-Object -Maximum).Maximum -lt 24) {
+            throw 'Expected at least 24 actual Legacy adapter tests with none failed or ignored'
           }
-          foreach ($fixture in @('legacy_adapter_ordinary_root_texture_resolves_actual_title_bank_and_rejects_missing', 'legacy_adapter_scalar_buffer_spec_and_native_window_keep_exact_class_and_range', 'legacy_adapter_padded_upload_cbv_exact_native_bytes')) {
+          foreach ($fixture in @('legacy_adapter_ordinary_root_texture_resolves_actual_title_bank_and_rejects_missing', 'legacy_adapter_scalar_buffer_spec_and_native_window_keep_exact_class_and_range', 'legacy_adapter_padded_upload_cbv_exact_native_bytes', 'legacy_adapter_root_cbv_requires_full_native_window_or_exact_padding')) {
             if (-not (Select-String -LiteralPath legacy-adapter-tests.log -Pattern "$fixture.*ok" -Quiet)) {
               throw "Required Legacy adapter fixture not executed: $fixture"
             }
