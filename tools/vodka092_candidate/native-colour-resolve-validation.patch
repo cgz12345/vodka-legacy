@@ -1,0 +1,182 @@
+diff --git a/crates/larp-gpu/src/descriptor/host.rs b/crates/larp-gpu/src/descriptor/host.rs
+index 5395ef9..8b6e0d2 100644
+--- a/crates/larp-gpu/src/descriptor/host.rs
++++ b/crates/larp-gpu/src/descriptor/host.rs
+@@ -5036,6 +5036,13 @@ fn format_support(format: DXGI_FORMAT) -> D3D12_FORMAT_SUPPORT1 {
+     }
+ }
+ 
++/// Resolve support uses the same once-per-format capability cache as
++/// the texture/buffer view checks. Do not issue unsupported native MSAA
++/// operations merely because the resource descriptions have matching sizes.
++pub(crate) fn multisample_resolve_supported(format:DXGI_FORMAT)->bool {
++    format_support(format).contains(D3D12_FORMAT_SUPPORT1_MULTISAMPLE_RESOLVE)
++}
++
+ /// Whether an unordered view in `format` can be made (any other view can):
+ /// a host without typed stores to that format removes the device for one
+ /// (NVIDIA and B5G5R5A1_UNORM: DXGI_ERROR_INVALID_CALL). Such a view is null
+diff --git a/crates/larp-gpu/src/list.rs b/crates/larp-gpu/src/list.rs
+index f879dd1..531f91b 100644
+--- a/crates/larp-gpu/src/list.rs
++++ b/crates/larp-gpu/src/list.rs
+@@ -2342,6 +2342,120 @@ fn resolve_samples(dst: u32, src: u32) -> bool {
+     dst == 1 && src > 1
+ }
+ 
++/// A fully typeless DXGI resource may use a concrete member of its
++/// family for ResolveSubresource. Do not infer typelessness merely from
++/// family(f)==f: many formats without a family are already typed.
++fn resolve_typeless(f:u32)->bool {
++    matches!(f,1|5|9|15|19|23|27|33|39|44|48|53|60|70|73|76|79|82|90|92|94|97)
++}
++
++/// D3D12 colour resolves require the explicit typed format to match
++/// every typed resource, or to belong to the actual typeless family.
++/// Same-family typed formats are not interchangeable.
++fn resolve_color_formats(dst:u32,src:u32,format:u32)->bool {
++    if format==0 || resolve_typeless(format) {return false;}
++    let accepts=|own| own==format ||
++        (resolve_typeless(own) && crate::resource::family(format)==own);
++    accepts(dst) && accepts(src)
++}
++
++fn resolve_needs_region(dst_extent:[u32;2],src_extent:[u32;2],
++    dst_base:(u64,u32,u16),src_base:(u64,u32,u16))->bool {
++    dst_extent!=src_extent || dst_base!=src_base
++}
++
++#[test]
++fn compat_resolve_color_requires_typed_family_and_full_native_dimensions() {
++    assert!(resolve_color_formats(28,28,28));
++    assert!(resolve_color_formats(27,28,28));
++    assert!(resolve_color_formats(28,27,28));
++    assert!(resolve_color_formats(27,27,29));
++    assert!(resolve_color_formats(90,87,87));
++    assert!(!resolve_color_formats(28,29,28));
++    assert!(!resolve_color_formats(27,27,27));
++    assert!(!resolve_color_formats(27,39,28));
++    assert!(!resolve_color_formats(0,0,0));
++    assert!(!resolve_color_formats(85,28,28));
++    assert!(!resolve_needs_region([16,8],[16,8],(16,8,1),(16,8,1)));
++    assert!(resolve_needs_region([16,8],[16,8],(32,16,1),(16,8,1)));
++    assert!(resolve_needs_region([16,8],[16,8],(16,8,2),(16,8,1)));
++    assert!(resolve_needs_region([16,8],[8,8],(16,8,1),(8,8,1)));
++}
++
++#[cfg(all(test,windows))]
++#[test]
++fn compat_resolve_color_native_warp_readback() -> windows::core::Result<()> {
++    if crate::descriptor::stage::run_isolated("list::compat_resolve_color_native_warp_readback") {return Ok(());}
++    use windows::Win32::Graphics::Direct3D12::*;
++    use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R8G8B8A8_UNORM,DXGI_FORMAT_R8G8B8A8_TYPELESS,
++        DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,DXGI_SAMPLE_DESC};
++    use windows::core::Interface;
++    let host=crate::host::isolated_resource_test_host();
++    let device=&host.device;
++    let fmt=DXGI_FORMAT_R8G8B8A8_UNORM;
++    assert!(crate::descriptor::host::multisample_resolve_supported(fmt));
++    let mut quality=D3D12_FEATURE_DATA_MULTISAMPLE_QUALITY_LEVELS{Format:fmt,SampleCount:4,
++        Flags:D3D12_MULTISAMPLE_QUALITY_LEVELS_FLAG_NONE,NumQualityLevels:0};
++    unsafe {device.CheckFeatureSupport(D3D12_FEATURE_MULTISAMPLE_QUALITY_LEVELS,(&raw mut quality).cast(),
++        std::mem::size_of_val(&quality) as u32)?;}
++    assert!(quality.NumQualityLevels>0);
++    let make=|desc:&D3D12_RESOURCE_DESC,heap_type,state|->windows::core::Result<ID3D12Resource>{
++        let props=D3D12_HEAP_PROPERTIES{Type:heap_type,CreationNodeMask:1,VisibleNodeMask:1,..Default::default()};
++        let mut r=None;
++        unsafe {device.CreateCommittedResource(&props,D3D12_HEAP_FLAG_NONE,desc,state,None,&mut r)?;}
++        r.ok_or_else(||windows::Win32::Foundation::E_FAIL.into())
++    };
++    let src_desc=D3D12_RESOURCE_DESC{Dimension:D3D12_RESOURCE_DIMENSION_TEXTURE2D,Width:16,Height:8,
++        DepthOrArraySize:1,MipLevels:1,Format:fmt,SampleDesc:DXGI_SAMPLE_DESC{Count:4,Quality:0},
++        Flags:D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,..Default::default()};
++    let dst_desc=D3D12_RESOURCE_DESC{Format:DXGI_FORMAT_R8G8B8A8_TYPELESS,
++        SampleDesc:DXGI_SAMPLE_DESC{Count:1,Quality:0},Flags:D3D12_RESOURCE_FLAG_NONE,..src_desc};
++    let src=make(&src_desc,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_RENDER_TARGET)?;
++    let dst=make(&dst_desc,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_RESOLVE_DEST)?;
++    let (a,b)=unsafe {(dst.GetDesc(),src.GetDesc())};
++    assert!(resolve_color_formats(a.Format.0 as u32,b.Format.0 as u32,fmt.0 as u32));
++    assert!(!resolve_color_formats(a.Format.0 as u32,b.Format.0 as u32,DXGI_FORMAT_R8G8B8A8_UNORM_SRGB.0 as u32));
++    let mut fp=D3D12_PLACED_SUBRESOURCE_FOOTPRINT::default();let mut total=0u64;
++    unsafe {device.GetCopyableFootprints(&a,0,1,0,Some(&mut fp),None,None,Some(&mut total));}
++    let back_desc=D3D12_RESOURCE_DESC{Dimension:D3D12_RESOURCE_DIMENSION_BUFFER,Width:total,
++        Height:1,DepthOrArraySize:1,MipLevels:1,SampleDesc:DXGI_SAMPLE_DESC{Count:1,Quality:0},
++        Layout:D3D12_TEXTURE_LAYOUT_ROW_MAJOR,..Default::default()};
++    let back=make(&back_desc,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST)?;
++    let direct=D3D12_COMMAND_LIST_TYPE_DIRECT;
++    unsafe {
++        let heap:ID3D12DescriptorHeap=device.CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC{
++            Type:D3D12_DESCRIPTOR_HEAP_TYPE_RTV,NumDescriptors:1,..Default::default()})?;
++        let handle=heap.GetCPUDescriptorHandleForHeapStart();
++        device.CreateRenderTargetView(&src,None,handle);
++        let allocator:ID3D12CommandAllocator=device.CreateCommandAllocator(direct)?;
++        let list:ID3D12GraphicsCommandList=device.CreateCommandList(0,direct,&allocator,None)?;
++        let queue:ID3D12CommandQueue=device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC{Type:direct,..Default::default()})?;
++        let fence:ID3D12Fence=device.CreateFence(0,D3D12_FENCE_FLAG_NONE)?;
++        list.ClearRenderTargetView(handle,&[0.,1.,0.,1.],None);
++        list.ResourceBarrier(&[crate::host::transition(&src,D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_RESOLVE_SOURCE)]);
++        list.ResolveSubresource(&dst,0,&src,0,fmt);
++        list.ResourceBarrier(&[crate::host::transition(&dst,D3D12_RESOURCE_STATE_RESOLVE_DEST,D3D12_RESOURCE_STATE_COPY_SOURCE)]);
++        let from=D3D12_TEXTURE_COPY_LOCATION{pResource:std::mem::transmute_copy(&dst),
++            Type:D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,Anonymous:D3D12_TEXTURE_COPY_LOCATION_0{SubresourceIndex:0}};
++        let to=D3D12_TEXTURE_COPY_LOCATION{pResource:std::mem::transmute_copy(&back),
++            Type:D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,Anonymous:D3D12_TEXTURE_COPY_LOCATION_0{PlacedFootprint:fp}};
++        list.CopyTextureRegion(&to,0,0,0,&from,None);
++        list.Close()?;queue.ExecuteCommandLists(&[Some(list.cast()?)]);queue.Signal(&fence,1)?;
++        let deadline=std::time::Instant::now()+std::time::Duration::from_secs(20);
++        while fence.GetCompletedValue()<1 {
++            device.GetDeviceRemovedReason()?;assert!(std::time::Instant::now()<deadline);std::thread::yield_now();
++        }
++        let mut ptr=std::ptr::null_mut();
++        back.Map(0,None,Some(&mut ptr))?;
++        for y in 0..8usize {
++            let row=std::slice::from_raw_parts(ptr.cast::<u8>().add(fp.Offset as usize+y*fp.Footprint.RowPitch as usize),64);
++            assert!(row.chunks_exact(4).all(|rgba|rgba==[0,255,0,255]));
++        }
++        back.Unmap(0,None);device.GetDeviceRemovedReason()?;
++    }
++    Ok(())
++}
++
+ #[test]
+ fn compat_resolve_uses_actual_mip_and_rejects_invalid_subresources() {
+     assert_eq!(resolve_extent(1024, 512, [5, 3, 1], 0), Some([1024, 512]));
+@@ -2400,7 +2514,29 @@ extern "system" fn resolve(
+             }
+             return;
+         };
+-        let list1 = if to_extent != from_extent {
++        let format = if crate::resource::stands_in(dst) { a.Format } else { DXGI_FORMAT(format as i32) };
++        // Restrict this guard to colour resources. Depth/stencil resolves
++        // have their own plane and mode semantics, not inferred here.
++        use windows::Win32::Graphics::Direct3D12::D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
++        let color=(a.Flags.0|b.Flags.0)&D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL.0==0;
++        if color {
++            let compatible=resolve_color_formats(a.Format.0 as u32,b.Format.0 as u32,format.0 as u32);
++            let supported=compatible && crate::descriptor::host::multisample_resolve_supported(format);
++            if !supported {
++                static WARNED: std::sync::atomic::AtomicU32=std::sync::atomic::AtomicU32::new(0);
++                if WARNED.fetch_add(1,std::sync::atomic::Ordering::Relaxed)<8 {
++                    tracing::warn!(?dst,?src,dst_sub,src_sub,dst_format=a.Format.0,
++                        src_format=b.Format.0,format=format.0,compatible,
++                        "resolve: invalid or unsupported native colour format omitted");
++                }
++                return;
++            }
++        }
++        let region=if color {
++            resolve_needs_region(to_extent,from_extent,
++                (a.Width,a.Height,a.DepthOrArraySize),(b.Width,b.Height,b.DepthOrArraySize))
++        } else {to_extent!=from_extent};
++        let list1 = if region {
+             match list.list.cast::<ID3D12GraphicsCommandList1>() {
+                 Ok(list1) => Some(list1),
+                 Err(e) => {
+@@ -2411,7 +2547,6 @@ extern "system" fn resolve(
+         } else {
+             None
+         };
+-        let format = if crate::resource::stands_in(dst) { a.Format } else { DXGI_FORMAT(format as i32) };
+         uses(list, dst, RESOLVE_DEST);
+         uses(list, src, RESOLVE_SOURCE);
+         crate::texture::host_written(dst);
