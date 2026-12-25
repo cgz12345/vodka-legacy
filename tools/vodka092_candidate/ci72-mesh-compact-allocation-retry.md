@@ -1,0 +1,5 @@
+# CI72: compact/index pool allocation fallback
+
+- Previously the declared 2/1/0.5 MiB compact sizes were effectively a single initial choice, including the opt-in 8 MiB wide profile. If no full arena+slot pool can be allocated for the preferred capacity, release all partial native owners then retry the smaller declared capacities. Keep the preferred configuration unchanged on success; no upgrade from a noncompact 64 KiB slot. All selectors continue using the actual allocated compact_bytes, so fewer indices are permitted rather than writing outside the buffer.
+- Production pure allocation decision fixtures 2/2 passed (including preferred success, forced failure sequence, noncompact path, and a constrained 100 MiB example under the current modeled budget). Scoped Windows normal 30.46s / diagnostics 29.88s typechecks passed. Native allocation failures and physical low-VRAM behavior remain unverified.
+- Base 92c3f84431d9e139796b1717d157d8abd2fcc076, output e1fda412587b27174ff479fcc7421f0d39e4bb6a.

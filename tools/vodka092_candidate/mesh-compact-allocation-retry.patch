@@ -1,0 +1,215 @@
+diff --git a/crates/larp-gpu/src/mesh_emu.rs b/crates/larp-gpu/src/mesh_emu.rs
+index 8316b55..59b3a9f 100644
+--- a/crates/larp-gpu/src/mesh_emu.rs
++++ b/crates/larp-gpu/src/mesh_emu.rs
+@@ -2572,6 +2572,41 @@ fn mesh_arena_budget_retries_actual_smaller_ring() {
+     assert!(arena_pool_candidates(&sizes,&counts,compact,64,32 << 20).next().is_none());
+ }
+ 
++// The compact/index pool is optional in capacity, not identity: all
++// draw selectors already calculate their actual bounds from compact_bytes.
++// Retry only after the original size cannot allocate a complete pool.
++fn try_compact_pool<T>(preferred: u64, mut allocate: impl FnMut(u64) -> Option<T>) -> Option<(u64,T)> {
++    std::iter::once(preferred)
++        .chain(COMPACT_FALLBACK_SIZES.iter().copied().filter(|&size| size < preferred))
++        .find_map(|size| allocate(size).map(|pool| (size,pool)))
++}
++
++#[test]
++fn mesh_compact_pool_retries_complete_smaller_allocations() {
++    let mut tried = Vec::new();
++    let first = try_compact_pool(8 << 20, |size| { tried.push(size); Some(42) });
++    assert_eq!(first, Some((8 << 20,42)));
++    assert_eq!(tried, [8 << 20]);
++    tried.clear();
++    let fallback = try_compact_pool(8 << 20, |size| {
++        tried.push(size);
++        (size == 1 << 20).then_some(7)
++    });
++    assert_eq!(fallback, Some((1 << 20,7)));
++    assert_eq!(tried, [8 << 20,2 << 20,1 << 20]);
++    tried.clear();
++    assert_eq!(try_compact_pool(64 << 10, |size| { tried.push(size); None::<()> }), None);
++    assert_eq!(tried, [64 << 10]);
++    // On a tight 100 MiB local budget, 8 slots with 2 MiB compact
++    // buffers cannot fit two 8 MiB output arenas; 1 MiB slots can.
++    let sizes = [8 << 20];
++    let counts = [2];
++    let got = try_compact_pool(2 << 20, |size| arena_pool_candidates(
++        &sizes,&counts,size,64,100 << 20,
++    ).next());
++    assert_eq!(got, Some((1 << 20,(8,8 << 20,2))));
++}
++
+ fn create_buffers(h: &Host) -> Option<Buffers> {
+     let custom_bytes = mesh_output_size_for(std::env::var("LARP_MESH_EMU_MB").ok().as_deref());
+ 
+@@ -2588,7 +2623,7 @@ fn create_buffers(h: &Host) -> Option<Buffers> {
+     let wide_fast = fast && fast_wide_enabled() && wide_mb() == 32
+         && !compact_enabled() && !indexed_unpack_enabled();
+ 
+-    let compact_size = if !compact_enabled() && !fast && !indexed_unpack_enabled() {
++    let preferred_compact_size = if !compact_enabled() && !fast && !indexed_unpack_enabled() {
+         64 << 10
+     } else if wide_fast {
+         wide_fast_index_pool_size(true, 32 << 20, COMPACT_FALLBACK_SIZES[0])
+@@ -2623,81 +2658,89 @@ fn create_buffers(h: &Host) -> Option<Buffers> {
+         .filter(|&v| v > 0 && v <= RING);
+     let target_ring = custom_ring.unwrap_or(RING);
+ 
+-    let mut chosen_arenas = None;
+-    for (ring_budget, arena_size, arena_count) in arena_pool_candidates(
+-        &arena_candidates, preferred_arenas, compact_size, target_ring, memory,
+-    ) {
+-        let mut made = Vec::with_capacity(arena_count);
+-        let mut ok = true;
+-        for _ in 0..arena_count {
+-            let Some(output) = h.uav_buffer_now(arena_size) else {
+-                ok = false;
+-                break;
+-            };
+-            let Some(indirect) = h.uav_buffer_now((RING as u64) * ARENA_INDIRECT_STRIDE) else {
+-                ok = false;
+-                break;
+-            };
+-            // SAFETY: valid GPU buffers.
+-            let (output_va, indirect_va) = unsafe {
+-                (output.GetGPUVirtualAddress(), indirect.GetGPUVirtualAddress())
+-            };
+-            made.push(Arena { output, output_va, indirect, indirect_va });
+-        }
+-        if ok && made.len() == arena_count {
+-            chosen_arenas = Some((ring_budget, arena_size, made));
+-            break;
+-        }
++    let (compact_size, (ring_budget, arena_bytes, arenas, slots)) = try_compact_pool(
++        preferred_compact_size, |compact_size| {
++            let mut chosen_arenas = None;
++            for (ring_budget, arena_size, arena_count) in arena_pool_candidates(
++                &arena_candidates, preferred_arenas, compact_size, target_ring, memory,
++            ) {
++                let mut made = Vec::with_capacity(arena_count);
++                let mut ok = true;
++                for _ in 0..arena_count {
++                    let Some(output) = h.uav_buffer_now(arena_size) else {
++                        ok = false;
++                        break;
++                    };
++                    let Some(indirect) = h.uav_buffer_now((RING as u64) * ARENA_INDIRECT_STRIDE) else {
++                        ok = false;
++                        break;
++                    };
++                    // SAFETY: valid GPU buffers.
++                    let (output_va, indirect_va) = unsafe {
++                        (output.GetGPUVirtualAddress(), indirect.GetGPUVirtualAddress())
++                    };
++                    made.push(Arena { output, output_va, indirect, indirect_va });
++                }
++                if ok && made.len() == arena_count {
++                    chosen_arenas = Some((ring_budget, arena_size, made));
++                    break;
++                }
++            }
++            let (ring_budget, arena_bytes, arenas) = chosen_arenas?;
++            let mut chosen_slots = None;
++            for count in mesh_ring_candidates(ring_budget) {
++                let mut made = Vec::with_capacity(count);
++                let mut ok = true;
++                for idx in 0..count {
++                    let Some(indirect) = h.uav_buffer_now(64) else {
++                        ok = false;
++                        break;
++                    };
++                    let Some(slot_map) = h.uav_buffer_now(u64::from(MAX_GROUP_CAP) * 4) else {
++                        ok = false;
++                        break;
++                    };
++                    let Some(compact) = h.uav_buffer_now(compact_size) else {
++                        ok = false;
++                        break;
++                    };
++                    // SAFETY: valid GPU buffers.
++                    let (indirect_va, slot_map_va, compact_va) = unsafe {
++                        (
++                            indirect.GetGPUVirtualAddress(),
++                            slot_map.GetGPUVirtualAddress(),
++                            compact.GetGPUVirtualAddress(),
++                        )
++                    };
++                    made.push(Slot {
++                        index: idx,
++                        indirect,
++                        indirect_va,
++                        slot_map,
++                        slot_map_va,
++                        compact,
++                        compact_va,
++                    });
++                }
++                if ok && made.len() == count {
++                    chosen_slots = Some(made);
++                    break;
++                }
++            }
++            let slots = chosen_slots?;
++            Some((ring_budget, arena_bytes, arenas, slots))
++        },
++    )?;
++    if compact_size != preferred_compact_size {
++        tracing::warn!(requested_compact_kb = preferred_compact_size >> 10, actual_compact_kb = compact_size >> 10,
++            "mesh scratch budget reduced compact/index slot capacity");
+     }
+-    let (ring_budget, arena_bytes, arenas) = chosen_arenas?;
+-    if ring_budget != target_ring {
+-        tracing::warn!(requested_ring = target_ring, actual_ring_budget = ring_budget,
++    if ring_budget != target_ring || slots.len() != ring_budget {
++        tracing::warn!(requested_ring = target_ring, actual_ring = slots.len(),
+             "mesh scratch budget adjusted to supported ring size");
+     }
+     let output_bytes = custom_bytes.unwrap_or(32 << 20).min(arena_bytes);
+ 
+-    let mut chosen_slots = None;
+-    for count in mesh_ring_candidates(ring_budget) {
+-        let mut made = Vec::with_capacity(count);
+-        let mut ok = true;
+-        for idx in 0..count {
+-            let Some(indirect) = h.uav_buffer_now(64) else {
+-                ok = false;
+-                break;
+-            };
+-            let Some(slot_map) = h.uav_buffer_now(u64::from(MAX_GROUP_CAP) * 4) else {
+-                ok = false;
+-                break;
+-            };
+-            let Some(compact) = h.uav_buffer_now(compact_size) else {
+-                ok = false;
+-                break;
+-            };
+-            // SAFETY: valid GPU buffers.
+-            let (indirect_va, slot_map_va, compact_va) = unsafe {
+-                (
+-                    indirect.GetGPUVirtualAddress(),
+-                    slot_map.GetGPUVirtualAddress(),
+-                    compact.GetGPUVirtualAddress(),
+-                )
+-            };
+-            made.push(Slot {
+-                index: idx,
+-                indirect,
+-                indirect_va,
+-                slot_map,
+-                slot_map_va,
+-                compact,
+-                compact_va,
+-            });
+-        }
+-        if ok && made.len() == count {
+-            chosen_slots = Some(made);
+-            break;
+-        }
+-    }
+-    let slots = chosen_slots?;
+-
+     let hwm_gpu = h.uav_buffer_now(HWM_BYTES)?;
+     // SAFETY: valid GPU buffer.
+     let hwm_gpu_va = unsafe { hwm_gpu.GetGPUVirtualAddress() };
