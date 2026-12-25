@@ -1,0 +1,102 @@
+diff --git a/crates/larp-gpu/src/bvh.rs b/crates/larp-gpu/src/bvh.rs
+index c282c96..1c48960 100644
+--- a/crates/larp-gpu/src/bvh.rs
++++ b/crates/larp-gpu/src/bvh.rs
+@@ -584,6 +584,65 @@ pub(crate) fn note_native_submission_completed(wait_ms: u128) {
+     }
+ }
+ 
++// The V100 48781ba D matrix identifies these exact spilled compute stages
++// as BOTH native builder pipelines and false positives of the generic
++// console-walker guard in all five runs. Do not exempt generic raw readers,
++// title rendering walkers, replacements, or other builder hashes.
++const BUILDER_RAW_MEMORY: &[&str] = &[
++    "162216b9cfd91aaf",
++    "190fbf0ebe040169",
++    "198f6dfd2b81bcea",
++    "35e51bb27a463294",
++    "3cea4534bbc15632",
++    "3df629ffc3d0a2a6",
++    "4b5aedc0e96b0770",
++    "5062bc7a48e842f8",
++    "5279ae36796c31fc",
++    "5e68767498c57eb6",
++    "6f6a359d1166bb27",
++    "7bb5b1b91d283a28",
++    "894c91654720595f",
++    "9205d2655bf8cc88",
++    "a197f50cd8481541",
++    "a63e2dfc25ba3155",
++    "c85822de2e41cfaa",
++    "cb9647e77864cb3a",
++    "f28a33a89eaa2caa",
++    "f6e47efa50226beb",
++    "ffd93c8a029ff016",
++];
++
++pub(crate) fn native_builder_raw_memory_allowed(
++    strict_native: bool, single_compute: bool, spilled_builder: bool,
++    no_render_walker: bool, original_translation: bool, hash: &str,
++) -> bool {
++    strict_native && single_compute && spilled_builder && no_render_walker
++        && original_translation && BUILDER_RAW_MEMORY.binary_search(&hash).is_ok()
++}
++
++pub(crate) fn note_native_builder_raw_memory(hash: &str) {
++    static SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
++    let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
++    if !said.iter().any(|h| h == hash) {
++        said.push(hash.to_owned());
++        tracing::info!(hash, "native title BVH: verified spilled builder raw-memory bind allowed; ordinary walker guards retained");
++    }
++}
++
++#[test]
++fn native_builder_raw_memory_exception_is_exact_and_strict() {
++    assert_eq!(BUILDER_RAW_MEMORY.len(), 21);
++    for &hash in BUILDER_RAW_MEMORY {
++        assert!(native_builder_raw_memory_allowed(true,true,true,true,true,hash));
++        for mask in 0..31u32 {
++            assert!(!native_builder_raw_memory_allowed(mask&1!=0,mask&2!=0,mask&4!=0,mask&8!=0,mask&16!=0,hash));
++        }
++    }
++    for hash in ["17829ac71aab4e8d", "6d7fe7745ab9c6d8", "a1b20bc47e3c9597", "afeea48bbb9913ad", "e8c962358d862e3f", "0000000000000000"] {
++        assert!(!native_builder_raw_memory_allowed(true,true,true,true,true,hash));
++    }
++}
++
+ pub(crate) fn note_native_dispatch(recorded: bool, reason: &str) {
+     static RECORDED: AtomicU64 = AtomicU64::new(0);
+     static NOT_RECORDED: AtomicU64 = AtomicU64::new(0);
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index fb34f52..4609b62 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -9675,8 +9675,25 @@ impl State {
+             // A program that reads title memory by address and traces no host structure walks
+             // the console's structures, which nothing builds: the dispatch is dropped
+             // (`LARP_DROP_UNBUILT_RT=0` runs it).
+-            if plan.memory && !plan.structures && !crate::rt::walks_unbuilt(&stage.shader.hash) {
+-                return false;
++            if plan.memory && !plan.structures {
++                // The original console builder also binds raw title memory.
++                // During the strict experimental native build, exempt only
++                // the exact reported spilled compute builder stages. Never
++                // disable the generic unbuilt-RT safety policy.
++                let builder_memory = crate::bvh::strict_native_submission()
++                    && crate::bvh::native_builder_raw_memory_allowed(
++                    true,
++                    compute_title && compute_host && p.compute && stages.len() == 1,
++                    stage.shader.is_builder_spilled(),
++                    !stage.walks_listed && !stage.heap_structures,
++                    !t.replaced,
++                    &stage.shader.hash,
++                );
++                if builder_memory {
++                    crate::bvh::note_native_builder_raw_memory(&stage.shader.hash);
++                } else if !crate::rt::walks_unbuilt(&stage.shader.hash) {
++                    return false;
++                }
+             }
+             STORES.set(t.stores);
+             #[cfg(feature = "diagnostics")]

@@ -3,7 +3,7 @@
   "upstream_tree": "f298391192a514a1f11ae6a69754fc774bd2d2e1",
   "previous_legacy_tree": "3ec96f22c9cd5a36cf7ef46d810ba8e80e87e78f",
   "composite_tree": "c2771b415c2caa37f93eb91fd61f1e9cae3211e6",
-  "source_tree": "2a0348b98be14bae03a85ac560e6e0e6fec7fd49",
+  "source_tree": "0ec92a5faf7be3b9dd35204b4a8039087b284b7d",
   "overlay_sha256": "12544aea7f655f6275cbeb43bd6f0dc24921d2be5f392efe9a0864956c21181c",
   "uncompressed_sha256": "8c42606e4a0e7fd97db903914c4a2d73bed21c91eb654d3b8866f75d8fbeb1e8",
   "parts": 13,
@@ -560,6 +560,31 @@
       "name": "native-bvh-tlas-input-provenance.patch",
       "sha256": "69e0d9b8c6d18d39b794fe916b40c1914dab2c20551a34f7dd3b69843358dbca",
       "source_tree": "2a0348b98be14bae03a85ac560e6e0e6fec7fd49"
+    },
+    {
+      "name": "maintenance-xess-resource-lock.patch",
+      "sha256": "ee1c9cecc4622ab4cbe9d9828c6a2a6deed081fed2e8c6b9f81c4964c1756786",
+      "source_tree": "d433e9c7b24152f29a86cdc08e16572734487ba2"
+    },
+    {
+      "name": "maintenance-early-stream-relief.patch",
+      "sha256": "d1586c6be933223bd8fb5f3e2fd0825e84a02e811da10b3ed6bf0adca9a42c5f",
+      "source_tree": "6b543361f672d40db027f4fd75d8e87f6c28ba92"
+    },
+    {
+      "name": "maintenance-stall-replay.patch",
+      "sha256": "2a2e3439ade3ea2d629b4aa7d663e4755a6e6456e97a0a21dabd2d35840efcae",
+      "source_tree": "dcfb99455becb40f9d279fe70979414725d8ea75"
+    },
+    {
+      "name": "native-bvh-exact-builder-raw-memory.patch",
+      "sha256": "50e14103c0470a29d32298287c5cd2a99a998b708f6cb9546636cd5d84fcca38",
+      "source_tree": "6278ffaac8b09a6aaeeb95a8f71499fe63d316ca"
+    },
+    {
+      "name": "native-taau-series-s-stock-scale.patch",
+      "sha256": "010d13a1426fa7da47a7464bc78dea13d2439b4310ef20ca2c368e9fc327ef93",
+      "source_tree": "0ec92a5faf7be3b9dd35204b4a8039087b284b7d"
     }
   ],
   "compact_experiment": true

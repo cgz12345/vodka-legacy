@@ -1,0 +1,79 @@
+diff --git a/crates/larp-gpu/src/xess.rs b/crates/larp-gpu/src/xess.rs
+--- a/crates/larp-gpu/src/xess.rs
++++ b/crates/larp-gpu/src/xess.rs
+@@ -388,6 +388,15 @@
+     history: crate::fsr::history::History,
+ }
+ 
++impl State {
++    /// Refuse a dispatch while its caller already owns the runtime mutex.
++    /// Do not call Context::skipped here: that would lock the same mutex again.
++    fn skipped_locked(&mut self) {
++        self.history.invalidate();
++        SKIPPED.fetch_add(1, Relaxed);
++    }
++}
++
+ // SAFETY: the runtime's context is used under `state`'s lock alone.
+ unsafe impl Send for Runtime {}
+ unsafe impl Sync for Runtime {}
+@@ -429,9 +438,10 @@
+ impl Context {
+     pub(crate) fn skipped(&self) {
+         if let Some(runtime) = &self.runtime {
+-            runtime.state.lock().unwrap_or_else(|e| e.into_inner()).history.invalidate();
+-        }
+-        SKIPPED.fetch_add(1, Relaxed);
++            runtime.state.lock().unwrap_or_else(|e| e.into_inner()).skipped_locked();
++        } else {
++            SKIPPED.fetch_add(1, Relaxed);
++        }
+     }
+ }
+ 
+@@ -606,7 +616,7 @@
+         crate::dlss::output_resource(list, d.output),
+     );
+     let (Some(color), Some(depth), Some(vectors), Some(output)) = found else {
+-        ctx.skipped();
++        s.skipped_locked();
+         static SAID: AtomicBool = AtomicBool::new(false);
+         if !SAID.swap(true, Relaxed) {
+             tracing::warn!(
+@@ -618,7 +628,6 @@
+                  output keeps what it had (said once; counted)"
+             );
+         }
+-        s.history.invalidate();
+         return Err("XeSS dispatch missing host resources");
+     };
+     let motion = if ctx.flags & FFX_DISPLAY_RESOLUTION_MV != 0 {
+@@ -862,6 +871,28 @@
+     use super::*;
+ 
+     #[test]
++    fn missing_resource_refusal_invalidates_locked_history_without_relocking() {
++        let state = Mutex::new(State::default());
++        let before = SKIPPED.load(Relaxed);
++        let render = [960, 544];
++        let upscale = [1664, 936];
++        {
++            let mut held = state.lock().unwrap();
++            held.history.begin_epoch(7);
++            held.history.record(render, upscale, 100, true);
++            assert!(!held.history.reset(render, upscale, 101, false));
++            // The exact helper used by dispatch's missing-resource branch.
++            assert!(state.try_lock().is_err());
++            held.skipped_locked();
++            assert!(held.history.reset(render, upscale, 101, false));
++            assert_eq!(SKIPPED.load(Relaxed), before + 1);
++        }
++        let mut held = state.try_lock().expect("no retained or recursive lock");
++        held.history.record(render, upscale, 101, true);
++        assert!(!held.history.reset(render, upscale, 102, false));
++    }
++
++    #[test]
+     fn prebuild_requires_identical_flags_for_either_exposure_input() {
+         for flags in 0..64 {
+             if let Some(prebuilt) = prebuild_flags(flags) {

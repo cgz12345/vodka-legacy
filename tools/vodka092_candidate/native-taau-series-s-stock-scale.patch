@@ -1,0 +1,124 @@
+diff --git a/crates/larp-gpu/src/dlss.rs b/crates/larp-gpu/src/dlss.rs
+index 995f0f1..a9e104b 100644
+--- a/crates/larp-gpu/src/dlss.rs
++++ b/crates/larp-gpu/src/dlss.rs
+@@ -152,6 +152,11 @@ fn upscaler_of(taken: u64) -> u32 {
+ /// is ready, else FSR where it is, else the title's own; one asked that is
+ /// not ready leaves the title's own ([`status`] says why).
+ fn asked_upscaler() -> u32 {
++    // A frame generator or offline probe may load an SDK independently.
++    // Explicitly off must never route to uninstalled FidelityFX hooks.
++    if !wanted() {
++        return OWN;
++    }
+     resolve_upscaler(ASKED_UPSCALER.load(Relaxed), ready)
+ }
+ 
+@@ -567,7 +572,29 @@ pub fn own_sizes(width: i32, height: i32) -> Option<((i32, i32), (i32, i32))> {
+     if upscaler() != OWN {
+         return None;
+     }
+-    own_sizes_at(OWN_TAKEN.load(Relaxed), width, height)
++    let packed = OWN_TAKEN.load(Relaxed);
++    let console = crate::console::current();
++    if title_scale_needs_stock_limit(console, (packed >> 32) as u32, packed as u32) {
++        static SAID: std::sync::Once = std::sync::Once::new();
++        SAID.call_once(|| tracing::warn!("Series S native TAAU: unverified scale above two thirds; preserving the title's render and resolve sizes"));
++    }
++    own_sizes_for(console, packed, width, height)
++}
++
++/// The title's native path does not have the confirmed full-resolution
++/// allocation contract of the external DLSS/FSR path on Series S.
++pub fn title_scale_needs_stock_limit(console: Console, n: u32, d: u32) -> bool {
++    console == Console::SeriesS && d != 0 && u64::from(n) * 3 > u64::from(d) * 2
++}
++
++fn own_sizes_for(console: Console, packed: u64, width: i32, height: i32) -> Option<((i32, i32), (i32, i32))> {
++    let (n, d) = ((packed >> 32) as u32, packed as u32);
++    // Also preserve the title's exact aligned stock size at 2/3.
++    // Lower custom scale and Series X follow the existing policy.
++    if console == Console::SeriesS && d != 0 && u64::from(n) * 3 >= u64::from(d) * 2 {
++        return None;
++    }
++    own_sizes_at(packed, width, height)
+ }
+ 
+ fn own_sizes_at(packed: u64, width: i32, height: i32) -> Option<((i32, i32), (i32, i32))> {
+@@ -581,7 +608,7 @@ fn own_sizes_at(packed: u64, width: i32, height: i32) -> Option<((i32, i32), (i3
+ 
+ #[cfg(test)]
+ mod own_scale_tests {
+-    use super::{DLSS, OWN, own_scale_waits, own_sizes_at};
++    use super::{Console, DLSS, OWN, own_scale_waits, own_sizes_at, own_sizes_for, title_scale_needs_stock_limit};
+ 
+     #[test]
+     fn a_scale_change_the_block_does_not_show_still_resets_the_frame() {
+@@ -612,6 +639,19 @@ mod own_scale_tests {
+         assert_eq!(own_sizes_at(packed(29, 30), 3840, 2160), Some(((3712, 2088), (3840, 2160))));
+     }
+ 
++    #[test]
++    fn series_s_native_taau_preserves_stock_pools_not_saved_full_scale() {
++        for (n, d) in [(1, 1), (3, 4), (4, 5), (29, 30)] {
++            assert!(title_scale_needs_stock_limit(Console::SeriesS, n, d));
++            assert_eq!(own_sizes_for(Console::SeriesS, packed(u64::from(n), u64::from(d)), 1920, 1080), None);
++            assert!(!title_scale_needs_stock_limit(Console::SeriesX, n, d));
++        }
++        assert_eq!(own_sizes_for(Console::SeriesS, packed(2, 3), 1920, 1080), None);
++        assert_eq!(own_sizes_for(Console::SeriesS, packed(1, 2), 1920, 1080), Some(((960, 540), (1920, 1080))));
++        assert_eq!(own_sizes_for(Console::SeriesX, packed(1, 1), 1920, 1080), Some(((1920, 1080), (1920, 1080))));
++        assert_eq!(own_sizes_for(Console::SeriesS, 0, 1920, 1080), None);
++    }
++
+     #[test]
+     fn no_output_size_is_left_to_the_title() {
+         assert_eq!(own_sizes_at(packed(1, 1), 0, 1440), None);
+diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
+index d8e5720..10615c0 100644
+--- a/crates/larp-hle/src/settings.rs
++++ b/crates/larp-hle/src/settings.rs
+@@ -119,6 +119,14 @@ impl Opt {
+             return Some(3.0);
+         }
+         let value = self.written();
++        if self.def.key == "scaling_mode" && larp_gpu::dlss::native_requested() {
++            let limited = native_render_scale_field(self.def, value, env_render_scale(), crate::console::current());
++            if limited != value {
++                static SAID: std::sync::Once = std::sync::Once::new();
++                SAID.call_once(|| tracing::warn!("Series S native TAAU: using stock 2/3 scaling mode instead of unverified larger render pool"));
++            }
++            return limited;
++        }
+         if protect && self.def.key == "taa" && value == Some(0.0) {
+             static NOTE: std::sync::Once = std::sync::Once::new();
+             NOTE.call_once(|| tracing::warn!(
+@@ -1396,6 +1404,28 @@ fn gcd(mut a: u32, mut b: u32) -> u32 {
+     a.max(1)
+ }
+ 
++fn native_render_scale_field(def: &Setting, value: Option<f64>, env: Option<(u32,u32)>,
++    console: larp_gpu::console::Console) -> Option<f64> {
++    let limited = |(n,d)| larp_gpu::dlss::title_scale_needs_stock_limit(console,n,d);
++    if env.is_some_and(limited) || render_scale(def,value).is_some_and(limited) {
++        // Use the setting's own encoding rather than a magic field value.
++        return def.choices.iter().find(|c| c.text == "2/3").map(|c|c.value);
++    }
++    value
++}
++
++#[test]
++fn series_s_native_scale_field_caps_only_an_unsafe_requested_ratio() {
++    use larp_gpu::console::Console::{SeriesS,SeriesX};
++    let d = definitions().find(|d|d.key=="scaling_mode").unwrap();
++    let choice = |text|d.choices.iter().find(|c|c.text==text).unwrap().value;
++    assert_eq!(native_render_scale_field(d,Some(choice("1/1")),None,SeriesS),Some(choice("2/3")));
++    assert_eq!(native_render_scale_field(d,Some(choice("1/2")),Some((1,1)),SeriesS),Some(choice("2/3")));
++    assert_eq!(native_render_scale_field(d,Some(choice("1/2")),None,SeriesS),Some(choice("1/2")));
++    assert_eq!(native_render_scale_field(d,Some(choice("1/1")),None,SeriesX),Some(choice("1/1")));
++    assert_eq!(native_render_scale_field(d,None,None,SeriesS),None);
++}
++
+ fn ask_render_scale(o: &Opt) {
+     larp_gpu::dlss::ask_own_scale(env_render_scale().or_else(|| render_scale(o.def, o.written())));
+ }

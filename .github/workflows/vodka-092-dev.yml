@@ -48,6 +48,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $ledger = Get-Content candidate092.json -Raw | ConvertFrom-Json
           "compact_experiment=$(([bool]$ledger.compact_experiment).ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          python -B research/native-crash-matrix/audit.py --report tests/reports/vodka-092-v100-1225-48781ba-matrix --source vodka-candidate
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tools/test-verify-vodka-package-coherence.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -B tools/test-verify-vodka-symbols.py
@@ -145,6 +147,20 @@ jobs:
       - name: Typecheck runtime diagnostics
         working-directory: vodka-candidate
         run: cargo check --locked -p larp -p larp-gpu -p larp-hle -p larp-game --tests --features larp/diagnostics,larp/replay
+      - name: Verify exact V100 crash regressions
+        working-directory: vodka-candidate
+        env:
+          RUST_TEST_THREADS: '1'
+        run: |
+          cargo test --locked -p larp-gpu --lib bvh::native_builder_raw_memory_exception_is_exact_and_strict -- --exact --nocapture 2>&1 | Tee-Object native-bvh-bind-test.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path native-bvh-bind-test.log -SimpleMatch '1 passed; 0 failed; 0 ignored')) { throw 'exact BVH test did not execute' }
+          cargo test --locked -p larp-gpu --lib dlss::own_scale_tests::series_s_native_taau_preserves_stock_pools_not_saved_full_scale -- --exact --nocapture 2>&1 | Tee-Object native-taau-pool-test.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path native-taau-pool-test.log -SimpleMatch '1 passed; 0 failed; 0 ignored')) { throw 'exact native scale test did not execute' }
+          cargo test --locked -p larp-hle --lib settings::series_s_native_scale_field_caps_only_an_unsafe_requested_ratio -- --exact --nocapture 2>&1 | Tee-Object native-taau-settings-test.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path native-taau-settings-test.log -SimpleMatch '1 passed; 0 failed; 0 ignored')) { throw 'exact native settings test did not execute' }
       - name: Runtime regression checks
         id: runtime
         working-directory: vodka-candidate
