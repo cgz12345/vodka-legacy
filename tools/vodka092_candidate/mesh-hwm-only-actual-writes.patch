@@ -1,0 +1,61 @@
+diff --git a/crates/larp-gpu/src/mesh_emu.rs b/crates/larp-gpu/src/mesh_emu.rs
+index b6dd45a..6ef369c 100644
+--- a/crates/larp-gpu/src/mesh_emu.rs
++++ b/crates/larp-gpu/src/mesh_emu.rs
+@@ -1122,6 +1122,21 @@ fn mesh_batch_masks_match_previous_selection() {
+     }
+ }
+ 
++// PREP_FAST updates the adaptive HWM, PREP_COMPACT does not. The
++// latter owns only its indirect command and compact-index destinations.
++fn batch_writes_hwm(indirect_source: u64, compact: u64) -> bool {
++    indirect_source & !compact != 0
++}
++
++#[test]
++fn hwm_only_for_actual_fast_indirect_preparations() {
++    assert!(!batch_writes_hwm(0,0)); // direct-only
++    assert!(!batch_writes_hwm(0b10,0b10)); // all indirect draws compact
++    assert!(batch_writes_hwm(0b10,0)); // ordinary indirect
++    assert!(batch_writes_hwm(0b110,0b10)); // mixed
++    assert!(batch_writes_hwm(1u64<<63,1u64<<62));
++}
++
+ /// Flushes a batch of up to `RING` deferred emulated mesh draws in batched GPU phases:
+ /// 1. All `N` `PREP` dispatches (1 root/PSO bind + 1 batched UAV transition)
+ /// 2. All `N` mesh compute dispatches (1 batched `UAV -> INDIRECT_ARGUMENT` / `output -> UAV` barrier)
+@@ -1161,6 +1176,7 @@ pub(crate) fn flush_batch(
+             (item.slot_index, item.direct_groups == 0, fits, ordered_candidate)
+         }), legacy_available);
+     let has_indirect = indirect_source != 0;
++    let writes_hwm = batch_writes_hwm(indirect_source, compact);
+     let use_compact = compact != 0;
+     let has_compact_prep = compact & indirect != 0;
+     let ordered = |item: &PendingMeshDraw| ordered_mask & (1u64 << item.slot_index) != 0;
+@@ -1170,7 +1186,7 @@ pub(crate) fn flush_batch(
+     let arena = bufs.arena(arena_index);
+     let needs_any_prep = indirect != 0;
+     let (arena_before_srv, arena_ind_before_arg, compact_before_mask, hwm_before_uav) =
+-        list.mesh_batch_states(arena_index, needs_any_prep, compact, has_indirect);
++        list.mesh_batch_states(arena_index, needs_any_prep, compact, writes_hwm);
+     if use_compact {
+         STAT_PREP_SKIPPED.fetch_add((output & !indirect).count_ones() as u64, Ordering::Relaxed);
+     }
+@@ -1182,7 +1198,7 @@ pub(crate) fn flush_batch(
+ 
+     if use_compact {
+         let mut to_prep_uav = MeshTransitions::new();
+-        if has_indirect && !hwm_before_uav && to_prep_uav.len() < RING * 2 {
++        if writes_hwm && !hwm_before_uav && to_prep_uav.len() < RING * 2 {
+             to_prep_uav.push(
+                 &bufs.hwm_gpu,
+                 D3D12_RESOURCE_STATE_COMMON,
+@@ -1247,7 +1263,7 @@ pub(crate) fn flush_batch(
+             }
+         }
+ 
+-        if indirect_source & !compact != 0 {
++        if writes_hwm {
+             unsafe {
+                 l.SetComputeRootSignature(&bufs.prep_fast_root);
+                 bufs.bind_prep_pso(l,&bufs.prep_fast_pso);

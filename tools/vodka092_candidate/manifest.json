@@ -3,7 +3,7 @@
   "upstream_tree": "f298391192a514a1f11ae6a69754fc774bd2d2e1",
   "previous_legacy_tree": "3ec96f22c9cd5a36cf7ef46d810ba8e80e87e78f",
   "composite_tree": "c2771b415c2caa37f93eb91fd61f1e9cae3211e6",
-  "source_tree": "30d1505266f3fbe41a6134d0c0424ac67902fce3",
+  "source_tree": "9ce6d2f958cf89b35d0b5c7260185d4af7008c2f",
   "overlay_sha256": "12544aea7f655f6275cbeb43bd6f0dc24921d2be5f392efe9a0864956c21181c",
   "uncompressed_sha256": "8c42606e4a0e7fd97db903914c4a2d73bed21c91eb654d3b8866f75d8fbeb1e8",
   "parts": 13,
@@ -400,6 +400,11 @@
       "name": "mesh-hwm-readback-ownership.patch",
       "sha256": "82ab73785ab2b791a5ae2b180e32c72855c49b407b30e8d9f84465af9b5ae278",
       "source_tree": "30d1505266f3fbe41a6134d0c0424ac67902fce3"
+    },
+    {
+      "name": "mesh-hwm-only-actual-writes.patch",
+      "sha256": "461d3f2986ce07db1cf8c87b74f697595189c87e7a46e1c10962c9676c94c440",
+      "source_tree": "9ce6d2f958cf89b35d0b5c7260185d4af7008c2f"
     }
   ],
   "compact_experiment": true
