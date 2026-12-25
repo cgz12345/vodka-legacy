@@ -629,3 +629,24 @@ external sentinel map remains unchanged on the unmapped path. No extra
 title metadata, no generation-count inference. Windows-target normal and
 diagnostics Rust typechecks passed 30.49s/34.86s; native WARP and V100
 gameplay remain pending.
+
+### Stage 49: opt-in recorder and indirect-drop attribution
+
+Set LMB_NOMESH_METRICS=1 for hardware profiling. The usual interval log now
+also records NoMesh single/packed calls, refused calls, summed CPU recording
+time, actual *recorded* compute and raster packet commands (including partial
+recording), mapped/unmapped windows and maxima for scratch bytes, original
+record count and packet count. Existing bounded indirect-drop identity/reason
+summary is emitted at info level with this opt-in so missing pipelines and
+other non-NoMesh failures are included in the same capture. Metrics are not GPU
+active counts, GPU timings, or per-frame wall time; no CPU readback, fence, or
+new GPU command is inserted for telemetry. Default remains off. The extracted
+aggregation fixture checks distinct compute/raster counts after a partial
+failure, total CPU time and maxima.
+
+Final Windows-target Rust normal and diagnostics checks both passed (1m03s
+for each, SDK-free disposable copy), and exact source replay matched. The
+Stage 44 and 45 native logs confirmed all 12 and 13 selected tests respectively
+passed, including both WARP readbacks, before the obsolete fixed-eleven gate
+rejected the successful result. The newer workflow fixes that assertion and
+keeps named fixture and zero-failure requirements.

@@ -1,0 +1,221 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 02d116d..cfc9cb8 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -693,6 +693,82 @@ type RawBinding = (crate::rrraw::state::Token, Option<crate::rrraw::state::BootF
+ const NOMESH_BASE_SCRATCH: u64 = 8 << 20;
+ const NOMESH_MAX_SCRATCH: u64 = 64 << 20;
+ 
++// Opt-in CPU recorder attribution: not a GPU timer and not an estimate
++// of the actual active GPU-generated count. No readbacks or queue waits.
++#[derive(Default)]
++struct NomeshRecorded {
++    compute_packets: u64,
++    raster_packets: u64,
++    windows: u64,
++    mapped_windows: u64,
++    scratch_bytes: u64,
++}
++
++#[derive(Default)]
++struct NomeshRecordTotals {
++    single: u64,
++    multi: u64,
++    refused: u64,
++    cpu_ns: u64,
++    compute_packets: u64,
++    raster_packets: u64,
++    windows: u64,
++    mapped_windows: u64,
++    max_scratch_bytes: u64,
++    max_title_records: u64,
++    max_recorded_packets: u64,
++}
++
++impl NomeshRecordTotals {
++    fn add(&mut self, record: NomeshRecorded, max: u32, ok: bool, ns: u64) {
++        self.single += u64::from(max == 1);
++        self.multi += u64::from(max > 1);
++        self.refused += u64::from(!ok);
++        self.cpu_ns = self.cpu_ns.saturating_add(ns);
++        self.compute_packets += record.compute_packets;
++        self.raster_packets += record.raster_packets;
++        self.windows += record.windows;
++        self.mapped_windows += record.mapped_windows;
++        self.max_scratch_bytes = self.max_scratch_bytes.max(record.scratch_bytes);
++        self.max_title_records = self.max_title_records.max(u64::from(max));
++        self.max_recorded_packets = self.max_recorded_packets.max(record.compute_packets.max(record.raster_packets));
++    }
++}
++
++static NOMESH_RECORD_TOTALS: std::sync::Mutex<Option<NomeshRecordTotals>> = std::sync::Mutex::new(None);
++
++pub(crate) fn nomesh_metrics_enabled() -> bool {
++    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ENABLED.get_or_init(||std::env::var("LMB_NOMESH_METRICS").is_ok_and(|v|v=="1"))
++}
++
++fn note_nomesh_record(record: NomeshRecorded, max: u32, ok: bool, elapsed: std::time::Duration) {
++    NOMESH_RECORD_TOTALS.lock().unwrap_or_else(|e|e.into_inner()).get_or_insert_with(NomeshRecordTotals::default)
++        .add(record,max,ok,elapsed.as_nanos().min(u128::from(u64::MAX)) as u64);
++}
++
++pub(crate) fn report_nomesh_record_metrics() {
++    let totals=NOMESH_RECORD_TOTALS.lock().unwrap_or_else(|e|e.into_inner()).take();
++    if let Some(t)=totals { tracing::info!(
++        single=t.single,multi=t.multi,refused=t.refused,
++        record_cpu_ms=t.cpu_ns as f64/1_000_000.0,
++        compute_packets=t.compute_packets,raster_packets=t.raster_packets,
++        windows=t.windows,mapped_windows=t.mapped_windows,max_scratch_bytes=t.max_scratch_bytes,
++        max_title_records=t.max_title_records,max_recorded_packets=t.max_recorded_packets,
++        "LMB NoMesh recorder interval (CPU totals, recorded commands; active GPU counts unknown)");
++    }
++}
++
++#[test]
++fn nomesh_recorder_metrics_count_partial_recording_and_maxima() {
++    let mut t=NomeshRecordTotals::default();
++    t.add(NomeshRecorded{compute_packets:6,raster_packets:5,windows:1,mapped_windows:1,scratch_bytes:8<<20},9,false,1_000_000);
++    t.add(NomeshRecorded{compute_packets:3,raster_packets:3,windows:0,mapped_windows:0,scratch_bytes:64<<20},1,true,2_000_000);
++    assert_eq!((t.single,t.multi,t.refused,t.cpu_ns),(1,1,1,3_000_000));
++    assert_eq!((t.compute_packets,t.raster_packets,t.windows,t.mapped_windows),(9,8,1,1));
++    assert_eq!((t.max_scratch_bytes,t.max_title_records,t.max_recorded_packets),(64<<20,9,6));
++}
++
+ /// Larger private, transient geometry ranges reduce worst-case packet
+ /// recording without dropping groups. Limit growth by dedicated VRAM and
+ /// freshly queried local headroom; unknown, integrated and pressured
+@@ -10250,14 +10326,14 @@ impl State {
+     /// execute, and the base constants preserve its title GroupID.
+     fn dispatch_nomesh_indirect(
+         &mut self, list: &HostList, p: &HostPipeline, stride: u32, max: u32,
+-        arguments: u64, counter: Option<u64>,
++        arguments: u64, counter: Option<u64>, metrics: &mut NomeshRecorded,
+     ) -> Result<(), crate::list::indirect_drops::Reason> {
+         use crate::list::indirect_drops::Reason;
+         let emu = p.nomesh_direct.as_ref().ok_or(Reason::PipelineMismatch)?;
+         // Different private PSO/binding target for packed records. The
+         // single-record fast path never observes mapped metadata.
+         if max != 1 {
+-            return self.dispatch_nomesh_multi(list, p, stride, max, arguments, counter);
++            return self.dispatch_nomesh_multi(list, p, stride, max, arguments, counter, metrics);
+         }
+         if stride < 12 || !stride.is_multiple_of(4) || !arguments.is_multiple_of(4)
+             || counter.is_some_and(|c| !c.is_multiple_of(4)) {
+@@ -10286,6 +10362,7 @@ impl State {
+         // number of packets, root binds and scratch transitions.
+         let bytes=self.ensure_nomesh_indirect_scratch(list,crate::pipeline::host::nomesh_read_only_pair(&emu.compute,p))
+             .ok_or(Reason::BindFailed)?;
++        metrics.scratch_bytes=bytes;
+         // GPU prep selects the actual active subrange (possibly zero).
+ 
+         let mut chunks = larp_shader::emit::MeshDirectChunks::new(&emu.layout, 0, 65535, bytes)
+@@ -10331,6 +10408,7 @@ impl State {
+                     }
+                     commands.ExecuteIndirect(&dispatch_sig, 1, &packet_buf, packet_at,
+                         Some(&packet_buf), packet_at + crate::indirect::NOMESH_COUNT_OFFSET);
++                    metrics.compute_packets+=1;
+                     commands.ResourceBarrier(&[crate::host::transition(&scratch.buffer,
+                         D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE)]);
+                 }
+@@ -10350,6 +10428,7 @@ impl State {
+                     commands.ExecuteIndirect(&draw_sig, 1, &packet_buf,
+                         packet_at + crate::indirect::NOMESH_DRAW_OFFSET,
+                         Some(&packet_buf), packet_at + crate::indirect::NOMESH_COUNT_OFFSET);
++                    metrics.raster_packets+=1;
+                 });
+             }
+             Ok(())
+@@ -10370,7 +10449,7 @@ impl State {
+     /// through the private map. No CPU reads of indirect arguments/count.
+     fn dispatch_nomesh_multi(
+         &mut self, list: &HostList, p: &HostPipeline, stride: u32, max: u32,
+-        arguments: u64, counter: Option<u64>,
++        arguments: u64, counter: Option<u64>, metrics: &mut NomeshRecorded,
+     ) -> Result<(), crate::list::indirect_drops::Reason> {
+         use crate::list::indirect_drops::Reason;
+         let Some((layout, compute, raster)) = p.nomesh_direct.as_ref().and_then(|e| e.packed_pair(p)) else {
+@@ -10393,6 +10472,7 @@ impl State {
+         }
+         let bytes=self.ensure_nomesh_indirect_scratch(list,crate::pipeline::host::nomesh_read_only_pair(compute,raster))
+             .ok_or(Reason::BindFailed)?;
++        metrics.scratch_bytes=bytes;
+         let cap = larp_shader::emit::MeshDirectChunks::new(layout, 0, 65535, bytes)
+             .and_then(|mut chunks| chunks.next()).ok_or(Reason::BindFailed)?.groups;
+         let verts = layout.max_primitives.checked_mul(3).ok_or(Reason::BindFailed)?;
+@@ -10429,6 +10509,8 @@ impl State {
+             for plan in plans {
+                 let output = self.nomesh_window_scratch.as_mut().ok_or(Reason::ClampFailed)?
+                     .record(list, plan, source, count, &dispatch_sig, layout.mapped_group_id).ok_or(Reason::ClampFailed)?;
++                metrics.windows+=1;
++                metrics.mapped_windows+=u64::from(layout.mapped_group_id);
+                 self.host_compute_lost();
+                 for part in 0..plan.packets {
+                     let packet_at = plan.packet_at(part).ok_or(Reason::ClampFailed)?;
+@@ -10454,6 +10536,7 @@ impl State {
+                         }
+                         commands.ExecuteIndirect(&dispatch_sig, 1, &output.packets, packet_at,
+                             Some(&output.packets), packet_at + crate::indirect::NOMESH_COUNT_OFFSET);
++                        metrics.compute_packets+=1;
+                         commands.ResourceBarrier(&[crate::host::transition(&scratch.buffer,
+                             D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE)]);
+                     }
+@@ -10473,6 +10556,7 @@ impl State {
+                         commands.ExecuteIndirect(&draw_sig, 1, &output.packets,
+                             packet_at + crate::indirect::NOMESH_DRAW_OFFSET,
+                             Some(&output.packets), packet_at + crate::indirect::NOMESH_COUNT_OFFSET);
++                        metrics.raster_packets+=1;
+                     });
+                 }
+                 // The next window transitions its private output/map back
+@@ -14880,7 +14964,11 @@ impl State {
+         }
+         if p.nomesh_direct.is_some() {
+             if kind != MESH { return dropped(Reason::PipelineMismatch); }
+-            match self.dispatch_nomesh_indirect(list, p, stride, max, arguments, count) {
++            let start=nomesh_metrics_enabled().then(std::time::Instant::now);
++            let mut metrics=NomeshRecorded::default();
++            let result=self.dispatch_nomesh_indirect(list, p, stride, max, arguments, count, &mut metrics);
++            if let Some(start)=start { note_nomesh_record(metrics,max,result.is_ok(),start.elapsed()); }
++            match result {
+                 Ok(()) => {
+                     if let Some(flicker) = flicker { flicker.finish(pipeline, true, Ok(())); }
+                     return true;
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 9292af3..1262a9d 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -22432,7 +22432,11 @@ impl Meter {
+         self.plots.taken(&TAKEN_EACH_SECOND);
+         let indirect = crate::list::take_indirect() as f64 / frames;
+         if let Some(summary) = crate::list::indirect_drops::take_summary() {
+-            tracing::debug!(target: crate::list::indirect_drops::LOG_TARGET, "indirect drops: {summary}");
++            if crate::draw::nomesh_metrics_enabled() {
++                tracing::info!(target: crate::list::indirect_drops::LOG_TARGET, "indirect drops: {summary}");
++            } else {
++                tracing::debug!(target: crate::list::indirect_drops::LOG_TARGET, "indirect drops: {summary}");
++            }
+         }
+         let mesh_largest = MESH_GROUPS[0].swap(0, Ordering::Relaxed);
+         let mesh_groups = MESH_GROUPS[1].swap(0, Ordering::Relaxed) as f64 / frames;
+@@ -27915,6 +27919,7 @@ impl MeterReport {
+             making = crate::pipeline::making(),
+             busy = busy_text(self.busy),
+         );
++        crate::draw::report_nomesh_record_metrics();
+         if aborted.load(Ordering::SeqCst) {
+             return;
+         }
+diff --git a/crates/larp-gpu/src/list/indirect_drops.rs b/crates/larp-gpu/src/list/indirect_drops.rs
+index f29e78a..1bf9d62 100644
+--- a/crates/larp-gpu/src/list/indirect_drops.rs
++++ b/crates/larp-gpu/src/list/indirect_drops.rs
+@@ -104,7 +104,7 @@ pub(crate) fn note(
+     reason: Reason,
+     identify: impl FnOnce() -> (Option<u128>, Option<u64>),
+ ) {
+-    if !tracing::enabled!(target: LOG_TARGET, tracing::Level::DEBUG) {
++    if !crate::draw::nomesh_metrics_enabled() && !tracing::enabled!(target: LOG_TARGET, tracing::Level::DEBUG) {
+         return;
+     }
+     let (pipeline, first_shader) = identify();
