@@ -1,7 +1,7 @@
 {
   "upstream_commit": "eb5ba05611369b495a6cdffde0dd7fe9fd794485",
   "upstream_tree": "52cc80ae81eef6891def36861bb824ea835d0864",
-  "source_tree": "c2faa3513f134388dcc9e2e5e6420f66eaa3b645",
+  "source_tree": "a24bfea1b9e10a92ef5a36da9b988785f5c397db",
   "candidate": true,
   "production_ready": false,
   "post_patches": [
@@ -274,6 +274,11 @@
       "name": "legacy-padded-upload-scalar-cbv.patch",
       "sha256": "c567256a8c2862aeb8b8788b3d4e616911e84b4d562885fdf169b02b4e212cb9",
       "source_tree": "c2faa3513f134388dcc9e2e5e6420f66eaa3b645"
+    },
+    {
+      "name": "legacy-direct-vector-read-upload.patch",
+      "sha256": "344b9d353173967e02e297f48df3bafa5ab5d9626bfa4ad35f911e88bc844ddd",
+      "source_tree": "a24bfea1b9e10a92ef5a36da9b988785f5c397db"
     }
   ]
 }

@@ -1,0 +1,378 @@
+diff --git a/crates/larp-gpu/src/descriptor/host.rs b/crates/larp-gpu/src/descriptor/host.rs
+index fa1468c..4b78767 100644
+--- a/crates/larp-gpu/src/descriptor/host.rs
++++ b/crates/larp-gpu/src/descriptor/host.rs
+@@ -4195,18 +4195,18 @@ fn srv_buffer_view_range(base: u64, backing_len: u64, words: &[u32; 10], need: u
+ /// A deliberately narrow scalar-direct read profile. An ordinary CBV
+ /// must have a finite native or explicitly padded CBV, and raw/structured buffer SRVs
+ /// must name their entire finite view without clipping or typed conversion.
+-pub(crate) fn legacy_scalar_buffer_spec(view:&View)->Option<(u64,u64,bool)> {
++pub(crate) fn legacy_scalar_buffer_spec(view:&View)->Option<(u64,u64,u32)> {
+     legacy_scalar_buffer_spec_with(view,|r|crate::resource::buffer_bytes(r as crate::object::This)
+         .map(|(ptr,len)|(ptr as u64,len)))
+ }
+ 
+ fn legacy_scalar_buffer_spec_with(view:&View,mut bytes:impl FnMut(usize)->Option<(u64,u64)>)
+-    ->Option<(u64,u64,bool)> {
++    ->Option<(u64,u64,u32)> {
+     if let View::Constant(address,size)=*view {
+         let len=u64::from(size);
+         if address==0 || len==0 || len>65536 {return None;}
+         address.checked_add(len)?;
+-        return Some((address,len,true));
++        return Some((address,len,0));
+     }
+     let (base,width,words)=match view {
+         View::Shader(r,Some(d)) if d[1]==1=>{
+@@ -4228,7 +4228,11 @@ fn legacy_scalar_buffer_spec_with(view:&View,mut bytes:impl FnMut(usize)->Option
+     let expected=u64::from(b.NumElements).checked_mul(element)?;
+     let (address,checked)=srv_buffer_view_range(base,width,words,4)?;
+     if expected!=u64::from(checked){return None;}
+-    Some((address,expected,false))
++    // Raw view elements are native DWORDs, but the console's raw
++    // index is in bytes. Structured slots retain their actual stride.
++    let stride=if b.Flags==D3D12_BUFFER_SRV_FLAG_RAW {1}else{b.StructureByteStride};
++    if stride==0||stride>larp_shader::emit::VIEW_STRIDE_BITS{return None;}
++    Some((address,expected,stride))
+ }
+ 
+ /// Native private descriptor window. For raw reads the four-byte-aligned
+@@ -4250,6 +4254,13 @@ pub(crate) fn legacy_scalar_buffer_window(offset:u64,len:u64,owner_start:u64,own
+     Some((start,extent,shift))
+ }
+ 
++/// The initial native vector route reads only UPLOAD memory in GENERIC_READ,
++/// and the bound view must end no later than the shader's OOB sentinel.
++pub(crate) fn legacy_vector_buffer_eligible(upload:bool,stride:u32,extent:u64,indexed:bool)->bool {
++    upload && extent!=0 && extent<=larp_shader::emit::CONSTANTS_REACH
++        && (stride==1 && !indexed || stride>=4 && stride%4==0)
++}
++
+ #[test]
+ fn legacy_adapter_scalar_buffer_spec_and_native_window_keep_exact_class_and_range() {
+     let raw=|first,count,fmt,flags,stride| {
+@@ -4261,16 +4272,25 @@ fn legacy_adapter_scalar_buffer_spec_and_native_window_keep_exact_class_and_rang
+         View::Shader(1,Some(std::sync::Arc::new(unsafe{std::mem::transmute::<D3D12_SHADER_RESOURCE_VIEW_DESC,[u32;10]>(d)})))
+     };
+     let range=|v:&View|legacy_scalar_buffer_spec_with(v,|_|Some((0x1000,64)));
+-    assert_eq!(range(&raw(1,4,DXGI_FORMAT_R32_TYPELESS,D3D12_BUFFER_SRV_FLAG_RAW,0)),Some((0x1004,16,false)));
+-    assert_eq!(range(&raw(1,4,DXGI_FORMAT_UNKNOWN,D3D12_BUFFER_SRV_FLAG_NONE,8)),Some((0x1008,32,false)));
++    assert_eq!(range(&raw(1,4,DXGI_FORMAT_R32_TYPELESS,D3D12_BUFFER_SRV_FLAG_RAW,0)),Some((0x1004,16,1)));
++    assert_eq!(range(&raw(1,4,DXGI_FORMAT_UNKNOWN,D3D12_BUFFER_SRV_FLAG_NONE,8)),Some((0x1008,32,8)));
+     assert_eq!(range(&raw(1,16,DXGI_FORMAT_R32_TYPELESS,D3D12_BUFFER_SRV_FLAG_RAW,0)),None);
+     assert_eq!(range(&raw(0,4,DXGI_FORMAT_R32_UINT,D3D12_BUFFER_SRV_FLAG_NONE,0)),None);
+     assert_eq!(range(&raw(0,4,DXGI_FORMAT_UNKNOWN,D3D12_BUFFER_SRV_FLAG_NONE,3)),None);
+-    assert_eq!(range(&View::Constant(0x1000,256)),Some((0x1000,256,true)));
+-    assert_eq!(range(&View::Constant(0x1000,32)),Some((0x1000,32,true)));
++    assert_eq!(range(&View::Constant(0x1000,256)),Some((0x1000,256,0)));
++    assert_eq!(range(&View::Constant(0x1000,32)),Some((0x1000,32,0)));
+     assert_eq!(range(&View::Constant(0x1000,65537)),None);
+     assert_eq!(legacy_scalar_buffer_window(256,32,0,512,true),None);
+     assert_eq!(range(&View::Constant(u64::MAX-3,256)),None);
++    for (upload,stride,extent,indexed,expected) in [
++        (true,1,64,false,true),(true,1,64,true,false),
++        (true,8,64,true,true),(true,3,64,true,false),
++        (true,0,64,false,false),(false,8,64,true,false),
++        (true,8,larp_shader::emit::CONSTANTS_REACH,true,true),
++        (true,8,larp_shader::emit::CONSTANTS_REACH+4,true,false),
++        (true,8,0,false,false),
++    ] {assert_eq!(legacy_vector_buffer_eligible(upload,stride,extent,indexed),expected);}
++
+     assert_eq!(legacy_scalar_buffer_window(20,32,16,52,false),Some((16,36,4)));
+     assert_eq!(legacy_scalar_buffer_window(20,32,20,52,false),None);
+     assert_eq!(legacy_scalar_buffer_window(20,32,16,51,false),None);
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 543164e..6f57486 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -7061,7 +7061,9 @@ impl State {
+                 // All words of one scalar buffer access are resolved from
+                 // the same actual title descriptor and retained native copy.
+                 // A failed word must never expose a partial/guessed binding.
+-                let mut buffers:Vec<(u32,[u32;3])>=Vec::new();
++                let vector_plan=plan.user_data_steps.iter().any(|step|matches!(step,
++                    crate::pipeline::host::UserDataStep::ScalarBufferWord{kind,..} if kind&8!=0));
++                let mut buffers:Vec<(u32,[u32;3],bool)>=Vec::new();
+                 for step in &plan.user_data_steps {
+                     use crate::pipeline::host::UserDataStep;
+                     if let UserDataStep::ScalarBufferWord{index,packed,slot,kind}=*step {
+@@ -7069,16 +7071,19 @@ impl State {
+                             let Some(title)=self.ordinary_root_texture_index(title_compute,slot,packed) else{return false;};
+                             title
+                         } else {packed};
+-                        let snapshot=if let Some((_,known))=buffers.iter().find(|(key,_)|*key==title) {
+-                            *known
++                        let vector=kind&8!=0;
++                        let indexed=kind&16!=0;
++                        let (snapshot,vector_ok)=if let Some((_,known,ok))=buffers.iter().find(|(key,_,_)|*key==title) {
++                            (*known,*ok)
+                         } else {
+-                            let Some(known)=self.ordinary_scalar_buffer_snapshot(list,title) else {
+-                                once!("ordinary finite scalar direct buffer descriptor could not be proved");
++                            let Some((known,ok))=self.ordinary_scalar_buffer_snapshot(list,title,vector,indexed,vector_plan) else {
++                                once!("ordinary finite direct buffer descriptor could not be proved");
+                                 return false;
+                             };
+-                            buffers.push((title,known));
+-                            known
++                            buffers.push((title,known,ok));
++                            (known,ok)
+                         };
++                        if vector && (!vector_ok || (indexed && snapshot[1]<=1)){return false;}
+                         let Some(value)=snapshot.get((kind&3) as usize) else{return false;};
+                         let Some(dst)=values.get_mut(index as usize) else{return false;};
+                         *dst=*value;
+@@ -7215,7 +7220,7 @@ impl State {
+     /// Take a finite raw/structured SRV or aligned CBV from the same
+     /// actual native buffer copy that receives the list's read/refresh.
+     /// The returned slot/class/shift never refer to the mutable title heap.
+-    fn ordinary_scalar_buffer_snapshot(&mut self,list:&HostList,index:u32)->Option<[u32;3]> {
++    fn ordinary_scalar_buffer_snapshot(&mut self,list:&HostList,index:u32,vector:bool,indexed:bool,vector_plan:bool)->Option<([u32;3],bool)> {
+         if !list.legacy_barriers(){return None;}
+         let key=self.heaps[0];if key==0{return None;}
+         let heap=crate::descriptor::heap(key as This);
+@@ -7224,7 +7229,8 @@ impl State {
+         let handle=heap.start.checked_add(u64::from(index)*32)?;
+         if handle==0||handle.checked_add(32)?>heap.end(){return None;}
+         let view=crate::descriptor::view(handle)?;
+-        let (address,len,cbv)=crate::descriptor::host::legacy_scalar_buffer_spec(&view)?;
++        let (address,len,stride)=crate::descriptor::host::legacy_scalar_buffer_spec(&view)?;
++        let cbv=stride==0;
+         let (shadow,actual_address,actual_len)=crate::descriptor::host::buffer_copy(&view)?;
+         if (address,len)!=(actual_address,actual_len)||shadow.left(address)<len{return None;}
+         let offset=shadow.offset_in(address)?;
+@@ -7235,15 +7241,23 @@ impl State {
+             || unsafe{shadow.buffer.GetGPUVirtualAddress()}==0{return None;}
+         let end=shadow.resource_width().min(d.Width);
+         let window=crate::descriptor::host::legacy_scalar_buffer_window(offset,len,owner_start,end,cbv);
++        // Initial vector route is positively immutable native UPLOAD only.
++        // A DEFAULT buffer may have been written by another title command;
++        // do not guess its ordinary state or reuse the scalar raw flag.
++        let mut props=D3D12_HEAP_PROPERTIES::default();
++        let upload=(vector_plan || (cbv && window.is_none()))
++            && unsafe{shadow.buffer.GetHeapProperties(Some(&mut props),None)}.is_ok()
++            && props.Type==D3D12_HEAP_TYPE_UPLOAD;
++        let vector_ok=window.is_some_and(|(_,extent,_)|
++            crate::descriptor::host::legacy_vector_buffer_eligible(upload,stride,extent,false));
++        if vector && (!vector_ok || (indexed && stride<=1)){return None;}
+         let slot=self.single(key,host)?;
+         if cbv && window.is_none() {
+             // Short/unaligned title CBVs need padding. This first ordinary
+             // copy route is only for an actually immutable UPLOAD buffer;
+             // unknown GPU-written default-heap state remains unsupported.
+             if offset<owner_start||offset.checked_add(len)?>end{return None;}
+-            let mut props=D3D12_HEAP_PROPERTIES::default();
+-            unsafe{shadow.buffer.GetHeapProperties(Some(&mut props),None).ok()?;}
+-            if props.Type!=D3D12_HEAP_TYPE_UPLOAD{return None;}
++            if !upload{return None;}
+             let room=len.next_multiple_of(256);
+             let fresh=crate::host::host()?.uav_buffer(crate::hostmem::Pool::Bind,room)?;
+             let zero=&zero_cb()?.0;
+@@ -7251,7 +7265,7 @@ impl State {
+             list.legacy_padded_upload_cbv(&shadow.buffer,offset,len,zero,&fresh).ok()?;
+             if !host.legacy_scalar_cbv_at(slot,&fresh,0,room){return None;}
+             self.held.push(HeldResource(fresh,None));
+-            return Some([slot,0,0]);
++            return Some(([slot,0,0],false));
+         }
+         let (start,extent,shift)=window?;
+         if cbv {
+@@ -7264,7 +7278,7 @@ impl State {
+         let who=if cbv {Who::TableCbv}else{Who::TableSrv};
+         shadow.refresh(list,address,len,Ask::sized(who,len));
+         self.held.push(HeldResource(shadow.buffer.clone(),None));
+-        Some([slot,u32::from(!cbv),shift])
++        Some(([slot,stride,shift],vector_ok))
+     }
+ 
+     /// Snapshot the title's exact bound view into a freshly allocated
+diff --git a/crates/larp-gpu/src/pipeline/host.rs b/crates/larp-gpu/src/pipeline/host.rs
+index 42ad963..ef822e3 100644
+--- a/crates/larp-gpu/src/pipeline/host.rs
++++ b/crates/larp-gpu/src/pipeline/host.rs
+@@ -621,7 +621,7 @@ impl UserDataStep {
+         use larp_shader::RootType;
+         use larp_shader::emit::{
+             USER_GROUP_BASE, USER_MEMORY_BASE, USER_PROMO_DELTAS, USER_PROMO_DELTAS_WIDE,
+-            USER_QUAD_MASK, USER_VIEW_ADDRESS, USER_VIEW_BIAS, USER_ZERO, ordinary_fixed_texture_kind, ordinary_root_texture_kind, ordinary_scalar_buffer_word, sites,
++            USER_QUAD_MASK, USER_VIEW_ADDRESS, USER_VIEW_BIAS, USER_ZERO, ordinary_fixed_texture_kind, ordinary_root_texture_kind, ordinary_scalar_buffer_word, ordinary_vector_buffer_word, sites,
+         };
+         let index = u.index;
+         match u.root {
+@@ -647,6 +647,11 @@ impl UserDataStep {
+                     let (root,field)=ordinary_scalar_buffer_word(k).unwrap();
+                     Self::ScalarBufferWord{index,packed:u.dword,slot:u.slot,kind:field|(u8::from(root)<<2)}
+                 },
++                k if ordinary_vector_buffer_word(k).is_some()=>{
++                    let (root,field,indexed)=ordinary_vector_buffer_word(k).unwrap();
++                    Self::ScalarBufferWord{index,packed:u.dword,slot:u.slot,
++                        kind:field|(u8::from(root)<<2)|8|(u8::from(indexed)<<4)}
++                },
+                 USER_VIEW_BIAS => Self::ViewBias { index, slot: u.slot },
+                 USER_PROMO_DELTAS => Self::PromoDeltas { index },
+                 USER_PROMO_DELTAS_WIDE => Self::PromoDeltasWide { index, dword: u.dword },
+diff --git a/crates/larp-gpu/src/shader_cache.rs b/crates/larp-gpu/src/shader_cache.rs
+index 0bd549d..9f13813 100644
+--- a/crates/larp-gpu/src/shader_cache.rs
++++ b/crates/larp-gpu/src/shader_cache.rs
+@@ -257,7 +257,7 @@ pub fn host_profile() -> &'static [u8; 32] {
+         // An ordinary backend's list-based binding ABI must not consume
+         // an enhanced translation/certificate even with the same GPU.
+         if larp_shader::emit::host_ordinary_bindings() {
+-            hash.update(b"ordinary-list-bindings-scalar-buffer-v8");
++            hash.update(b"ordinary-list-bindings-vector-buffer-v9");
+         }
+         let bank0 = crate::pipeline::cs_canon::cs_bank0();
+         hash.update(&[
+diff --git a/crates/larp-shader/src/emit/lower.rs b/crates/larp-shader/src/emit/lower.rs
+index 214457a..eb85a8c 100644
+--- a/crates/larp-shader/src/emit/lower.rs
++++ b/crates/larp-shader/src/emit/lower.rs
+@@ -20584,6 +20584,16 @@ impl<'a> Lower<'a> {
+         let [handle,class,shift]=kinds.map(|k|self.host_word(RootType::Other(k),slot,dword));
+         Some((handle,class,shift))
+     }
++    fn ordinary_vector_buffer_words(&mut self,src:&Source,indexed:bool)->Option<(V,V,V)> {
++        let key=self.ordinary_direct_index(src)?;
++        let (slot,dword,root)=match key {
++            OrdinaryDirectIndex::Fixed(index)=>(0,index,false),
++            OrdinaryDirectIndex::RootConstant(slot,packed)=>(slot,packed,true),
++        };
++        let base=super::USER_ORDINARY_VECTOR_BUFFER_BASE+3*(u32::from(root)|u32::from(indexed)<<1);
++        let [handle,stride,shift]=[base,base+1,base+2].map(|k|self.host_word(RootType::Other(k),slot,dword));
++        Some((handle,stride,shift))
++    }
+     fn ordinary_direct_image_written(&self,src:&Source)->bool {
+         let Some(index)=self.ordinary_direct_index(src) else{return false;};
+         self.descriptors.iter().any(|(&(site,sampler),other)| {
+@@ -20892,6 +20902,47 @@ impl<'a> Lower<'a> {
+             .copied()
+             .ok_or("an untracked buffer")?;
+         let used = self.used_kind(src);
++        if self.ordinary_direct_index(src).is_some() {
++            // Proved CPU-uniform descriptor address; only a finite read-only
++            // raw DWORD vector with constant byte displacement is supported.
++            // An indexed read requires actual structured stride at bind.
++            if typed||store||atomic.is_some()||narrow.is_some()||format.is_some()
++                ||used.is_some()||*offen||u32::from(*offset)%4!=0
++                ||!matches!(soffset,Operand::Scalar{code:NULL,..}|Operand::Const(128)) {
++                return Err("unproved ordinary direct vector buffer access");
++            }
++            let (slot,stride,shift)=self.ordinary_vector_buffer_words(src,index.is_some())
++                .ok_or("ordinary direct vector binding")?;
++            let reach=super::CONSTANTS_REACH as u32;
++            let b=self.cur;
++            let byte=if let Some(element)=index {
++                let max=self.s.m.i32(reach-u32::from(*offset));
++                let max_index=self.s.m.bin(b,Bin::UDiv,max,stride);
++                let fits=self.s.m.cmp(b,pred::IULE,element,max_index);
++                let at=self.s.m.bin(b,Bin::Mul,element,stride);
++                let at=self.s.m.bin(b,Bin::Add,at,off);
++                let oob=self.s.m.i32(reach);
++                self.s.m.select(b,fits,at,oob)
++            }else{off};
++            let byte=if let Some(g)=guard {
++                let zero=self.s.m.i32(0);self.s.m.select(b,g,byte,zero)
++            }else{byte};
++            let at=self.shifted_raw(byte,shift,true);
++            let h=self.heap_handle(b,slot,false,false,(11,0),false);
++            let iu=self.s.m.undef(self.s.t.i32);
++            let mask=self.s.m.i8((1u8<<count)-1);
++            let align=self.s.m.i32(4);
++            // Host proves descriptor extent <= reach: an overflowing index
++            // selects an out-of-range byte, not wrapped title data.
++            let r=self.s.op(b,"rawBufferLoad.f32",Attr::ReadOnly,self.s.t.res_ret,139,&[h,at,iu,mask,align]);
++            let Some(Operand::Vector{reg,..})=*data else{return Err("a buffer result");};
++            for k in 0..count {
++                let f=self.s.m.extract(b,r,k);
++                let v=self.as_int(f);
++                self.write(inst,Reg::V(reg+k as u8),v,guard);
++            }
++            return Ok(());
++        }
+         let scalar_uint = typed && !d16 && used.is_some_and(|u| {
+             u.kind == ResourceType::Uav
+                 && super::by_hash::current_lowering().uint_buffer == Some((u.user_data, u.table_offset_dwords))
+@@ -23417,6 +23468,44 @@ pub(super) mod int_image_load_tests {
+         assert!(!enhanced.user_data.iter().any(|u|matches!(u.root,RootType::Other(k) if super::super::ordinary_scalar_buffer_word(k).is_some())));
+     }
+ 
++    #[test]
++    fn ordinary_direct_vector_buffer_uses_actual_private_stride_without_title_tables() {
++        // MUBUF dwordx4 read through the same ResourceHeap descriptor load.
++        let read=|idxen:bool,offen:bool,op:u32|[
++            0x38<<26|op<<18|u32::from(idxen)<<13|u32::from(offen)<<12|4,
++            0x80<<24|4<<16|4<<8|1,
++        ];
++        let mut body=vec![vop1(0x001,0,256+4)];
++        // Keep all four DWORDs live, not just the first channel.
++        for (reg,off) in [(5,4),(6,8),(7,12)] {body.extend(buffer_store_dword(reg,8,off));}
++        for indexed in [false,true] {
++            for index in [None,Some((1,5,64))] {
++                let out=super::super::with_test_ordinary_bindings(true,||
++                    lower_image_cs_with_index(read(indexed,false,0x0e),&body,false,ResourceType::Srv,RootType::ResourceHeap,index)).unwrap();
++                let mut words=out.user_data.iter().filter_map(|u|match u.root{
++                    RootType::Other(k)=>super::super::ordinary_vector_buffer_word(k).map(|(root,field,idx)|(root,field,idx,u.slot,u.dword)),
++                    _=>None,
++                }).collect::<Vec<_>>();
++                words.sort_unstable();
++                let dword=if index.is_none(){0}else{513};
++                assert_eq!(words,[(index.is_some(),0,indexed,0,dword),(index.is_some(),1,indexed,0,dword),(index.is_some(),2,indexed,0,dword)]);
++                let names=dxil_names(&out.dxil);
++                assert!(names.iter().any(|n|n=="dx.op.rawBufferLoad.f32"));
++                assert!(!out.root_srvs.contains(&super::super::shader::SLOT_STRIDES));
++                assert!(!out.root_srvs.contains(&super::super::shader::SLOT_SHIFTS));
++            }
++        }
++        for ins in [read(false,true,0x0e),read(false,false,0x03),read(false,false,0x1c)] {
++            assert!(super::super::with_test_ordinary_bindings(true,||
++                lower_image_cs_with_index(ins,&body,false,ResourceType::Srv,RootType::ResourceHeap,None)).is_err());
++        }
++        assert!(super::super::with_test_ordinary_bindings(true,||
++            lower_image_cs_with_index(read(true,false,0x0e),&body,false,ResourceType::Srv,RootType::ResourceHeap,Some((1,4,64)))).is_err());
++        let enhanced=super::super::with_test_ordinary_bindings(false,||
++            lower_image_cs_with_index(read(true,false,0x0e),&body,false,ResourceType::Srv,RootType::ResourceHeap,None)).unwrap();
++        assert!(!enhanced.user_data.iter().any(|u|matches!(u.root,RootType::Other(k) if super::super::ordinary_vector_buffer_word(k).is_some())));
++    }
++
+     #[test]
+     fn ordinary_root_indexed_uav_keeps_exact_expression_and_numeric_class() {
+         let array=|mut ins:[u32;2]|{ins[0]=(ins[0]&!(7<<3))|(5<<3);ins};
+diff --git a/crates/larp-shader/src/emit/mod.rs b/crates/larp-shader/src/emit/mod.rs
+index 766fc18..9cb31c8 100644
+--- a/crates/larp-shader/src/emit/mod.rs
++++ b/crates/larp-shader/src/emit/mod.rs
+@@ -179,7 +179,7 @@ pub use shader::{
+     FLAT_TABLE_MAX_ENTRIES, FLAT_TABLE_SPACE, MAX_FLAT_TABLES_COMPUTE, MAX_FLAT_TABLES_GRAPHICS,
+     MAX_STATIC_SRVS, MAX_STATIC_SRVS_CS, MAX_STATIC_SRVS_MAX, MAX_STATIC_SRVS_PS, MAX_STATIC_UAVS,
+     PROMO_CBV_MAX_BYTES, PROMO_CBV_SPACE, PromoCbv, STATIC_VIEW_SPACE, StaticView,
+-    TABLE_SLOT_MASK, USER_PROMO_DELTAS, USER_PROMO_DELTAS_WIDE, USER_ORDINARY_FIXED_TEX2D, USER_ORDINARY_FIXED_TEX2D_UAV, USER_ORDINARY_FIXED_TEX2D_ARRAY, USER_ORDINARY_FIXED_TEX2D_ARRAY_UAV, USER_ORDINARY_FIXED_UINT_TEX2D, USER_ORDINARY_FIXED_UINT_TEX2D_UAV, USER_ORDINARY_FIXED_UINT_TEX2D_ARRAY, USER_ORDINARY_FIXED_UINT_TEX2D_ARRAY_UAV, ordinary_fixed_texture_kind, USER_ORDINARY_ROOT_FLOAT_TEX2D, USER_ORDINARY_ROOT_FLOAT_TEX2D_ARRAY, USER_ORDINARY_ROOT_UINT_TEX2D, USER_ORDINARY_ROOT_UINT_TEX2D_ARRAY, USER_ORDINARY_ROOT_FLOAT_TEX2D_UAV, USER_ORDINARY_ROOT_FLOAT_TEX2D_ARRAY_UAV, USER_ORDINARY_ROOT_UINT_TEX2D_UAV, USER_ORDINARY_ROOT_UINT_TEX2D_ARRAY_UAV, ordinary_root_texture_kind, ordinary_texture_word, ordinary_direct_word, ordinary_scalar_buffer_word, USER_ORDINARY_SCALAR_BUFFER_SLOT, USER_ORDINARY_SCALAR_BUFFER_CLASS, USER_ORDINARY_SCALAR_BUFFER_SHIFT, USER_ORDINARY_ROOT_SCALAR_BUFFER_SLOT, USER_ORDINARY_ROOT_SCALAR_BUFFER_CLASS, USER_ORDINARY_ROOT_SCALAR_BUFFER_SHIFT, pack_ordinary_root_texture, ordinary_root_texture_index, stage_max_promo,
++    TABLE_SLOT_MASK, USER_PROMO_DELTAS, USER_PROMO_DELTAS_WIDE, USER_ORDINARY_FIXED_TEX2D, USER_ORDINARY_FIXED_TEX2D_UAV, USER_ORDINARY_FIXED_TEX2D_ARRAY, USER_ORDINARY_FIXED_TEX2D_ARRAY_UAV, USER_ORDINARY_FIXED_UINT_TEX2D, USER_ORDINARY_FIXED_UINT_TEX2D_UAV, USER_ORDINARY_FIXED_UINT_TEX2D_ARRAY, USER_ORDINARY_FIXED_UINT_TEX2D_ARRAY_UAV, ordinary_fixed_texture_kind, USER_ORDINARY_ROOT_FLOAT_TEX2D, USER_ORDINARY_ROOT_FLOAT_TEX2D_ARRAY, USER_ORDINARY_ROOT_UINT_TEX2D, USER_ORDINARY_ROOT_UINT_TEX2D_ARRAY, USER_ORDINARY_ROOT_FLOAT_TEX2D_UAV, USER_ORDINARY_ROOT_FLOAT_TEX2D_ARRAY_UAV, USER_ORDINARY_ROOT_UINT_TEX2D_UAV, USER_ORDINARY_ROOT_UINT_TEX2D_ARRAY_UAV, ordinary_root_texture_kind, ordinary_texture_word, ordinary_direct_word, ordinary_scalar_buffer_word, ordinary_vector_buffer_word, USER_ORDINARY_VECTOR_BUFFER_BASE, USER_ORDINARY_SCALAR_BUFFER_SLOT, USER_ORDINARY_SCALAR_BUFFER_CLASS, USER_ORDINARY_SCALAR_BUFFER_SHIFT, USER_ORDINARY_ROOT_SCALAR_BUFFER_SLOT, USER_ORDINARY_ROOT_SCALAR_BUFFER_CLASS, USER_ORDINARY_ROOT_SCALAR_BUFFER_SHIFT, pack_ordinary_root_texture, ordinary_root_texture_index, stage_max_promo,
+     stage_max_static_srvs,
+     BYTES_IN_HEAP, CONSTANTS_IN_HEAP, CONSTANTS_REACH, MEMORY_FAULTS, MEMORY_PAGES, ROOT_CBV_SPACE, SAMPLER_SPACE, SLOT_FAULTS, SLOT_MEMORY, SHIFT_STRUCTURE, SLOT_SHIFTS, SLOT_STRIDES,
+     SLOT_STRIDES_COUNT, SLOT_TABLES, USER_DATA_SPACE, USER_GROUP_BASE, USER_MEMORY_BASE, USER_QUAD_MASK, USER_ZERO,
+diff --git a/crates/larp-shader/src/emit/shader.rs b/crates/larp-shader/src/emit/shader.rs
+index fa51b76..b4fe40f 100644
+--- a/crates/larp-shader/src/emit/shader.rs
++++ b/crates/larp-shader/src/emit/shader.rs
+@@ -444,8 +444,20 @@ pub fn ordinary_scalar_buffer_word(kind:u32)->Option<(bool,u8)> {
+         _=>return None,
+     })
+ }
++/// Vector raw/structured reads need the same coherent slot, actual byte
++/// stride and shift, but the host must refuse CBVs and (for per-element
++/// indexing) byte-address raw descriptors. Four private triples distinguish
++/// fixed/root expressions and byte-offset/structured-index accesses.
++pub const USER_ORDINARY_VECTOR_BUFFER_BASE:u32=0x146;
++pub fn ordinary_vector_buffer_word(kind:u32)->Option<(bool,u8,bool)> {
++    let delta=kind.checked_sub(USER_ORDINARY_VECTOR_BUFFER_BASE)?;
++    if delta>=12{return None;}
++    let flags=delta/3;
++    Some((flags&1!=0,(delta%3) as u8,flags&2!=0))
++}
+ pub fn ordinary_direct_word(kind:u32)->bool {
+     ordinary_texture_word(kind)||ordinary_scalar_buffer_word(kind).is_some()
++        ||ordinary_vector_buffer_word(kind).is_some()
+ }
+ 
+ pub fn pack_ordinary_root_texture(constant_dword:u32,byte_offset:u32)->Option<u32> {
