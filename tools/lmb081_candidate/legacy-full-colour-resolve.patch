@@ -1,0 +1,191 @@
+diff --git a/crates/larp-gpu/src/barriers/legacy.rs b/crates/larp-gpu/src/barriers/legacy.rs
+index b70d20f..f163a1d 100644
+--- a/crates/larp-gpu/src/barriers/legacy.rs
++++ b/crates/larp-gpu/src/barriers/legacy.rs
+@@ -1697,6 +1697,75 @@ mod tests {
+             // The neighbor remained COMMON and still needs a private read bracket.
+             assert_eq!(array.lock_legacy_journal().unwrap().submitted.copy_bracket(3,false).unwrap().0.len(),0);
+             assert_eq!(array.lock_legacy_journal().unwrap().submitted.copy_bracket(4,false).unwrap().0.len(),1);
++            // Actual ordinary MSAA resolve: clear only slice 1 of a
++            // four-sample colour target, resolve it into a single-sample
++            // array, then read back that exact slice. Never touch slice 0.
++            let mut qualities=D3D12_FEATURE_DATA_MULTISAMPLE_QUALITY_LEVELS{
++                Format:d.Format,SampleCount:4,Flags:D3D12_MULTISAMPLE_QUALITY_LEVELS_FLAG_NONE,NumQualityLevels:0};
++            device.CheckFeatureSupport(D3D12_FEATURE_MULTISAMPLE_QUALITY_LEVELS,(&raw mut qualities).cast(),
++                std::mem::size_of_val(&qualities) as u32).unwrap();
++            assert!(qualities.NumQualityLevels>0,"WARP four-sample RGBA8 must be supported");
++            let msaa_desc=D3D12_RESOURCE_DESC1{DepthOrArraySize:2,SampleDesc:DXGI_SAMPLE_DESC{Count:4,Quality:0},
++                Flags:D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,..d};
++            let single_desc=D3D12_RESOURCE_DESC1{DepthOrArraySize:2,..d};
++            let msaa=std::sync::Arc::new(crate::resource::HostTexture::new_legacy_for_test(
++                route.committed(&default_heap,D3D12_HEAP_FLAG_NONE,&msaa_desc,0,None,&[]).unwrap().unwrap(),
++                super::super::LAYOUT_COMMON).unwrap());
++            let resolved=std::sync::Arc::new(crate::resource::HostTexture::new_legacy_for_test(
++                route.committed(&default_heap,D3D12_HEAP_FLAG_NONE,&single_desc,0,None,&[]).unwrap().unwrap(),
++                super::super::LAYOUT_COMMON).unwrap());
++            let rtv_heap:ID3D12DescriptorHeap=device.CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC{
++                Type:D3D12_DESCRIPTOR_HEAP_TYPE_RTV,NumDescriptors:1,Flags:D3D12_DESCRIPTOR_HEAP_FLAG_NONE,NodeMask:0}).unwrap();
++            let rtv=rtv_heap.GetCPUDescriptorHandleForHeapStart();
++            device.CreateRenderTargetView(&msaa.texture,Some(&D3D12_RENDER_TARGET_VIEW_DESC{
++                Format:d.Format,ViewDimension:D3D12_RTV_DIMENSION_TEXTURE2DMSARRAY,
++                Anonymous:D3D12_RENDER_TARGET_VIEW_DESC_0{Texture2DMSArray:D3D12_TEX2DMS_ARRAY_RTV{
++                    FirstArraySlice:1,ArraySize:1}}}),rtv);
++            let resolve_alloc:ID3D12CommandAllocator=device.CreateCommandAllocator(kind).unwrap();
++            let resolve_list:ID3D12GraphicsCommandList=device.CreateCommandList(0,kind,&resolve_alloc,None).unwrap();
++            let mut resolve_snapshot=TitleTextures::default();
++            let slice=[1,0,0,0,0,0];
++            let req=|copy:&std::sync::Arc<crate::resource::HostTexture>,layout,access| TitleTextureRequest{
++                copy:copy.clone(),layout,access,sub:slice};
++            resolve_snapshot.record_group(&resolve_list,&[req(&msaa,[0,2],[0,0x8])]).unwrap();
++            resolve_snapshot.require_group(&resolve_list,&[TitleTextureUse{copy:msaa.clone(),wanted:state::RENDER_TARGET,sub:slice}]).unwrap();
++            resolve_list.ClearRenderTargetView(rtv,&[0.,1.,0.,1.],None);
++            let requests=crate::list::legacy_resolve_requests(&device,&resolved,1,&msaa,1,d.Format).unwrap();
++            assert_eq!(requests[0].sub,slice);
++            assert_eq!(requests[1].sub,slice);
++            assert!(crate::list::legacy_resolve_requests(&device,&resolved,2,&msaa,1,d.Format).is_err());
++            assert!(crate::list::legacy_resolve_requests(&device,&msaa,1,&msaa,1,d.Format).is_err());
++            assert!(crate::list::legacy_resolve_requests(&device,&resolved,1,&msaa,1,DXGI_FORMAT_R32_UINT).is_err());
++            assert!(resolve_snapshot.require_group(&resolve_list,&requests).is_err(),
++                "render target state cannot masquerade as resolve source");
++            resolve_snapshot.record_group(&resolve_list,&[req(&msaa,[2,9],[0x8,0x2000]),req(&resolved,[0,10],[0,0x1000])]).unwrap();
++            resolve_snapshot.require_group(&resolve_list,&requests).unwrap();
++            resolve_list.ResolveSubresource(&resolved.texture,1,&msaa.texture,1,d.Format);
++            resolve_snapshot.record_group(&resolve_list,&[req(&resolved,[10,7],[0x1000,0x800])]).unwrap();
++            let back=make_buffer(D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_NONE);
++            let copy=crate::list::legacy_copy_request_for_owner(resolved.clone(),&resolved.texture,Some(1),state::COPY_SOURCE).unwrap().unwrap();
++            resolve_snapshot.require_group(&resolve_list,&[copy]).unwrap();
++            let location=D3D12_TEXTURE_COPY_LOCATION{pResource:std::mem::transmute_copy(&resolved.texture),
++                Type:D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,Anonymous:D3D12_TEXTURE_COPY_LOCATION_0{SubresourceIndex:1}};
++            resolve_list.CopyTextureRegion(&rows(back.resource()),0,0,0,&location,None);
++            resolve_list.Close().unwrap();
++            let plan=TitleTextureSubmission::prepare(&queue,&[resolve_snapshot]).unwrap();
++            assert!(!plan.needs_prologue(0).unwrap());
++            queue.ExecuteCommandLists(&[Some(resolve_list.cast().unwrap())]);
++            queue.Signal(&fence,3).unwrap();
++            let retained=plan.commit().unwrap();assert_eq!(retained.len(),2);
++            let deadline=std::time::Instant::now()+std::time::Duration::from_secs(20);
++            while fence.GetCompletedValue()<3 {
++                device.GetDeviceRemovedReason().unwrap();assert!(std::time::Instant::now()<deadline);std::thread::yield_now();
++            }
++            p=std::ptr::null_mut();back.resource().Map(0,None,Some(&mut p)).unwrap();
++            for y in 0..ROWS {
++                let row=std::slice::from_raw_parts(p.cast::<u8>().add(PITCH*y),ROW_BYTES);
++                assert!(row.chunks_exact(4).all(|rgba|rgba==[0,255,0,255]),"ordinary MSAA resolve readback row {y}");
++            }
++            back.resource().Unmap(0,None);
++            assert_eq!(resolved.lock_legacy_journal().unwrap().submitted.copy_bracket(0,false).unwrap().0.len(),1);
++            assert_eq!(resolved.lock_legacy_journal().unwrap().submitted.copy_bracket(1,false).unwrap().0.len(),0);
+             if let Ok(info)=device.cast::<ID3D12InfoQueue>() {
+                 for i in 0..info.GetNumStoredMessages() {
+                     let mut size=0;
+diff --git a/crates/larp-gpu/src/list.rs b/crates/larp-gpu/src/list.rs
+index 9beca53..5e57161 100644
+--- a/crates/larp-gpu/src/list.rs
++++ b/crates/larp-gpu/src/list.rs
+@@ -3267,6 +3267,57 @@ fn resolve_op(dst: ResolveSide, src: ResolveSide, strict: bool, skipped: &Atomic
+     }
+ }
+ 
++const RESOLVE_DEST: u32 = 0x1000;
++const RESOLVE_SOURCE: u32 = 0x2000;
++
++/// The ordinary backend can prove a full native colour resolve between
++/// two distinct, exclusive title textures. Partial regions, aliased or
++/// layer-owned resources, depth/stencil planes and guessed casts are not
++/// an ordinary resolve. Validate the actual native descriptions, including
++/// the format support, before registering either use.
++pub(crate) fn legacy_resolve_requests(
++    device:&windows::Win32::Graphics::Direct3D12::ID3D12Device,
++    to:&std::sync::Arc<crate::resource::HostTexture>,dst_sub:u32,
++    from:&std::sync::Arc<crate::resource::HostTexture>,src_sub:u32,
++    format:DXGI_FORMAT,
++)->Result<[crate::barriers::LegacyTitleTextureUse;2],&'static str> {
++    use windows::Win32::Graphics::Direct3D12::*;
++    use windows::core::Interface;
++    if to.texture.as_raw()==from.texture.as_raw() {
++        return Err("ordinary resolve aliases the source and destination");
++    }
++    if [to,from].iter().any(|r|!r.has_legacy_journal() || r.in_alias_pool() || r.rest().is_some()) {
++        return Err("ordinary resolve needs two exclusive title owners");
++    }
++    let (a,b)=unsafe {(to.texture.GetDesc(),from.texture.GetDesc())};
++    let (ash,bsh)=(to.shape(),from.shape());
++    let valid_shape=|d:&D3D12_RESOURCE_DESC,shape:[u32;3]| {
++        d.Dimension==D3D12_RESOURCE_DIMENSION_TEXTURE2D && d.Width!=0 && d.Height!=0 &&
++        shape==[u32::from(d.MipLevels),u32::from(d.DepthOrArraySize),1] &&
++        d.Flags.0 & (D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL.0|D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS.0)==0
++    };
++    let typed=|d:&D3D12_RESOURCE_DESC| d.Format==format ||
++        crate::barriers::is_typeless_format(d.Format.0 as u32) &&
++        crate::resource::family(format.0 as u32)==d.Format.0 as u32;
++    if !valid_shape(&a,ash) || !valid_shape(&b,bsh) ||
++        a.SampleDesc!=(windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC{Count:1,Quality:0}) ||
++        b.MipLevels!=1 || !typed(&a) || !typed(&b) || format.0<=0 ||
++        crate::barriers::is_typeless_format(format.0 as u32) ||
++        plan_resolve(ResolveSide{desc:a,shape:ash,sub:dst_sub},ResolveSide{desc:b,shape:bsh,sub:src_sub},true)!=Ok(ResolveOp::Full) {
++        return Err("ordinary resolve requires a full compatible native colour subresource");
++    }
++    let mut support=D3D12_FEATURE_DATA_FORMAT_SUPPORT{Format:format,..Default::default()};
++    if unsafe {device.CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT,(&raw mut support).cast(),
++        std::mem::size_of_val(&support) as u32)}.is_err() ||
++        support.Support1.0 & D3D12_FORMAT_SUPPORT1_MULTISAMPLE_RESOLVE.0==0 {
++        return Err("ordinary resolve format is not supported by the host");
++    }
++    let dst=legacy_copy_subresource(ash,Some(dst_sub)).ok_or("invalid ordinary resolve destination")?;
++    let src=legacy_copy_subresource(bsh,Some(src_sub)).ok_or("invalid ordinary resolve source")?;
++    Ok([crate::barriers::LegacyTitleTextureUse{copy:to.clone(),wanted:RESOLVE_DEST,sub:dst},
++        crate::barriers::LegacyTitleTextureUse{copy:from.clone(),wanted:RESOLVE_SOURCE,sub:src}])
++}
++
+ extern "system" fn resolve(
+     this: This,
+     dst: This,
+@@ -3277,19 +3328,40 @@ extern "system" fn resolve(
+ ) {
+     let _zone = larp_tracy::zone_fine!("list: resolve");
+     note_rect_wave_hazard(this);
+-    if let Some(list) = host_list(this)
+-        && let (Some(to), Some(from)) = (
+-            crate::resource::host_copy(dst),
+-            crate::resource::host_copy(src),
+-        )
+-    {
+-        const RESOLVE_DEST: u32 = 0x1000;
+-        const RESOLVE_SOURCE: u32 = 0x2000;
++    if let Some(list) = host_list(this) {
++        let (Some(to),Some(from))=(crate::resource::host_copy(dst),crate::resource::host_copy(src)) else {
++            if list.legacy_barriers() {crate::host::fail(format_args!("ordinary resolve resource is unavailable"));}
++            return;
++        };
+         if unlike(dst, src) {
++            if list.legacy_barriers() {crate::host::fail(format_args!("ordinary resolve incompatible title resources"));}
+             return;
+         }
+         // SAFETY: both resources belong to the live host copies above.
+         let (a, b) = unsafe { (to.texture.GetDesc(), from.texture.GetDesc()) };
++        if list.legacy_barriers() {
++            if crate::resource::stands_in(dst) || crate::resource::stands_in(src) {
++                crate::host::fail(format_args!("ordinary resolve does not support stand-in textures"));
++            }
++            let host=crate::host::host().unwrap_or_else(||crate::host::fail(format_args!("ordinary resolve host is unavailable")));
++            let requests=legacy_resolve_requests(&host.device,&to,dst_sub,&from,src_sub,DXGI_FORMAT(format as i32))
++                .unwrap_or_else(|reason|crate::host::fail(format_args!("ordinary resolve refused: {reason}")));
++            let _scope=list.recording_scope();
++            list.legacy_title_use_group(&requests)
++                .unwrap_or_else(|e|crate::host::fail(format_args!("ordinary resolve state preflight failed ({e})")));
++            list.uses(dst,&to,RESOLVE_DEST);
++            list.uses(src,&from,RESOLVE_SOURCE);
++            crate::texture::host_written(dst);
++            #[cfg(feature="diagnostics")]
++            list.note_op(||format!("ordinary resolve {src:?} to {dst:?} format {format}"));
++            crate::barriers::flush(list);
++            list.mark_work();
++            list.bump_indirect_epoch();
++            // SAFETY: both validated exact subresources and retained owners,
++            // with the ordinary state requirements recorded atomically.
++            unsafe {list.list.ResolveSubresource(&to.texture,dst_sub,&from.texture,src_sub,DXGI_FORMAT(format as i32));}
++            return;
++        }
+         static SKIPPED: AtomicU64 = AtomicU64::new(0);
+         let Some(op) = resolve_op(
+             ResolveSide { desc: a, shape: to.shape(), sub: dst_sub },
