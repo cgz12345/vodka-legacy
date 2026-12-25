@@ -1,0 +1,301 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index a5b984a..55347aa 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -12845,6 +12845,7 @@ impl State {
+             }
+             let fused_for = |groups| emu.fused_direct.as_ref().filter(|_| bufs.ordered_index.is_some()
+                 && crate::mesh_emu::compact_fits(bufs.compact_bytes, groups, emu.info.max_primitives));
++            let bindings=crate::mesh_emu::MeshDrawBindings::new(cs_binding,gfx_bindings,total>cap);
+             if total <= cap {
+                 let fused = fused_for(total);
+                 let slot = bufs.next_slot();
+@@ -12868,7 +12869,7 @@ impl State {
+                     cs_uav_param: emu.cs_uav_param,
+                     cs_base_param: emu.cs_base_param,
+                     cs_map_param: emu.cs_map_param,
+-                    cs_binding,
++                    bindings,
+                     gfx_pso: p.pso.clone(),
+                     indexed_pso: emu.indexed_pso.clone(),
+                     max_vertices: emu.info.max_vertices,
+@@ -12876,15 +12877,20 @@ impl State {
+                     fused_index_param: fused.map(|f| f.cs_ib_param),
+                     gfx_root: p.root.clone(),
+                     gfx_srv_param: emu.gfx_srv_param,
+-                    gfx_bindings,
+                     pre_om: Vec::new(),
+                     dred_label: HostList::close_trace_enabled().then(|| p.name.to_string()),
+                     profile_label: crate::mesh_emu::pipeline_profile_enabled().then(|| p.name.to_string()),
+                 });
+             } else {
+                 let mut base = 0u32;
++                let mut bindings=Some(bindings);
+                 while base < total {
+                     let count = (total - base).min(cap);
++                    let snapshot=if count==total-base {
++                        bindings.take().unwrap()
++                    } else {
++                        bindings.as_ref().unwrap().clone()
++                    };
+                     let fused = fused_for(count);
+                     let slot = bufs.next_slot();
+                     list.mesh_emu_push(crate::mesh_emu::PendingMeshDraw {
+@@ -12907,7 +12913,7 @@ impl State {
+                         cs_uav_param: emu.cs_uav_param,
+                         cs_base_param: emu.cs_base_param,
+                         cs_map_param: emu.cs_map_param,
+-                        cs_binding: cs_binding.clone(),
++                        bindings:snapshot,
+                         gfx_pso: p.pso.clone(),
+                         indexed_pso: emu.indexed_pso.clone(),
+                         max_vertices: emu.info.max_vertices,
+@@ -12915,7 +12921,6 @@ impl State {
+                         fused_index_param: fused.map(|f| f.cs_ib_param),
+                         gfx_root: p.root.clone(),
+                         gfx_srv_param: emu.gfx_srv_param,
+-                        gfx_bindings: gfx_bindings.clone(),
+                         pre_om: Vec::new(),
+                         dred_label: HostList::close_trace_enabled().then(|| p.name.to_string()),
+                         profile_label: crate::mesh_emu::pipeline_profile_enabled().then(|| p.name.to_string()),
+@@ -13400,12 +13405,12 @@ impl State {
+             }
+             let half = split_batch && crate::mesh_emu::half_chunks();
+             let mut ranges = crate::mesh_emu::batch_ranges(cap, if split { limit } else { 1 }, half).peekable();
+-            let mut bindings = Some((cs_binding, gfx_bindings));
++            let mut snapshots = Some(crate::mesh_emu::MeshDrawBindings::new(cs_binding,gfx_bindings,ranges.size_hint().0>1));
+             while let Some((first_group, cap)) = ranges.next() {
+-                let (cs_binding, gfx_bindings) = if ranges.peek().is_some() {
+-                    bindings.as_ref().unwrap().clone()
++                let bindings = if ranges.peek().is_some() {
++                    snapshots.as_ref().unwrap().clone()
+                 } else {
+-                    bindings.take().unwrap()
++                    snapshots.take().unwrap()
+                 };
+                 let slot = bufs.next_slot();
+                 let item_bytes = if split_batch {
+@@ -13433,7 +13438,7 @@ impl State {
+                     cs_uav_param: emu.cs_uav_param,
+                     cs_base_param: emu.cs_base_param,
+                     cs_map_param: emu.cs_map_param,
+-                    cs_binding,
++                    bindings,
+                     gfx_pso: p.pso.clone(),
+                     indexed_pso: emu.indexed_pso.clone(),
+                     max_vertices: emu.info.max_vertices,
+@@ -13441,7 +13446,6 @@ impl State {
+                     fused_index_param: None,
+                     gfx_root: p.root.clone(),
+                     gfx_srv_param: emu.gfx_srv_param,
+-                    gfx_bindings,
+                     pre_om: Vec::new(),
+                     dred_label: HostList::close_trace_enabled().then(|| p.name.to_string()),
+                     profile_label: crate::mesh_emu::pipeline_profile_enabled().then(|| p.name.to_string()),
+diff --git a/crates/larp-gpu/src/mesh_emu.rs b/crates/larp-gpu/src/mesh_emu.rs
+index 5d78703..d354ddc 100644
+--- a/crates/larp-gpu/src/mesh_emu.rs
++++ b/crates/larp-gpu/src/mesh_emu.rs
+@@ -38,6 +38,7 @@ static STAT_IMM_GLOBAL_BARRIERS: AtomicU64 = AtomicU64::new(0);
+ static STAT_PREP_ROOT_ELIDED: AtomicU64 = AtomicU64::new(0);
+ static STAT_EXTRA_ROOT_ELIDED: AtomicU64 = AtomicU64::new(0);
+ pub(crate) static STAT_ARENA_OVERFLOW: AtomicU64 = AtomicU64::new(0);
++static STAT_SHARED_SPLIT_SNAPSHOTS: AtomicU64 = AtomicU64::new(0);
+ 
+ /// Logs per-frame mesh emulation breakdown alongside `host.rs`'s 5s FPS summary.
+ pub(crate) fn report(frames: f64) {
+@@ -66,6 +67,7 @@ pub(crate) fn report(frames: f64) {
+     let prep_root = STAT_PREP_ROOT_ELIDED.swap(0, Ordering::Relaxed);
+     let extra_root = STAT_EXTRA_ROOT_ELIDED.swap(0, Ordering::Relaxed);
+     let arena_ovf = STAT_ARENA_OVERFLOW.swap(0, Ordering::Relaxed);
++    let shared_split = STAT_SHARED_SPLIT_SNAPSHOTS.swap(0, Ordering::Relaxed);
+     if db + di + ib + ii + sk + fl == 0 {
+         return;
+     }
+@@ -83,7 +85,7 @@ pub(crate) fn report(frames: f64) {
+     }
+     let avg_batch = if fl > 0 { fi as f64 / fl as f64 } else { 0.0 };
+     tracing::info!(
+-        "mesh_emu/frame: direct={:.0} (batch {:.0}, imm {:.0}), indirect={:.0} (batch {:.0}, imm {:.0}), flushes={:.0} (avg_batch={:.1}, arena_ovf={:.0}), hwm_seen={} (gt1k={}, max={}), shadow_skip={:.0}, direct_groups={:.0}, direct_Mverts={:.2}, fast_direct={:.0}, fast_indirect={:.0}, fast_wide={:.2}, fast_wide_cap_miss={:.2}, indexed_unpack={:.0}, prep_skipped={:.0}, scoped_barriers={:.0}, global_barriers={:.0}, imm_scoped={:.0}, imm_global={:.0}, prep_root_elided={:.0}, extra_root_elided={:.0}",
++        "mesh_emu/frame: direct={:.0} (batch {:.0}, imm {:.0}), indirect={:.0} (batch {:.0}, imm {:.0}), flushes={:.0} (avg_batch={:.1}, arena_ovf={:.0}), hwm_seen={} (gt1k={}, max={}), shadow_skip={:.0}, direct_groups={:.0}, direct_Mverts={:.2}, fast_direct={:.0}, fast_indirect={:.0}, fast_wide={:.2}, fast_wide_cap_miss={:.2}, indexed_unpack={:.0}, prep_skipped={:.0}, scoped_barriers={:.0}, global_barriers={:.0}, imm_scoped={:.0}, imm_global={:.0}, prep_root_elided={:.0}, extra_root_elided={:.0}, shared_split_snapshots={:.0}",
+         (db + di) as f64 / frames,
+         db as f64 / frames,
+         di as f64 / frames,
+@@ -111,6 +113,7 @@ pub(crate) fn report(frames: f64) {
+         imm_global as f64 / frames,
+         prep_root as f64 / frames,
+         extra_root as f64 / frames,
++        shared_split as f64 / frames,
+     );
+ }
+ 
+@@ -440,6 +443,10 @@ impl<T: Copy + Default, const N: usize> InlineList<T, N> {
+         }
+     }
+ 
++    fn spilled(&self) -> bool {
++        matches!(self, Self::Heap(_))
++    }
++
+     pub(crate) fn as_slice(&self) -> &[T] {
+         match self {
+             Self::Inline { buf, len } => &buf[..usize::from(*len)],
+@@ -466,6 +473,12 @@ pub(crate) struct ResolvedStage {
+     pub(crate) views: InlineList<(u32, u8, u64), 8>,
+ }
+ 
++impl ResolvedStage {
++    fn spilled(&self) -> bool {
++        self.user_data.as_ref().is_some_and(|(_,v)|v.spilled()) || self.views.spilled()
++    }
++}
++
+ fn bind_prep<const N: usize>(
+     list: &ID3D12GraphicsCommandList,
+     bindings: &mut PrepBindings<N>,
+@@ -536,6 +549,90 @@ impl GfxBindings {
+     }
+ }
+ 
++/// The resolved read-only snapshot of one logical draw. Chunked dispatches
++/// repeat identical CPU-resolved arguments; keep heap-backed snapshots once
++/// instead of deep-cloning every root constant/view list for every range.
++#[derive(Clone)]
++pub(crate) struct BindingPair {
++    cs: ResolvedStage,
++    gfx: GfxBindings,
++}
++
++#[derive(Clone)]
++pub(crate) enum MeshDrawBindings {
++    Owned(BindingPair),
++    Shared(std::sync::Arc<BindingPair>),
++}
++
++impl MeshDrawBindings {
++    pub(crate) fn new(cs:ResolvedStage,gfx:GfxBindings,repeats:bool)->Self {
++        let spilled=repeats && (cs.spilled() || match &gfx {
++            GfxBindings::Zero=>false,
++            GfxBindings::One(s)=>s.spilled(),
++            GfxBindings::Many(_)=>true,
++        });
++        let pair=BindingPair{cs,gfx};
++        if spilled {
++            STAT_SHARED_SPLIT_SNAPSHOTS.fetch_add(1,Ordering::Relaxed);
++            Self::Shared(std::sync::Arc::new(pair))
++        } else {
++            Self::Owned(pair)
++        }
++    }
++
++    fn pair(&self)->&BindingPair {
++        match self {Self::Owned(p)=>p,Self::Shared(p)=>p}
++    }
++    fn cs(&self)->&ResolvedStage {&self.pair().cs}
++    fn gfx(&self)->&GfxBindings {&self.pair().gfx}
++
++    // This shortcut is only used under the existing exact native
++    // PSO/root identity check. A different snapshot still compares bytes.
++    fn shared_same(&self,other:&Self)->bool {
++        matches!((self,other),(Self::Shared(a),Self::Shared(b)) if std::sync::Arc::ptr_eq(a,b))
++    }
++    fn same_cs(&self,other:&Self)->bool {
++        self.shared_same(other) || same_stage_bindings(self.cs(),other.cs())
++    }
++    fn same_gfx(&self,other:&Self)->bool {
++        self.shared_same(other) || same_gfx_bindings(self.gfx(),other.gfx())
++    }
++}
++
++#[test]
++fn mesh_split_bindings_share_only_immutable_spilled_replays() {
++    let stage=|len| {
++        let mut data=InlineList::<u32,16>::with_zeros(len);
++        for (i,v) in data.as_mut_slice().iter_mut().enumerate(){*v=i as u32;}
++        let mut views=InlineList::<(u32,u8,u64),8>::new();
++        for i in 0..len {views.push((i as u32,1,0x1000+i as u64*256));}
++        ResolvedStage{user_data:Some((0,data)),views}
++    };
++    for repeats in [false,true] {
++        for len in [0,4,16,17,64] {
++            let initial=stage(len);
++            let mut gfx=GfxBindings::Zero;
++            gfx.push(stage(len));
++            let a=MeshDrawBindings::new(initial.clone(),gfx.clone(),repeats);
++            let b=a.clone();
++            let expected=repeats && initial.spilled();
++            assert_eq!(a.shared_same(&b),expected);
++            assert!(a.same_cs(&b) && a.same_gfx(&b));
++            assert!(same_stage_bindings(a.cs(),&initial));
++            assert!(same_gfx_bindings(a.gfx(),&gfx));
++            let different=MeshDrawBindings::new(stage(len+1),gfx,repeats);
++            assert!(!a.same_cs(&different));
++            assert!(a.same_gfx(&different));
++            drop(a);
++            assert!(same_stage_bindings(b.cs(),&initial));
++        }
++    }
++    let mut gfx=GfxBindings::One(stage(1));
++    gfx.push(stage(1));
++    let multi=MeshDrawBindings::new(stage(1),gfx,true);
++    assert!(multi.shared_same(&multi.clone()));
++}
++
+ /// One deferred emulated mesh draw (direct `DispatchMesh` or `single_fast`
+ /// indirect `ExecuteIndirect`) queued on a `HostList` for 3-phase batched
+ /// execution (`N脳 PREP_FAST` -> 1 barrier -> `N脳 mesh CS` -> 1 barrier ->
+@@ -586,7 +683,7 @@ pub(crate) struct PendingMeshDraw {
+     pub(crate) cs_uav_param: u32,
+     pub(crate) cs_base_param: Option<u32>,
+     pub(crate) cs_map_param: Option<u32>,
+-    pub(crate) cs_binding: ResolvedStage,
++    pub(crate) bindings: MeshDrawBindings,
+     pub(crate) gfx_pso: ID3D12PipelineState,
+     pub(crate) indexed_pso: Option<ID3D12PipelineState>,
+     pub(crate) max_vertices: u32,
+@@ -594,7 +691,6 @@ pub(crate) struct PendingMeshDraw {
+     pub(crate) fused_index_param: Option<u32>,
+     pub(crate) gfx_root: ID3D12RootSignature,
+     pub(crate) gfx_srv_param: u32,
+-    pub(crate) gfx_bindings: GfxBindings,
+     pub(crate) pre_om: Vec<OmChange>,
+     /// Pipeline name recorded only when `LARP_D3D12_DRED=1` (`None` during normal play).
+     pub(crate) dred_label: Option<String>,
+@@ -1266,16 +1362,17 @@ pub(crate) fn flush_batch(
+                 l.SetPipelineState(&item.cs_pso);
+                 cur_cs_pso = pso_raw;
+             }
+-            let same = same_pipeline && prev_cs.is_some_and(|p| same_stage_bindings(&p.cs_binding, &item.cs_binding));
+-            let previous = prev_cs.filter(|_| same_pipeline && (delta || same)).map(|p| &p.cs_binding);
+-            if !same && let Some((param, vals)) = &item.cs_binding.user_data
+-                && !previous.is_some_and(|p| same_user_data(p, &item.cs_binding))
++            let binding=item.bindings.cs();
++            let same = same_pipeline && prev_cs.is_some_and(|p| p.bindings.same_cs(&item.bindings));
++            let previous = prev_cs.filter(|_| same_pipeline && (delta || same)).map(|p| p.bindings.cs());
++            if !same && let Some((param, vals)) = &binding.user_data
++                && !previous.is_some_and(|p| same_user_data(p, binding))
+             {
+                 let s = vals.as_slice();
+                 l.SetComputeRoot32BitConstants(*param, s.len() as u32, s.as_ptr().cast(), 0);
+             }
+             let previous_views = previous.map(|p| p.views.as_slice());
+-            for (i, view @ &(param, kind, va)) in item.cs_binding.views.as_slice().iter().enumerate().filter(|_| !same) {
++            for (i, view @ &(param, kind, va)) in binding.views.as_slice().iter().enumerate().filter(|_| !same) {
+                 if !changed_view(previous_views, i, view) {
+                     continue;
+                 }
+@@ -1460,10 +1557,10 @@ pub(crate) fn flush_batch(
+                 l.SetPipelineState(gfx_pso);
+                 cur_gfx_pso = pso_raw;
+             }
+-            let stages = item.gfx_bindings.as_slice();
+-            let same = same_pipeline && prev_gfx.is_some_and(|p| same_gfx_bindings(&p.gfx_bindings, &item.gfx_bindings));
+-            let previous = prev_gfx.filter(|p| same_pipeline && (delta || same) && p.gfx_bindings.as_slice().len() == stages.len())
+-                .map(|p| p.gfx_bindings.as_slice());
++            let stages = item.bindings.gfx().as_slice();
++            let same = same_pipeline && prev_gfx.is_some_and(|p| p.bindings.same_gfx(&item.bindings));
++            let previous = prev_gfx.filter(|p| same_pipeline && (delta || same) && p.bindings.gfx().as_slice().len() == stages.len())
++                .map(|p| p.bindings.gfx().as_slice());
+             for (index, stage) in stages.iter().enumerate().filter(|_| !same) {
+                 let prior = previous.and_then(|p| p.get(index));
+                 if let Some((param, vals)) = &stage.user_data
