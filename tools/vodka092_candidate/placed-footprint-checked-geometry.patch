@@ -1,0 +1,141 @@
+diff --git a/crates/larp-gpu/src/list.rs b/crates/larp-gpu/src/list.rs
+index 531f91b..f2cd657 100644
+--- a/crates/larp-gpu/src/list.rs
++++ b/crates/larp-gpu/src/list.rs
+@@ -1921,6 +1921,9 @@ pub(super) fn copy_texture_region_snapshot(
+     }) else {
+         return;
+     };
++    if !matches!(dst.kind,0|FOOTPRINT) || !matches!(src.kind,0|FOOTPRINT) {
++        return;
++    }
+     let Some(to) = crate::resource::host_resource(dst.resource) else {
+         // Texture to buffer: a read back. The list copies the texels
+         // into a host buffer of ours; once it has run they go to the
+@@ -1954,7 +1957,7 @@ pub(super) fn copy_texture_region_snapshot(
+         }
+         return;
+     };
+-    if unlike(dst.resource, src.resource) {
++    if dst.kind!=0 || unlike(dst.resource, src.resource) {
+         return;
+     }
+     let mut from = src;
+@@ -1962,7 +1965,7 @@ pub(super) fn copy_texture_region_snapshot(
+     #[cfg(feature = "diagnostics")]
+     let mut read = None;
+     if src.kind == FOOTPRINT {
+-        let (Some(host), Some(bytes)) = (crate::host::host(), src.footprint.bytes()) else {
++        let (Some(host), Some(bytes)) = (crate::host::host(), src.footprint.native_upload_bytes()) else {
+             return;
+         };
+         let Some(data) = buffer_range(src.resource, src.footprint.offset, bytes) else {
+@@ -2117,16 +2120,16 @@ fn read_back(
+     use windows::Win32::Graphics::Direct3D12::D3D12_BOX;
+     use windows::core::Interface;
+     const FOOTPRINT: u32 = 1;
+-    if dst.kind != FOOTPRINT || src.kind == FOOTPRINT {
++    if dst.kind != FOOTPRINT || src.kind != 0 {
+         return Err("not a texture subresource into a placed footprint");
+     }
+     if (x, y, z) != (0, 0, 0) {
+         return Err("a destination corner other than the footprint's");
+     }
+     let host = crate::host::host().ok_or("no host")?;
+-    let (footprint, [size, row, rows, pitch]) = dst.footprint.host_rows().ok_or("an unknown format")?;
++    let (footprint, [size, row, rows, pitch]) = dst.footprint.host_rows().ok_or("an invalid footprint format, extent or pitch")?;
+     // The title's buffer holds every row at its own pitch.
+-    let bytes = pitch * (rows - 1) + row;
++    let bytes = dst.footprint.bytes().ok_or("a destination footprint outside representable size")?;
+     let data = buffer_range(dst.resource, dst.footprint.offset, bytes).ok_or("a destination outside its buffer")?;
+     // A buffer object of `crate::bufobj`'s class there leaves it: the texels
+     // go to title memory.
+diff --git a/crates/larp-gpu/src/resource.rs b/crates/larp-gpu/src/resource.rs
+index 54d9a1d..09c94ca 100644
+--- a/crates/larp-gpu/src/resource.rs
++++ b/crates/larp-gpu/src/resource.rs
+@@ -891,12 +891,31 @@ pub(crate) struct PlacedFootprint {
+ }
+ 
+ impl PlacedFootprint {
++    /// The title footprint describes a nonempty set of complete rows.
++    /// Reject zero extents, a row smaller than the texels, and overflow
++    /// before any upload allocation, GPU command or deferred CPU access.
++    fn row_geometry(&self)->Option<(u64,u64,u64)> {
++        if self.width==0 || self.height==0 || self.depth==0 {return None;}
++        let (element,block)=element(self.format)?;
++        let lines=u64::from(self.height).div_ceil(block).checked_mul(u64::from(self.depth))?;
++        let row=u64::from(self.width).div_ceil(block).checked_mul(element)?;
++        let pitch=u64::from(self.row_pitch);
++        if row==0 || pitch<row {return None;}
++        Some((row,lines,pitch))
++    }
++
+     /// The bytes it spans in a buffer: every row pitched but the last.
+     pub(crate) fn bytes(&self) -> Option<u64> {
+-        let (element, block) = element(self.format)?;
+-        let lines = u64::from(self.height).div_ceil(block) * u64::from(self.depth);
+-        let last = u64::from(self.width).div_ceil(block) * element;
+-        Some(u64::from(self.row_pitch) * lines.saturating_sub(1) + last)
++        let (row,lines,pitch)=self.row_geometry()?;
++        pitch.checked_mul(lines.checked_sub(1)?)?.checked_add(row)
++    }
++
++    /// A native placed upload keeps this row pitch. The title buffer's
++    /// own offset may be unaligned (the upload path selects aligned
++    /// staging or an aligned card copy), but the native row pitch may not.
++    pub(crate) fn native_upload_bytes(&self)->Option<u64> {
++        if !self.row_pitch.is_multiple_of(256) {return None;}
++        self.bytes()
+     }
+ 
+     /// For a read back through a host buffer: this footprint at offset 0
+@@ -904,18 +923,37 @@ impl PlacedFootprint {
+     /// bytes), then the bytes that buffer needs, the bytes of a row, the
+     /// rows, and the title's own pitch.
+     pub(crate) fn host_rows(&self) -> Option<(PlacedFootprint, [u64; 4])> {
+-        let (element, block) = element(self.format)?;
+-        let lines = (u64::from(self.height).div_ceil(block) * u64::from(self.depth)).max(1);
+-        let row = u64::from(self.width).div_ceil(block) * element;
+-        let pitch = row.max(1).next_multiple_of(256);
+-        let host = PlacedFootprint {
+-            offset: 0,
+-            row_pitch: u32::try_from(pitch).ok()?,
+-            ..*self
+-        };
+-        Some((host, [pitch * lines, row, lines, u64::from(self.row_pitch)]))
+-    }
++        let (row,lines,title_pitch)=self.row_geometry()?;
++        // Both the title span and the re-pitched host allocation must fit.
++        let _title_span=self.bytes()?;
++        let pitch=row.checked_next_multiple_of(256)?;
++        let host=PlacedFootprint{offset:0,row_pitch:u32::try_from(pitch).ok()?,..*self};
++        Some((host,[pitch.checked_mul(lines)?,row,lines,title_pitch]))
++    }
++}
++
++#[test]
++fn placed_footprint_geometry_rejects_zero_short_pitch_and_overflow() {
++    let valid=PlacedFootprint{offset:3,format:28,width:16,height:8,depth:1,row_pitch:256};
++    assert_eq!(valid.bytes(),Some(1856));
++    assert_eq!(valid.native_upload_bytes(),Some(1856));
++    assert_eq!(valid.host_rows().unwrap().1,[2048,64,8,256]);
++    let title_tight=PlacedFootprint{row_pitch:64,..valid};
++    assert_eq!(title_tight.bytes(),Some(512));
++    assert_eq!(title_tight.native_upload_bytes(),None);
++    assert_eq!(title_tight.host_rows().unwrap().1,[2048,64,8,64]);
++    let bc=PlacedFootprint{format:71,width:5,height:5,depth:2,row_pitch:256,..valid};
++    assert_eq!(bc.bytes(),Some(784));
++    assert_eq!(bc.host_rows().unwrap().1,[1024,16,4,256]);
++    for invalid in [
++        PlacedFootprint{width:0,..valid},PlacedFootprint{height:0,..valid},
++        PlacedFootprint{depth:0,..valid},PlacedFootprint{row_pitch:63,..valid},
++        PlacedFootprint{format:0,..valid},
++        PlacedFootprint{width:1,height:u32::MAX,depth:u32::MAX,row_pitch:u32::MAX,..valid},
++        PlacedFootprint{format:2,width:u32::MAX,..valid},
++    ] {assert_eq!(invalid.bytes(),None);assert_eq!(invalid.host_rows(),None);}
+ }
++
+ const _: () = assert!(size_of::<PlacedFootprint>() == 32);
+ 
+ const NO_FOOTPRINT: PlacedFootprint = PlacedFootprint {
