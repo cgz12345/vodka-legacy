@@ -1,0 +1,245 @@
+diff --git a/crates/larp-shader/src/emit/mesh_unpack.rs b/crates/larp-shader/src/emit/mesh_unpack.rs
+index 2d0c116..5b2dfb6 100644
+--- a/crates/larp-shader/src/emit/mesh_unpack.rs
++++ b/crates/larp-shader/src/emit/mesh_unpack.rs
+@@ -1,7 +1,8 @@
+ //! Direct, non-indexed triangle unpack for an LMB-private NoMesh scratch buffer.
+ //! Based on the Vodka Legacy compute-to-raster layout (GPL-3.0-or-later).
+-//! This first route does not emulate barycentrics, indexed draws, or fast
+-//! recompute. Unsupported or ambiguous linkage is rejected, not guessed.
++//! The explicitly selected synthetic-barycentric producer is separate
++//! from the default route. Indexed draws, fast recompute and unsupported
++//! or ambiguous linkage are rejected, not guessed.
+ 
+ use std::collections::BTreeMap;
+ use super::bitcode::{Attr, Bin, Term, pred};
+@@ -17,6 +18,8 @@ use crate::{Container, FourCC, ShaderError};
+ enum Source {
+     Vertex(u32),
+     Primitive(u32),
++    Corner { k:u8, offset:u32 },
++    Weights,
+ }
+ 
+ struct Output {
+@@ -111,8 +114,17 @@ fn find_output<'a>(emu: &'a MeshEmu, input: &SigElement) -> Option<(&'a MeshOutp
+     same_row.next().is_none().then_some((output, primitive, input.col - output.col))
+ }
+ 
++pub(super) const EMULATED_BARYCENTRICS:&str="LARPBARY";
++pub(super) const EMULATED_CORNER:&str="LARPV";
++
++#[cfg(test)]
+ fn plan(emu: &MeshEmu, inputs: &[SigElement], interps: Option<&crate::det::HashMap<(bool, u32, u8, u8), u8>>)
+     -> Result<Vec<Output>, ShaderError> {
++    plan_mode(emu,inputs,interps,false)
++}
++
++fn plan_mode(emu:&MeshEmu,inputs:&[SigElement],interps:Option<&crate::det::HashMap<(bool,u32,u8,u8),u8>>,
++    synthesize_barycentrics:bool)->Result<Vec<Output>,ShaderError> {
+     emu.checked_group_bytes().ok_or_else(|| unsupported("invalid mesh scratch layout"))?;
+     if emu.position_guard_layout().is_none()
+         || emu.vertex_outputs.iter().filter(|o| o.kind == 3).count() != 1 {
+@@ -159,6 +171,45 @@ fn plan(emu: &MeshEmu, inputs: &[SigElement], interps: Option<&crate::det::HashM
+         if !matches!(input.comp, 4 | 5 | 9) {
+             return Err(unsupported("unsupported unpack component type"));
+         }
++        let mode = input.row.and_then(|row| interps.and_then(|map| map.get(&(true,row,input.col,0)).copied())).unwrap_or(input.interp);
++        if synthesize_barycentrics && input.kind==0 &&
++            (input.name==EMULATED_BARYCENTRICS || input.name.starts_with(EMULATED_CORNER)) {
++            let mut sig=input.clone();
++            let source=if input.name==EMULATED_BARYCENTRICS {
++                if input.comp!=9 || input.col!=0 || input.cols!=3 || input.half ||
++                    !matches!(mode,2..=7) {
++                    return Err(unsupported("invalid synthetic barycentric weight signature"));
++                }
++                // The consumer's actual pixel interpolation decides how
++                // the one-hot vertex weights are interpolated.
++                sig.interp=if matches!(mode,2|3|6) {2} else {4};
++                Source::Weights
++            } else {
++                let (k,name)=input.name.strip_prefix(EMULATED_CORNER).and_then(|r|r.split_once('_'))
++                    .ok_or_else(||unsupported("invalid synthetic mesh corner name"))?;
++                let k=k.parse::<u8>().ok().filter(|&k|matches!(k,1|2))
++                    .ok_or_else(||unsupported("invalid synthetic mesh corner index"))?;
++                if mode!=1 || input.half {return Err(unsupported("synthetic mesh corner must be a flat full-width attribute"));}
++                // The synthetic row is not the original producer row.
++                // Require one exact original pixel signature before
++                // resolving a mesh output; no fallback to fabricated values.
++                let mut original=inputs.iter().filter(|e|e.kind==0 && e.name.eq_ignore_ascii_case(name) &&
++                    e.index==input.index && e.comp==input.comp && e.col==input.col && e.cols==input.cols);
++                let of=original.next().ok_or_else(||unsupported("synthetic corner lacks original pixel input"))?;
++                if original.next().is_some() || of.half {return Err(unsupported("ambiguous or half-width synthetic corner source"));}
++                let (mapped,primitive,skip)=find_output(emu,of).ok_or_else(||unsupported("synthetic corner lacks a unique mesh output"))?;
++                if mapped.comp!=input.comp || skip.checked_add(input.cols).is_none_or(|n|n>mapped.cols) {
++                    return Err(unsupported("incompatible synthetic corner components"));
++                }
++                let offset=mapped.dword_offset.checked_add(u32::from(skip)).ok_or_else(||unsupported("synthetic corner offset overflow"))?;
++                sig.interp=1;
++                if primitive {Source::Primitive(offset)} else {Source::Corner{k,offset}}
++            };
++            sig.half=false;sig.usage=(1u8<<sig.cols)-1;
++            reserve(&mut sig,input.row,true)?;
++            result.push(Output{sig,source});
++            continue;
++        }
+         let (mapped, primitive, skip) = find_output(emu, input)
+             .ok_or_else(|| unsupported("missing or ambiguous mesh-to-pixel semantic"))?;
+         let mut sig = input.clone();
+@@ -168,7 +219,6 @@ fn plan(emu: &MeshEmu, inputs: &[SigElement], interps: Option<&crate::det::HashM
+             || skip.checked_add(sig.cols).is_none_or(|cols| cols > mapped.cols) {
+             return Err(unsupported("incompatible mesh-to-pixel attributes"));
+         }
+-        let mode = input.row.and_then(|row| interps.and_then(|map| map.get(&(true, row, input.col, 0)).copied())).unwrap_or(input.interp);
+         sig.interp = match sig.kind {
+             3 => 4,
+             4 | 5 => 1,
+@@ -279,7 +329,7 @@ fn emit(emu: &MeshEmu, outputs: &[Output]) -> Vec<u8> {
+     let all = s.m.i8(15);
+     let exponent = s.m.i32(0x7f80_0000);
+     let mut bad = None;
+-    for i in indices {
++    for &i in &indices {
+         let rel = s.m.bin(guard, Bin::Mul, i, stride);
+         let at = s.m.bin(guard, Bin::Add, base, rel);
+         let at = s.m.bin(guard, Bin::Add, at, displacement);
+@@ -320,8 +370,31 @@ fn emit(emu: &MeshEmu, outputs: &[Output]) -> Vec<u8> {
+     let primitive = s.m.bin(draw, Bin::Mul, prim, prim_stride);
+     let primitive = s.m.bin(draw, Bin::Add, primitive, prim_offset);
+     let primitive = s.m.bin(draw, Bin::Add, base, primitive);
++    let mut corner_bases=[None;3];
++    for k in 1..=2 {
++        if outputs.iter().any(|o|matches!(o.source,Source::Corner{k:s,..} if usize::from(s)==k)) {
++            let rel=s.m.bin(draw,Bin::Mul,indices[k],vertex_stride);
++            let off=s.m.bin(draw,Bin::Add,rel,vertex_offset);
++            corner_bases[k]=Some(s.m.bin(draw,Bin::Add,base,off));
++        }
++    }
+     for (id, output) in outputs.iter().enumerate() {
+-        let (record, offset) = match output.source { Source::Vertex(o) => (vertex, o), Source::Primitive(o) => (primitive, o) };
++        if matches!(output.source,Source::Weights) {
++            let id=s.m.i32(id as u32);
++            for col in 0..output.sig.cols {
++                let k=s.m.i32(u32::from(col));
++                let is_corner=s.m.cmp(draw,pred::EQ,corner,k);
++                let weight=s.m.select(draw,is_corner,one_f,zero_f);
++                let col=s.m.i8(col);
++                s.op(draw,"storeOutput.f32",Attr::NoUnwind,s.t.void,5,&[id,zero,col,weight]);
++            }
++            continue;
++        }
++        let (record, offset) = match output.source {
++            Source::Vertex(o)=>(vertex,o),Source::Primitive(o)=>(primitive,o),
++            Source::Corner{k,offset}=>(corner_bases[usize::from(k)].expect("planned corner source"),offset),
++            Source::Weights=>unreachable!(),
++        };
+         let displacement = s.m.i32(offset * 4);
+         let at = s.m.bin(draw, Bin::Add, record, displacement);
+         let mask = s.m.i8((1u8 << output.sig.cols) - 1);
+@@ -343,6 +416,17 @@ fn emit(emu: &MeshEmu, outputs: &[Output]) -> Vec<u8> {
+ /// Generate a direct, non-indexed raster VS linked to the actual pixel
+ /// signature (None for depth-only). The future runtime supplies bounds.
+ pub fn mesh_unpack_vertex_shader(emu: &MeshEmu, pixel_dxil: Option<&[u8]>) -> Result<Vec<u8>, ShaderError> {
++    linked_vertex_shader(emu,pixel_dxil,false)
++}
++
++/// Explicit producer for a paired, synthetic-barycentric pixel signature.
++/// Not selected by the current runtime until matching consumer policy and
++/// real raster validation are wired. The regular route never guesses.
++pub fn mesh_unpack_vertex_shader_with_barycentrics(emu:&MeshEmu,pixel_dxil:&[u8])->Result<Vec<u8>,ShaderError> {
++    linked_vertex_shader(emu,Some(pixel_dxil),true)
++}
++
++fn linked_vertex_shader(emu:&MeshEmu,pixel_dxil:Option<&[u8]>,synthesize_barycentrics:bool)->Result<Vec<u8>,ShaderError> {
+     let (inputs, interps) = if let Some(bytes) = pixel_dxil {
+         let container = Container::parse(bytes)?;
+         let inputs = container.part(FourCC::ISG1).map(|part| super::host_signature(part.data)).transpose()?.unwrap_or_default();
+@@ -351,7 +435,7 @@ pub fn mesh_unpack_vertex_shader(emu: &MeshEmu, pixel_dxil: Option<&[u8]>) -> Re
+     } else {
+         (vec![], None)
+     };
+-    let outputs = plan(emu, &inputs, interps.as_ref())?;
++    let outputs = plan_mode(emu,&inputs,interps.as_ref(),synthesize_barycentrics)?;
+     Ok(emit(emu, &outputs))
+ }
+ 
+@@ -471,6 +555,66 @@ mod tests {
+         validate(&bytes, "lmb-unpack-linked.vs.dxil");
+     }
+ 
++    #[test]
++    fn explicit_barycentric_producer_uses_true_corners_and_one_hot_weights() {
++        let emu=sample();
++        let mut inputs=pixel_inputs();
++        inputs[1].interp=1; // original flat provoking-vertex attribute
++        let corner=|k, row|SigElement{name:format!("{EMULATED_CORNER}{k}_TEXCOORD"),row:Some(row),..inputs[1].clone()};
++        let extra=[corner(1,3),corner(2,4)];
++        inputs.extend(extra);
++        inputs.push(SigElement{name:EMULATED_BARYCENTRICS.into(),index:0,kind:0,comp:9,interp:2,
++            row:Some(5),col:0,cols:3,usage:7,half:false});
++        let out=plan_mode(&emu,&inputs,None,true).unwrap();
++        assert!(matches!(out[1].source,Source::Vertex(4)));
++        assert!(matches!(out[3].source,Source::Corner{k:1,offset:4}));
++        assert!(matches!(out[4].source,Source::Corner{k:2,offset:4}));
++        assert!(matches!(out[5].source,Source::Weights));
++        assert!(plan(&emu,&inputs,None).is_err()); // existing route unchanged
++        // Produce a real synthetic pixel container and resolve signatures
++        // through the public paired entry, not just the local planner.
++        let mut ps=Shader::new(true);
++        ps.inputs=inputs.clone();
++        ps.outputs=vec![SigElement{name:"SV_Target".into(),index:0,kind:16,comp:5,interp:0,
++            row:Some(0),col:0,cols:1,usage:1,half:false}];
++        let e=ps.entry;let zero=ps.m.i32(0);let undef=ps.m.undef(ps.t.i32);
++        let mut sum=zero;
++        for (i,input) in inputs.iter().enumerate() {
++            let id=ps.m.i32(i as u32);
++            for c in 0..input.cols {
++                let col=ps.m.i8(c);
++                let value=if input.comp==9 {
++                    let f=ps.op(e,"loadInput.f32",Attr::ReadNone,ps.t.f32,4,&[id,zero,col,undef]);
++                    ps.m.cast(e,super::super::bitcode::Cast::Bitcast,f,ps.t.i32)
++                } else {ps.op(e,"loadInput.i32",Attr::ReadNone,ps.t.i32,4,&[id,zero,col,undef])};
++                sum=ps.m.bin(e,Bin::Add,sum,value);
++            }
++        }
++        let z8=ps.m.i8(0);
++        ps.op(e,"storeOutput.i32",Attr::NoUnwind,ps.t.void,5,&[zero,zero,z8,sum]);
++        ps.m.terminate(e,Term::Ret);
++        let ps=ps.finish();
++        let bytes=mesh_unpack_vertex_shader_with_barycentrics(&emu,&ps).unwrap();
++        assert!(mesh_unpack_vertex_shader(&emu,Some(&ps)).is_err());
++        validate(&bytes,"lmb-unpack-emulated-barycentric.vs.dxil");
++        let c=Container::parse(&bytes).unwrap();
++        let sig=super::super::host_signature(c.part(FourCC::OSG1).unwrap().data).unwrap();
++        for wanted in &inputs[3..] {
++            assert!(sig.iter().any(|a|a.name==wanted.name && a.index==wanted.index &&
++                a.row==wanted.row && a.col==wanted.col && a.cols==wanted.cols && a.comp==wanted.comp));
++        }
++        let mut bad=inputs.clone();bad[3].name="LARPV3_TEXCOORD".into();
++        assert!(plan_mode(&emu,&bad,None,true).is_err());
++        let mut bad=inputs.clone();bad[3].interp=2;
++        assert!(plan_mode(&emu,&bad,None,true).is_err());
++        let mut bad=inputs.clone();bad[5].cols=2;
++        assert!(plan_mode(&emu,&bad,None,true).is_err());
++        let mut bad=inputs.clone();bad.remove(1);
++        assert!(plan_mode(&emu,&bad,None,true).is_err());
++        let mut bad=inputs.clone();bad[4].row=bad[3].row;
++        assert!(plan_mode(&emu,&bad,None,true).is_err());
++    }
++
+     #[test]
+     fn depth_only_guard_and_unsupported_pixel_linkage_fail_closed() {
+         let emu = sample();
+diff --git a/crates/larp-shader/src/emit/mod.rs b/crates/larp-shader/src/emit/mod.rs
+index 3a50529..9670093 100644
+--- a/crates/larp-shader/src/emit/mod.rs
++++ b/crates/larp-shader/src/emit/mod.rs
+@@ -160,7 +160,7 @@ pub use sampler::{SamplerWords, StaticSampler, TITLE_SAMPLERS};
+ pub use interphigh::{
+     InterpHigh, interp_high_half, interp_high_half_setting, summary as interp_high_half_summary,
+ };
+-pub use mesh_unpack::{MeshDirectChunk, MeshDirectChunks, mesh_unpack_draw_limits, mesh_unpack_vertex_shader};
++pub use mesh_unpack::{MeshDirectChunk, MeshDirectChunks, mesh_unpack_draw_limits, mesh_unpack_vertex_shader, mesh_unpack_vertex_shader_with_barycentrics};
+ pub use mesh_layout::{INDIRECT_SLOT_MAP_FLAG, MESH_EMU_SPACE, MeshEmu, MeshOutput, packed_invalid_mask};
+ pub use meshexact::{MeshExact, mesh_exact, mesh_exact_setting, summary as mesh_exact_summary};
+ pub use lower::{
