@@ -498,3 +498,39 @@ package retry is restricted to source tree
 4b863d2063202f433da9562c2b8867e6fc76dc2d and synthetic commit
 c019538480e906eef261c8962c27140c22bc9bef, both already passed full native
 gates; the regular full validation also runs independently. No release.
+
+### Stage 43: V100 world-entry report, exact half-I/O linkage mismatch
+
+The actual V100 report d545b18 proves the Stage 41 automatic enhanced
+NoMesh route enters the world, but only 0.1–0.2 FPS; 19,684 of 20,026
+reported raster-link refusals are unsupported unpack component type.
+The source-level incompatibility is reproducible: the emulated mesh
+producer explicitly widens half inter-stage outputs to 32-bit scratch
+(comp 4/5/9), whereas the private pixel translator still uses ordinary
+native FP16 I/O (comp 2/3/8) when native16 is available, as on the V100.
+The unpacker correctly refuses the inconsistent interface.
+
+Add a private, scoped pixel translation policy that uses the exact
+widened scratch ABI (including existing packed-pair logic) without
+changing the native title signature path or disabling internal 16-bit
+arithmetic. Do not bypass any interface compare. Synthetic barycentric
+corners may copy a logically half but physically widened float only
+under that scoped policy; when the highest register is occupied, use
+an actually vacant row instead of incorrectly rejecting all holes.
+True row exhaustion still refuses, and no unrelated native layout is
+altered.
+
+The real emitted native half-float, signed and unsigned half pixel
+fixture reproduces the old unpack refusal; the paired widened fixture
+now links to its exact scratch layout and restores native policy on
+return. Tests for vacant row reuse and widened half corner scope also
+pass. Full Linux shader tests: 794 passed / 9 ignored / 0 failed.
+Windows validation and V100 retest outstanding. This fixes an observed
+correctness blocker, not a measured speed improvement.
+
+The raw log also shows roughly 900–950 missing-pipeline and 3,100–4,400
+indirect drops per world frame with zero pipelines being made. The
+current indirect recorder emits commands and scratch barriers for all
+potential packets for 65,535 groups even when the actual indirect count
+is zero; that is a concrete high-overhead source path requiring separate
+work. Do not truncate actual groups or guess the current GPU count.

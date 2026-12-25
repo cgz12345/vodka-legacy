@@ -1,0 +1,205 @@
+diff --git a/crates/larp-gpu/src/pipeline.rs b/crates/larp-gpu/src/pipeline.rs
+index ed2955b..85fc203 100644
+--- a/crates/larp-gpu/src/pipeline.rs
++++ b/crates/larp-gpu/src/pipeline.rs
+@@ -1139,8 +1139,8 @@ pub(super) fn nomesh_raster_shaders(source: &Shader, pixel: Option<&Shader>, lay
+         // This private title PS is translated without the persistent
+         // native shader cache. Scope the synthetic input ABI only to it.
+         let work = || if bary {
+-            emit::with_emulated_mesh_barycentrics(||emit::translate(&pixel.container))
+-        } else {emit::translate(&pixel.container)};
++            emit::with_emulated_mesh_barycentrics(||emit::translate_nomesh_raster_pixel(&pixel.container))
++        } else {emit::translate_nomesh_raster_pixel(&pixel.container)};
+         let shader = if lean {
+             emit::with_flat_table_uldc(false, || emit::with_promo_cbv_uldc(false, work))
+         } else { work() }.map_err(|e| e.to_string())?;
+diff --git a/crates/larp-shader/src/emit/lower.rs b/crates/larp-shader/src/emit/lower.rs
+index 1e7bde2..1d430ae 100644
+--- a/crates/larp-shader/src/emit/lower.rs
++++ b/crates/larp-shader/src/emit/lower.rs
+@@ -396,14 +396,22 @@ fn emulated_input_prefix(inputs:&[SigElement])->Result<usize,Why> {
+ }
+ 
+ fn emulated_input_row(inputs:&[SigElement])->Option<u32> {
+-    let row=inputs.iter().filter_map(|e|e.row).max().map_or(Some(0),|r|r.checked_add(1))?;
+-    (row<32).then_some(row)
++    // Keep the historical append layout where possible; high original
++    // register numbers need not occupy every preceding row. Never overlap
++    // a title row or mix interpolation/component kinds in a row.
++    let used = inputs.iter().filter_map(|e|e.row)
++        .filter(|&r|r<32).fold(0u32,|mask,r|mask|(1u32<<r));
++    if let Some(row)=inputs.iter().filter_map(|e|e.row).max()
++        .map_or(Some(0),|r|r.checked_add(1)).filter(|&r|r<32) {
++        return Some(row);
++    }
++    (0..32).find(|&r|used&(1u32<<r)==0)
+ }
+ 
+ fn emulated_corner_input(inputs:&mut Vec<SigElement>,id:usize,k:u8,packed:bool)->Result<usize,Why> {
+     let e=inputs.get(id).ok_or("missing original mesh pixel input")?;
+     if e.kind!=0 || e.interp!=1 || k>2 || synthetic_barycentric_name(e) ||
+-        (!packed && (e.half || !matches!(e.comp,4|5|9))) {
++        (!packed && (!matches!(e.comp,4|5|9) || (e.half && !(super::nomesh_raster_io() && e.comp==9)))) {
+         return Err("unsupported full-width or packed mesh corner input");
+     }
+     if k==0 {return Ok(id);}
+@@ -25402,6 +25410,27 @@ pub(super) mod emulated_mesh_barycentric_tests {
+         }
+     }
+ 
++    #[test]
++    fn private_corners_reuse_only_vacant_rows_and_widened_half_is_scoped() {
++        let mut occupied:Vec<_>=(0..32).filter(|&r|r!=7&&r!=21)
++            .map(|row|SigElement{row:Some(row),index:row,..input(false)}).collect();
++        assert_eq!(emulated_input_row(&occupied),Some(7));
++        occupied.push(SigElement{row:Some(7),..input(false)});
++        assert_eq!(emulated_input_row(&occupied),Some(21));
++        occupied.push(SigElement{row:Some(21),..input(false)});
++        assert_eq!(emulated_input_row(&occupied),None);
++        let mut half=vec![SigElement{half:true,comp:9,..input(false)}];
++        assert!(emulated_corner_input(&mut half,0,1,false).is_err());
++        super::super::with_nomesh_raster_io(||{
++            assert!(super::super::nomesh_raster_io());
++            let corner=emulated_corner_input(&mut half,0,1,false).unwrap();
++            assert_eq!(half[corner].comp,9);
++            assert_eq!(half[corner].row,Some(2));
++        });
++        assert!(!super::super::nomesh_raster_io());
++        assert!(emulated_corner_input(&mut half,0,2,false).is_err());
++    }
++
+     #[test]
+     fn mesh_barycentric_scope_and_tail_identity_are_fail_closed() {
+         assert!(!emulate_mesh_barycentrics());
+diff --git a/crates/larp-shader/src/emit/mesh_unpack.rs b/crates/larp-shader/src/emit/mesh_unpack.rs
+index 5b2dfb6..719b114 100644
+--- a/crates/larp-shader/src/emit/mesh_unpack.rs
++++ b/crates/larp-shader/src/emit/mesh_unpack.rs
+@@ -486,6 +486,69 @@ mod tests {
+         let _ = bytes;
+     }
+ 
++    #[test]
++    fn private_nomesh_pixel_widening_matches_real_scratch_abi() {
++        use super::super::{container::signature, signature_with, raster_fp16_io,
++            with_nomesh_raster_io, with_mesh_f16_intrinsic_sram, with_mesh_fp16_io};
++        use super::super::bitcode::Cast;
++        let title: Vec<_> = [8,2,3].into_iter().enumerate().map(|(i,comp)| SigElement {
++            name: format!("HALF{i}"), index: 0, kind: 0, comp,
++            interp: if comp==8 {2} else {1}, row: Some(i as u32+1),
++            col:0, cols:1, usage:1, half:true,
++        }).collect();
++        let title_part=signature(&title,true);
++        let make_ps=|wide:bool|{
++            let make=||{
++                let mut s=Shader::new(true);
++                s.inputs=signature_with(&title_part,raster_fp16_io(false,true)).unwrap();
++                for e in &mut s.inputs {e.interp=if matches!(e.comp,8|9){2}else{1};e.usage=1;}
++                s.outputs=vec![SigElement{name:"SV_Target".into(),index:0,kind:16,comp:5,interp:0,
++                    row:Some(0),col:0,cols:4,usage:15,half:false}];
++                let e=s.entry;let z=s.m.i32(0);let z8=s.m.i8(0);let undef=s.m.undef(s.t.i32);
++                let mut values=Vec::new();
++                for (at,comp) in s.inputs.iter().map(|e|e.comp).collect::<Vec<_>>().into_iter().enumerate() {
++                    let id=s.m.i32(at as u32);
++                    let value=match comp {
++                        8 => {let ty=s.m.half();let f=s.op(e,"loadInput.f16",Attr::ReadNone,ty,4,&[id,z,z8,undef]);
++                            let f=s.m.cast(e,Cast::FpExt,f,s.t.f32);s.m.cast(e,Cast::Bitcast,f,s.t.i32)},
++                        2|3 => {let ty=s.m.int(16);let v=s.op(e,"loadInput.i16",Attr::ReadNone,ty,4,&[id,z,z8,undef]);
++                            s.m.cast(e,if comp==2 {Cast::SExt}else{Cast::ZExt},v,s.t.i32)},
++                        9 => {let f=s.op(e,"loadInput.f32",Attr::ReadNone,s.t.f32,4,&[id,z,z8,undef]);s.m.cast(e,Cast::Bitcast,f,s.t.i32)},
++                        _ => s.op(e,"loadInput.i32",Attr::ReadNone,s.t.i32,4,&[id,z,z8,undef]),
++                    };
++                    values.push(value);
++                }
++                values.push(z);
++                for (i,v) in values.into_iter().enumerate(){let col=s.m.i8(i as u8);s.op(e,"storeOutput.i32",Attr::NoUnwind,s.t.void,5,&[z,z,col,v]);}
++                s.m.terminate(e,Term::Ret);
++                s.finish()
++            };
++            if wide {with_nomesh_raster_io(make)} else {make()}
++        };
++        with_mesh_f16_intrinsic_sram(true,||with_mesh_fp16_io(false,||{
++            assert!(raster_fp16_io(false,true));
++            assert!(!raster_fp16_io(true,false));
++            let mut emu=sample();emu.vertex_outputs.truncate(1);emu.prim_outputs.clear();emu.prim_dwords=0;
++            emu.vertex_dwords=7;
++            let producer=signature_with(&title_part,raster_fp16_io(true,false)).unwrap();
++            for (i,e) in producer.into_iter().enumerate() {
++                emu.vertex_outputs.push(MeshOutput{name:e.name,index:e.index,kind:e.kind,comp:e.comp,
++                    interp:title[i].interp,row:e.row,col:e.col,cols:e.cols,dword_offset:4+i as u32});
++            }
++            let native=make_ps(false);
++            let err=mesh_unpack_vertex_shader(&emu,Some(&native)).unwrap_err().to_string();
++            assert!(err.contains("unsupported unpack component type"),"{err}");
++            let private=make_ps(true);
++            let vs=mesh_unpack_vertex_shader(&emu,Some(&private)).unwrap();
++            let c=Container::parse(&vs).unwrap();
++            let sig=super::super::host_signature(c.part(FourCC::OSG1).unwrap().data).unwrap();
++            assert_eq!(sig.iter().filter(|e|e.kind==0).map(|e|e.comp).collect::<Vec<_>>(),[9,4,5]);
++            assert!(raster_fp16_io(false,true)); // no leaked native pipeline policy
++            validate(&private,"lmb-nomesh-wide-half.ps.dxil");
++            validate(&vs,"lmb-nomesh-wide-half.vs.dxil");
++        }));
++    }
++
+     #[test]
+     fn direct_chunks_rebase_without_truncating_geometry_or_overflowing_scratch() {
+         let emu = sample();
+diff --git a/crates/larp-shader/src/emit/mod.rs b/crates/larp-shader/src/emit/mod.rs
+index 9cb31c8..483f9ec 100644
+--- a/crates/larp-shader/src/emit/mod.rs
++++ b/crates/larp-shader/src/emit/mod.rs
+@@ -976,6 +976,44 @@ pub fn translate(container: &[u8]) -> Result<HostShader, ShaderError> {
+     translate_built(&c, &native, &p)
+ }
+ 
++thread_local! {
++    // The direct NoMesh scratch producer deliberately widens title half
++    // inter-stage exports to 32-bit. The private pixel consumer must use
++    // exactly that ABI, independently of the native title's FP16 policy.
++    static NOMESH_RASTER_IO: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
++}
++
++fn nomesh_raster_io() -> bool {
++    NOMESH_RASTER_IO.get()
++}
++
++fn with_nomesh_raster_io<R>(work: impl FnOnce() -> R) -> R {
++    struct Restore(bool);
++    impl Drop for Restore {
++        fn drop(&mut self) { NOMESH_RASTER_IO.set(self.0); }
++    }
++    let _restore = Restore(NOMESH_RASTER_IO.replace(true));
++    work()
++}
++
++/// Uncached, pair-specific pixel translation. The scratch stores widened
++/// values or the lowerer's exact packed half pairs. Do not disable native
++/// 16-bit arithmetic or change the normal VS/PS/native mesh signature ABI.
++pub fn translate_nomesh_raster_pixel(container: &[u8]) -> Result<HostShader, ShaderError> {
++    with_nomesh_raster_io(|| {
++        let shader = translate(container)?;
++        if shader.stage != HwStage::Ps {
++            return Err(ShaderError::Unsupported { offset: 0, what: "NoMesh raster requires a title pixel program" });
++        }
++        Ok(shader)
++    })
++}
++
++fn raster_fp16_io(mesh_emulated: bool, pixel: bool) -> bool {
++    !mesh_emulated && !(pixel && nomesh_raster_io())
++        && (mesh_f16_intrinsic_sram_enabled() || mesh_fp16_io_enabled())
++}
++
+ /// Explicit, uncached NoMesh translation. The host shader is compute DXIL,
+ /// but its user/root/static binding metadata is that of the TITLE mesh stage.
+ /// Keep the layout beside it; never insert either into the native MS cache.
+@@ -2518,7 +2556,7 @@ fn emit_program_target(
+     };
+     let pixel = native.stage == HwStage::Ps;
+     let feeds_pixel = matches!(native.stage, HwStage::Vs | HwStage::Ms);
+-    let fp16_io = !mesh_emulated && (mesh_f16_intrinsic_sram_enabled() || mesh_fp16_io_enabled());
++    let fp16_io = raster_fp16_io(mesh_emulated, pixel);
+     let mut inputs = sig(FourCC::ISG1, pixel && fp16_io)?;
+     let mut outputs = sig(FourCC::OSG1, feeds_pixel && fp16_io)?;
+     // Interpolation as the console container's PSV0 declares it, falling back
