@@ -438,3 +438,11 @@ Preflight compatible CBV/SRV accesses together for the actual retained native bu
 Actual pure state tests 10/10 incl merged incompatible/read access, combined state and restore; scoped Windows normal 31.89s and diagnostics 35.06s passed. Extended actual native WARP fixture for grouped CBV+SRV, UPLOAD read, unknown default/UAV refusal, stale preflight and combined native state before exact buffer readbacks. Native execution still pending.
 
 Base 9a8c0fe0e070e6af9af65945a621e28dd44cdda5, output 60751e8205bb7c3233ed7c17657cef214f92d673.
+
+### Stage 39: ordinary root CBV full native reach
+
+A root CBV has no descriptor size field; bind a direct native address only when the full 64 KiB aligned reach is proven within the exact retained native owner. Short or unaligned windows use exact native private staging and zero padding, or actual UPLOAD for system-backed memory only. Explicit null views bind a real zero buffer; unbound or unproved ordinary CBVs refuse instead of keeping a stale root. Record the read proof and retain the native upload owner before publishing any deferred raw-pointer fill. No enhanced copy barriers or GPU-only CPU fallback on the ordinary route. Other root/table paths remain to be migrated; game selector is still closed.
+
+Pure root reach matrix 1/1 passed; final scoped Windows normal 29.92s / diagnostics 29.40s checks passed; explicit fixture and minimum 24 required by native CI. Real title hardware not yet covered.
+
+Base 60751e8205bb7c3233ed7c17657cef214f92d673, output eb570ae19c6344d3fb41a70ef18b9483e14c77e2.

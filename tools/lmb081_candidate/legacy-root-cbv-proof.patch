@@ -1,0 +1,141 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 7796d25..60c77ab 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -4651,6 +4651,79 @@ pub(crate) fn dispatched() -> u64 {
+     DISPATCHED.0.load(Ordering::Relaxed)
+ }
+ 
++/// A root CBV has no native descriptor size field. For the ordinary path
++/// a direct root requires a whole aligned 64 KiB window in the retained
++/// owner; otherwise stage the bounded title bytes and pad the remainder.
++fn ordinary_root_cbv_window(offset:u64,owner_start:u64,owner_end:u64,available:u64,gpu:u64)->Option<(u64,bool)> {
++    let len=available.min(65536);
++    if len==0||gpu==0||offset<owner_start||offset.checked_add(len)?>owner_end{return None;}
++    Some((len,len==65536&&offset%256==0&&gpu%256==0))
++}
++
++#[test]
++fn legacy_adapter_root_cbv_requires_full_native_window_or_exact_padding() {
++    assert_eq!(ordinary_root_cbv_window(256,0,65792,65536,0x100100),Some((65536,true)));
++    assert_eq!(ordinary_root_cbv_window(256,0,1024,768,0x100100),Some((768,false)));
++    assert_eq!(ordinary_root_cbv_window(260,0,65796,65536,0x100104),Some((65536,false)));
++    assert_eq!(ordinary_root_cbv_window(256,257,65792,65536,0x100100),None);
++    assert_eq!(ordinary_root_cbv_window(256,0,65791,65536,0x100100),None);
++    assert_eq!(ordinary_root_cbv_window(u64::MAX-255,0,u64::MAX,256,0x100100),None);
++    assert_eq!(ordinary_root_cbv_window(0,0,65536,0,0x100000),None);
++    assert_eq!(ordinary_root_cbv_window(0,0,65536,65536,0),None);
++}
++
++fn ordinary_root_cbv_upload(list:&HostList,address:u64,len:u64)->Option<u64> {
++    if len==0||len>65536{return None;}
++    address.checked_add(len)?;
++    // Actual native UPLOAD (not an optionally device-local scratch slab).
++    let (buffer,ptr)=crate::host::host()?.upload_buffer(crate::hostmem::Pool::Bind,65536)?;
++    let gpu=unsafe{buffer.GetGPUVirtualAddress()};
++    if gpu==0||gpu%256!=0||unsafe{buffer.GetDesc().Width}<65536{return None;}
++    // The deferred fill preserves title/system writes and leaves a zero
++    // tail up to the entire native root-CBV reach.
++    // Establish the binding proof and retain the native allocation before
++    // publishing a deferred fill containing a raw mapped pointer.
++    LegacyTextureScope::note_buffer(std::ptr::from_ref(list) as usize,&buffer,crate::barriers::ACCESS_CONSTANT_BUFFER).ok()?;
++    list.keep(&buffer);
++    unsafe{std::ptr::write_bytes(ptr,0,65536);}
++    list.defer_fill(ptr,address as *const u8,len as usize,crate::host::StepFrom::FillRoot);
++    Some(gpu)
++}
++
++fn ordinary_root_view(list:&HostList,memo:&mut Memo,address:u64,size:u64)->Option<u64> {
++    if crate::shadow::in_null_page(address) {
++        let (buffer,va)=zero_cb()?;
++        LegacyTextureScope::note_buffer(std::ptr::from_ref(list) as usize,buffer,crate::barriers::ACCESS_CONSTANT_BUFFER).ok()?;
++        return Some(*va);
++    }
++    let shadow=memo.find(address,1,Asker::RootCbv)?;
++    let offset=shadow.offset_in(address)?;
++    let owner_start=shadow.offset_in(shadow.span().0)?;
++    let desc=unsafe{shadow.buffer.GetDesc()};
++    if desc.Dimension!=D3D12_RESOURCE_DIMENSION_BUFFER{return None;}
++    let gpu=shadow.gpu(address);
++    let base=unsafe{shadow.buffer.GetGPUVirtualAddress()};
++    if base==0||base.checked_add(offset)!=Some(gpu){return None;}
++    let (len,direct)=ordinary_root_cbv_window(offset,owner_start,shadow.resource_width().min(desc.Width),shadow.left(address),gpu)?;
++    let ask=if size!=0{Ask::sized(Who::RootCbv,size)}else{Ask::sizeless(Who::RootCbv)};
++    if direct {
++        shadow.refresh(list,address,len,ask);
++        LegacyTextureScope::note_buffer(std::ptr::from_ref(list) as usize,&shadow.buffer,crate::barriers::ACCESS_CONSTANT_BUFFER).ok()?;
++        return Some(gpu);
++    }
++    // Try the checked native staging path, never an enhanced barrier.
++    if let Some(fresh)=list.legacy_stage_constants(Some((&shadow.buffer,offset,len)),65536,false) {
++        shadow.refresh(list,address,len,ask);
++        LegacyTextureScope::note_buffer(std::ptr::from_ref(list) as usize,&fresh,crate::barriers::ACCESS_CONSTANT_BUFFER).ok()?;
++        let va=unsafe{fresh.GetGPUVirtualAddress()};
++        return (va!=0&&va%256==0).then_some(va);
++    }
++    // For GPU-only memory, a failed native proof is not permission to read
++    // stale CPU memory. System-backed fills still use the upstream order.
++    if shadow.owned()||crate::regions::touches_owned(address as usize,len as usize){return None;}
++    ordinary_root_cbv_upload(list,address,len)
++}
++
+ /// The host address of a root constant buffer view: its buffer's host
+ /// copy, or for a constant buffer not 256-byte aligned there (the console
+ /// needs 16) a copy in upload memory.
+@@ -4659,6 +4732,7 @@ pub(crate) fn dispatched() -> u64 {
+ ///
+ /// `size`: what the engine's setter stored for the view (0: nothing).
+ fn root_view(list: &HostList, memo: &mut Memo, address: u64, size: u64) -> Option<u64> {
++    if list.legacy_barriers(){return ordinary_root_view(list,memo,address,size);}
+     // A root view at a null address: a buffer of zeros, what a null view
+     // reads, and no copy of the memory from 0 on.
+     if crate::shadow::in_null_page(address) {
+@@ -7498,6 +7572,7 @@ impl State {
+                         crate::flicker::slot("root_cbv_nullness", u64::from(param), true);
+                     }
+                     once!(slot, "root view: a shader reads one the title did not set");
++                    if list.legacy_barriers()&&!srv{return false;}
+                     // A root view left unset is undefined: zeros.
+                     if srv && !root_srv_at(&mut self.sent, list, None, param, compute) {
+                         return false;
+@@ -7518,16 +7593,21 @@ impl State {
+                 }
+                 // A constant buffer view inside a block the list handed
+                 // out: the block's bytes (on 256 bytes of it only).
+-                let block = self
+-                    .upload_view(list, address)
+-                    .map(|(_, gpu)| gpu)
+-                    .filter(|gpu| gpu % 256 == 0);
+-                let gpu = block.or_else(|| root_view(list, &mut self.memo, address, size));
++                let gpu=if list.legacy_barriers() {
++                    if let Some(block)=self.upload_blocks.iter().find(|b|b.start<=address&&address-b.start<b.len) {
++                        ordinary_root_cbv_upload(list,address,(block.len-(address-block.start)).min(65536))
++                    }else{
++                        root_view(list,&mut self.memo,address,size)
++                    }
++                }else{
++                    let block=self.upload_view(list,address).map(|(_,gpu)|gpu).filter(|gpu|gpu%256==0);
++                    block.or_else(||root_view(list,&mut self.memo,address,size))
++                };
+                 if !title_compute && crate::flicker::enabled() {
+                     crate::flicker::slot("root_cbv_nullness", u64::from(param),
+                         address == 0 || size == 0 || gpu.is_none());
+                 }
+-                let Some(gpu) = gpu else { continue };
++                let Some(gpu) = gpu else { if list.legacy_barriers(){return false;} continue };
+                 // SAFETY: an open list; the address is in live memory.
+                 unsafe { self.sent.set(list, compute, param, Arg::Cbv, gpu) };
+             }
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 7f3c1e2..ff2d7a1 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -17527,7 +17527,7 @@ impl HostList {
+     /// actual UPLOAD or its own exact initialized native constant scratch.
+     /// Unknown title DEFAULT or GPU-written sources never enter enhanced
+     /// copy helpers or guessed COMMON/UAV barriers on this backend.
+-    fn legacy_stage_constants(&self,source:Option<(&ID3D12Resource,u64,u64)>,room:u64,shader_read:bool)
++    pub(crate) fn legacy_stage_constants(&self,source:Option<(&ID3D12Resource,u64,u64)>,room:u64,shader_read:bool)
+         ->Option<ID3D12Resource> {
+         if !self.legacy_barriers()||
+             !crate::barriers::LegacyTitleBuffers::valid_constant_stage(source.map(|(_,_,len)|len),room,shader_read) {return None;}
