@@ -8,6 +8,7 @@ on:
       - 'tools/vodka092_candidate/nonrt-world-visibility-diffuse.patch'
       - 'tools/vodka092_candidate/nonrt-ssgi-and-runtime-capability.patch'
       - 'tools/vodka092_candidate/nonrt-software-bvh-metadata.patch'
+      - 'tools/vodka092_candidate/nonrt-native-builder-probe.patch'
       - 'tests/d3d12-repro/render_compare.cpp'
       - 'tests/d3d12-repro/frame_pipeline.inc'
       - 'tests/d3d12-repro/frame_scene.hlsl'
@@ -35,6 +36,8 @@ jobs:
           cd research/nonrt-lighting/software-bvh
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic test.cpp -o /tmp/bvh-test
           /tmp/bvh-test
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic native-node/native_node_fixture.cpp -o /tmp/native-node-test
+          /tmp/native-node-test
   d3d12:
     runs-on: windows-2025
     timeout-minutes: 35
@@ -66,6 +69,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $dxc.FullName -T cs_6_0 -E main -Fo software-bvh.dxil research/nonrt-lighting/software-bvh/software_bvh.hlsl
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $dxc.FullName -T cs_6_0 -E main -Fo native-node-walk.dxil research/nonrt-lighting/software-bvh/native-node/native_node_walk.hlsl
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build native D3D12 synthetic frame harness
         shell: pwsh
         run: |
@@ -81,6 +86,19 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $command = 'call "{0}\Common7\Tools\VsDevCmd.bat" -arch=x64 && cl /nologo /O2 /std:c++17 /EHsc /W4 /I"{1}\include" research\nonrt-lighting\software-bvh\warp_test.cpp /Fe:software_bvh_warp.exe /link d3d12.lib dxgi.lib d3dcompiler.lib' -f $vs,$sdk
           cmd /d /c $command
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $command = 'call "{0}\Common7\Tools\VsDevCmd.bat" -arch=x64 && cl /nologo /O2 /std:c++17 /EHsc /W4 /I"{1}\include" research\nonrt-lighting\software-bvh\native-node\native_node_warp.cpp /Fe:native_node_warp.exe /link d3d12.lib dxgi.lib d3dcompiler.lib' -f $vs,$sdk
+          cmd /d /c $command
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $command = 'call "{0}\Common7\Tools\VsDevCmd.bat" -arch=x64 && cl /nologo /O2 /std:c++17 /EHsc /W4 /I"{1}\include" research\nonrt-lighting\reflection-confidence\warp_test.cpp /Fe:reflection_confidence_warp.exe /link d3d12.lib dxgi.lib' -f $vs,$sdk
+          cmd /d /c $command
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: WARP native-format node traversal and reflection confidence
+        shell: pwsh
+        run: |
+          & .\native_node_warp.exe native-node-walk.dxil
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\reflection_confidence_warp.exe reflection-confidence.dxil
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: WARP standalone software BVH vs exhaustive CPU
         shell: pwsh
@@ -127,6 +145,8 @@ jobs:
             candidate092.json
             *.dxil
             software_bvh_warp.exe
+            native_node_warp.exe
+            reflection_confidence_warp.exe
           if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         if: always()
