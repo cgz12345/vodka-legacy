@@ -209,6 +209,61 @@ class BenchTests(unittest.TestCase):
                 writer.writerows(entries)
         self.assertEqual(bench.compare(args), 0)
 
+    def test_092_schema_and_blanks_are_unknown(self):
+        folder = self.make_run("profile", "candidate", fast=False)
+        path = folder / "frames.csv"
+        with path.open(newline="") as file:
+            entries = list(csv.DictReader(file))
+        for entry in entries:
+            entry.update({k: "" for k in bench.FRAME_PROFILE_COUNTERS})
+        def save():
+            with path.open("w", newline="") as file:
+                writer = csv.DictWriter(file, fieldnames=list(entries[0]))
+                writer.writeheader()
+                writer.writerows(entries)
+        save()
+        self.assertEqual(bench.summarize_frames(path, 2, 10)["profile_frame_counters"], {})
+        for entry in entries:
+            entry.update({k: "123" for k in bench.FRAME_PROFILE_COUNTERS})
+        save()
+        m = bench.summarize_frames(path, 2, 10)["profile_frame_counters"]
+        self.assertEqual(m["submission_wait_us"], {"mean_ms": .123, "p99_ms": .123})
+        entries[200]["submission_wait_us"] = ""
+        save()
+        with self.assertRaisesRegex(ValueError, "partial profile"):
+            bench.summarize_frames(path, 2, 10)
+
+    def test_mesh_flush_logs_distinguish_missing_reasons_not_zero(self):
+        path = self.root / "log.txt"
+        path.write_text("mesh_emu/frame: fast_direct=0, fast_indirect=0, flushes=1200 (avg_batch=22.0, arena_ovf=70)\n"
+                        "mesh_emu/frame: fast_direct=0, fast_indirect=0, flushes=1400 (avg_batch=20.0, arena_ovf=90)\n"
+                        "mesh flush reasons/frame: slot_reuse=0.00, item_limit=22.00, arena_full=80.00, ordering=1198.00\n")
+        log = bench.log_metrics(path)
+        self.assertFalse(log["fast_activity_observed"])
+        self.assertEqual(log["mesh_log_medians"]["flushes"], {"median": 1300.0, "samples": 2})
+        self.assertEqual(log["mesh_flush_reason_medians"]["ordering"], {"median": 1198.0, "samples": 1})
+        path.write_text("mesh_emu/frame: fast_direct=0, fast_indirect=0, flushes=1200\n")
+        self.assertEqual(bench.log_metrics(path)["mesh_flush_reason_medians"], {})
+
+    def test_native_gate_refuses_real_generated_and_failed_presents(self):
+        a = [self.make_run(f"a{i}", "baseline", fast=False) for i in range(2)]
+        b = [self.make_run(f"b{i}", "candidate", delta=18_000, fast=False) for i in range(2)]
+        path = b[0] / "frames.csv"
+        with path.open(newline="") as file:
+            entries = list(csv.DictReader(file))
+        for i, entry in enumerate(entries):
+            entry.update(native_present_ok_total=str(i), generated_present_ok_total=str(i), present_nonzero_total=str(i))
+        with path.open("w", newline="") as file:
+            writer = csv.DictWriter(file, fieldnames=list(entries[0]))
+            writer.writeheader()
+            writer.writerows(entries)
+        out = self.root / "report.json"
+        args = SimpleNamespace(baseline=a, candidate=b, out=out, min_fps_improvement=3, max_low_regression=3, max_memory_regression=128, max_dropped_regression=0)
+        self.assertEqual(bench.compare(args), 1)
+        failures = " ".join(bench.read_json(out)["failures"])
+        self.assertIn("frame generation occurred", failures)
+        self.assertIn("failed presents", failures)
+
     def test_profile_only_complete_intervals(self):
         path = self.root / "phases.csv"
         path.write_text("elapsed_us,frames,phase,ms_per_frame,stretches_per_frame,longest_ms\n1000000,10,phaseA,100,1,100\n5000000,40,phaseA,100,1,100\n10000000,50,phaseA,2,1,2\n15000000,100,phaseA,5,1,5\n20000000,50,phaseA,100,1,100\n")

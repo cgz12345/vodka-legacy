@@ -1,0 +1,27 @@
+name: Vodka development benchmark evidence validation
+on:
+  workflow_dispatch:
+  push:
+    branches: [vodka-dev]
+    paths:
+      - 'tools/nomesh-bench.py'
+      - 'tools/test-nomesh-bench.py'
+      - 'tools/test-nomesh-mvfg.py'
+      - '.github/workflows/vodka-dev-benchmark.yml'
+permissions:
+  contents: read
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python -m pip install pillow
+      - run: python tools/test-nomesh-bench.py
+      - run: python tools/test-nomesh-mvfg.py
+      - name: Read actual V100 report with current CSV format
+        run: |
+          python tools/nomesh-bench.py inspect --csv tests/reports/vodka-092-v100-1225/runs/sw-fast/bench.csv --log tests/reports/vodka-092-v100-1225/runs/sw-fast/err.txt --start 81.580952 --duration 60 --out evidence.json
+          python -c "import json; a=json.load(open('evidence.json')); assert a['frames']['frames']>1200 and 22<a['frames']['fps']<23; assert a['fast_executed_in_window'] is False and a['native_fg_off_verified'] is True and a['profile_available'] is False"

@@ -50,6 +50,13 @@ def frame_metrics(frame_us):
     }
 
 
+FRAME_PROFILE_COUNTERS = (
+    "submission_prepare_us", "submission_pre_prepare_us", "submission_wait_us",
+    "present_call_us", "framegen_call_us", "thin_wait_us", "reflex_wait_us",
+    "pacer_wait_us", "heapfeed_us", "pso_wait_us",
+)
+
+
 def rows(path):
     result = []
     with Path(path).open(encoding="utf-8-sig", newline="") as file:
@@ -57,7 +64,13 @@ def rows(path):
         expected = {"elapsed_us", "window", "frame_us", "local_used_bytes", "local_budget_bytes", "shared_used_bytes", "fast_draws_total", "dropped_draws_total"}
         optional = {"mesh_scoped_barriers_total", "mesh_pruned_draws_total", "mesh_indexed_draws_total", "mesh_fused_draws_total", "native_present_ok_total", "generated_present_ok_total", "present_nonzero_total"}
         fields = set(reader.fieldnames or [])
-        if not expected <= fields <= expected | optional:
+        # v0.9.x always writes these ten profile columns, empty in headline
+        # captures. Accept a complete extension, never silently accept a
+        # truncated schema or an unknown/misnamed metric.
+        profile = fields & set(FRAME_PROFILE_COUNTERS)
+        if (len(reader.fieldnames or []) != len(fields)
+                or not expected <= fields <= expected | optional | set(FRAME_PROFILE_COUNTERS)
+                or (profile and profile != set(FRAME_PROFILE_COUNTERS))):
             raise ValueError(f"{path}: wrong frame CSV schema")
         for row in reader:
             if None in row or any(v is None for v in row.values()):
@@ -106,6 +119,20 @@ def summarize_frames(path, start_s, duration_s, window=None):
         metrics["application_present_ok_fps"] = (metrics["native_present_ok"] + metrics["generated_present_ok"]) / seconds
         metrics["explicit_generated_present_ok_fps"] = metrics["generated_present_ok"] / seconds
     metrics["dropped_per_frame"] = metrics["dropped_draws"] / len(intervals)
+    # Profiling is opt-in. Blank must NEVER be interpreted as zero wait.
+    profile = {}
+    for key in FRAME_PROFILE_COUNTERS:
+        if key not in samples[0]:
+            continue
+        values = [r[key] for r in samples[1:]]
+        if any(v is not None and v < 0 for v in values):
+            raise ValueError(f"{path}: negative profile duration {key}")
+        if all(v is not None for v in values):
+            profile[key] = {"mean_ms": statistics.mean(values) / 1000,
+                            "p99_ms": percentile(values, .99) / 1000}
+        elif any(v is not None for v in values):
+            raise ValueError(f"{path}: partial profile samples {key}")
+    metrics["profile_frame_counters"] = profile
     mem = [r for r in in_range if r["local_used_bytes"] is not None and r["local_budget_bytes"] is not None and r["shared_used_bytes"] is not None]
     if len(mem) < max(2, math.floor(duration_s / 3)):
         raise ValueError(f"{path}: insufficient GPU memory samples")
@@ -163,6 +190,22 @@ def log_metrics(path):
     text = Path(path).read_text(encoding="utf-8-sig", errors="replace")
     if "\x00" in text:
         text = Path(path).read_text(encoding="utf-16", errors="replace")
+    text = re.sub(r"\x1b\[[0-9;]*m", "", text)
+    # Log intervals are supplementary, not aligned to marked CSV windows.
+    # Retain medians for each explicitly named metric; absent means unknown.
+    mesh_reports = [line for line in text.splitlines()
+                    if "mesh_emu/frame:" in line]
+    flush_reports = [line for line in text.splitlines()
+                     if "mesh flush reasons/frame:" in line]
+    def medians(lines, keys):
+        values = {key: [] for key in keys}
+        for line in lines:
+            found = dict(re.findall(r"\b([a-z_]+)=([0-9]+(?:\.[0-9]+)?)", line))
+            for key in keys:
+                if key in found:
+                    values[key].append(float(found[key]))
+        return {key: {"median": statistics.median(v), "samples": len(v)}
+                for key, v in values.items() if v}
     fast = [(float(a), float(b)) for a, b in re.findall(r"fast_direct=([\d.]+), fast_indirect=([\d.]+)", text)]
     phases = {}
     for name, value in re.findall(r"(mesh (?:fast |emulation )?(?:direct |indirect )?(?:prepare|compute|raster|compact(?:ion)?))\s+([\d.]+)\s+\(", text):
@@ -172,6 +215,12 @@ def log_metrics(path):
     return {
         "fast_activity_observed": any(a > 0 or b > 0 for a, b in fast),
         "mesh_reports": len(fast),
+        "mesh_log_scope": "whole run; not measurement-window aligned",
+        "mesh_log_medians": medians(mesh_reports, ("flushes", "avg_batch", "arena_ovf",
+            "scoped_barriers", "global_barriers", "imm_scoped", "imm_global",
+            "fast_direct", "fast_indirect")),
+        "mesh_flush_reason_medians": medians(flush_reports,
+            ("slot_reuse", "item_limit", "arena_full", "ordering")),
         "fast_direct_max_per_frame": max((a for a, _ in fast), default=0),
         "fast_indirect_max_per_frame": max((b for _, b in fast), default=0),
         "max_dropped_draws_per_frame": max(dropped, default=None),
@@ -320,6 +369,10 @@ def compare(args):
         if a[3]["failure_markers"] or b[3]["failure_markers"]:
             failures.append(f"pair {i}: error markers in game log")
         for r in (a, b):
+            if r[2].get("generated_present_ok", 0):
+                failures.append(f"pair {i}: {r[1]['mode']} frame generation occurred in native FPS measurement")
+            if r[2].get("present_nonzero", 0):
+                failures.append(f"pair {i}: {r[1]['mode']} failed presents in measurement window")
             if r[1]["fast"] and not r[2]["fast_draws"]:
                 failures.append(f"pair {i}: {r[1]['mode']} fast path not observed in measurement window")
             if not r[1]["fast"] and r[2]["fast_draws"]:
@@ -510,6 +563,20 @@ def profile(args):
     return 0
 
 
+def inspect(args):
+    """Re-analyze an existing report without fabricating a run manifest."""
+    frames = summarize_frames(args.csv, args.start, args.duration, args.window)
+    result = {"frames": frames, "log": log_metrics(args.log) if args.log else None,
+              "fast_executed_in_window": frames["fast_draws"] > 0,
+              "native_fg_off_verified": frames.get("generated_present_ok") == 0
+                  if "generated_present_ok" in frames else None,
+              "profile_available": bool(frames["profile_frame_counters"])}
+    if args.out:
+        write_json(args.out, result)
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="action", required=True)
@@ -546,9 +613,16 @@ def main():
     p = commands.add_parser("profile")
     p.add_argument("--run", nargs="+", required=True)
     p.add_argument("--out", required=True)
+    i = commands.add_parser("inspect")
+    i.add_argument("--csv", required=True)
+    i.add_argument("--log")
+    i.add_argument("--start", type=float, required=True)
+    i.add_argument("--duration", type=float, required=True)
+    i.add_argument("--window", type=int)
+    i.add_argument("--out")
     args = parser.parse_args()
     try:
-        return {"record": record, "mark": mark, "compare": compare, "suite": suite, "profile": profile}[args.action](args) or 0
+        return {"record": record, "mark": mark, "compare": compare, "suite": suite, "profile": profile, "inspect": inspect}[args.action](args) or 0
     except (ValueError, OSError, KeyError, TypeError) as error:
         parser.exit(2, f"Benchmark invalid: {error}\n")
 

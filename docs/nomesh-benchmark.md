@@ -176,3 +176,34 @@ python tools/nomesh-bench.py suite --report bench/garage.json bench/outdoor.json
 ```
 
 The suite requires matching GPU/driver and baseline/candidate profiles, separate scene names and at least two pairs per scene. It reports actual milliseconds saved, per-scene baseline/candidate mean, and worst paired regression; a faster garage cannot hide a slower outdoor scene. The release baseline should be the exact 0.7.0 build `7ee26524a3f9e7cbcf254dc9af7e9bec6d2c4f16`; do not substitute a post-release experimental build. Headline FPS comparisons use native presentation intervals, FG off, identical visual settings and warmed caches. Per-phase GPU profiling remains separate because its instrumentation adds overhead and queue durations can overlap.
+
+### Vodka 0.9.2 V100 report replay (December 25)
+
+The actual uploaded v0.9.2 CSV extends the historical frame schema with
+ten per-frame profiling fields. The old benchmark reader rejected the
+report outright. It now accepts the exact extension, exposes measured
+wait/call durations only when populated, and rejects partial/invalid
+profiling rows. Headline validation also rejects observed generated or
+failed presents, even if a manifest says FG is off.
+
+Replay an existing marked measurement without new gameplay or a fabricated
+manifest (the log statistics are whole-run context, not time-aligned):
+
+```powershell
+python tools/nomesh-bench.py inspect --csv tests/reports/vodka-092-v100-1225/runs/sw-fast/bench.csv --log tests/reports/vodka-092-v100-1225/runs/sw-fast/err.txt --start 81.580952 --duration 60
+```
+
+All 20 uploaded marked 60-second windows were independently re-read
+(three baseline, three candidate, fourteen switches). Mean native FPS
+was 22.084 for 0.8.11 and 21.694 for tested 0.9.2 (-1.77%).
+The `sw-fast` window measured 22.343 FPS but **zero actual fast draws**,
+so no fast-path speedup is demonstrated. All 20 windows had zero
+generated presents and empty per-frame profiling fields; blank means
+unmeasured, not zero waiting. For a separate targeted attribution run
+use `--profile` (or `LARP_BENCH_CPU=1` with benchmark CSV and
+`LARP_CARD_TIMES=1`), not for headline performance. The parser also
+reports the new CI75 exclusive mesh flush reasons when present; old
+reports omit those fields rather than being assigned zero.
+
+No game runtime code or release artifact changed in this evidence-tool
+fix.
