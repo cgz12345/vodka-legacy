@@ -1,0 +1,173 @@
+diff --git a/crates/larp-gpu/src/barriers.rs b/crates/larp-gpu/src/barriers.rs
+index 5ca3fb0..45d747c 100644
+--- a/crates/larp-gpu/src/barriers.rs
++++ b/crates/larp-gpu/src/barriers.rs
+@@ -1547,6 +1547,7 @@ pub(crate) fn record_buffers(list: &HostList, barriers: &[Buffer]) {
+ }
+ 
+ fn record_buffers_on(list: &ID3D12GraphicsCommandList7, barriers: &[Buffer]) {
++    if barriers.is_empty() { return; }
+     let group = D3D12_BARRIER_GROUP {
+         Type: D3D12_BARRIER_TYPE_BUFFER,
+         NumBarriers: barriers.len() as u32,
+@@ -1805,6 +1806,13 @@ pub(crate) fn around_buffer_reads<'a>(
+     sources: impl Iterator<Item = &'a ID3D12Resource> + Clone,
+     copies: impl FnOnce(),
+ ) {
++    if legacy::enabled() {
++        // copyback::behind opens a dedicated tail in Legacy mode, after
++        // each title list's record_close has restored its tracked buffers
++        // to COMMON. No enhanced Barrier call is legal on this device.
++        legacy::around_readback_sources(list, sources, copies);
++        return;
++    }
+     let list7: ID3D12GraphicsCommandList7 = list
+         .cast()
+         .unwrap_or_else(|e| crate::host::fail(format_args!("a host list is no ID3D12GraphicsCommandList7 ({e})")));
+diff --git a/crates/larp-gpu/src/barriers/legacy.rs b/crates/larp-gpu/src/barriers/legacy.rs
+index c7f6e68..a63c867 100644
+--- a/crates/larp-gpu/src/barriers/legacy.rs
++++ b/crates/larp-gpu/src/barriers/legacy.rs
+@@ -307,6 +307,35 @@ impl Buffers {
+     }
+ }
+ 
++/// A dedicated submission-tail list reads GPU-owned title buffers after
++/// the title lists' explicit close/COMMON restoration. These readback
++/// sources are never direct slabs (readback allocation excludes them);
++/// tiled alias resources are also disabled on Legacy. Require positive
++/// default/UAV buffer evidence and use ordinary whole-buffer transitions.
++/// Upload/readback heaps and other privately tracked resources are not
++/// silently interpreted as COMMON.
++pub(super) fn around_readback_sources<'a>(
++    list: &ID3D12GraphicsCommandList,
++    sources: impl Iterator<Item = &'a ID3D12Resource>,
++    copies: impl FnOnce(),
++) {
++    let mut tracked = Buffers::default();
++    for src in sources {
++        let key = src.as_raw() as usize;
++        // Distinct readback entries may refer to the same actual resource.
++        // Use one transition per resource, not per range or object.
++        if !tracked.states.contains_key(&key) && unsafe { src.GetDesc().Dimension } != D3D12_RESOURCE_DIMENSION_BUFFER {
++            crate::host::fail(format_args!("legacy readback source is not a buffer"));
++        }
++        tracked.use_buffer(list, src, Who::CopySource);
++        if !tracked.states.get(&key).is_some_and(|(_, state)| state.is_some()) {
++            crate::host::fail(format_args!("legacy readback source is not a tracked default UAV buffer"));
++        }
++    }
++    copies();
++    tracked.finish(list);
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+@@ -383,6 +412,12 @@ mod tests {
+             list.CopyBufferRegion(&card, 0, &scratch, 0, 256);
+             tracked.use_buffer(&list, &card, Who::CopySource);
+             list.CopyBufferRegion(&back, 0, &card, 0, 256);
++            let second_upload = make(&buffer_desc, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
++            second_upload.Map(0, None, Some(&mut ptr)).unwrap();
++            std::ptr::write_bytes(ptr.cast::<u8>(), 0xa6, 256);
++            second_upload.Unmap(0, None);
++            tracked.use_buffer(&list, &scratch, Who::CopyDest);
++            list.CopyBufferRegion(&scratch, 0, &second_upload, 0, 256);
+             tracked.finish(&list);
+             let texture_desc = D3D12_RESOURCE_DESC {
+                 Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D, Width: 32, Height: 32, MipLevels: 2,
+@@ -487,9 +522,23 @@ mod tests {
+                 list.ResourceBarrier(b);
+             });
+             list.Close().unwrap();
++            // This is the actual readback helper on a separate tail list.
++            // The preceding list finishes both title buffers in COMMON.
++            // Duplicate sources must not produce duplicate transitions.
++            let tail_alloc: ID3D12CommandAllocator = device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT).unwrap();
++            let tail: ID3D12GraphicsCommandList = device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &tail_alloc, None).unwrap();
++            let readback_desc = D3D12_RESOURCE_DESC { Width: 768, ..buffer_desc };
++            let tail_back = make(&readback_desc, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST);
++            around_readback_sources(&tail, [&card, &scratch, &card].into_iter(), || {
++                tail.CopyBufferRegion(&tail_back, 0, &card, 0, 256);
++                tail.CopyBufferRegion(&tail_back, 256, &scratch, 0, 256);
++                tail.CopyBufferRegion(&tail_back, 512, &card, 0, 256);
++            });
++            tail.Close().unwrap();
+             let fence: ID3D12Fence = device.CreateFence(0, D3D12_FENCE_FLAG_NONE).unwrap();
+             let cmd: ID3D12CommandList = list.cast().unwrap();
+-            queue.ExecuteCommandLists(&[Some(cmd)]);
++            let tail_cmd: ID3D12CommandList = tail.cast().unwrap();
++            queue.ExecuteCommandLists(&[Some(cmd), Some(tail_cmd)]);
+             queue.Signal(&fence, 1).unwrap();
+             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+             while fence.GetCompletedValue() < 1 {
+@@ -503,6 +552,12 @@ mod tests {
+             assert_eq!(std::slice::from_raw_parts(ptr.cast::<u8>(), 256), &[0x5a; 256]);
+             back.Unmap(0, None);
+             ptr = std::ptr::null_mut();
++            tail_back.Map(0, None, Some(&mut ptr)).unwrap();
++            for (i, value) in [0x5a, 0xa6, 0x5a].into_iter().enumerate() {
++                assert_eq!(std::slice::from_raw_parts(ptr.cast::<u8>().add(i * 256), 256), &[value; 256]);
++            }
++            tail_back.Unmap(0, None);
++            ptr = std::ptr::null_mut();
+             tex_back.Map(0, None, Some(&mut ptr)).unwrap();
+             for y in 0..ROWS {
+                 let bytes = std::slice::from_raw_parts(ptr.cast::<u8>().add(y * ROW_PITCH), ROW_BYTES);
+diff --git a/crates/larp-gpu/src/copyback.rs b/crates/larp-gpu/src/copyback.rs
+index 9bbe3a6..c821a45 100644
+--- a/crates/larp-gpu/src/copyback.rs
++++ b/crates/larp-gpu/src/copyback.rs
+@@ -241,6 +241,14 @@ pub(crate) fn behind<'a>(
+         readbacks::not_recorded(&buffer_copies);
+         return;
+     };
++    // In the Legacy barrier model only a dedicated tail has the known
++    // post-close COMMON state for the source buffers. Never record a
++    // readback on a still-open title list or a shared maintenance prelude.
++    if crate::barriers::legacy::enabled() && !buffer_copies.is_empty()
++        && !matches!(tail, SubmissionTail::CopyBack(..))
++    {
++        crate::host::fail(format_args!("legacy readback requires a dedicated post-close tail"));
++    }
+     let frame = crate::frame::current();
+     // Every host texture copied, once.
+     let mut sources: Vec<&Arc<HostTexture>> = Vec::new();
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 0b23cd2..b82776f 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -18256,7 +18256,7 @@ impl Host {
+         let mut prelude = SUBMIT_PRELUDE.take();
+         prelude.clear();
+         let mut title_tail: Option<&HostList> = None;
+-        let fold_barriers = !own && !dred_on();
++        let fold_barriers = submission_fold_barriers(own, dred_on(), crate::barriers::legacy::enabled());
+         #[cfg(feature = "diagnostics")]
+         let fold_barriers =
+             fold_barriers && firsts.is_none() && crate::capture::folder().is_none() && !crate::passrec::on();
+@@ -27392,6 +27392,23 @@ fn can_append_prelude(unique: bool, write_mark: bool, separate: bool) -> bool {
+     unique && !write_mark && !separate
+ }
+ 
++// Legacy lists already refuse title-barrier folding. Also keep their
++// maintenance tail separate so native close restores every tracked default
++// buffer to COMMON before copyback records its explicit read transitions.
++fn submission_fold_barriers(own: bool, dred: bool, legacy: bool) -> bool {
++    !own && !dred && !legacy
++}
++
++#[test]
++fn legacy_submission_does_not_share_the_readback_tail() {
++    for own in [false, true] {
++        for dred in [false, true] {
++            assert!(!submission_fold_barriers(own, dred, true));
++            assert_eq!(submission_fold_barriers(own, dred, false), !own && !dred);
++        }
++    }
++}
++
+ fn share_trailing_prelude(has_title_tail: bool, has_prelude: bool, enabled: bool) -> bool {
+     enabled && has_prelude && !has_title_tail
+ }

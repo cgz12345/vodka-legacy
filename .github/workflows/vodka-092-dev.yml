@@ -59,6 +59,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Verify SDK retry and cache integrity contract
+        working-directory: vodka-candidate
+        shell: powershell
+        run: ./tools/test-fetch-ffx.ps1
+      # The fetcher independently verifies every cached file, so reuse cannot
+      # introduce mismatched SDK bytes. Missing/invalid entries are fetched.
+      - uses: actions/cache@v4
+        continue-on-error: true # Cache transport is optional; verified fetch is mandatory.
+        with:
+          path: vodka-candidate/target/ffx-fg-v2.4.0/stock
+          key: vodka092-ffx-${{ runner.os }}-${{ hashFiles('vodka-candidate/crates/larp-gpu/build.rs') }}
       - name: Fetch pinned shader SDK
         working-directory: vodka-candidate
         shell: powershell
@@ -187,6 +198,13 @@ jobs:
           }
           python tools/build-compact-views.py --source vodka-candidate --normal experimental-parent --dxc "$dxc"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # The fetcher independently verifies every cached file, so reuse cannot
+      # introduce mismatched SDK bytes. Missing/invalid entries are fetched.
+      - uses: actions/cache@v4
+        continue-on-error: true # Cache transport is optional; verified fetch is mandatory.
+        with:
+          path: vodka-candidate/target/ffx-fg-v2.4.0/stock
+          key: vodka092-ffx-${{ runner.os }}-${{ hashFiles('vodka-candidate/crates/larp-gpu/build.rs') }}
       - name: Fetch pinned shader SDK for native loader fixture
         working-directory: vodka-candidate
         shell: powershell

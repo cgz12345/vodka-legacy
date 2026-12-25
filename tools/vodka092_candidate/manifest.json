@@ -3,7 +3,7 @@
   "upstream_tree": "f298391192a514a1f11ae6a69754fc774bd2d2e1",
   "previous_legacy_tree": "3ec96f22c9cd5a36cf7ef46d810ba8e80e87e78f",
   "composite_tree": "c2771b415c2caa37f93eb91fd61f1e9cae3211e6",
-  "source_tree": "b5e5dc4dfc414f0c020b0891d6f88e45355bf1dc",
+  "source_tree": "d6e8ccd0ba46efe35d44eda140ac18f93021ea53",
   "overlay_sha256": "12544aea7f655f6275cbeb43bd6f0dc24921d2be5f392efe9a0864956c21181c",
   "uncompressed_sha256": "8c42606e4a0e7fd97db903914c4a2d73bed21c91eb654d3b8866f75d8fbeb1e8",
   "parts": 13,
@@ -175,6 +175,26 @@
       "name": "legacy-order-preserving-barrier-batch.patch",
       "sha256": "95d0ed5a09142c976435437c35747a52eabc0f6fd63312f5ca0ecfd435f38d5b",
       "source_tree": "b5e5dc4dfc414f0c020b0891d6f88e45355bf1dc"
+    },
+    {
+      "name": "legacy-readback-tail.patch",
+      "sha256": "25ca05dced1f7db3209df1d6baa233a0fd2b89e0809df651ec8dfd39aa64efb9",
+      "source_tree": "7b7e2ec05d86eba5f5cea1505f98271410fc7f7e"
+    },
+    {
+      "name": "runtime-attempt-identity.patch",
+      "sha256": "b6c6b477f2f6a0b6a0c680a139cf60ab4b97018a14cbffa9f37e770e987b304d",
+      "source_tree": "d79f6f047664857f61dbc7ca3f202f5917e44afa"
+    },
+    {
+      "name": "sdk-retry-verified-cache.patch",
+      "sha256": "10292d10cb426b8b01f8aad780399d0234a199f4e51d8360d93c9fe3cd11fea3",
+      "source_tree": "d8a4579ae039322cd7a9457cc152b42936e2f64f"
+    },
+    {
+      "name": "ambient-attempt-diagnostics.patch",
+      "sha256": "a78f012bcb62c443dd05ee7081b4b03a981a0d9c16b4bc9a8eba90f033ca7ba2",
+      "source_tree": "d6e8ccd0ba46efe35d44eda140ac18f93021ea53"
     }
   ],
   "compact_experiment": true

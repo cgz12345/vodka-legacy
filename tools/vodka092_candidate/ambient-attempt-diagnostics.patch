@@ -1,0 +1,286 @@
+diff --git a/crates/larp-gpu/src/ambient.rs b/crates/larp-gpu/src/ambient.rs
+index b33fd0d..644fa87 100644
+--- a/crates/larp-gpu/src/ambient.rs
++++ b/crates/larp-gpu/src/ambient.rs
+@@ -1816,6 +1816,58 @@ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>) -
+     })
+ }
+ 
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) enum PassReadiness {
++    Pending,
++    Failed,
++    Ready,
++}
++
++fn readiness_of<T>(pass: Option<&Option<T>>) -> PassReadiness {
++    match pass {
++        None => PassReadiness::Pending,
++        Some(None) => PassReadiness::Failed,
++        Some(Some(_)) => PassReadiness::Ready,
++    }
++}
++
++pub(crate) fn pass_readiness() -> PassReadiness { readiness_of(PASS.get()) }
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) enum Attempt {
++    Recorded,
++    ViewsRejected(&'static str),
++    PipelinePending,
++    PipelineFailed,
++    PrerequisiteUnavailable,
++}
++
++pub(crate) fn describe_attempt(result: Result<bool, &'static str>, readiness: PassReadiness) -> Attempt {
++    match result {
++        Ok(true) => Attempt::Recorded,
++        Err(reason) => Attempt::ViewsRejected(reason),
++        Ok(false) => match readiness {
++            PassReadiness::Pending => Attempt::PipelinePending,
++            PassReadiness::Failed => Attempt::PipelineFailed,
++            PassReadiness::Ready => Attempt::PrerequisiteUnavailable,
++        },
++    }
++}
++
++#[test]
++fn pending_ambient_pipeline_is_not_a_view_rejection() {
++    assert_eq!(readiness_of::<u8>(None), PassReadiness::Pending);
++    assert_eq!(readiness_of(Some(&None::<u8>)), PassReadiness::Failed);
++    assert_eq!(readiness_of(Some(&Some(1u8))), PassReadiness::Ready);
++    for readiness in [PassReadiness::Pending, PassReadiness::Ready, PassReadiness::Failed] {
++        assert_eq!(describe_attempt(Err("invalid output"), readiness), Attempt::ViewsRejected("invalid output"));
++        assert_eq!(describe_attempt(Ok(true), readiness), Attempt::Recorded);
++    }
++    assert_eq!(describe_attempt(Ok(false), PassReadiness::Pending), Attempt::PipelinePending);
++    assert_eq!(describe_attempt(Ok(false), PassReadiness::Ready), Attempt::PrerequisiteUnavailable);
++    assert_eq!(describe_attempt(Ok(false), PassReadiness::Failed), Attempt::PipelineFailed);
++}
++
+ static PASS: OnceLock<Option<Pass>> = OnceLock::new();
+ 
+ fn build() -> Option<Pass> {
+@@ -2260,24 +2312,43 @@ fn camera_words(words: &mut [u32; WORDS], size: [u32; 2], frame: u64, camera: Op
+ /// if it recorded nothing.
+ static DIFFUSE_DEPTH_FREE: AtomicU64 = AtomicU64::new(0);
+ 
+-pub(crate) fn note_diffuse(role: Role, recorded: bool) {
++pub(crate) fn note_diffuse(role: Role, attempt: Attempt) {
+     use AtomicOrdering::Relaxed;
+-    if crate::rt::on() || !larp_shader::emit::host_is_amd() || !larp_shader::emit::mesh_emulation()
++    // The black-ground reports also concern Pascal, not just AMD. Count the
++    // actual diffuse/radiance coverage on every intentional NoRT NoMesh host.
++    if crate::rt::on() || !larp_shader::emit::mesh_emulation()
+         || !matches!(role, Role::Resolve | Role::Radiance) { return; }
+     static COUNTS: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
++    static REASONS: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+     static LAST: AtomicU64 = AtomicU64::new(0);
++    let recorded = attempt == Attempt::Recorded;
+     let i = usize::from(role == Role::Resolve) * 2 + usize::from(!recorded);
+     COUNTS[i].fetch_add(1, Relaxed);
++    if !recorded {
++        let i = match attempt {
++            Attempt::ViewsRejected(_) => 0,
++            Attempt::PipelinePending => 1,
++            Attempt::PipelineFailed => 2,
++            Attempt::PrerequisiteUnavailable => 3,
++            Attempt::Recorded => unreachable!(),
++        };
++        REASONS[i].fetch_add(1, Relaxed);
++    }
+     let now = crate::host::now_ms();
+     let last = LAST.load(Relaxed);
+     if now.saturating_sub(last) < 10_000 || LAST.compare_exchange(last, now, Relaxed, Relaxed).is_err() { return; }
+     tracing::info!(
++        amd = larp_shader::emit::host_is_amd(),
+         radiance_recorded = COUNTS[0].swap(0, Relaxed),
+         radiance_skipped = COUNTS[1].swap(0, Relaxed),
+         diffuse_recorded = COUNTS[2].swap(0, Relaxed),
+         diffuse_skipped = COUNTS[3].swap(0, Relaxed),
++        view_rejected = REASONS[0].swap(0, Relaxed),
++        pipeline_pending = REASONS[1].swap(0, Relaxed),
++        pipeline_failed = REASONS[2].swap(0, Relaxed),
++        prerequisite_unavailable = REASONS[3].swap(0, Relaxed),
+         depth_free_recorded = DIFFUSE_DEPTH_FREE.swap(0, Relaxed),
+-        "AMD NoMesh ambient dispatch coverage"
++        "NoMesh ambient dispatch coverage"
+     );
+ }
+ 
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 186b8a0..cdecbf1 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -11069,18 +11069,36 @@ impl State {
+         if !crate::ambient::on(role) {
+             return;
+         }
+-        let recorded = self.ambient(list, p, role);
+-        crate::ambient::note_diffuse(role, recorded);
+-        if recorded {
+-            list.note_gpu_work();
+-            list.bump_indirect_epoch();
+-            self.host_roots[1] = 0;
+-            self.host_pipeline = 0;
+-            self.sent.begin(true, (list.id(), list.indirect_epoch(), list.texture_writes(), list.rt_write_epoch()));
+-        } else {
+-            static WARNED: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> = std::sync::OnceLock::new();
+-            if WARNED.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner()).insert(p.name.to_string()) {
+-                tracing::warn!(?role, pipeline = %p.name, "ambient: required render views not validated; skipping fallback");
++        let attempt = crate::ambient::describe_attempt(self.ambient(list, p, role), crate::ambient::pass_readiness());
++        crate::ambient::note_diffuse(role, attempt);
++        use crate::ambient::Attempt;
++        match attempt {
++            Attempt::Recorded => {
++                list.note_gpu_work();
++                list.bump_indirect_epoch();
++                self.host_roots[1] = 0;
++                self.host_pipeline = 0;
++                self.sent.begin(true, (list.id(), list.indirect_epoch(), list.texture_writes(), list.rt_write_epoch()));
++            }
++            Attempt::ViewsRejected(reason) => {
++                static WARNED: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<(String, &'static str)>>> = std::sync::OnceLock::new();
++                let mut seen = WARNED.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
++                if !seen.iter().any(|(name, why)| name.as_str() == &*p.name && *why == reason) {
++                    seen.insert((p.name.to_string(), reason));
++                    drop(seen);
++                    tracing::warn!(?role, pipeline = %p.name, reason, "ambient: required render view not usable; skipping fallback");
++                }
++            }
++            Attempt::PipelinePending => {} // Expected during asynchronous first-use compilation.
++            Attempt::PipelineFailed | Attempt::PrerequisiteUnavailable => {
++                static WARNED: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<(String, bool)>>> = std::sync::OnceLock::new();
++                let failed = attempt == Attempt::PipelineFailed;
++                let mut seen = WARNED.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
++                if !seen.iter().any(|(name, f)| name.as_str() == &*p.name && *f == failed) {
++                    seen.insert((p.name.to_string(), failed));
++                    drop(seen);
++                    tracing::info!(?role, pipeline = %p.name, ?attempt, "ambient: fallback did not record");
++                }
+             }
+         }
+     }
+@@ -11162,7 +11180,7 @@ impl State {
+         }
+     }
+ 
+-    fn ambient(&self, list: &HostList, p: &HostPipeline, role: crate::ambient::Role) -> bool {
++    fn ambient(&self, list: &HostList, p: &HostPipeline, role: crate::ambient::Role) -> Result<bool, &'static str> {
+         use crate::ambient::{AIR, ALPHA, DEPTH, LIGHT, MISS_DEPTH, MISS_LIGHT, RADIANCE, Role, Views};
+         use windows::Win32::Graphics::Dxgi::Common::{
+             DXGI_FORMAT_D24_UNORM_S8_UINT, DXGI_FORMAT_D32_FLOAT, DXGI_FORMAT_D32_FLOAT_S8X24_UINT,
+@@ -11170,16 +11188,16 @@ impl State {
+             DXGI_FORMAT_R32_UINT, DXGI_FORMAT_R11G11B10_FLOAT,
+         };
+         if role == Role::Miss && !crate::ambient::specular_on() {
+-            return false;
++            return Ok(false);
+         }
+         let Some(t) = p.stages.first().map(|s| s.translated()) else {
+-            return false;
++            return Err("missing translated stage");
+         };
+         let Some(host_heap) = (self.heaps[0] != 0)
+             .then(|| crate::descriptor::heap(self.heaps[0] as This).host())
+             .flatten()
+         else {
+-            return false;
++            return Err("missing view heap");
+         };
+         let entry = |kind: ResourceType, (slot, offset): (u8, u32)| {
+             t.used.iter().find(|u| {
+@@ -11285,29 +11303,29 @@ impl State {
+                 static SAID: std::sync::Once = std::sync::Once::new();
+                 SAID.call_once(|| tracing::warn!(pipeline = %p.name, "ambient reflection miss output UAV was not found; original sky may remain"));
+             }
+-            return false;
++            return Err("missing or invalid output UAV binding");
+         };
+         if role == Role::Resolve && (of.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D
+             || of.Format != DXGI_FORMAT_R32_UINT || of.Width == 0 || of.Width > u64::from(u32::MAX)
+             || of.Height == 0 || of.DepthOrArraySize != 1 || of.SampleDesc.Count != 1)
+         {
+-            return false;
++            return Err("incompatible diffuse output resource");
+         }
+         if role == Role::Radiance && (of.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D
+             || of.Format != DXGI_FORMAT_R11G11B10_FLOAT || of.Width == 0 || of.Width > u64::from(u32::MAX)
+             || of.Height == 0 || of.DepthOrArraySize != 1 || of.SampleDesc.Count != 1)
+         {
+-            return false;
++            return Err("incompatible radiance output resource");
+         }
+         if role == Role::Miss && crate::ambient::fill_asked() && !crate::ambient::world_cache_asked() {
+-            return crate::ambient::without_depth(list, &Views {
++            return Ok(crate::ambient::without_depth(list, &Views {
+                 image,
+                 depth: image,
+                 size: [of.Width as u32, of.Height],
+                 slices: 1,
+                 depth_size: [of.Width as u32, of.Height],
+                 history_depth: false,
+-            });
++            }));
+         }
+         let depth = match role {
+             Role::Resolve => {
+@@ -11340,15 +11358,15 @@ impl State {
+                         _ => None,
+                     }).collect::<Vec<_>>();
+                     if let Some((desc, handle)) = usual.filter(|_| opaque.as_slice() == [crate::ambient::MISS_OPAQUE]) {
+-                        return crate::ambient::reflection_fill(list, &Views {
++                        return Ok(crate::ambient::reflection_fill(list, &Views {
+                             image, depth: handle, size: [of.Width as u32, of.Height], slices: 1,
+                             depth_size: [desc.Width as u32, desc.Height], history_depth: false,
+-                        }, true);
++                        }, true));
+                     }
+-                    return crate::ambient::without_depth(list, &Views {
++                    return Ok(crate::ambient::without_depth(list, &Views {
+                         image, depth: image, size: [of.Width as u32, of.Height], slices: 1,
+                         depth_size: [of.Width as u32, of.Height], history_depth: false,
+-                    });
++                    }));
+                 }
+                 let found = usual.or_else(|| {
+                     t.used
+@@ -11359,24 +11377,24 @@ impl State {
+                         .find(|(d, _)| appropriate(d))
+                 });
+                 if found.is_none() {
+-                    return crate::ambient::without_depth(list, &Views {
++                    return Ok(crate::ambient::without_depth(list, &Views {
+                         image,
+                         depth: image,
+                         size: [of.Width as u32, of.Height],
+                         slices: 1,
+                         depth_size: [of.Width as u32, of.Height],
+                         history_depth: false,
+-                    });
++                    }));
+                 }
+                 found
+             }
+             Role::Radiance | Role::Air | Role::Alpha => Some((of, image)),
+         };
+         let Some((seen, depth)) = depth else {
+-            return role == Role::Resolve
+-                && crate::ambient::resolve_without_depth(list, image, [of.Width as u32, of.Height]);
++            return Ok(role == Role::Resolve
++                && crate::ambient::resolve_without_depth(list, image, [of.Width as u32, of.Height]));
+         };
+-        crate::ambient::after(list, role, &Views {
++        Ok(crate::ambient::after(list, role, &Views {
+             image,
+             depth,
+             size: [of.Width as u32, of.Height],
+@@ -11387,7 +11405,7 @@ impl State {
+                 && (seen.Width, seen.Height) == (of.Width, of.Height)
+                 && seen.SampleDesc.Count == 1 && of.SampleDesc.Count == 1
+                 && seen.DepthOrArraySize == 1 && of.DepthOrArraySize == 1,
+-        })
++        }))
+     }
+ 
+     /// With the pass recorder on (`crate::passrec`), before an execution of

@@ -1,0 +1,181 @@
+diff --git a/tools/fetch-ffx.ps1 b/tools/fetch-ffx.ps1
+index 6ca4a9a..46803be 100644
+--- a/tools/fetch-ffx.ps1
++++ b/tools/fetch-ffx.ps1
+@@ -40,22 +40,56 @@ if (@($files).Count -eq 0) { throw 'build.rs: no FILES' }
+ # Windows PowerShell 5.1 does not offer TLS 1.2 by default.
+ [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+ 
++# Reuse only bytes independently checked against the pinned manifest.
++# A transient CDN failure must not invalidate a complete verified cache or
++# leave a partial file behind. Permanent HTTP errors and digest mismatches
++# fail closed instead of probing alternate unpinned sources.
+ $failed = 0
+ foreach ($file in $files) {
+     $to = Join-Path $Dest ($file.Path -replace '/', '\')
+-    $part = "$to.part"
++    if (Test-Path -LiteralPath $to -PathType Leaf) {
++        $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $to).Hash.ToLowerInvariant()
++        if ($actual -eq $file.Sha256) {
++            Write-Host "ok  $($file.Path) (verified cache)"
++            continue
++        }
++    }
++    $part = "$to.$([Guid]::NewGuid().ToString('N')).part"
+     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $to) | Out-Null
+     $url = "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/$sdk/$($file.Path)"
+-    Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $part
+-    $actual = (Get-FileHash -Algorithm SHA256 $part).Hash.ToLowerInvariant()
+-    if ($actual -ne $file.Sha256) {
+-        Remove-Item $part
+-        Write-Host "$($file.Path): SHA-256 $actual, expected $($file.Sha256)"
+-        $failed++
+-        continue
++    try {
++        for ($attempt = 1; $attempt -le 4; $attempt++) {
++            try {
++                Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $part -TimeoutSec 45 -ErrorAction Stop
++                break
++            } catch {
++                # On Windows PowerShell a transport failure may have no
++                # Response at all. Retry it, 408/429, and transient 5xx,
++                # but never a permanent HTTP error or a hash mismatch.
++                $status = $null
++                if ($_.Exception.Response -and $_.Exception.Response.StatusCode) {
++                    $status = [int]$_.Exception.Response.StatusCode
++                }
++                Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue
++                if ($attempt -eq 4 -or ($null -ne $status -and $status -notin @(408,429,500,502,503,504))) {
++                    throw
++                }
++                $delay = [int][Math]::Pow(2, $attempt)
++                Write-Warning "SDK file $($file.Path) download attempt $attempt failed (HTTP $status); retry in $delay s."
++                Start-Sleep -Seconds $delay
++            }
++        }
++        $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $part).Hash.ToLowerInvariant()
++        if ($actual -ne $file.Sha256) {
++            Write-Host "$($file.Path): SHA-256 $actual, expected $($file.Sha256)"
++            $failed++
++            continue
++        }
++        Move-Item -LiteralPath $part -Destination $to -Force
++        Write-Host "ok  $($file.Path)"
++    } finally {
++        Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue
+     }
+-    Move-Item -Force $part $to
+-    Write-Host "ok  $($file.Path)"
+ }
+ if ($failed) { throw "$failed of $(@($files).Count) files did not match" }
+ Write-Host "$(@($files).Count) files of FidelityFX SDK v2.4.0 ($sdk) in $Dest"
+diff --git a/tools/test-fetch-ffx.ps1 b/tools/test-fetch-ffx.ps1
+new file mode 100644
+index 0000000..17b89f1
+--- /dev/null
++++ b/tools/test-fetch-ffx.ps1
+@@ -0,0 +1,104 @@
++# Offline deterministic test of the actual SDK fetcher. No network or real SDK
++# files are touched: a temporary pinned manifest and mocked cmdlets exercise
++# verification, bounded 503 retries, failure and partial-file cleanup.
++$ErrorActionPreference = 'Stop'
++
++class MockHttpException : System.Exception {
++    [object]$Response
++    MockHttpException([int]$status) : base("fake HTTP $status") {
++        $this.Response = [pscustomobject]@{ StatusCode = $status }
++    }
++}
++
++function Assert-True([bool]$condition, [string]$what) {
++    if (-not $condition) { throw "fetch-ffx test failed: $what" }
++}
++function Write-Bytes([string]$path,[string]$value) {
++    [IO.File]::WriteAllBytes($path,[Text.Encoding]::UTF8.GetBytes($value))
++}
++
++$global:VodkaSdkFetchTestState = [pscustomobject]@{ Attempts = 0; Delays = @(); Mode = 'transient' }
++function Invoke-WebRequest {
++    [CmdletBinding()]
++    param([switch]$UseBasicParsing,[string]$Uri,[string]$OutFile,[int]$TimeoutSec)
++    Assert-True ($Uri -match '/retry\.txt$') 'verified cached file must not be downloaded'
++    Assert-True ($TimeoutSec -eq 45) 'download timeout is bounded'
++    $global:VodkaSdkFetchTestState.Attempts++
++    if ($global:VodkaSdkFetchTestState.Mode -eq 'transient' -and $global:VodkaSdkFetchTestState.Attempts -eq 1) {
++        Write-Bytes $OutFile 'partial'
++        throw [MockHttpException]::new(503)
++    }
++    if ($global:VodkaSdkFetchTestState.Mode -eq 'exhausted') {
++        Write-Bytes $OutFile 'partial'
++        throw [MockHttpException]::new(503)
++    }
++    if ($global:VodkaSdkFetchTestState.Mode -eq 'permanent') {
++        throw [MockHttpException]::new(404)
++    }
++    if ($global:VodkaSdkFetchTestState.Mode -eq 'digest') {
++        Write-Bytes $OutFile 'bad response'
++    } else {
++        Write-Bytes $OutFile 'retry good bytes'
++    }
++}
++function Start-Sleep {
++    param([int]$Seconds)
++    $global:VodkaSdkFetchTestState.Delays += $Seconds
++}
++
++$root = Join-Path ([IO.Path]::GetTempPath()) "ffx-fetch-test-$([Guid]::NewGuid().ToString('N'))"
++try {
++    $tools = Join-Path $root 'tools'
++    $crate = Join-Path $root 'crates/larp-gpu'
++    $dest = Join-Path $root 'cache'
++    @($tools,$crate,$dest) | ForEach-Object { New-Item -ItemType Directory -Force -Path $_ | Out-Null }
++    $fetch = Join-Path $tools 'fetch-ffx.ps1'
++    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'fetch-ffx.ps1') -Destination $fetch
++    $cached = Join-Path $dest 'cache.txt'
++    $retry = Join-Path $dest 'retry.txt'
++    Write-Bytes $cached 'cached good bytes'
++    Write-Bytes $retry 'retry good bytes'
++    $shaCache = (Get-FileHash -Algorithm SHA256 -LiteralPath $cached).Hash.ToLowerInvariant()
++    $shaRetry = (Get-FileHash -Algorithm SHA256 -LiteralPath $retry).Hash.ToLowerInvariant()
++    $sdk = 'a' * 40
++    @"
++const SDK: &str = "$sdk";
++ // sha256: $shaCache
++ ("cache.txt", "x"),
++ // sha256: $shaRetry
++ ("retry.txt", "x"),
++"@ | Set-Content -LiteralPath (Join-Path $crate 'build.rs')
++    Write-Bytes $retry 'old invalid bytes'
++    & $fetch -Dest $dest
++    Assert-True ($global:VodkaSdkFetchTestState.Attempts -eq 2) 'one HTTP 503 retried'
++    Assert-True (($global:VodkaSdkFetchTestState.Delays -join ',') -eq '2') 'first exponential delay'
++    Assert-True ((Get-FileHash -Algorithm SHA256 -LiteralPath $retry).Hash.ToLowerInvariant() -eq $shaRetry) 'replacement verified'
++    Assert-True (@(Get-ChildItem -LiteralPath $dest -Filter '*.part').Count -eq 0) 'partial file removed'
++
++    $global:VodkaSdkFetchTestState.Attempts = 0
++    $global:VodkaSdkFetchTestState.Delays = @()
++    & $fetch -Dest $dest
++    Assert-True ($global:VodkaSdkFetchTestState.Attempts -eq 0) 'warm cache is rehashed and reused'
++
++    foreach ($case in @('digest','permanent','exhausted')) {
++        $global:VodkaSdkFetchTestState.Mode = $case
++        $global:VodkaSdkFetchTestState.Attempts = 0
++        $global:VodkaSdkFetchTestState.Delays = @()
++        Write-Bytes $retry 'previous bytes must survive'
++        $caught = $false
++        try { & $fetch -Dest $dest } catch { $caught = $true }
++        Assert-True $caught "$case must fail closed"
++        Assert-True (([IO.File]::ReadAllText($retry)) -eq 'previous bytes must survive') "$case never replaces with invalid bytes"
++        Assert-True (@(Get-ChildItem -LiteralPath $dest -Filter '*.part').Count -eq 0) "$case partial file removed"
++        if ($case -eq 'exhausted') {
++            Assert-True ($global:VodkaSdkFetchTestState.Attempts -eq 4) 'retry count is bounded'
++            Assert-True (($global:VodkaSdkFetchTestState.Delays -join ',') -eq '2,4,8') 'bounded retry schedule'
++        } else {
++            Assert-True ($global:VodkaSdkFetchTestState.Attempts -eq 1) "$case is not retried"
++        }
++    }
++    Write-Host 'SDK verified-cache, retry, permanent error and integrity tests passed.'
++} finally {
++    Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
++    Remove-Variable -Scope Global -Name VodkaSdkFetchTestState -ErrorAction SilentlyContinue
++}
