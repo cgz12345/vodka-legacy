@@ -1,0 +1,218 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 6b1d717..2163aac 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -879,6 +879,9 @@ pub(crate) struct State {
+     target_handles: Vec<u64>,
+     depth_handle: u64,
+     targets_set: bool,
++    /// The title supplied malformed OM arguments. This is not an empty
++    /// but valid render-target set; no subsequent draw may use it.
++    targets_invalid: bool,
+     /// The views those handles named when the title set the targets: what
+     /// the host list is given when the targets are set on it again
+     /// ([`State::set_again`]), whatever the title wrote into the
+@@ -7504,6 +7507,7 @@ impl State {
+             target_handles,
+             depth_handle,
+             targets_set,
++            targets_invalid,
+             target_views,
+             depth_view,
+             target_holds,
+@@ -7626,6 +7630,7 @@ impl State {
+         target_handles.reuse();
+         *depth_handle = 0;
+         *targets_set = false;
++        *targets_invalid = false;
+         target_views.reuse();
+         *depth_view = None;
+         target_holds.clear();
+@@ -7792,6 +7797,7 @@ impl State {
+             target_handles,
+             depth_handle,
+             targets_set,
++            targets_invalid,
+             target_views,
+             depth_view,
+             target_holds,
+@@ -7931,6 +7937,7 @@ impl State {
+         target_handles.reuse();
+         *depth_handle = 0;
+         *targets_set = false;
++        *targets_invalid = false;
+         target_views.reuse();
+         *depth_view = None;
+         target_holds.clear();
+@@ -8405,11 +8412,30 @@ impl State {
+         }
+     }
+ 
++    /// Malformed title OM arguments must invalidate the previous binding,
++    /// not be converted into a successful empty set. Flush any deferred
++    /// graphics work that used the previous complete targets first.
++    pub(crate) fn reject_targets(&mut self,list:&HostList) {
++        list.flush_mesh_emu();
++        self.target_handles.clear();
++        self.depth_handle=0;
++        self.targets_set=true;
++        self.targets_invalid=true;
++        self.target_views.clear();
++        self.depth_view=None;
++        self.target_holds.clear();
++        self.targets_noted=None;
++        if !self.pending_replay {self.targets_viewed(list);}
++    }
++
+     /// Render targets and depth, set on the host list at once.
+     pub(crate) fn set_targets(&mut self, list: &HostList, handles: &[u64], depth: u64) {
+         if crate::host::host().is_none() {
+             return;
+         }
++        if handles.len()>D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT as usize {
++            self.reject_targets(list);return;
++        }
+         let next_depth = crate::descriptor::dsv_record(depth);
+         let same = self.targets_set && self.om_ready()
+             && depth==self.depth_handle && next_depth==self.depth_view
+@@ -8419,6 +8445,7 @@ impl State {
+         self.target_handles.extend_from_slice(handles);
+         self.depth_handle = depth;
+         self.targets_set = true;
++        self.targets_invalid=false;
+         if same {
+             return;
+         }
+@@ -8472,7 +8499,7 @@ impl State {
+         let mut gb_slots = smallvec::SmallVec::<[(usize, u32); 8]>::new();
+         let pinned=|r:&crate::descriptor::RtvRecord|r.resource.is_null()
+             ||self.target_holds.iter().any(|h|h.get()==r.resource);
+-        let mut valid=self.target_views.len()==self.target_handles.len()
++        let mut valid=!self.targets_invalid && self.target_views.len()==self.target_handles.len()
+             && self.target_handles.len()<=D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT as usize
+             && (self.depth_handle==0||self.depth_view.is_some())
+             && self.target_views.iter().all(pinned) && self.depth_view.as_ref().is_none_or(pinned);
+@@ -9161,7 +9188,7 @@ impl State {
+     }
+ 
+     fn om_ready(&self)->bool {
+-        om_slots_complete(self.targets_set,self.target_handles.len(),self.scratch.rtvs.len(),self.depth_required(),self.depth)
++        !self.targets_invalid&&om_slots_complete(self.targets_set,self.target_handles.len(),self.scratch.rtvs.len(),self.depth_required(),self.depth)
+     }
+ 
+     /// The render targets and the depth texture noted as the draw uses
+diff --git a/crates/larp-gpu/src/list.rs b/crates/larp-gpu/src/list.rs
+index 5ceb464..d5f4124 100644
+--- a/crates/larp-gpu/src/list.rs
++++ b/crates/larp-gpu/src/list.rs
+@@ -2789,6 +2789,9 @@ extern "system" fn clear_rtv(
+     else {
+         return;
+     };
++    // Descriptor memory contains a raw title address. A null or stale
++    // record does not name a live texture; never dereference it to clear.
++    let Some(_pin)=crate::resource::held_texture(record.resource as usize) else {return;};
+     let (Some((copy,_)), Some(host)) = (
+         crate::resource::host_side(record.resource),
+         crate::host::host(),
+@@ -2852,6 +2855,9 @@ extern "system" fn clear_dsv(
+     else {
+         return;
+     };
++    // Descriptor memory contains a raw title address. A null or stale
++    // record does not name a live texture; never dereference it to clear.
++    let Some(_pin)=crate::resource::held_texture(record.resource as usize) else {return;};
+     let (Some((copy,_)), Some(host)) = (
+         crate::resource::host_side(record.resource),
+         crate::host::host(),
+@@ -3376,6 +3382,29 @@ mod state {
+             }
+         });
+     }
++    /// Native OM supports eight color outputs at most. Validate a
++    /// contiguous descriptor range before converting any address to a
++    /// record; a single zero handle may be an explicit empty slot.
++    fn target_handle_range(first:u64,count:u32,fixed:&mut [u64;8])->Option<&[u64]> {
++        let out=fixed.get_mut(..count as usize)?;
++        if first==0 && count>1 {return None;}
++        for (i,h) in out.iter_mut().enumerate() {
++            *h=first.checked_add(128*i as u64)?;
++        }
++        Some(out)
++    }
++
++    #[test]
++    fn compat_om_contiguous_handle_range_is_bounded_and_checked() {
++        let mut fixed=[0;8];
++        assert_eq!(target_handle_range(128,3,&mut fixed),Some(&[128,256,384][..]));
++        assert_eq!(target_handle_range(0,1,&mut fixed),Some(&[0][..]));
++        assert_eq!(target_handle_range(0,0,&mut fixed),Some(&[][..]));
++        assert!(target_handle_range(0,2,&mut fixed).is_none());
++        assert!(target_handle_range(u64::MAX-64,2,&mut fixed).is_none());
++        assert!(target_handle_range(128,9,&mut fixed).is_none());
++    }
++
+     /// `(count, handles, one range, depth)`: with one range, the handles
+     /// follow the first at the render target view size (128 bytes).
+     pub(super) extern "system" fn targets(
+@@ -3386,41 +3415,28 @@ mod state {
+         depth: *const u64,
+     ) {
+         let _zone = larp_tracy::zone_fine!("list: targets");
+-        // A copy of the handles, on the stack up to the eight targets a
+-        // list sets at most.
+-        let mut fixed = [0u64; 8];
+-        let more: Vec<u64>;
+-        let handles: &[u64] = if one_range != 0 && !handles.is_null() {
+-            // SAFETY: the title passes the first handle.
+-            let first = unsafe { *handles };
+-            match fixed.get_mut(..count as usize) {
+-                Some(fixed) => {
+-                    for (i, h) in fixed.iter_mut().enumerate() {
+-                        *h = first + 128 * i as u64;
+-                    }
+-                    fixed
+-                }
+-                None => {
+-                    more = (0..u64::from(count)).map(|i| first + 128 * i).collect();
+-                    &more
+-                }
+-            }
++        let reject=||with_state_mesh_emu(this,|list,s|s.reject_targets(list));
++        if count>8 || (count!=0&&handles.is_null()) {
++            reject();return;
++        }
++        let mut fixed=[0u64;8];
++        let handles:&[u64]=if count==0 {
++            &[]
++        } else if one_range!=0 {
++            // SAFETY: count and the nonnull first pointer were checked.
++            let first=unsafe{*handles};
++            let Some(range)=target_handle_range(first,count,&mut fixed) else {reject();return;};
++            range
+         } else {
+-            let given = items(handles, count);
+-            match fixed.get_mut(..given.len()) {
+-                Some(fixed) => {
+-                    fixed.copy_from_slice(given);
+-                    fixed
+-                }
+-                None => {
+-                    more = given.to_vec();
+-                    &more
+-                }
+-            }
++            // SAFETY: the title passes exactly count handles, at most 8.
++            let given=items(handles,count);
++            let Some(out)=fixed.get_mut(..given.len()) else {reject();return;};
++            out.copy_from_slice(given);
++            out
+         };
+         // SAFETY: the title passes a handle or null.
+-        let depth = unsafe { depth.as_ref() }.copied().unwrap_or(0);
+-        with_state_mesh_emu(this, |list, s| s.set_targets(list, &handles, depth));
++        let depth=unsafe{depth.as_ref()}.copied().unwrap_or(0);
++        with_state_mesh_emu(this,|list,s|s.set_targets(list,handles,depth));
+     }
+     pub(super) extern "system" fn draw(
+         this: This,
