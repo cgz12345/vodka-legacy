@@ -668,3 +668,18 @@ Native execution will be validated on Windows, not inferred from Linux.
 
 Windows-target GPU normal and diagnostic Rust test typechecks passed
 (46.58s/39.83s, SDK-free disposable copy). Exact replay matched.
+
+### Stage 51: parallel single-record packet preparation
+
+Previously one GPU lane initialized every potential single-record packet
+serially (including zero-count packets). One 32-lane workgroup now retains
+the same lane-zero title argument/count validation and one exact original
+budget charge; shared total and a group barrier distribute independent
+packet writes by lane stride. Every inactive packet remains explicitly
+initialized, no geometry/order/count limit changes or CPU readbacks.
+Expanded the real WARP packet/indirect-count/budget test from small
+four-packet geometry to also exercise a 517-packet envelope with multiple
+writer strides. Pure exact lane ownership/capacity fixture passed.
+Windows-target normal and diagnostic Rust typechecks passed (30.10s,
+39.08s, SDK-free disposable copy); native HLSL compilation and WARP
+readback still require Windows CI. Not a measured FPS result.

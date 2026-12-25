@@ -1,0 +1,123 @@
+diff --git a/crates/larp-gpu/src/indirect.rs b/crates/larp-gpu/src/indirect.rs
+index d4b4fe2..91683e0 100644
+--- a/crates/larp-gpu/src/indirect.rs
++++ b/crates/larp-gpu/src/indirect.rs
+@@ -384,42 +384,50 @@ StructuredBuffer<uint> count_buf : register(t1);
+ RWStructuredBuffer<uint> dst_args : register(u0);
+ RWStructuredBuffer<uint> budget : register(u1);
+ static const uint BUDGET = 1u << 27;
+-[numthreads(1, 1, 1)]
+-void main() {
+-    uint total = 0;
+-    if (has_count == 0u || count_buf[count_offset / 4u] != 0u) {
+-        uint at = args_offset / 4u;
+-        uint3 g = uint3(src_args[at], src_args[at + 1u], src_args[at + 2u]);
+-        // LMB's native clamp treats unfilled >65535 X as empty, and
+-        // one-dimensional mesh dispatches clamp Y/Z to one (zero stays zero).
+-        if (g.x <= 65535u && g.y != 0u && g.z != 0u) total = g.x;
+-        // Charge exactly once for the logical mesh command, not once per
+-        // emulated chunk. Preserve LMB's saturation/whole-record policy.
+-        uint cost = total * 128u;
+-        if (cost != 0u) {
+-            uint before;
+-            InterlockedOr(budget[0], 0u, before);
+-            bool fit = false;
+-            while (before < BUDGET) {
+-                uint next = before + min(cost, BUDGET - before);
+-                uint prev;
+-                InterlockedCompareExchange(budget[0], before, next, prev);
+-                if (prev == before) {
+-                    fit = cost <= BUDGET - before;
+-                    break;
++groupshared uint shared_total;
++[numthreads(32, 1, 1)]
++void main(uint lane : SV_GroupIndex) {
++    // Exactly one lane reads and charges the logical title command, once.
++    // The other lanes participate only in initializing independent packets.
++    if (lane == 0u) {
++        uint total = 0;
++        if (has_count == 0u || count_buf[count_offset / 4u] != 0u) {
++            uint at = args_offset / 4u;
++            uint3 g = uint3(src_args[at], src_args[at + 1u], src_args[at + 2u]);
++            // LMB's native clamp treats unfilled >65535 X as empty, and
++            // one-dimensional mesh dispatches clamp Y/Z to one (zero stays zero).
++            if (g.x <= 65535u && g.y != 0u && g.z != 0u) total = g.x;
++            // Charge exactly once for the logical mesh command, not once per
++            // emulated chunk. Preserve LMB's saturation/whole-record policy.
++            uint cost = total * 128u;
++            if (cost != 0u) {
++                uint before;
++                InterlockedOr(budget[0], 0u, before);
++                bool fit = false;
++                while (before < BUDGET) {
++                    uint next = before + min(cost, BUDGET - before);
++                    uint prev;
++                    InterlockedCompareExchange(budget[0], before, next, prev);
++                    if (prev == before) {
++                        fit = cost <= BUDGET - before;
++                        break;
++                    }
++                    before = prev;
+                 }
+-                before = prev;
++                if (!fit) total = 0u;
+             }
+-            if (!fit) total = 0u;
++            uint old;
++            InterlockedMax(budget[1], g.x <= 65535u ? g.x : 0u, old);
++            InterlockedAdd(budget[2], g.x <= 65535u ? g.x : 0u, old);
++            InterlockedAdd(budget[6], 1u, old);
++            if (total != g.x || g.y != 1u || g.z != 1u)
++                InterlockedAdd(budget[5], 1u, old);
+         }
+-        uint old;
+-        InterlockedMax(budget[1], g.x <= 65535u ? g.x : 0u, old);
+-        InterlockedAdd(budget[2], g.x <= 65535u ? g.x : 0u, old);
+-        InterlockedAdd(budget[6], 1u, old);
+-        if (total != g.x || g.y != 1u || g.z != 1u)
+-            InterlockedAdd(budget[5], 1u, old);
+-    }
+-    for (uint part = 0; part < packets; part++) {
++        shared_total = total;
++    }
++    GroupMemoryBarrierWithGroupSync();
++    uint total = shared_total;
++    for (uint part = lane; part < packets; part += 32u) {
+         uint base = part * cap;
+         uint n = total > base ? min(total - base, cap) : 0u;
+         uint dst = part * 8u;
+@@ -2074,6 +2082,13 @@ mod tests {
+             let n = nomesh_packet_count(cap, 768).unwrap();
+             assert!(n * cap >= 65535);
+             assert!((n - 1) * cap < 65535);
++            // The 32-lane prep kernel owns each packet exactly once,
++            // including tail slots when the envelope exceeds one group.
++            let mut writes=vec![0u8;n as usize];
++            for lane in 0..32 {
++                for part in (lane..n).step_by(32) { writes[part as usize]+=1; }
++            }
++            assert!(writes.iter().all(|&count|count==1));
+         }
+         for (cap, verts) in [(0, 3), (65536, 3), (1, 0), (1, 769)] {
+             assert!(nomesh_packet_count(cap, verts).is_none());
+@@ -2089,9 +2104,7 @@ mod tests {
+         use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_12_0;
+         use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory4, IDXGIAdapter};
+         use windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC;
+-        let cap = 16384;
+         let vertices = 12;
+-        let packets = nomesh_packet_count(cap, vertices).unwrap();
+         let cases = [
+             ([32769, 1, 1], None, 0u32, 32769u32),
+             ([16386, 2, 4], Some(1), 0, 16386),
+@@ -2134,7 +2147,9 @@ void main() { uint old; InterlockedAdd(budget[10], 1u, old); }
+                 device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, state, None, &mut out).unwrap();
+                 out.unwrap()
+             };
+-            for (given, count, initial_budget, expected) in cases {
++            for (cap, (given, count, initial_budget, expected)) in [16384u32,127].into_iter()
++                .flat_map(|cap| cases.into_iter().map(move |case|(cap,case))) {
++                let packets = nomesh_packet_count(cap, vertices).unwrap();
+                 let upload = make(D3D12_HEAP_TYPE_UPLOAD, 256, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_GENERIC_READ);
+                 let mut ptr: *mut core::ffi::c_void = std::ptr::null_mut();
+                 upload.Map(0, None, Some(&mut ptr)).unwrap();
