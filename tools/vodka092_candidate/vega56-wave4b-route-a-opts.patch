@@ -1,0 +1,1296 @@
+diff --git a/crates/larp-gpu/src/barriers/legacy.rs b/crates/larp-gpu/src/barriers/legacy.rs
+index a63c8679ffd0a3dbccdf614b33b1a2b44732f8c8..785992793957bbe5a95e4ab8e5045ed33365bcec 100644
+--- a/crates/larp-gpu/src/barriers/legacy.rs
++++ b/crates/larp-gpu/src/barriers/legacy.rs
+@@ -67,6 +67,18 @@ fn uav() -> D3D12_RESOURCE_BARRIER {
+     }
+ }
+ 
++fn uav_for(resource: &ID3D12Resource) -> D3D12_RESOURCE_BARRIER {
++    D3D12_RESOURCE_BARRIER {
++        Type: D3D12_RESOURCE_BARRIER_TYPE_UAV,
++        Flags: D3D12_RESOURCE_BARRIER_FLAG_NONE,
++        Anonymous: D3D12_RESOURCE_BARRIER_0 {
++            UAV: ManuallyDrop::new(D3D12_RESOURCE_UAV_BARRIER {
++                pResource: ManuallyDrop::new(unsafe { std::mem::transmute_copy(resource) }),
++            }),
++        },
++    }
++}
++
+ // #167: a discard flag alone says nothing about the backing allocation.
+ // Require positive placement evidence even when the debug layer is absent.
+ fn alias(resource: &ID3D12Resource) -> Option<D3D12_RESOURCE_BARRIER> {
+@@ -100,6 +112,19 @@ fn transition(resource: &ID3D12Resource, from: D3D12_RESOURCE_STATES, to: D3D12_
+     }
+ }
+ 
++const UAV_DEDUP_MAX: usize = 16;
++
++fn uav_for_needed(seen: &mut [usize; UAV_DEDUP_MAX], len: &mut usize, resource: usize) -> bool {
++    if seen[..*len].contains(&resource) {
++        return false;
++    }
++    if *len < UAV_DEDUP_MAX {
++        seen[*len] = resource;
++        *len += 1;
++    }
++    true
++}
++
+ // A ResourceBarrier array is specified to behave exactly like individual
+ // calls in the supplied order. Batch adjacent ordinary barriers only; keep
+ // each alias activation in its own call (#167). Do not change scope, states,
+@@ -187,9 +212,31 @@ fn record_ordered(globals: &[Global], textures: &[Texture], enabled: bool, mut e
+         if !globals.is_empty() { emit(&[uav()]); }
+         return;
+     }
++    // Every emission is a batch flush (or the unbatched path's single call):
++    // resetting the per-resource UAV dedup table here keeps it scoped to one
++    // contiguous batch.
++    let flushes = std::cell::Cell::new(0u32);
++    let mut batch_emit = |barriers: &[D3D12_RESOURCE_BARRIER]| {
++        flushes.set(flushes.get() + 1);
++        emit(barriers);
++    };
+     let mut batch = OrderedBatch::new(enabled);
++    let mut global_uav = false;
++    let mut uav_seen = [0usize; UAV_DEDUP_MAX];
++    let mut uav_seen_len = 0usize;
++    let mut seen_flushes = 0u32;
++    macro_rules! reset_after_flush {
++        () => {
++            if flushes.get() != seen_flushes {
++                seen_flushes = flushes.get();
++                uav_seen_len = 0;
++            }
++        };
++    }
+     if !globals.is_empty() {
+-        batch.add([uav()], false, &mut emit);
++        batch.add([uav()], false, &mut batch_emit);
++        global_uav = true;
++        reset_after_flush!();
+     }
+     for t in textures {
+         let Some(resource) = (unsafe { ID3D12Resource::from_raw_borrowed(&t.resource) }) else { continue };
+@@ -200,22 +247,38 @@ fn record_ordered(globals: &[Global], textures: &[Texture], enabled: bool, mut e
+             && let Some(activation) = alias(resource)
+         {
+             // Drain prior work, keep activation by itself; transition follows.
+-            batch.add([activation], true, &mut emit);
++            batch.add([activation], true, &mut batch_emit);
++            global_uav = false;
++            uav_seen_len = 0;
++            seen_flushes = flushes.get();
+         }
+         if from != to {
+             // The common all-subresources transition needs neither a shape
+             // lookup nor heap storage. Keep activation before transition (#167).
+             if t.sub[0] == u32::MAX && t.sub[1] == 0 {
+-                batch.add([transition(resource, from, to, u32::MAX)], false, &mut emit);
++                batch.add([transition(resource, from, to, u32::MAX)], false, &mut batch_emit);
++                reset_after_flush!();
+                 continue;
+             }
+             let indices = subresources(t.sub, crate::resource::shape_of(resource, &desc));
+-            batch.add(indices.into_iter().map(|sub| transition(resource, from, to, sub)), false, &mut emit);
++            batch.add(indices.into_iter().map(|sub| transition(resource, from, to, sub)), false, &mut batch_emit);
++            reset_after_flush!();
+         } else if from == D3D12_RESOURCE_STATE_UNORDERED_ACCESS {
+-            batch.add([uav()], false, &mut emit);
++            if global_uav {
++                // Already ordered by the batch's global UAV barrier.
++            } else if desc.Flags.0 & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS.0 != 0 {
++                if uav_for_needed(&mut uav_seen, &mut uav_seen_len, resource.as_raw() as usize) {
++                    batch.add([uav_for(resource)], false, &mut batch_emit);
++                    reset_after_flush!();
++                }
++            } else {
++                batch.add([uav()], false, &mut batch_emit);
++                global_uav = true;
++                reset_after_flush!();
++            }
+         }
+     }
+-    batch.flush(&mut emit);
++    batch.flush(&mut batch_emit);
+ }
+ 
+ #[derive(Default)]
+@@ -611,6 +674,26 @@ mod tests {
+         assert!(!batch_enabled_for(Some(" off ")));
+     }
+ 
++    #[test]
++    fn uav_for_dedup_drops_same_resource_and_keeps_distinct_ones() {
++        let mut seen = [0usize; UAV_DEDUP_MAX];
++        let mut len = 0usize;
++        assert!(uav_for_needed(&mut seen, &mut len, 0x1000));
++        assert!(!uav_for_needed(&mut seen, &mut len, 0x1000));
++        assert!(uav_for_needed(&mut seen, &mut len, 0x2000));
++        assert!(!uav_for_needed(&mut seen, &mut len, 0x2000));
++        assert_eq!(&seen[..len], &[0x1000, 0x2000]);
++        // An aliasing barrier starts a new ordering region.
++        len = 0;
++        assert!(uav_for_needed(&mut seen, &mut len, 0x1000));
++        // Exhausting the inline table is conservative: later duplicates are kept.
++        for i in 0..UAV_DEDUP_MAX {
++            assert!(uav_for_needed(&mut seen, &mut len, 0x100 + i));
++        }
++        assert!(uav_for_needed(&mut seen, &mut len, 0xffff));
++        assert!(uav_for_needed(&mut seen, &mut len, 0xffff));
++    }
++
+     #[test]
+     fn legacy_global_only_fast_path_still_records_one_uav_barrier() {
+         for enabled in [false, true] {
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index b82776f07c73317b36fc7157390024f885966de2..6a1207084f19c94837fa254b5821d1b09b4f4346 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -10079,6 +10079,16 @@ void main(uint3 group : SV_GroupID, uint t : SV_GroupIndex) {
+ /// hashed, and compare passes after the lists.
+ static CARD_PASSES: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
+ static CARD_HASH_SAVED: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
++// Sampled only when `LARP_CARD_TIMES` is enabled (`crate::cardzones::times`):
++// dirty ranges and bytes before and after `card_before`'s safe coalescing, the
++// pieces hashed after upload, and the pieces fetched back for the CPU.
++const CARD_TIMES_RAW_RANGES: usize = 0;
++const CARD_TIMES_RAW_BYTES: usize = 1;
++const CARD_TIMES_MERGED_RANGES: usize = 2;
++const CARD_TIMES_MERGED_BYTES: usize = 3;
++const CARD_TIMES_HASHED_PIECES: usize = 4;
++const CARD_TIMES_FETCHED_PIECES: usize = 5;
++static CARD_TIMES_STATS: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+ 
+ /// One declared range of a copy in the card's memory, in a submission.
+ struct CardRange {
+@@ -10187,6 +10197,25 @@ impl CardCompares {
+     }
+ }
+ 
++/// Coalesces zero-length-filtered dirty ranges that overlap or touch only
++/// (`next.0 <= cur.1`), sorted by start. Gaps of any size are preserved: card
++/// copies must not write bytes that were not dirty.
++fn merge_card_copy_ranges(ranges: &[(usize, usize)]) -> Vec<(usize, usize)> {
++    let mut sorted: Vec<(usize, usize)> = ranges.iter().copied().filter(|&(a, b)| a < b).collect();
++    sorted.sort_unstable();
++    let mut merged: Vec<(usize, usize)> = Vec::with_capacity(sorted.len());
++    for (start, end) in sorted {
++        if let Some(last) = merged.last_mut()
++            && start <= last.1
++        {
++            last.1 = last.1.max(end);
++        } else {
++            merged.push((start, end));
++        }
++    }
++    merged
++}
++
+ fn card_upload_hash_runs(
+     spans: impl IntoIterator<Item = crate::shadow::CardSpan>,
+ ) -> smallvec::SmallVec<[crate::shadow::CardSpan; 4]> {
+@@ -10242,6 +10271,37 @@ mod card_upload_hash_tests {
+     }
+ }
+ 
++#[cfg(test)]
++mod card_copy_range_tests {
++    use super::merge_card_copy_ranges;
++
++    #[test]
++    fn merge_card_copy_ranges_empty_and_empty_intervals() {
++        assert!(merge_card_copy_ranges(&[]).is_empty());
++        assert!(merge_card_copy_ranges(&[(0, 0), (7, 7), (9, 3)]).is_empty());
++    }
++
++    #[test]
++    fn merge_card_copy_ranges_single_and_unsorted() {
++        assert_eq!(merge_card_copy_ranges(&[(4, 9)]), vec![(4, 9)]);
++        assert_eq!(merge_card_copy_ranges(&[(10, 20), (0, 5), (30, 40)]), vec![(0, 5), (10, 20), (30, 40)]);
++    }
++
++    #[test]
++    fn merge_card_copy_ranges_overlapping_and_touching_only() {
++        let input = [(0, 10), (5, 15), (15, 20), (20, 20), (19, 25), (40, 50), (39, 41)];
++        assert_eq!(merge_card_copy_ranges(&input), vec![(0, 25), (39, 50)]);
++        assert_eq!(merge_card_copy_ranges(&[(0, 100), (10, 20), (99, 101)]), vec![(0, 101)]);
++    }
++
++    #[test]
++    fn merge_card_copy_ranges_preserves_every_gap_without_writing_it() {
++        let input = [(0, 10), (11, 20), (30, 40), (50, 51)];
++        assert_eq!(merge_card_copy_ranges(&input), vec![(0, 10), (11, 20), (30, 40), (50, 51)]);
++        assert_eq!(merge_card_copy_ranges(&[(0, 1), (2, 3), (3, 4), (5, 6)]), vec![(0, 1), (2, 4), (5, 6)]);
++    }
++}
++
+ #[cfg(test)]
+ mod test_wait_tests {
+     use super::finished_for_test;
+@@ -16272,6 +16332,20 @@ impl Host {
+         let mut order = late().then(|| QUEUE_ORDER.lock().unwrap_or_else(|e| e.into_inner()));
+         let sent_as = order.as_deref().map_or(0, |n| n + 1);
+         let mut dirty = crate::shadow::card_dirty(sent_as, &mut submitted.shadows);
++        let collect_times = crate::cardzones::times();
++        for (_, ranges) in &mut dirty {
++            if collect_times {
++                let raw_bytes = ranges.iter().map(|&(a, b)| b.saturating_sub(a) as u64).sum::<u64>();
++                CARD_TIMES_STATS[CARD_TIMES_RAW_RANGES].fetch_add(ranges.len() as u64, Ordering::Relaxed);
++                CARD_TIMES_STATS[CARD_TIMES_RAW_BYTES].fetch_add(raw_bytes, Ordering::Relaxed);
++            }
++            *ranges = merge_card_copy_ranges(ranges);
++            if collect_times {
++                let merged_bytes = ranges.iter().map(|&(a, b)| (b - a) as u64).sum::<u64>();
++                CARD_TIMES_STATS[CARD_TIMES_MERGED_RANGES].fetch_add(ranges.len() as u64, Ordering::Relaxed);
++                CARD_TIMES_STATS[CARD_TIMES_MERGED_BYTES].fetch_add(merged_bytes, Ordering::Relaxed);
++            }
++        }
+         if declared.is_empty() && dirty.is_empty() && copies.is_empty() {
+             if let Some(current) = order.as_deref_mut() {
+                 publish_card_send(current, sent_as);
+@@ -16462,6 +16536,10 @@ impl Host {
+                             let run = shadow.card_run(0, usize::MAX);
+                             CARD_PASSES[0].fetch_add(1, Ordering::Relaxed);
+                             CARD_PASSES[1].fetch_add(u64::from(run.pieces), Ordering::Relaxed);
++                            if collect_times {
++                                CARD_TIMES_STATS[CARD_TIMES_HASHED_PIECES]
++                                    .fetch_add(u64::from(run.pieces), Ordering::Relaxed);
++                            }
+                             let constants = [run.first, run.skew, size as u32, run.pieces, 0, 0];
+                             list.SetComputeRoot32BitConstants(0, 6, constants.as_ptr().cast(), 0);
+                             list.Dispatch(run.pieces, 1, 1);
+@@ -16481,6 +16559,10 @@ impl Host {
+                             }
+                             CARD_PASSES[0].fetch_add(runs.len() as u64, Ordering::Relaxed);
+                             CARD_PASSES[1].fetch_add(total_pieces, Ordering::Relaxed);
++                            if collect_times {
++                                CARD_TIMES_STATS[CARD_TIMES_HASHED_PIECES]
++                                    .fetch_add(total_pieces, Ordering::Relaxed);
++                            }
+                             if ranges.len() > runs.len() {
+                                 CARD_HASH_SAVED[0].fetch_add((ranges.len() - runs.len()) as u64, Ordering::Relaxed);
+                             }
+@@ -16975,6 +17057,9 @@ impl Host {
+             CARD_STATS[4].fetch_add(total, Ordering::Relaxed);
+             CARD_STATS[5].fetch_add(1, Ordering::Relaxed);
+             CARD_STATS[6].fetch_add(us, Ordering::Relaxed);
++            if crate::cardzones::times() {
++                CARD_TIMES_STATS[CARD_TIMES_FETCHED_PIECES].fetch_add(pieces.len() as u64, Ordering::Relaxed);
++            }
+         }
+         // The pieces' guards opened together, copy by copy, before any is
+         // put back.
+@@ -17142,6 +17227,9 @@ impl Host {
+         COPY_BACK[1].fetch_add(written as u64, Ordering::Relaxed);
+         INFLIGHT_STATS[0].fetch_add(pieces.len() as u64, Ordering::Relaxed);
+         INFLIGHT_STATS[1].fetch_add(bytes, Ordering::Relaxed);
++        if crate::cardzones::times() {
++            CARD_TIMES_STATS[CARD_TIMES_FETCHED_PIECES].fetch_add(pieces.len() as u64, Ordering::Relaxed);
++        }
+         // The next merge is of a later plan, or a fetch the old way sent now.
+         if let Some(last) = plans.iter().map(|p| p.sent_as).max() {
+             crate::shadow::relay_fetched(last);
+@@ -17384,6 +17472,9 @@ impl Host {
+                 CARD_STATS[4].fetch_add(total, Ordering::Relaxed);
+                 CARD_STATS[5].fetch_add(1, Ordering::Relaxed);
+                 CARD_STATS[6].fetch_add(waiting.elapsed().as_micros() as u64, Ordering::Relaxed);
++                if crate::cardzones::times() {
++                    CARD_TIMES_STATS[CARD_TIMES_FETCHED_PIECES].fetch_add(pieces.len() as u64, Ordering::Relaxed);
++                }
+             }
+             // The pieces' guards opened together, copy by copy, before
+             // any is put back.
+@@ -24292,6 +24383,9 @@ impl Meter {
+         let planes = crate::resource::PLANES[0].swap(0, Ordering::Relaxed) as f64 / frames;
+         // Copies in the card's memory (`crate::shadow::cards`).
+         let card = crate::shadow::card_stats();
++        let card_ranges_sample = crate::cardzones::times().then(|| {
++            CARD_TIMES_STATS.each_ref().map(|c| c.swap(0, Ordering::Relaxed))
++        });
+         #[cfg(feature = "diagnostics")]
+         let slow = crate::watch::slow_asks();
+         // Over the same frames as the counts above.
+@@ -24350,6 +24444,20 @@ impl Meter {
+                     per_frame(6) / 1e3
+                 );
+             }
++            if let Some([raw_ranges, raw_bytes, merged_ranges, merged_bytes, hashed_pieces, fetched_pieces]) =
++                card_ranges_sample
++            {
++                tracing::info!(
++                    "card copies in the card's memory (LARP_CARD_TIMES), per frame: ranges before merge {:.1} \
++                     ({:.2} MB), after merge {:.1} ({:.2} MB), hashed pieces {:.0}, fetched pieces {:.0}",
++                    raw_ranges as f64 / frames,
++                    raw_bytes as f64 / 1e6 / frames,
++                    merged_ranges as f64 / frames,
++                    merged_bytes as f64 / 1e6 / frames,
++                    hashed_pieces as f64 / frames,
++                    fetched_pieces as f64 / frames,
++                );
++            }
+             crate::made::log(frames);
+             crate::allocators::log(frames);
+             {
+diff --git a/crates/larp-gpu/src/list.rs b/crates/larp-gpu/src/list.rs
+index 28b236fe66f8867c61c3e226d4c8ebe2aaf6b765..f879dd1ffa17bdfb74477b824d5b34836e49df12 100644
+--- a/crates/larp-gpu/src/list.rs
++++ b/crates/larp-gpu/src/list.rs
+@@ -2740,7 +2740,7 @@ extern "system" fn resolve_queries(
+         if offset + at.len() as u64 * 8 > size {
+             return;
+         }
+-        if let Some(list) = recording_host(this) {
++        if let Some(list) = recording_host_no_flush(this) {
+             list.queries().hold(answers);
+         }
+         for (i, &from) in at.iter().enumerate() {
+@@ -3605,7 +3605,7 @@ extern "system" fn write64(this: This, address: u64, value: u64, _flush: u32, fl
+ /// submissions are sent ahead (`crate::host::late`): a submission that
+ /// runs at once has nothing in the air for a queue to wait behind.
+ fn write_value(this: This, address: u64, what: Written, bytes: usize) {
+-    if address != 0 && crate::host::late() && recording_host(this).is_some() && waited(address, bytes) {
++    if address != 0 && crate::host::late() && recording_host_no_flush(this).is_some() && waited(address, bytes) {
+         crate::queues::write(crate::queues::WRITE_WAITED);
+         end_at_write(this, address, what, bytes);
+         return;
+@@ -3634,7 +3634,7 @@ fn defer_write(this: This, address: u64, what: Written, bytes: usize) {
+     if address == 0 {
+         return;
+     }
+-    if let Some(list) = recording_host(this) {
++    if let Some(list) = recording_host_no_flush(this) {
+         defer_write_on(list, address, what, bytes);
+         return;
+     }
+@@ -3842,6 +3842,55 @@ mod copy_bracket_tests {
+     }
+ }
+ 
++#[cfg(test)]
++mod host_flush_path_tests {
++    fn slice_between<'a>(source: &'a str, start: &str, end: &str) -> &'a str {
++        let (_, rest) = source.split_once(start).unwrap_or_else(|| panic!("missing {start}"));
++        rest.split_once(end).map_or(rest, |(inside, _)| inside)
++    }
++
++    #[test]
++    fn cpu_only_bookkeeping_uses_the_no_flush_host_accessor() {
++        let source = include_str!("list.rs");
++        let no_flush = slice_between(source, "fn recording_host_no_flush", "/// GPU commands must first flush");
++        assert!(no_flush.contains("thin::for_external(this)"));
++        assert!(!no_flush.contains("flush_mesh_emu"));
++        let flushed = slice_between(source, "fn recording_host<'a>(this: This)", "/// Queue diagnostics can overlap");
++        assert!(flushed.contains("recording_host_no_flush(this)?"));
++        assert!(flushed.contains("host.flush_mesh_emu();"));
++
++        let begin = slice_between(source, "extern \"system\" fn begin_query(", "/// `EndQuery");
++        assert!(begin.contains("if kind == crate::query::OCCLUSION"));
++        assert!(begin.contains("recording_host(this)"));
++        assert!(begin.contains("recording_host_no_flush(this)"));
++        let end = slice_between(source, "extern \"system\" fn end_query(", "/// `ResolveQueryData");
++        assert!(end.contains("if kind == crate::query::OCCLUSION"));
++        assert!(end.contains("recording_host(this)"));
++        assert!(end.contains("recording_host_no_flush(this)"));
++        let resolve = slice_between(source, "extern \"system\" fn resolve_queries(", "/// IUnknown 3, object 4");
++        assert!(resolve.contains("recording_host_no_flush(this)"));
++        assert!(!resolve.contains("recording_host(this)"));
++
++        let write = slice_between(source, "fn write_value(", "/// The title wrote a value");
++        assert!(write.contains("recording_host_no_flush(this).is_some()"));
++        assert!(write.contains("end_at_write(this"));
++        assert!(write.contains("defer_write(this"));
++        let defer = slice_between(source, "fn defer_write(this:", "/// [`defer_write`] into host list");
++        assert!(defer.contains("recording_host_no_flush(this)"));
++        assert!(!defer.contains("recording_host(this)"));
++
++        // Ordering-critical paths still flush.
++        let cut = slice_between(source, "fn cut(this: This, wait: ValueWait)", "if current.untouched()");
++        assert!(cut.contains("current.flush_mesh_emu();"));
++        let end_at_write = slice_between(source, "fn end_at_write(this: This, address: u64", "if list.gate.is_empty()");
++        assert!(end_at_write.contains("current.flush_mesh_emu();"));
++        let with_state = slice_between(source, "pub(crate) fn with_state(", "with_back_state(back, f);");
++        assert!(with_state.contains("list.flush_mesh_emu();"));
++        let barrier = slice_between(source, "extern \"system\" fn barrier(", "LEGACY.with_borrow_mut");
++        assert!(barrier.contains("recording_host(this)"));
++    }
++}
++
+ 
+ /// Configured Windows priority of the list translators, without starting them.
+ pub fn translator_priority() -> i32 {
+diff --git a/crates/larp-gpu/src/pipeline/blobs.rs b/crates/larp-gpu/src/pipeline/blobs.rs
+index 3b8d7799bd0b9a70e7fccb9fd71314054ace2d05..e7b81c07b99d2a2bb556961627581185a1c51514 100644
+--- a/crates/larp-gpu/src/pipeline/blobs.rs
++++ b/crates/larp-gpu/src/pipeline/blobs.rs
+@@ -47,7 +47,7 @@ use std::cell::RefCell;
+ use std::collections::{BTreeMap, HashMap, HashSet};
+ use std::path::{Path, PathBuf};
+ use std::sync::atomic::{
+-    AtomicU64, AtomicUsize,
++    AtomicBool, AtomicU32, AtomicU64, AtomicUsize,
+     Ordering::{AcqRel, Acquire, Relaxed, Release},
+ };
+ use std::sync::mpsc::{Sender, channel};
+@@ -556,12 +556,251 @@ fn pass_over_if_on_disk(kind: &str, name: &str) -> bool {
+     false
+ }
+ 
++/// Native Windows AMD `GetCachedBlob()` returns a ~958-byte stub referencing
++/// `%LOCALAPPDATA%\AMD\DxcCache\<exe-path-hash>.*.parc`. If the stubs in
++/// `blobs/` do not match the current `DxcCache` (after clearing `DxcCache`,
++/// moving/renaming the exe, or updating drivers), passing `CachedPSO != NULL`
++/// causes `amdxc64.dll` to recompile from scratch on every launch without ever
++/// saving the compiled ISA back to `DxcCache`.
++///
++/// Detecting cold `DxcCache` (<1 MiB) at startup or 6 consecutive slow tiny-stub
++/// loads (>=400 ms) switches the remaining pipelines to `CachedPSO = NULL` with
++/// `replace = true`, allowing AMD to populate `DxcCache` and refreshing stubs so
++/// subsequent launches load in seconds. When both cache directories are
++/// read-only the stale-stub refresh is disabled: `CachedPSO = NULL` cannot
++/// persist driver shaders, so tripping the remaining pipelines only wastes
++/// work; a cold cache still gets its first safe bypass.
++const AMD_STUB_MAX_BYTES: usize = 4096;
++const AMD_STUB_SLOW_MS: u128 = 400;
++const AMD_STUB_FAST_MS: u128 = 100;
++const AMD_STUB_TRIP_STREAK: u32 = 6;
++const AMD_DXCCACHE_COLD_BYTES: u64 = 1 << 20;
++
++struct AmdStubGuard {
++    bypass: AtomicBool,
++    slow_streak: AtomicU32,
++    fresh: RwLock<HashSet<String>>,
++    read_only: AtomicBool,
++}
++
++impl AmdStubGuard {
++    fn new() -> Self {
++        Self {
++            bypass: AtomicBool::new(false),
++            slow_streak: AtomicU32::new(0),
++            fresh: RwLock::new(HashSet::new()),
++            read_only: AtomicBool::new(false),
++        }
++    }
++
++    fn set_read_only(&self, read_only: bool) {
++        self.read_only.store(read_only, Release);
++    }
++
++    fn init_from_cache_bytes(&self, parc_bytes: u64) -> bool {
++        if parc_bytes < AMD_DXCCACHE_COLD_BYTES {
++            self.bypass.store(true, Release);
++            return true;
++        }
++        false
++    }
++
++    fn is_fresh(&self, name: &str) -> bool {
++        self.fresh
++            .read()
++            .unwrap_or_else(|e| e.into_inner())
++            .contains(name)
++    }
++
++    fn should_bypass(&self, name: &str) -> bool {
++        self.bypass.load(Acquire) && !self.is_fresh(name)
++    }
++
++    fn mark_fresh(&self, name: &str) {
++        if self.bypass.load(Acquire) {
++            self.fresh
++                .write()
++                .unwrap_or_else(|e| e.into_inner())
++                .insert(name.to_owned());
++        }
++    }
++
++    fn slow_streak(&self) -> u32 {
++        self.slow_streak.load(Acquire)
++    }
++
++    /// Returns `true` on the transition that trips stale-stub bypass.
++    fn observe_disk_load(&self, blob_len: usize, elapsed_ms: u128) -> bool {
++        if self.read_only.load(Acquire) {
++            return false;
++        }
++        if blob_len > AMD_STUB_MAX_BYTES {
++            return false;
++        }
++        if elapsed_ms >= AMD_STUB_SLOW_MS {
++            let streak = self.slow_streak.fetch_add(1, AcqRel) + 1;
++            if streak >= AMD_STUB_TRIP_STREAK && !self.bypass.swap(true, AcqRel) {
++                return true;
++            }
++        } else if elapsed_ms < AMD_STUB_FAST_MS {
++            self.slow_streak.store(0, Release);
++        }
++        false
++    }
++}
++
++/// Probes whether either existing `AMD\DxcCache` directory accepts a tiny
++/// temporary file. Only a file named `.larp_write_probe_<pid>` is created and
++/// removed at once; no `.parc` or other driver cache file is touched.
++fn amd_dxccache_writable(dirs: &[PathBuf]) -> bool {
++    let probe_name = format!(".larp_write_probe_{}", std::process::id());
++    for dir in dirs {
++        if !dir.is_dir() {
++            continue;
++        }
++        let probe = dir.join(&probe_name);
++        match std::fs::OpenOptions::new().write(true).create_new(true).open(&probe) {
++            Ok(_) => {
++                let _ = std::fs::remove_file(&probe);
++                return true;
++            }
++            Err(_) => {}
++        }
++    }
++    false
++}
++
++fn amd_dxccache_parc_bytes(dir: &Path) -> u64 {
++    let Ok(entries) = std::fs::read_dir(dir) else {
++        return 0;
++    };
++    entries
++        .flatten()
++        .filter_map(|e| {
++            let name = e.file_name();
++            let s = name.to_str()?;
++            if !s.ends_with(".parc") && !s.ends_with(".PARC") {
++                return None;
++            }
++            let meta = e.metadata().ok()?;
++            meta.is_file().then_some(meta.len())
++        })
++        .sum()
++}
++
++fn amd_stub_auto_refresh_for(wine: bool, amd: bool, env: Option<&str>) -> bool {
++    !wine
++        && amd
++        && !matches!(env.map(str::trim), Some("0" | "false" | "off" | "FALSE" | "OFF"))
++}
++
++fn amd_dxccache_dirs() -> Vec<PathBuf> {
++    let mut dirs = Vec::new();
++    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
++        let local_path = Path::new(&local);
++        dirs.push(local_path.join("AMD").join("DxcCache"));
++        if let Some(appdata) = local_path.parent() {
++            dirs.push(appdata.join("LocalLow").join("AMD").join("DxcCache"));
++        }
++    } else if let Some(profile) = std::env::var_os("USERPROFILE") {
++        let appdata = Path::new(&profile).join("AppData");
++        dirs.push(appdata.join("Local").join("AMD").join("DxcCache"));
++        dirs.push(appdata.join("LocalLow").join("AMD").join("DxcCache"));
++    }
++    dirs
++}
++
++fn amd_stub_guard() -> Option<&'static AmdStubGuard> {
++    static GUARD: OnceLock<Option<AmdStubGuard>> = OnceLock::new();
++    GUARD
++        .get_or_init(|| {
++            let env = std::env::var("LARP_AMD_STUB_AUTO_REFRESH").ok();
++            if !amd_stub_auto_refresh_for(
++                crate::vendor::runs_under_wine(),
++                crate::vendor::amd(),
++                env.as_deref(),
++            ) {
++                return None;
++            }
++            let guard = AmdStubGuard::new();
++            let dirs = amd_dxccache_dirs();
++            if !dirs.is_empty() {
++                let bytes: u64 = dirs.iter().map(|d| amd_dxccache_parc_bytes(d)).sum();
++                let writable = amd_dxccache_writable(&dirs);
++                if !writable {
++                    guard.set_read_only(true);
++                    tracing::warn!(
++                        local_dir = %dirs[0].display(),
++                        locallow_dir = %dirs.get(1).map(|d| d.display().to_string()).unwrap_or_default(),
++                        parc_bytes = bytes,
++                        "pipeline blobs: AMD DxcCache is read-only; CachedPSO=NULL cannot populate or refresh the \
++                         driver cache (existing stubs kept; stale-stub refresh disabled for this process)"
++                    );
++                }
++                if guard.init_from_cache_bytes(bytes) {
++                    let detail = if writable {
++                        " so AMD populates DxcCache and refreshes stubs"
++                    } else {
++                        " for this read-only run"
++                    };
++                    tracing::warn!(
++                        local_dir = %dirs[0].display(),
++                        locallow_dir = %dirs.get(1).map(|d| d.display().to_string()).unwrap_or_default(),
++                        parc_bytes = bytes,
++                        writable,
++                        "pipeline blobs: AMD DxcCache is cold (<1 MiB across Local and LocalLow); bypassing \
++                         cached 958-byte stubs with CachedPSO=NULL{}",
++                        detail
++                    );
++                } else if writable {
++                    tracing::info!(
++                        parc_mb = bytes >> 20,
++                        "pipeline blobs: AMD DxcCache warm across Local/LocalLow; using cached stubs with \
++                         stale-stub fallback active"
++                    );
++                }
++            }
++            Some(guard)
++        })
++        .as_ref()
++}
++
++fn amd_stub_bypassing(name: &str) -> bool {
++    amd_stub_guard().is_some_and(|g| g.should_bypass(name))
++}
++
++fn mark_amd_fresh(name: &str) {
++    if let Some(g) = amd_stub_guard() {
++        g.mark_fresh(name);
++    }
++}
++
++fn observe_amd_stub_load(blob_len: usize, elapsed: Duration) {
++    if let Some(g) = amd_stub_guard()
++        && g.observe_disk_load(blob_len, elapsed.as_millis())
++    {
++        let streak = g.slow_streak();
++        tracing::warn!(
++            blob_len,
++            elapsed_ms = elapsed.as_millis() as u64,
++            streak,
++            "pipeline blobs: detected stale AMD DxcCache stubs ({} consecutive slow loads >= {} ms); \
++             switching remaining pipelines to CachedPSO=NULL so AMD populates DxcCache and refreshes stubs",
++            AMD_STUB_TRIP_STREAK,
++            AMD_STUB_SLOW_MS,
++        );
++    }
++}
++
+ /// Whether the entry named `name` is queued for the writer or on disk at
+ /// its full header's length (a damaged one is found when it is read).
+ pub(crate) fn on_disk(name: &str) -> bool {
+     if QUEUED.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|q| q.contains_key(name)) {
+         return true;
+     }
++    if amd_stub_bypassing(name) {
++        return false;
++    }
+     let Some(dir) = entries() else { return false };
+     if let Some(key) = parse_hex(name) {
+         return disk_index(dir).contains(&key);
+@@ -599,6 +838,9 @@ fn read(name: &str) -> Found {
+     if let Some(blob) = QUEUED.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|q| q.get(name)) {
+         return Found::Blob(blob.clone(), BlobSource::Queued);
+     }
++    if amd_stub_bypassing(name) {
++        return Found::Absent;
++    }
+     let Some(dir) = entries() else { return Found::Absent };
+     let _zone = larp_tracy::zone!("pipeline blob: read");
+     let began = Instant::now();
+@@ -789,6 +1031,7 @@ pub(super) fn pipeline(
+     }
+     let kind = KINDS.iter().position(|&k| k == kind).unwrap_or(KINDS.len() - 1);
+     let began = Instant::now();
++    let bypass_stale_stub = amd_stub_bypassing(name);
+     let cached = if super::make::compiler_guard::active() && forgotten(name) { Found::Absent } else { read(name) };
+     let (found, replace) = match cached {
+         Found::Blob(blob, source) => {
+@@ -799,9 +1042,13 @@ pub(super) fn pipeline(
+             };
+             match made {
+                 Ok(pso) => {
+-                    COUNTS.with_blob[kind].add(created.elapsed());
++                    let load_elapsed = created.elapsed();
++                    COUNTS.with_blob[kind].add(load_elapsed);
+                     COUNTS.blob_bytes[kind].fetch_add(blob.len() as u64, Relaxed);
+                     source.accepted(&LOADED, &DISK_LOADED);
++                    if matches!(source, BlobSource::Disk) {
++                        observe_amd_stub_load(blob.len(), load_elapsed);
++                    }
+                     crate::host::trail(|| {
+                         format!(
+                             "pipeline blobs: created {} from its blob in {:.1} ms",
+@@ -833,11 +1080,16 @@ pub(super) fn pipeline(
+             }
+         }
+         Found::Absent => {
+-            if let (Some(index), Some(key)) = (DISK_INDEX.get(), parse_hex(name)) {
+-                index.remove(&key);
++            if bypass_stale_stub {
++                COUNTS.absent.fetch_add(1, Relaxed);
++                ("bypassing stale AMD stub".to_owned(), true)
++            } else {
++                if let (Some(index), Some(key)) = (DISK_INDEX.get(), parse_hex(name)) {
++                    index.remove(&key);
++                }
++                COUNTS.absent.fetch_add(1, Relaxed);
++                ("no blob".to_owned(), false)
+             }
+-            COUNTS.absent.fetch_add(1, Relaxed);
+-            ("no blob".to_owned(), false)
+         }
+         Found::Damaged => {
+             invalidate_indexed(name);
+@@ -1074,6 +1326,7 @@ fn queue(name: &str, blob: Arc<[u8]>, replace: bool) {
+         return;
+     }
+     COUNTS.queue_bytes_peak.fetch_max(QUEUED_BYTES.queued(), Relaxed);
++    mark_amd_fresh(name);
+     let mut queued = QUEUED.lock().unwrap_or_else(|e| e.into_inner());
+     queued
+         .get_or_insert_with(HashMap::new)
+@@ -1775,6 +2028,92 @@ mod tests {
+         assert_eq!(gate.queued(), 0);
+         assert!(peak.load(Relaxed) <= 8 * 1024, "never more queued than the cap");
+     }
++
++    #[test]
++    fn amd_stub_guard_detects_cold_cache_and_consecutive_slow_stub_loads() {
++        // Gate check: native Windows AMD only, honors LARP_AMD_STUB_AUTO_REFRESH=0.
++        assert!(amd_stub_auto_refresh_for(false, true, None));
++        assert!(amd_stub_auto_refresh_for(false, true, Some("1")));
++        assert!(!amd_stub_auto_refresh_for(false, true, Some("0")));
++        assert!(!amd_stub_auto_refresh_for(false, true, Some("off")));
++        assert!(!amd_stub_auto_refresh_for(true, true, None));
++        assert!(!amd_stub_auto_refresh_for(false, false, None));
++
++        // Cold DxcCache (<1 MiB) trips immediately at startup.
++        let cold = AmdStubGuard::new();
++        assert!(cold.init_from_cache_bytes(13_760));
++        assert!(cold.should_bypass("deadbeef"));
++        cold.mark_fresh("deadbeef");
++        assert!(!cold.should_bypass("deadbeef"));
++        assert!(cold.should_bypass("other"));
++
++        // Warm DxcCache (>=1 MiB) does not trip at startup; isolated slow loads
++        // followed by fast hits reset the streak and never falsely trip.
++        let warm = AmdStubGuard::new();
++        assert!(!warm.init_from_cache_bytes(2 << 30));
++        assert!(!warm.should_bypass("a"));
++        assert!(!warm.observe_disk_load(958, 500));
++        assert!(!warm.observe_disk_load(958, 500));
++        assert!(!warm.observe_disk_load(958, 12)); // fast hit resets streak
++        assert!(!warm.should_bypass("a"));
++        // Non-stub large blobs never trip the detector.
++        for _ in 0..8 {
++            assert!(!warm.observe_disk_load(64 << 10, 2000));
++        }
++        assert!(!warm.should_bypass("a"));
++        // Below the 400 ms slow threshold neither counts nor resets.
++        assert!(!warm.observe_disk_load(958, 399));
++        // 6 consecutive slow tiny stub loads trip bypass exactly once.
++        for _ in 0..5 {
++            assert!(!warm.observe_disk_load(958, 450));
++        }
++        assert!(warm.observe_disk_load(958, 3500));
++        assert_eq!(warm.slow_streak(), 6);
++        assert!(warm.should_bypass("a"));
++        assert!(!warm.observe_disk_load(958, 3500)); // already tripped
++        warm.mark_fresh("a");
++        assert!(!warm.should_bypass("a"));
++    }
++
++    #[test]
++    fn amd_stub_guard_read_only_disables_stale_refresh_but_keeps_cold_bypass() {
++        let warm = AmdStubGuard::new();
++        assert!(!warm.init_from_cache_bytes(2 << 30));
++        warm.set_read_only(true);
++        for _ in 0..20 {
++            assert!(!warm.observe_disk_load(958, 4000));
++        }
++        assert!(!warm.should_bypass("a"));
++
++        let cold = AmdStubGuard::new();
++        cold.set_read_only(true);
++        assert!(cold.init_from_cache_bytes(0));
++        assert!(cold.should_bypass("a"));
++    }
++
++    #[test]
++    fn amd_dxccache_writable_probes_only_existing_dirs_and_cleans_up() {
++        let root = std::env::temp_dir().join(format!("larp-dxc-probe-{}", std::process::id()));
++        let _ = std::fs::remove_dir_all(&root);
++        let missing = root.join("Local").join("AMD").join("DxcCache");
++        assert!(!amd_dxccache_writable(&[]));
++        assert!(!amd_dxccache_writable(std::slice::from_ref(&missing)));
++
++        let dir = root.join("LocalLow").join("AMD").join("DxcCache");
++        std::fs::create_dir_all(&dir).unwrap();
++        let parc = dir.join("existing.parc");
++        std::fs::write(&parc, b"parc-bytes").unwrap();
++        assert!(amd_dxccache_writable(&[missing, dir.clone()]));
++        assert_eq!(std::fs::read(&parc).unwrap(), b"parc-bytes");
++        let probes: Vec<_> = std::fs::read_dir(&dir)
++            .unwrap()
++            .flatten()
++            .map(|e| e.file_name().to_string_lossy().into_owned())
++            .filter(|name| name.starts_with(".larp_write_probe_"))
++            .collect();
++        assert!(probes.is_empty(), "{probes:?}");
++        std::fs::remove_dir_all(&root).unwrap();
++    }
+ }
+ 
+ fn fatal_cached_pipeline_error(code: windows::core::HRESULT) -> bool {
+diff --git a/crates/larp-gpu/src/pipeline/manifest.rs b/crates/larp-gpu/src/pipeline/manifest.rs
+index a0d47e50b00f3d7136617ff7e97ad19f1b97c18e..5fff9bd56647829eb4f592cee1d2ab0addbe44b7 100644
+--- a/crates/larp-gpu/src/pipeline/manifest.rs
++++ b/crates/larp-gpu/src/pipeline/manifest.rs
+@@ -255,6 +255,7 @@ const RUNTIME_ONLY: &[&str] = &[
+     "LARP_PIPELINE_WAIT_MS",
+     "LARP_PIPELINE_HOLD_PRIORITY",
+     "LARP_PIPELINE_BLOBS_MEMORY_MB",
++    "LARP_AMD_STUB_AUTO_REFRESH",
+     "LARP_WORKER_STACK_MB",
+     "LARP_LOG",
+     "LARP_LOG_FILE",
+diff --git a/crates/larp-gpu/src/vendor.rs b/crates/larp-gpu/src/vendor.rs
+index e447dccaa957c00c6f420e0a55e13499083a44f6..59bf07f5229671f062bbfb433f18f9a7d2f14317 100644
+--- a/crates/larp-gpu/src/vendor.rs
++++ b/crates/larp-gpu/src/vendor.rs
+@@ -598,6 +598,11 @@ pub(crate) fn nvidia() -> bool {
+     policy().vendor == Vendor::Nvidia
+ }
+ 
++/// The selected host is an AMD adapter.
++pub(crate) fn amd() -> bool {
++    policy().vendor == Vendor::Amd
++}
++
+ /// Graphics shaders on NVIDIA use a runtime-zero CBV row offset (#2811).
+ /// Queries the published translator fact so offline/stand-in and live hosts agree.
+ pub(crate) fn dynamic_graphics_user_rows() -> bool {
+diff --git a/crates/larp-shader/src/emit/bitcode/opt.rs b/crates/larp-shader/src/emit/bitcode/opt.rs
+index 88559d9b3aa6b928bca61b7534c2905c0094d1b7..70331c0d2e01c89679bc9a1776c3a4256bfc99f3 100644
+--- a/crates/larp-shader/src/emit/bitcode/opt.rs
++++ b/crates/larp-shader/src/emit/bitcode/opt.rs
+@@ -5099,6 +5099,24 @@ impl Module {
+                     };
+                     return Some(self.k(ty, bits, r));
+                 }
++                // `x & 31` is `x` when the value is already proved to fit in
++                // 0..31: this peels the mask `Shader::op` puts before a
++                // logical Wave32 `waveReadLaneAt` on a Wave64 host (and any
++                // other bounded 32-bit value), in either operand order.
++                if op == Bin::And && bits == 32 {
++                    let inner = if self.int_k(b) == Some((32, 31)) {
++                        Some(a)
++                    } else if self.int_k(a) == Some((32, 31)) {
++                        Some(b)
++                    } else {
++                        None
++                    };
++                    if let Some(inner) = inner
++                        && self.u32_upper_bound(inner, 8) <= 31
++                    {
++                        return Some(inner);
++                    }
++                }
+                 match (op, ka, kb) {
+                     (
+                         Bin::Add | Bin::Sub | Bin::Or | Bin::Xor | Bin::Shl | Bin::LShr | Bin::AShr,
+@@ -13771,6 +13789,26 @@ impl Module {
+     }
+ }
+ 
++#[cfg(test)]
++impl Module {
++    /// Test helper: `(function name, output id)` for each `dx.op.storeOutput*`
++    /// in `block` (the id is `None` if its operand is not a constant).
++    pub(crate) fn store_output_calls_in_block(&self, block: usize) -> Vec<(&str, Option<u64>)> {
++        let mut out = Vec::new();
++        for &inst in &self.blocks[block].body {
++            let Op::Call(f, args) = &self.insts[inst as usize].op else {
++                continue;
++            };
++            let name = self.funcs[*f as usize].name.as_str();
++            if !name.starts_with("dx.op.storeOutput") {
++                continue;
++            }
++            out.push((name, args.get(1).and_then(|&v| self.int_k(v)).map(|(_, k)| k)));
++        }
++        out
++    }
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+@@ -18480,6 +18518,55 @@ mod pr3145_tests {
+         result.unwrap();
+     }
+ 
++    #[test]
++    fn logical_single_wave32_folds_and_31_masks_in_both_operand_orders() {
++        struct Restore(Option<bool>);
++        impl Drop for Restore {
++            fn drop(&mut self) {
++                crate::emit::lower::TEST_HOST_WAVE32.set(self.0);
++            }
++        }
++        let _restore = Restore(crate::emit::lower::TEST_HOST_WAVE32.replace(Some(false)));
++        assert_eq!(crate::emit::lower::host_max_wave(), 64);
++
++        let probe = |wave32: bool, reversed: bool| -> (u32, usize) {
++            let _restore = Restore(crate::emit::lower::TEST_HOST_WAVE32.replace(Some(wave32)));
++            assert_eq!(
++                crate::emit::lower::host_max_wave(),
++                if wave32 { 32 } else { 64 }
++            );
++            let Kit {
++                mut m,
++                b: entry,
++                writes,
++                ..
++            } = kit();
++            let i32t = m.int(32);
++            let lane = m.emit_dx_op(entry, "waveGetLaneIndex", Attr::ReadNone, i32t, 111, &[]);
++            let bound = m.u32_upper_bound(lane, 8);
++            let mask = m.i32(31);
++            let masked = if reversed {
++                m.bin(entry, Bin::And, mask, lane)
++            } else {
++                m.bin(entry, Bin::And, lane, mask)
++            };
++            let _ = m.call(entry, writes, vec![masked, masked]);
++            m.terminate(entry, Term::Ret);
++            m.optimise(ALL);
++            let ands = m.blocks[entry]
++                .body
++                .iter()
++                .filter(|&&id| matches!(m.insts[id as usize].op, Op::Bin(Bin::And, _, _)))
++                .count();
++            (bound, ands)
++        };
++
++        assert_eq!(probe(false, false), (63, 1));
++        assert_eq!(probe(false, true), (63, 1));
++        assert_eq!(probe(true, false), (31, 0));
++        assert_eq!(probe(true, true), (31, 0));
++    }
++
+     #[test]
+     fn wave_uniform_tracks_srv_loads_and_uniform_phis_and_rejects_divergent_phis() {
+         let Kit {
+diff --git a/crates/larp-shader/src/emit/mesh_emu.rs b/crates/larp-shader/src/emit/mesh_emu.rs
+index 99ddfec47519b522ce3bf472ad6fe4290468c560..1d3346a0b967ea6aa184f7b2d3109c8b39ba7b0d 100644
+--- a/crates/larp-shader/src/emit/mesh_emu.rs
++++ b/crates/larp-shader/src/emit/mesh_emu.rs
+@@ -200,6 +200,16 @@ fn packed_invalid_mask(max_vertices: u32) -> Option<u32> {
+ }
+ 
+ fn unpack_vertex_shader_mode(emu: &MeshEmu, ps_dxil: Option<&[u8]>, indexed: bool) -> Result<Vec<u8>, ShaderError> {
++    Ok(unpack_vertex_shader_build(emu, ps_dxil, indexed)?.0.finish())
++}
++
++/// Builds the unpack VS before final wrapping; returns the shader, its cull
++/// block and the output plan so tests can inspect the generated cull path.
++fn unpack_vertex_shader_build(
++    emu: &MeshEmu,
++    ps_dxil: Option<&[u8]>,
++    indexed: bool,
++) -> Result<(Shader, usize, Vec<UnpackOutput>), ShaderError> {
+     if emu.max_vertices == 0 || emu.max_primitives == 0 {
+         return Err(ShaderError::Unsupported {
+             offset: 0,
+@@ -361,6 +371,12 @@ fn unpack_vertex_shader_mode(emu: &MeshEmu, ps_dxil: Option<&[u8]>, indexed: boo
+     let one_f = s.m.f32(1.0f32.to_bits());
+     let zero_f_cull = s.m.f32(0);
+     for (id, out) in plan.iter().enumerate() {
++        // A culled primitive produces no pixels: only system outputs
++        // (SV_Position and the other non-generic semantics) need defined
++        // values here. Skip kind-0 pixel-shader interpolants on this path.
++        if out.sig.kind == 0 {
++            continue;
++        }
+         for c in 0..out.sig.cols {
+             let (suffix, val) = if out.sig.kind == 3 {
+                 (".f32", if c == 3 { one_f } else { neg_two_f })
+@@ -498,7 +514,7 @@ fn unpack_vertex_shader_mode(emu: &MeshEmu, ps_dxil: Option<&[u8]>, indexed: boo
+         }
+     }
+     s.m.terminate(draw_bb, Term::Ret);
+-    Ok(s.finish())
++    Ok((s, cull_bb, plan))
+ }
+ 
+ fn indexed_unpack_plan(plan: &[UnpackOutput]) -> bool {
+@@ -1181,6 +1197,106 @@ mod tests {
+         assert!(osg.iter().any(|e| e.kind == 3 && e.cols == 4));
+     }
+ 
++    #[test]
++    fn cull_branch_skips_generic_attributes_but_keeps_system_outputs() {
++        use crate::emit::shader::Shader;
++
++        let mut emu = sample_emu();
++        let mut tex = emu.vertex_outputs[0].clone();
++        tex.name = "TEXCOORD".into();
++        tex.kind = 0;
++        tex.comp = 9;
++        tex.interp = 2;
++        tex.row = Some(1);
++        tex.col = 0;
++        tex.dword_offset = 4;
++        emu.vertex_outputs.insert(0, tex);
++        emu.vertex_dwords = 8;
++
++        // A minimal pixel shader reading both SV_Position and TEXCOORD makes
++        // the unpack plan include the kind-0 interpolant beside SV_Position.
++        let element = |name: &str, kind: u8, interp: u8, row: u32, cols: u8| SigElement {
++            name: name.into(),
++            index: 0,
++            kind,
++            comp: 9,
++            interp,
++            row: Some(row),
++            col: 0,
++            cols,
++            usage: (1u8 << cols) - 1,
++            half: false,
++        };
++        let mut ps = Shader::new(true);
++        ps.outputs = vec![SigElement {
++            interp: 0,
++            ..element("SV_Target", 16, 0, 0, 4)
++        }];
++        let count = 2usize;
++        ps.inputs = vec![
++            element("SV_Position", 3, 4, 0, 4),
++            element("TEXCOORD", 0, 2, 1, 4),
++        ];
++        let b = ps.entry;
++        let mut sum = ps.m.f32(0);
++        for id in 0..count {
++            let args = [
++                ps.m.i32(id as u32),
++                ps.m.i32(0),
++                ps.m.i8(0),
++                ps.m.undef(ps.t.i32),
++            ];
++            let v = ps.op(b, "loadInput.f32", Attr::ReadNone, ps.t.f32, 4, &args);
++            sum = ps.m.bin(b, Bin::Add, sum, v);
++        }
++        for c in 0..4u8 {
++            let args = [ps.m.i32(0), ps.m.i32(0), ps.m.i8(c), sum];
++            ps.op(b, "storeOutput.f32", Attr::NoUnwind, ps.t.void, 5, &args);
++        }
++        ps.m.terminate(b, Term::Ret);
++        let ps_dxil = ps.finish();
++
++        let (shader, cull_bb, plan) =
++            unpack_vertex_shader_build(&emu, Some(&ps_dxil), false).expect("unpack build");
++        let module = shader.finish_module();
++        let calls = module.store_output_calls_in_block(cull_bb);
++        assert!(!calls.is_empty(), "cull block must still write system outputs");
++        let system_ids: Vec<u64> = plan
++            .iter()
++            .enumerate()
++            .filter(|(_, o)| o.sig.kind != 0)
++            .map(|(id, _)| id as u64)
++            .collect();
++        let attribute_ids: Vec<u64> = plan
++            .iter()
++            .enumerate()
++            .filter(|(_, o)| o.sig.kind == 0)
++            .map(|(id, _)| id as u64)
++            .collect();
++        assert!(!system_ids.is_empty());
++        assert!(!attribute_ids.is_empty());
++        for (name, output) in &calls {
++            assert!(name.starts_with("dx.op.storeOutput"), "{name}");
++            let Some(output) = *output else {
++                panic!("cull branch output id is not constant");
++            };
++            assert!(system_ids.contains(&output), "cull block stored generic output {output}");
++            assert!(!attribute_ids.contains(&output));
++        }
++
++        let mut dxil = unpack_vertex_shader(&emu, Some(&ps_dxil)).expect("unpack vs");
++        #[cfg(windows)]
++        {
++            let path = super::super::validator::Validator::default_path();
++            let required = std::env::var_os("LARP_DXIL").is_some();
++            match super::super::validator::Validator::load(path.as_deref()) {
++                Ok(mut validator) => validator.validate(&mut dxil).expect("unpack VS DXIL"),
++                Err(e) if required => panic!("LARP_DXIL validator unavailable: {e}"),
++                Err(_) => {}
++            }
++        }
++    }
++
+     #[test]
+     fn psv_input_interpolation_round_trip() {
+         use super::super::container::{Psv, psv};
+diff --git a/crates/larp-shader/src/emit/shader.rs b/crates/larp-shader/src/emit/shader.rs
+index 28964c2aba2dd6cbbe8a53e2febe9a7437b8a428..0902bbd5218ea409f0dd4a1c2ddb22cd3be67db5 100644
+--- a/crates/larp-shader/src/emit/shader.rs
++++ b/crates/larp-shader/src/emit/shader.rs
+@@ -1320,7 +1320,18 @@ impl Shader {
+     }
+ 
+     /// The finished container.
+-    pub fn finish(mut self) -> Vec<u8> {
++    pub fn finish(self) -> Vec<u8> {
++        self.finish_parts().0
++    }
++
++    /// The finished module before container wrapping, for tests that check
++    /// what the optimiser left.
++    #[cfg(test)]
++    pub(crate) fn finish_module(self) -> super::bitcode::Module {
++        self.finish_parts().1
++    }
++
++    fn finish_parts(mut self) -> (Vec<u8>, super::bitcode::Module) {
+         let ud_size = (self.user_data * 4).next_multiple_of(16);
+         self.fix_user_data_size(ud_size);
+         // The clean-up, before anything is declared about the code: a
+@@ -2010,7 +2021,7 @@ impl Shader {
+             parts.push((b"PSG1", &psg1));
+         }
+         parts.extend([(b"PSV0", &psv0[..]), (b"HASH", &hash), (b"DXIL", &dxil)]);
+-        container::build(&parts)
++        (container::build(&parts), self.m)
+     }
+ 
+     /// The user-data buffer's annotation carries its size, known only now.
+diff --git a/crates/larp-shader/tests/key.rs b/crates/larp-shader/tests/key.rs
+index 866aa51454834530128a5c17d3ba06a7c714e804..64d6418aa121bcbc321f14a354f48429844f15f0 100644
+--- a/crates/larp-shader/tests/key.rs
++++ b/crates/larp-shader/tests/key.rs
+@@ -697,10 +697,19 @@ const GLOBALS: &[(&str, &str, &str, Class)] = &[
+         EnvCache("LARP_ROOT_BUDGET_GUARD"),
+     ),
+     ("emit/lower.rs", "tls", "MESH_INPUTS", ThreadScope),
++    ("emit/lower.rs", "tls", "MESH_VS", ThreadScope),
++    ("emit/lower.rs", "tls", "MESH_INDEX_ONLY", ThreadScope),
++    ("emit/lower.rs", "tls", "MESH_VS_INDEXED", ThreadScope),
++    ("emit/lower.rs", "tls", "MESH_FUSED_INDEX", ThreadScope),
++    ("emit/lower.rs", "tls", "MESH_DEPTH_PACK", ThreadScope),
++    ("emit/lower.rs", "tls", "MESH_OUTPUT_MASK", ThreadScope),
+     ("emit/lower.rs", "tls", "LINK_PIXEL", ThreadScope),
+     ("emit/lower.rs", "tls", "SPLIT_JOINS", ThreadScope),
+     ("emit/lower.rs", "tls", "LIVE_QUADS", ThreadScope),
+     ("emit/lower.rs", "module", "HOST_MAX_WAVE", Setting("max_wave")),
++    ("emit/lower.rs", "module", "HOST_MIN_WAVE", Setting("max_wave")),
++    ("emit/lower.rs", "module", "PS_KEEP_WATERFALL_DEFAULT", Memo),
++    ("emit/lower.rs", "module", "EMULATE_BARYCENTRICS", Memo),
+     ("emit/lower.rs", "module", "HOST_NVIDIA", Setting("nvidia")),
+     ("emit/lower.rs", "module", "HOST_IS_AMD", Setting("amd")),
+     ("emit/lower.rs", "module", "HOST_RDNA2", Setting("rdna2")),
+@@ -772,6 +781,12 @@ const GLOBALS: &[(&str, &str, &str, Class)] = &[
+         "MODE",
+         EnvCache("LARP_PROMOTE_CBVS"),
+     ),
++    (
++        "emit/lower.rs",
++        "ps_color_scale",
++        "SET",
++        EnvCache("LARP_PS_COLOR_SCALE"),
++    ),
+     ("emit/lower.rs", "valu_op", "LOCAL", EnvCache("LARP_LOCAL_LANE_READS")),
+     (
+         "emit/meshexact.rs",
+@@ -785,6 +800,36 @@ const GLOBALS: &[(&str, &str, &str, Class)] = &[
+     ("emit/meshexact.rs", "module", "MISMATCHED", Diagnostics),
+     ("emit/mod.rs", "loop_limit", "LIMIT", EnvCache("LARP_SHADER_LOOP_LIMIT")),
+     ("emit/mod.rs", "loop_report", "ON", EnvCache("LARP_LOOP_REPORT")),
++    ("emit/mod.rs", "loop_exit", "ON", EnvCache("LARP_LOOP_EXIT")),
++    ("emit/mod.rs", "join_edges", "ON", EnvCache("LARP_JOIN_EDGES")),
++    ("emit/mod.rs", "module", "MESH_EMULATION", Memo),
++    ("emit/mod.rs", "module", "NO_BARYCENTRICS", Memo),
++    ("emit/mod.rs", "module", "AMD_NO_MESH", Memo),
++    ("emit/mod.rs", "on_wine", "WINE", Memo),
++    (
++        "emit/mod.rs",
++        "global_mesh_emulation",
++        "ENV",
++        EnvCache("LARP_MESH_EMULATION"),
++    ),
++    (
++        "emit/mod.rs",
++        "no_barycentrics",
++        "ENV",
++        EnvCache("LARP_NO_BARYCENTRICS"),
++    ),
++    (
++        "emit/mod.rs",
++        "shore_mul_enabled",
++        "ASKED",
++        EnvCache("LARP_SHORE_MUL"),
++    ),
++    (
++        "emit/mod.rs",
++        "no_live_quads_read",
++        "ASKED",
++        EnvCache("LARP_NO_LIVE_QUADS"),
++    ),
+     ("emit/mod.rs", "module", "RX_9000", Setting("rx9000")),
+     ("emit/mod.rs", "shader_opt", "PASSES", EnvCache("LARP_SHADER_OPT")),
+     ("emit/mod.rs", "kills_go_on_read", "ASKED", EnvCache("LARP_KILLS_GO_ON")),
+@@ -799,6 +844,7 @@ const GLOBALS: &[(&str, &str, &str, Class)] = &[
+         EnvCache("LARP_MESH_EDGE_FLAGS"),
+     ),
+     ("emit/postfx.rs", "tls", "STRIPS", ThreadScope),
++    ("emit/sites.rs", "module", "HOST_NO_RT", Memo),
+     (
+         "emit/shader/nonuniform.rs",
+         "for_index",
+@@ -855,6 +901,10 @@ fn classified(path: &str, name: &str) -> bool {
+             (path, name),
+             ("emit/host.rs", "LARP_D3D12_DEBUG" | "LARP_WARP")
+                 | ("emit/validator.rs" | "emit/buffer_tests.rs", "LARP_DXIL")
++                | (
++                    "emit/mod.rs",
++                    "LARP_MESH_EMULATION" | "LARP_NO_BARYCENTRICS" | "LARP_SHORE_MUL"
++                )
+         )
+         || (path == "emit/key.rs" && EMULATION.contains(&name))
+ }
+@@ -867,6 +917,7 @@ fn literal_switches_are_classified() {
+         ("emit/by_hash.rs", "std::fs::read_to_string(path)"),
+         ("emit/lower.rs", "std::env::var(name)"),
+         ("emit/lower.rs", "std::env::var(name)"),
++        ("emit/mod.rs", "std::env::var(name)"),
+         ("emit/key.rs", "std::env::var_os(name)"),
+         ("emit/key.rs", "std::env::var_os(name)"),
+         ("emit/key.rs", "std::env::var_os(name)"),
+@@ -884,7 +935,13 @@ fn literal_switches_are_classified() {
+                         classified(path, literal)
+                             || matches!(
+                                 (path, literal),
+-                                ("emit/key.rs", "LARP_SHADER_RELEASE" | "LARP_SHADER_SOURCES_DIGEST")
++                                (
++                                    "emit/key.rs",
++                                    "LARP_SHADER_RELEASE"
++                                        | "LARP_SHADER_SOURCES_DIGEST"
++                                        | "LARP_SHADER_CACHE_MODE"
++                                        | "LARP_SHADER_SOURCE_ONLY_BUILD"
++                                )
+                             ),
+                         "{path}: {literal}"
+                     );
+@@ -928,6 +985,13 @@ fn globals_are_registered() {
+         "set_view_heap_limit",
+         "set_view_title_limit",
+         "set_translator_facts",
++        "set_mesh_emulation",
++        "set_no_barycentrics",
++        "set_amd_no_mesh",
++        "set_host_no_rt",
++        "set_host_wave_range",
++        "set_ps_keep_waterfall_default",
++        "set_emulate_barycentrics",
+     ];
+     for (path, text) in all_sources() {
+         let path = path.strip_prefix("src/").unwrap();
