@@ -1,0 +1,80 @@
+2026-12-25T18:19:39.425327Z  INFO larp_gpu::host: host submissions: in-flight list limit effective=256 requested=None
+2026-12-25T18:19:39.426935Z  INFO larp_gpu::frame: frame interval: asked by the title interval=16.667ms asked_us=16667
+2026-12-25T18:19:39.430275Z  INFO larp_gpu::shader_cache: shader cache: translation identity profile=None signature=e729aa11b7764e6fee718fb33dd67f5d reason="host or build"
+2026-12-25T18:19:39.430823Z  INFO larp_gpu::host: host device: mesh shaders supported=false
+2026-12-25T18:19:39.447946Z  INFO larp_gpu::pipeline: shader translations: shed DXIL blobs after warmup (reloaded from shader cache on demand) count=42 freed_mb=0.1
+2026-12-25T18:19:39.451325Z  INFO larp_gpu::wcheap: write-combined heap: original ownership policy active mode=0
+2026-12-25T18:19:39.463472Z  INFO larp_gpu::xefg: XeSS FG: initialization flags flags=1 observed=4294967295
+2026-12-25T18:19:39.609715Z  INFO larp_gpu::drivercache: driver shader cache: checked views during pipeline creation mapped_mb=4096 new_views=1 retrim=false skipped=0 elapsed_ms=188
+2026-12-25T18:19:39.656721Z  INFO larp_gpu::xefg: XeSS frame generation: its swap chain presents version="1.3.1" asked=2 most=2 multiplier=2
+2026-12-25T18:19:39.656770Z  INFO larp_gpu::host: display mode: windowed
+2026-12-25T18:19:39.657426Z  INFO larp_gpu::host: swap chain: presenting to a window width=1920 height=1080 format=28 tearing=true vsync=false sync_interval=0
+2026-12-25T18:19:39.681493Z  INFO vodka::hooks: hook: title fence wait counters fast_hits=0 spin_hits=0 wake_hits=1 timeout_hits=0 timeouts=0 fallbacks=0
+2026-12-25T18:19:39.681515Z  INFO vodka::hooks: upscaler: the title's own renders at 1920x1080 of a 1920x1080 output (the render scale set; the title's own would be 1280x720)
+2026-12-25T18:19:39.682039Z  INFO larp_gpu::rt: host ray tracing: the device's ray-tracing tier tier=1.0
+2026-12-25T18:19:39.682051Z  WARN larp_gpu::rt: host ray tracing: needs tier 1.1 (inline ray queries, the tier-1.1 vertex formats)
+2026-12-25T18:19:39.682052Z  WARN larp_gpu::rt: host ray tracing: off, the title's build, rehydrate and copy calls make no structures, and the dispatches of the programs translated with host queries are dropped
+larp: first-chance exception 0xc0000005 at larp-image-b99f876b74d4a77f.dll+0xbfb84c (read 0xc: nothing mapped there)
+  rax 0x0 rbx 0x26f6965fea8 rcx 0x40 rdx 0x0 rsi 0x90738a680 rdi 0x90738a5c0 rsp 0xea69effac0 rbp 0x4000
+  r8 0x1 r9 0x44fb1900 r10 0x7ff703d6b300 r11 0x95a0ffc7c r12 0x0 r13 0x88 r14 0x0 r15 0xffffffff00000000
+  #0  larp-image-b99f876b74d4a77f.dll+0xbfb84c
+  #1  larp-image-b99f876b74d4a77f.dll+0x24735e1
+  #2  larp-image-b99f876b74d4a77f.dll+0x23cf580
+  #3  larp-image-b99f876b74d4a77f.dll+0x23cf2d3
+  #4  larp-image-b99f876b74d4a77f.dll+0x23cf104
+  #5  larp-image-b99f876b74d4a77f.dll+0x2215eca
+  #6  vodka.exe+0xbeaafe
+  #7  KERNEL32.DLL+0x2e8d7
+  #8  ntdll.dll+0x8c53c
+  script guard: handles of a missing object skipped 0 and 0 times, entity searches without a model answered 0 times, repeats given up 0
+larp: unhandled exception 0xc0000005 at larp-image-b99f876b74d4a77f.dll+0xbfb84c (read 0xc: nothing mapped there)
+  rax 0x0 rbx 0x26f6965fea8 rcx 0x40 rdx 0x0 rsi 0x90738a680 rdi 0x90738a5c0 rsp 0xea69effac0 rbp 0x4000
+  r8 0x1 r9 0x44fb1900 r10 0x7ff703d6b300 r11 0x95a0ffc7c r12 0x0 r13 0x88 r14 0x0 r15 0xffffffff00000000
+  #0  larp-image-b99f876b74d4a77f.dll+0xbfb84c
+  #1  larp-image-b99f876b74d4a77f.dll+0x24735e1
+  #2  larp-image-b99f876b74d4a77f.dll+0x23cf580
+  #3  larp-image-b99f876b74d4a77f.dll+0x23cf2d3
+  #4  larp-image-b99f876b74d4a77f.dll+0x23cf104
+  #5  larp-image-b99f876b74d4a77f.dll+0x2215eca
+  #6  vodka.exe+0xbeaafe
+  #7  KERNEL32.DLL+0x2e8d7
+  #8  ntdll.dll+0x8c53c
+  script guard: handles of a missing object skipped 0 and 0 times, entity searches without a model answered 0 times, repeats given up 0
+2026-12-25T18:19:39.684109Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\backtrace.cc:99:XSystemGetConsoleId(): 00000000000000000000000000000000000001
+2026-12-25T18:19:39.684152Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `Build Type`, value: `vb`
+2026-12-25T18:19:39.684157Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `Code Branch`, value: `sub_story`
+2026-12-25T18:19:39.684159Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `Code Config`, value: `Master`
+2026-12-25T18:19:39.684162Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `Data Branch`, value: `sub_story`
+2026-12-25T18:19:39.684164Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `Data Version`, value: `930.048.020-vb_sub_story`
+2026-12-25T18:19:39.684166Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `Game Environment`, value: `unknown`
+2026-12-25T18:19:39.684168Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `Game Locale`, value: `US`
+2026-12-25T18:19:39.684169Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `Game SKU`, value: `ROW`
+2026-12-25T18:19:39.684172Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `Game Version`, value: `930.048.020`
+2026-12-25T18:19:39.684173Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `Game Version Ext`, value: `930048`
+2026-12-25T18:19:39.684175Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `Game Version Major`, value: `930`
+2026-12-25T18:19:39.684176Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `Sandbox`, value: `RETAIL`
+2026-12-25T18:19:39.684178Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `SharedId`, value: `8108bbe9949c11dd997c3de3d1bf9360`
+2026-12-25T18:19:39.684180Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `TitleID`, value: `7952987a`
+2026-12-25T18:19:39.684182Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `build_type`, value: `Master`
+2026-12-25T18:19:39.684184Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `build_version`, value: `930.048.020-vb_sub_story`
+2026-12-25T18:19:39.684185Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `build_version_a`, value: `930`
+2026-12-25T18:19:39.684187Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `build_version_b`, value: `48`
+2026-12-25T18:19:39.684188Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `build_version_c`, value: `20`
+2026-12-25T18:19:39.684190Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `device.model`, value: `Xbox Series S`
+2026-12-25T18:19:39.684191Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `guid`, value: `00000000-0000-0000-0000-000000000000`
+2026-12-25T18:19:39.684193Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `memory.load_percent`, value: `51`
+2026-12-25T18:19:39.684194Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `platform`, value: `scarlett`
+2026-12-25T18:19:39.684196Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `system.memory.free`, value: `15979068`
+2026-12-25T18:19:39.684197Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `system.memory.swap.free`, value: `72059120`
+2026-12-25T18:19:39.684199Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `system.memory.swap.total`, value: `100121496`
+2026-12-25T18:19:39.684200Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `system.memory.total`, value: `33012632`
+2026-12-25T18:19:39.684202Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `vm.vma.size`, value: `137438953344`
+2026-12-25T18:19:39.684203Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `xbox.device_type`, value: `6`
+2026-12-25T18:19:39.684205Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `xbox.family`, value: `Xbox`
+2026-12-25T18:19:39.684207Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `xbox.id`, value: `00000000000000000000000000000000000001`
+2026-12-25T18:19:39.684208Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `xbox.os.host_version`, value: `10.0.22000.0`
+2026-12-25T18:19:39.684210Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `xbox.os.version`, value: `10.0.22000.0`
+2026-12-25T18:19:39.684307Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:505:Added file 'crashcontext.log' (t:\game_scarlett_master-20261226-021939-29408.crash.log)
+2026-12-25T18:19:39.733746Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:505:Added file 'upload_file_minidump' (T:\00000000-0000-0000-0000-000000000000.dmp)
+2026-12-25T18:19:39.750977Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:291:URL: https://submit.backtrace.io/paradise/40d97e6dbe025ce8f3d1c0f146a90f6d7878fae3d7c57d20f10b5f9af6985ced/minidump
+2026-12-25T18:19:39.750986Z  INFO title: BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:292:Payload size: 50396836

@@ -1,0 +1,298 @@
+{
+  "rundir": "grp-a-official092a/runs/r1",
+  "timeline": {
+    "title_seconds": 3.4,
+    "world_seconds": 37.6,
+    "world_elapsed_us": 35320260,
+    "warmup": 45,
+    "measure": 60,
+    "total_seconds": 145.2,
+    "returncode": 0,
+    "close_seconds": 2.2,
+    "extras": {
+      "LARP_RT": "off",
+      "LARP_RT_MISS": "1",
+      "LARP_ALLOW_NO_RT": "1",
+      "LARP_AMBIENT_EXACT_DEPTH": "0",
+      "LARP_AMBIENT_WORLD_VISIBILITY": "0",
+      "LARP_AMBIENT_WORLD_DIFFUSE": "0",
+      "LARP_AMBIENT_WORLD_CACHE": "0",
+      "LARP_AMBIENT_SSGI_BITMASK": "0",
+      "LARP_AMBIENT_SSGI_BVH_REQUESTS": "0",
+      "LARP_AMBIENT_HISTORY": "0",
+      "LARP_AMBIENT_ONCE": "0",
+      "LARP_AMBIENT_STABLE": "0",
+      "LARP_AMBIENT_TINTED_FILL": "0",
+      "LARP_AMBIENT_REFLECTION_CONFIDENCE": "0",
+      "LARP_TITLE_BVH_SSGI": "0",
+      "LARP_TITLE_BVH_QUERY_STATS": "0",
+      "LARP_TITLE_BVH_BUILD_PROBE": "0",
+      "LARP_TITLE_BVH_HEADER_PROBE": "0",
+      "LARP_SOFTWARE_BVH_CAPTURE_STATS": "0",
+      "LARP_TITLE_BVH_RELAXED_SUBMIT": "0",
+      "LARP_BENCH_CPU": "1"
+    },
+    "enters": 9
+  },
+  "csv_rows": 3630,
+  "header_cols": 25,
+  "window": {
+    "start_s": 80.32,
+    "end_s": 140.32,
+    "rows": 1313
+  },
+  "entire": {
+    "rows": 3630,
+    "duration_s": 141.4
+  },
+  "frames": {
+    "n": 1313,
+    "span_s": 59.95,
+    "mean_us": 45693.0,
+    "fps_inverse_mean": 21.89,
+    "fps_count_over_span": 21.9,
+    "median_us": 45675,
+    "min_us": 16665,
+    "p95_us": 47328,
+    "p99_us": 48246,
+    "max_us": 78952,
+    "fps_1pct_low": 19.54,
+    "frames_ge_20ms": 1311,
+    "frames_ge_33ms": 1310,
+    "frames_ge_50ms": 1,
+    "frames_ge_100ms": 0,
+    "slowest_1pct_mean_us": 51187.9
+  },
+  "vram_mib": {
+    "local_min": 6132.6,
+    "local_median": 6212.9,
+    "local_max": 6267.3,
+    "local_budget": 15376.1,
+    "shared_max": 1082.7,
+    "shared_median": 1066.7
+  },
+  "presents": {
+    "native_present_ok_total": {
+      "first": 2294,
+      "last": 3606,
+      "max": 3606
+    },
+    "generated_present_ok_total": {
+      "first": 0,
+      "last": 0,
+      "max": 0
+    },
+    "present_nonzero_total": {
+      "first": 0,
+      "last": 0,
+      "max": 0
+    },
+    "window_s": 59.95,
+    "native_fps": 21.89,
+    "generated_fps": 0.0,
+    "effective_fps": 21.89,
+    "multiplier": 1.0
+  },
+  "hitch": {
+    "submission_prepare_us": {
+      "n": 1313,
+      "mean_ms_per_s": 2.66,
+      "median_ms_per_s": 2.61,
+      "p95_ms_per_s": 3.35,
+      "max_ms_per_s": 4.88
+    },
+    "submission_pre_prepare_us": {
+      "n": 1313,
+      "mean_ms_per_s": 0.39,
+      "median_ms_per_s": 0.27,
+      "p95_ms_per_s": 0.84,
+      "max_ms_per_s": 2.65
+    },
+    "submission_wait_us": {
+      "n": 1313,
+      "mean_ms_per_s": 0.0,
+      "median_ms_per_s": 0.0,
+      "p95_ms_per_s": 0.0,
+      "max_ms_per_s": 0.0
+    },
+    "present_call_us": {
+      "n": 1313,
+      "mean_ms_per_s": 0.46,
+      "median_ms_per_s": 0.45,
+      "p95_ms_per_s": 0.6,
+      "max_ms_per_s": 2.59
+    },
+    "framegen_call_us": {
+      "n": 1313,
+      "mean_ms_per_s": 0.0,
+      "median_ms_per_s": 0.0,
+      "p95_ms_per_s": 0.0,
+      "max_ms_per_s": 0.06
+    },
+    "thin_wait_us": {
+      "n": 1313,
+      "mean_ms_per_s": 8.9,
+      "median_ms_per_s": 8.99,
+      "p95_ms_per_s": 10.68,
+      "max_ms_per_s": 41.74
+    },
+    "reflex_wait_us": {
+      "n": 1313,
+      "mean_ms_per_s": 33.71,
+      "median_ms_per_s": 33.83,
+      "p95_ms_per_s": 34.99,
+      "max_ms_per_s": 68.85
+    },
+    "pacer_wait_us": {
+      "n": 1313,
+      "mean_ms_per_s": 0.24,
+      "median_ms_per_s": 0.0,
+      "p95_ms_per_s": 0.0,
+      "max_ms_per_s": 14.59
+    },
+    "heapfeed_us": {
+      "n": 1313,
+      "mean_ms_per_s": 0.29,
+      "median_ms_per_s": 0.24,
+      "p95_ms_per_s": 0.78,
+      "max_ms_per_s": 2.45
+    },
+    "pso_wait_us": {
+      "n": 1313,
+      "mean_ms_per_s": 0.04,
+      "median_ms_per_s": 0.0,
+      "p95_ms_per_s": 0.0,
+      "max_ms_per_s": 33.26
+    }
+  },
+  "cpu_phases": {
+    "submission": {
+      "samples": 62,
+      "ns_delta": 5345067600,
+      "calls_delta": 13570,
+      "ms_per_frame": 0.394,
+      "ms_per_s": 86.2
+    },
+    "plan_card_order": {
+      "samples": 62,
+      "ns_delta": 27544800,
+      "calls_delta": 13570,
+      "ms_per_frame": 0.002,
+      "ms_per_s": 0.444
+    },
+    "late_blocked": {
+      "samples": 62,
+      "ns_delta": 2046600,
+      "calls_delta": 13570,
+      "ms_per_frame": 0.0,
+      "ms_per_s": 0.033
+    },
+    "copyback_record": {
+      "samples": 62,
+      "ns_delta": 246238600,
+      "calls_delta": 12213,
+      "ms_per_frame": 0.02,
+      "ms_per_s": 3.971
+    },
+    "mesh_batch_record": {
+      "samples": 62,
+      "ns_delta": 30603888000,
+      "calls_delta": 353160,
+      "ms_per_frame": 0.087,
+      "ms_per_s": 493.547
+    },
+    "heap_upload_send": {
+      "samples": 62,
+      "ns_delta": 1564920200,
+      "calls_delta": 8686,
+      "ms_per_frame": 0.18,
+      "ms_per_s": 25.237
+    },
+    "descriptor_sweep": {
+      "samples": 62,
+      "ns_delta": 162673800,
+      "calls_delta": 13570,
+      "ms_per_frame": 0.012,
+      "ms_per_s": 2.623
+    },
+    "sendprep_plan": {
+      "samples": 62,
+      "ns_delta": 0,
+      "calls_delta": 0,
+      "ms_per_frame": null,
+      "ms_per_s": 0.0
+    },
+    "list_recycle": {
+      "samples": 62,
+      "ns_delta": 2306955100,
+      "calls_delta": 13570,
+      "ms_per_frame": 0.17,
+      "ms_per_s": 37.204
+    },
+    "mip_maintenance": {
+      "samples": 62,
+      "ns_delta": 8784200,
+      "calls_delta": 1357,
+      "ms_per_frame": 0.006,
+      "ms_per_s": 0.142
+    },
+    "heap_pick_pass": {
+      "samples": 62,
+      "ns_delta": 1542082000,
+      "calls_delta": 1356,
+      "ms_per_frame": 1.137,
+      "ms_per_s": 24.869
+    },
+    "tile_order_submit": {
+      "samples": 62,
+      "ns_delta": 413500,
+      "calls_delta": 6,
+      "ms_per_frame": 0.069,
+      "ms_per_s": 0.007
+    }
+  },
+  "gpu_sampler": {
+    "samples": 23,
+    "util_mean_pct": 93.8,
+    "util_max_pct": 98.0,
+    "mem_mean_mib": 5930.1,
+    "mem_max_mib": 6274.0,
+    "power_mean_w": 96.2,
+    "power_max_w": 104.32,
+    "temp_max_c": 51.0
+  },
+  "logs": {
+    "rt_off": 1,
+    "rt_off_last": "\u001b[2m2026-12-25T17:34:36.907260Z\u001b[0m \u001b[33m WARN\u001b[0m \u001b[2mlarp_gpu::rt\u001b[0m\u001b[2m:\u001b[0m LARP_RT=off: ray tracing is off. Rooms may look blue or white.",
+    "rt_miss_disabled": 0,
+    "rt_host_tier": 1,
+    "rt_host_tier_last": "\u001b[2m2026-12-25T17:34:36.907274Z\u001b[0m \u001b[32m INFO\u001b[0m \u001b[2mlarp_gpu::rt\u001b[0m\u001b[2m:\u001b[0m host ray tracing: the device's ray-tracing tier \u001b[3mtier\u001b[0m\u001b[2m=\u001b[0m1.0",
+    "mesh_emu": 0,
+    "fg_off_start": 0,
+    "swap_chain_presents": 0,
+    "xess_fg": 0,
+    "history_resets": 0,
+    "diffuse_receipts": 0,
+    "tlas_receipt": 0,
+    "submission_landed": 0,
+    "ssgi_dispatch": 0,
+    "ssgi_fallback": 0,
+    "query_readback": 0,
+    "wait_raise": 0,
+    "falls_back": 0,
+    "generated_frames": 0,
+    "diffuse_receipts_fields": {},
+    "diffuse_fields": {},
+    "tlas_fields": {},
+    "query_fields": {},
+    "history_fields": {},
+    "xess_fg_receipts": {},
+    "xess_fg_lines": [],
+    "swap_lines": [],
+    "error_lines": [],
+    "warn_count": 0,
+    "error_count": 0
+  },
+  "err_bytes": 238959,
+  "out_bytes": 5737
+}

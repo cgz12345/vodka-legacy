@@ -1,0 +1,85 @@
+{
+  "tested_commit": "48781ba0291b5df13038c95b5fe5bb5511f4238e",
+  "tested_branch_at_run": "origin/vodka-dev head at snapshot time",
+  "candidate_source_tree_required": "2a0348b98be14bae03a85ac560e6e0e6fec7fd49",
+  "candidate": {
+    "build_id": "5bacd545fc9f-20261225165707",
+    "source_commit": "5bacd545fc9f19fe84fd05e839cb7153f9684a85",
+    "source_tree": "2a0348b98be14bae03a85ac560e6e0e6fec7fd49",
+    "base_source_tree": "af3624ddb9559623e741c2d1e8fb37b852901709",
+    "composite_tree": "c2771b415c2caa37f93eb91fd61f1e9cae3211e6",
+    "compact_experiment": true,
+    "post_patches": 110,
+    "exe_sha256": "8ca04e41b6511c47293c2c0078078704b4e78f1b3ef9c2ca58b15822b6fc4c97",
+    "launcher_sha256": "55cb19062e6c744d27ea4da0f28a39982dafe15e39c8cafd6e14dd2ab5f61c97",
+    "zip_sha256": "87c4a8fca10f70260265d6436abf7d1a249fe301ca634a827ef38da1d42f6741",
+    "pdb_sha256": "60050dc21ecbe2d93473f472dc1f523f6ecc87061b54fbb2871ebb2540c04da7",
+    "codeview_guid": "82944b56-16e3-4865-ad51-7f7803121b2b",
+    "codeview_age": 1,
+    "shader_files": 342
+  },
+  "official_baseline": {
+    "release": "v0.9.2-a",
+    "zip_sha256": "5a38f4dae3e701000c687716b3de4021cbfe59ef7f9f655bb1a3d7700d619213",
+    "build_id": "65a06186a950-20261225110622",
+    "source_tree": "be48b3d2fdb3f4bc73703fc9635e1c273f430572",
+    "exe_sha256": "d6f5f3dadb72b83b13fa7e206fb50b464778d4e1b8e0fd56737584a9aabda08c",
+    "launcher_sha256": "9b5874d0ae9753c0033990cc17e8623470121d89dbff611426ac2afb74050729"
+  },
+  "host": {
+    "gpu": "Tesla V100-SXM2-16GB, driver 582.78",
+    "rt_tier": "1.0 (no DXR 1.1, no mesh shaders); LARP_RT=off, LARP_RT_MISS=1, LARP_ALLOW_NO_RT=1",
+    "mesh_emulation": "automatic compatibility profile mesh_emulation=true (no LARP_MESH_* set)",
+    "resolution": "1920x1080 output, XeSS balanced (game settings upscaler=xess, frame_generation=2x overridden by LARP_FRAME_GENERATION=off outside E2)"
+  },
+  "common_env": "LARP_RT=off;LARP_RT_MISS=1;LARP_ALLOW_NO_RT=1;LARP_AMBIENT_EXACT_DEPTH=0;LARP_AMBIENT_WORLD_VISIBILITY=0;LARP_AMBIENT_WORLD_DIFFUSE=0;LARP_AMBIENT_WORLD_CACHE=0;LARP_AMBIENT_SSGI_BITMASK=0;LARP_AMBIENT_SSGI_BVH_REQUESTS=0;LARP_AMBIENT_HISTORY=0;LARP_AMBIENT_ONCE=0;LARP_AMBIENT_STABLE=0;LARP_AMBIENT_TINTED_FILL=0;LARP_AMBIENT_REFLECTION_CONFIDENCE=0;LARP_TITLE_BVH_SSGI=0;LARP_TITLE_BVH_QUERY_STATS=0;LARP_TITLE_BVH_BUILD_PROBE=0;LARP_TITLE_BVH_HEADER_PROBE=0;LARP_SOFTWARE_BVH_CAPTURE_STATS=0;LARP_TITLE_BVH_RELAXED_SUBMIT=0;LARP_BENCH_CPU=1",
+  "groups": {
+    "A": {
+      "root": "grp-a-official092a",
+      "label": "official v0.9.2-a, FG off, baseline",
+      "base_extra": "",
+      "env_extra": ""
+    },
+    "B": {
+      "root": "grp-b-default",
+      "label": "48781ba default, FG off, experimental lighting off",
+      "base_extra": "",
+      "env_extra": ""
+    },
+    "C": {
+      "root": "grp-c-ssgi-bitmask",
+      "label": "B + LARP_AMBIENT_SSGI_BITMASK=1",
+      "base_extra": "LARP_AMBIENT_SSGI_BITMASK=1",
+      "env_extra": "LARP_AMBIENT_SSGI_BITMASK=1"
+    },
+    "D": {
+      "root": "grp-d-title-bvh",
+      "label": "B + LARP_TITLE_BVH_SSGI=1",
+      "base_extra": "LARP_TITLE_BVH_SSGI=1",
+      "env_extra": "LARP_TITLE_BVH_SSGI=1"
+    },
+    "F": {
+      "root": "grp-f-reflection-confidence",
+      "label": "B + LARP_AMBIENT_REFLECTION_CONFIDENCE=1",
+      "base_extra": "LARP_AMBIENT_REFLECTION_CONFIDENCE=1",
+      "env_extra": "LARP_AMBIENT_REFLECTION_CONFIDENCE=1"
+    }
+  },
+  "e_configs": {
+    "e1": {
+      "root": "grp-e1-taa",
+      "label": "Game Default (TAAU) + FG off",
+      "extra": "LARP_UPSCALER=off"
+    },
+    "e2": {
+      "root": "grp-e2-taa-xessfg",
+      "label": "Game Default (TAAU) + XeSS 2x FG (restart)",
+      "extra": "LARP_UPSCALER=off;LARP_FRAME_GENERATION=2x;LARP_FRAME_GENERATOR=xess"
+    },
+    "e3": {
+      "root": "grp-e3-xess",
+      "label": "original XeSS upscale (balanced) + FG off",
+      "extra": "LARP_UPSCALER=xess"
+    }
+  }
+}

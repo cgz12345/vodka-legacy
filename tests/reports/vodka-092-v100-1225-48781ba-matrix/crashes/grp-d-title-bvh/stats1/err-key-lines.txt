@@ -1,0 +1,85 @@
+2026-12-25T18:06:14.018022Z  WARN larp_gpu::bvh: experimental native title BVH builder probe: original calls and allocations preserved; raw rendering walkers disabled
+2026-12-25T18:06:14.875806Z  INFO larp_gpu::pipeline: native title BVH builder probe: queued spilled compute pipeline shader=eaaf3a4f6c87b080
+2026-12-25T18:06:45.716017Z  INFO larp_gpu::mesh_emu: mesh_emu/frame: direct=0 (batch 0, imm 0), indirect=0 (batch 0, imm 0), flushes=0 (avg_batch=1.0, arena_ovf=0), hwm_seen=0 (gt1k=0, max=0), shadow_skip=0, direct_groups=7, direct_Mverts=0.00, fast_direct=0, fast_indirect=0, fast_wide=0.00, fast_wide_cap_miss=0.00, indexed_unpack=0, prep_skipped=0, scoped_barriers=0, global_barriers=0, imm_scoped=0, imm_global=0, prep_root_elided=0, extra_root_elided=0, shared_split_snapshots=0
+2026-12-25T18:06:48.081254Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash="3cea4534bbc15632" ready=true count=1
+2026-12-25T18:06:48.081294Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=false count=1 reason="bind"
+2026-12-25T18:06:48.081299Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash="f6e47efa50226beb" ready=true count=2
+2026-12-25T18:06:48.081434Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=false count=2 reason="bind"
+2026-12-25T18:06:48.081436Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash="f6e47efa50226beb" ready=true count=3
+2026-12-25T18:06:48.081437Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=false count=3 reason="bind"
+2026-12-25T18:06:48.081438Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash="f6e47efa50226beb" ready=true count=4
+2026-12-25T18:06:48.081439Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=false count=4 reason="bind"
+2026-12-25T18:06:48.081441Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash="f6e47efa50226beb" ready=true count=5
+2026-12-25T18:06:48.081442Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=false count=5 reason="bind"
+2026-12-25T18:06:48.081443Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash="f6e47efa50226beb" ready=true count=6
+2026-12-25T18:06:48.081444Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=false count=6 reason="bind"
+2026-12-25T18:06:48.081444Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash="f6e47efa50226beb" ready=true count=7
+2026-12-25T18:06:48.081445Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=false count=7 reason="bind"
+2026-12-25T18:06:48.081446Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash="f6e47efa50226beb" ready=true count=8
+2026-12-25T18:06:48.081446Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=false count=8 reason="bind"
+2026-12-25T18:06:48.081448Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash="f6e47efa50226beb" ready=true count=16
+2026-12-25T18:06:48.081449Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=false count=16 reason="bind"
+2026-12-25T18:06:48.081452Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash="f6e47efa50226beb" ready=true count=32
+2026-12-25T18:06:48.081452Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=false count=32 reason="bind"
+2026-12-25T18:06:48.083502Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=true count=1 reason="recorded"
+2026-12-25T18:06:48.083514Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash="3b90165a77d95cdf" ready=true count=64
+2026-12-25T18:06:48.083519Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=true count=2 reason="recorded"
+2026-12-25T18:06:48.083521Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=true count=3 reason="recorded"
+2026-12-25T18:06:48.083524Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=true count=4 reason="recorded"
+2026-12-25T18:06:48.083525Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=true count=5 reason="recorded"
+2026-12-25T18:06:48.083527Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=true count=6 reason="recorded"
+2026-12-25T18:06:48.083528Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=true count=7 reason="recorded"
+2026-12-25T18:06:48.083533Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=true count=8 reason="recorded"
+2026-12-25T18:06:48.083542Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=true count=16 reason="recorded"
+2026-12-25T18:06:48.083566Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=true count=32 reason="recorded"
+2026-12-25T18:06:48.086010Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=false count=64 reason="bind"
+2026-12-25T18:06:48.086199Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash="198f6dfd2b81bcea" ready=true count=128
+2026-12-25T18:06:48.086267Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=false count=128 reason="bind"
+2026-12-25T18:06:48.090556Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=true count=64 reason="recorded"
+2026-12-25T18:06:48.100515Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash="f6e47efa50226beb" ready=true count=256
+2026-12-25T18:06:48.100585Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=false count=256 reason="bind"
+2026-12-25T18:06:48.100623Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=true count=128 reason="recorded"
+2026-12-25T18:06:48.103176Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash="4b5aedc0e96b0770" ready=true count=512
+2026-12-25T18:06:48.103376Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=true count=256 reason="recorded"
+2026-12-25T18:06:48.105518Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=false count=512 reason="bind"
+2026-12-25T18:06:48.108869Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash="f6e47efa50226beb" ready=true count=1024
+2026-12-25T18:06:48.109266Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=true count=512 reason="recorded"
+2026-12-25T18:06:48.112928Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=false count=1024 reason="bind"
+2026-12-25T18:06:48.119747Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash="3b90165a77d95cdf" ready=true count=2048
+2026-12-25T18:06:48.150403Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=true count=1024 reason="recorded"
+2026-12-25T18:06:48.188026Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=true count=2048 reason="recorded"
+2026-12-25T18:06:48.194500Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash="caa78b8ca62bc3d6" ready=true count=4096
+2026-12-25T18:06:48.229790Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=false count=2048 reason="bind"
+2026-12-25T18:06:48.232636Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=true count=4096 reason="recorded"
+2026-12-25T18:06:48.253049Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=PreflightNoCopy count=1
+2026-12-25T18:06:48.253061Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=PreflightNoCopy count=2
+2026-12-25T18:06:48.253062Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=BudgetRefused count=1
+2026-12-25T18:06:48.256809Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=NoMatchingPreflight count=1
+2026-12-25T18:06:48.256843Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=NoMatchingPreflight count=2
+2026-12-25T18:06:48.279898Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=BudgetRefused count=2
+2026-12-25T18:06:48.323014Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=0 radiance_skipped=0 diffuse_recorded=0 diffuse_skipped=1 view_rejected=0 pipeline_pending=1 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-25T18:06:48.416178Z  INFO larp_gpu::ambient: ambient SSGI: sparse BVH request planner; traversal requires verified native scene native_query_requested=true
+2026-12-25T18:06:48.416190Z  INFO larp_gpu::ambient: ambient SSGI: experimental visibility bitmask requested (8x32 sectors)
+2026-12-25T18:06:53.740765Z  INFO larp_gpu::mesh_emu: mesh_emu/frame: direct=145 (batch 129, imm 15), indirect=659 (batch 653, imm 6), flushes=23 (avg_batch=33.5, arena_ovf=5), hwm_seen=0 (gt1k=0, max=0), shadow_skip=0, direct_groups=687, direct_Mverts=0.26, fast_direct=0, fast_indirect=0, fast_wide=0.00, fast_wide_cap_miss=0.00, indexed_unpack=0, prep_skipped=0, scoped_barriers=0, global_barriers=27, imm_scoped=0, imm_global=6, prep_root_elided=476, extra_root_elided=1118, shared_split_snapshots=0
+2026-12-25T18:06:53.827498Z  WARN larp_gpu::stall::freeze: freeze: frame 1236 took 5716 ms; longest waits: CardWait 101 ms (thread 28608 "larp-relay"), 0 more; storage requests waiting: most 0, oldest 0 ms; pipelines waiting: most 0; free RAM at the least 5947 MB; card memory 6434 MB used of 15376 MB; menu open: no, loading pipelines: no, settings last applied: 37165 ms ago
+2026-12-25T18:07:13.901887Z  WARN larp_gpu::stall: stall: no frame begun; every thread's stack follows (said once)
+2026-12-25T18:07:13.902146Z  WARN larp_gpu::stall: stall: no frame begun for 20 s (frame 1237); probing_driver_cache=false; the submitting thread is between submissions (of 0 lists) for 20157.7 ms; 1 threads of ours noted a wait (6 more idle); guards' lock free (last taken by thread 27204 "dstorage 6" 15257 ms ago), journal's free (last taken by thread 30832 "" 25490 ms ago); reads in place 0 (+0 in threads' slots; first []), changes of mapping [], threads waiting 0
+2026-12-25T18:07:13.902155Z  WARN larp_gpu::stall:   stall: thread 30832 "": LineWait at 0xa for 20174 ms
+2026-12-25T18:07:13.902157Z  WARN larp_gpu::stall::freeze: freeze: frame 1237 has not ended after 20073 ms; longest waits: LineWait 20073 ms (thread 30832 ""), 0 more; storage requests waiting: most 0, oldest 0 ms; pipelines waiting: most 0; free RAM at the least 5764 MB; card memory 6434 MB used of 15376 MB; menu open: no, loading pipelines: no, settings last applied: 57239 ms ago
+2026-12-25T18:07:19.186588Z  INFO larp_gpu::rt: native BVH bounded GPU header readback; complete scene coverage NOT proven nonzero_words=0 root_kind=0 possible_absolute=false
+2026-12-25T18:07:19.186611Z  INFO larp_gpu::rt: native BVH snapshot rejected: stale receipt, uncovered/malformed node or memory cap
+2026-12-25T18:07:19.186613Z  INFO larp_gpu::rt: native BVH bounded GPU header readback; complete scene coverage NOT proven nonzero_words=0 root_kind=0 possible_absolute=false
+2026-12-25T18:07:19.186615Z  INFO larp_gpu::rt: native BVH snapshot rejected: stale receipt, uncovered/malformed node or memory cap
+2026-12-25T18:07:19.186615Z  INFO larp_gpu::rt: native BVH bounded GPU header readback; complete scene coverage NOT proven nonzero_words=0 root_kind=0 possible_absolute=false
+2026-12-25T18:07:19.186617Z  INFO larp_gpu::rt: native BVH snapshot rejected: stale receipt, uncovered/malformed node or memory cap
+2026-12-25T18:07:19.186617Z  INFO larp_gpu::rt: native BVH bounded GPU header readback; complete scene coverage NOT proven nonzero_words=0 root_kind=0 possible_absolute=false
+2026-12-25T18:07:19.186619Z  INFO larp_gpu::rt: native BVH snapshot rejected: stale receipt, uncovered/malformed node or memory cap
+2026-12-25T18:07:19.186619Z  INFO larp_gpu::rt: native BVH bounded GPU header readback; complete scene coverage NOT proven nonzero_words=0 root_kind=0 possible_absolute=false
+2026-12-25T18:07:19.186620Z  INFO larp_gpu::rt: native BVH bounded GPU header readback; complete scene coverage NOT proven nonzero_words=0 root_kind=0 possible_absolute=false
+larp: unhandled exception 0xc0000005 at larp-image-b99f876b74d4a77f.dll+0x4e9d265 (read 0xffffffffffffffff: outside the address space)
+larp: unhandled exception 0xc0000005 at larp-image-b99f876b74d4a77f.dll+0x4e51965 (read 0xffffffffffffffff: outside the address space)
+larp: unhandled exception 0xc0000005 at larp-image-b99f876b74d4a77f.dll+0x4e51965 (read 0xffffffffffffffff: outside the address space)
+larp: unhandled exception 0xc0000005 at larp-image-b99f876b74d4a77f.dll+0x1f1c37 (read 0x100030025: reserved, never committed)
+larp: unhandled exception 0xc0000005 at larp-image-b99f876b74d4a77f.dll+0x4e51965 (read 0xffffffffffffffff: outside the address space)  #2  larp-image-b99f876b74d4a77f.dll+0x50b488d
+larp: unhandled exception 0xc0000005 at larp-image-b99f876b74d4a77f.dll+0x4e51965 (read 0xffffffffffffffff: outside the address space)  rax 0x8000007fffff00 rbx 0xa59290000 rcx 0x460 rdx 0x0 rsi 0xa54116d40 rdi 0x1256cf6b00 rsp 0x881ecff550 rbp 0x4
+2026-12-25T18:07:19.190624Z  INFO title: WER - Saving t:\game_scarlett_master-20261226-020719-18788.crash.log - 2440 bytes
