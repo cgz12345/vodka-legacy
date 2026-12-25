@@ -1,0 +1,13 @@
+[soak1] launched pid=38492 at 2026-12-25T08:00:56Z
+[soak1] title screen reached at +3.7s (elapsed_us=999938)
+[soak1] window show: {'visible_before': True, 'style_before': '0x14cf0000', 'visible_after': True, 'style_after': '0x14cf0000', 'foreground_ok': False}
+[soak1] game window is not foreground (another app has focus); not sending keys
+[soak1] in world at +246.8s (elapsed_us=244000202, frame_us=40198, local_used=6565081088)
+Traceback (most recent call last):
+  File "D:\GTA6.CYBERLEEK\test-1225\tools\harness.py", line 384, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "D:\GTA6.CYBERLEEK\test-1225\tools\harness.py", line 345, in main
+    want = (args.world_elapsed_us / 1e6) + args.warmup + args.measure + args.stay
+            ^^^^^^^^^^^^^^^^^^^^^
+AttributeError: 'Namespace' object has no attribute 'world_elapsed_us'
