@@ -105,6 +105,18 @@ jobs:
           if (-not (Select-String -LiteralPath legacy-adapter-tests.log -Pattern 'legacy_adapter_texture_submission_is_not_recording_order.*ok' -Quiet)) {
             throw 'Legacy texture submission-order journal fixture was not executed'
           }
+      - name: Legacy direct title queue policy
+        if: ${{ !cancelled() && steps.runtime.outcome == 'success' }}
+        working-directory: lmb-candidate
+        env:
+          RUST_TEST_THREADS: '1'
+          LMB_TEST_SYSTEM_D3D12: '1'
+        run: |
+          cargo test --locked -p larp-gpu --lib legacy_title_queue_policy_never_changes_physical_fence_producer -- --test-threads=1 2>&1 | Tee-Object -FilePath legacy-queue-policy.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -LiteralPath legacy-queue-policy.log -Pattern 'test result: ok\. 1 passed; 0 failed; 0 ignored' -Quiet)) {
+            throw 'Expected actual legacy queue policy fixture'
+          }
       - name: Runtime HLE fixtures
         if: ${{ !cancelled() && steps.runtime.outcome == 'success' }}
         working-directory: lmb-candidate

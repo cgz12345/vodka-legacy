@@ -1,0 +1,182 @@
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 4a78aa6..bce2a3d 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -2582,6 +2582,10 @@ fn vkd3d_reports_faults() -> Option<String> {
+ /// The host GPU, created on first use; `None` without one (a run then
+ /// behaves as before: nothing executes).
+ static HOST: OnceLock<Option<Host>> = OnceLock::new();
++/// Published once immediately after the device selection, before creating
++/// queues or recording work. A mode-dependent optional flag must not try to
++/// initialize HOST recursively, or cache an enhanced answer before selection.
++static SELECTED_BARRIER_MODE: OnceLock<BarrierMode> = OnceLock::new();
+ 
+ fn initialized<T>(cell: &OnceLock<Option<T>>) -> Option<&T> {
+     cell.get().and_then(Option::as_ref)
+@@ -2593,6 +2597,13 @@ pub(crate) fn host_if_initialized() -> Option<&'static Host> {
+     initialized(&HOST)
+ }
+ 
++/// The selected backend without initializing HOST. Before real device
++/// selection, there is no title GPU work; after selection this never changes.
++#[inline]
++pub(crate) fn legacy_active() -> bool {
++    SELECTED_BARRIER_MODE.get()==Some(&BarrierMode::Legacy)
++}
++
+ pub(crate) fn made_host() -> Option<&'static Host> {
+     HOST.get().and_then(Option::as_ref)
+ }
+@@ -2766,6 +2777,10 @@ fn create() -> windows::core::Result<Host> {
+         let pix = native
+             && (crate::pix::capturing() || GetModuleHandleW(w!("WinPixGpuCapturer.dll")).is_ok());
+         let (device, dynamic_depth_bias) = create_host_device()?;
++        // The strict device gate still proves Enhanced. A future genuine
++        // Legacy selection must be made here before all subsequent work.
++        let barrier_mode=BarrierMode::Enhanced;
++        SELECTED_BARRIER_MODE.set(barrier_mode).expect("host barrier mode selected once");
+         crate::slfg::warn_if_device_adapter_differs(device.GetAdapterLuid());
+         // Before anything else has a static sampler.
+         crate::pipeline::samplers::prime(&device);
+@@ -2965,7 +2980,7 @@ fn create() -> windows::core::Result<Host> {
+         Ok(Host {
+             // create_device currently proves enhanced barriers before reaching
+             // here. Never select Legacy merely because a COM query failed.
+-            barrier_mode: BarrierMode::Enhanced,
++            barrier_mode,
+             dynamic_depth_bias,
+             device,
+             queues: [queue, compute],
+@@ -15477,6 +15492,11 @@ impl Host {
+         let _submit_phase = SubmitPhaseGuard::enter(!outer_timed);
+         let _flight_submit = FlightSubmitGuard::enter(!outer_timed);
+         let queue = if late { queue } else { crate::queues::GRAPHICS };
++        // Queue identities must have been mapped before title waits/signals
++        // were planned. Remapping here would change the fence's producer.
++        if self.barrier_mode == BarrierMode::Legacy && queue != crate::queues::GRAPHICS {
++            fail(format_args!("ordinary title submission refused on non-owner host queue {queue}"));
++        }
+         // Diagnostics, with the fed heap's check: the lists' host queue,
+         // for its lines (`crate::heapfeed::Reads::check`).
+         #[cfg(feature = "diagnostics")]
+diff --git a/crates/larp-gpu/src/perf_flags.rs b/crates/larp-gpu/src/perf_flags.rs
+index 5d89c2b..181a50d 100644
+--- a/crates/larp-gpu/src/perf_flags.rs
++++ b/crates/larp-gpu/src/perf_flags.rs
+@@ -323,6 +323,7 @@ pub(crate) fn rt_live_cache() -> bool {
+ 
+ #[inline]
+ pub(crate) fn rt_parallel_blas() -> bool {
++    if crate::host::legacy_active() { return false; }
+     static ON: OnceLock<bool> = OnceLock::new();
+     env_bool(
+         &ON,
+@@ -333,6 +334,7 @@ pub(crate) fn rt_parallel_blas() -> bool {
+ 
+ #[inline]
+ pub(crate) fn store_provenance() -> bool {
++    if crate::host::legacy_active() { return false; }
+     static ON: OnceLock<bool> = OnceLock::new();
+     env_bool_default_off(
+         &ON,
+@@ -343,6 +345,7 @@ pub(crate) fn store_provenance() -> bool {
+ 
+ #[inline]
+ pub(crate) fn deep_barriers() -> bool {
++    if crate::host::legacy_active() { return false; }
+     static ON: OnceLock<bool> = OnceLock::new();
+     env_bool_default_off(
+         &ON,
+@@ -353,6 +356,7 @@ pub(crate) fn deep_barriers() -> bool {
+ 
+ #[inline]
+ pub(crate) fn copy_batch_barriers() -> bool {
++    if crate::host::legacy_active() { return false; }
+     static ON: OnceLock<bool> = OnceLock::new();
+     env_bool_default_off(
+         &ON,
+@@ -803,12 +807,14 @@ mod tests {
+ 
+ #[inline]
+ pub(crate) fn ecl_coalesce() -> bool {
++    if crate::host::legacy_active() { return false; }
+     static ON: OnceLock<bool> = OnceLock::new();
+     env_bool_default_off(&ON, "LARP_ECL_COALESCE", "append independent DIRECT preludes in place")
+ }
+ 
+ #[inline]
+ pub(crate) fn sendprep() -> bool {
++    if crate::host::legacy_active() { return false; }
+     static ON: OnceLock<bool> = OnceLock::new();
+     env_bool_default_off(&ON, "LARP_SENDPREP", "split large late submissions into closed groups")
+ }
+diff --git a/crates/larp-gpu/src/queues.rs b/crates/larp-gpu/src/queues.rs
+index d749aa9..230940a 100644
+--- a/crates/larp-gpu/src/queues.rs
++++ b/crates/larp-gpu/src/queues.rs
+@@ -88,7 +88,14 @@ pub(crate) const T4_COMPUTE_TYPE: D3D12_COMMAND_LIST_TYPE =
+ /// The title's queue kind (`D3D12_COMMAND_LIST_TYPE`: 2 compute) as the
+ /// host queue its submissions run on.
+ pub(crate) fn for_kind(kind: u32) -> usize {
+-    if kind == 2 && !one() { COMPUTE } else { GRAPHICS }
++    let legacy=crate::host::legacy_active();
++    // Legacy must serialize all title queues on one physical DIRECT owner.
++    // The user's opt-in one-queue setting remains available on Enhanced.
++    queue_for_mode(kind,legacy,!legacy && one())
++}
++
++fn queue_for_mode(kind:u32,legacy:bool,one_queue:bool)->usize {
++    if kind==2 && !legacy && !one_queue {COMPUTE} else {GRAPHICS}
+ }
+ 
+ /// `LARP_ONE_QUEUE=1`: the title's compute queues' submissions run on
+@@ -250,6 +257,7 @@ fn prelude_split_enabled() -> bool {
+ }
+ 
+ pub(crate) fn split_async_prelude() -> bool {
++    if crate::host::legacy_active() { return false; }
+     prelude_split_enabled()
+         && recent_compute(crate::frame::current(), LAST_COMPUTE_FRAME.load(std::sync::atomic::Ordering::Relaxed))
+ }
+@@ -493,6 +501,17 @@ pub(crate) fn line(frames: f64) {
+ mod tests {
+     use super::{parse_one_queue, parse_prelude_split, recent_compute};
+ 
++    #[test]
++    fn legacy_title_queue_policy_never_changes_physical_fence_producer() {
++        use super::{queue_for_mode,GRAPHICS,COMPUTE};
++        for kind in 0..8 {
++            assert_eq!(queue_for_mode(kind,true,false),GRAPHICS);
++            assert_eq!(queue_for_mode(kind,true,true),GRAPHICS);
++            assert_eq!(queue_for_mode(kind,false,true),GRAPHICS);
++            assert_eq!(queue_for_mode(kind,false,false),if kind==2{COMPUTE}else{GRAPHICS});
++        }
++    }
++
+     #[test]
+     fn async_prelude_split_requires_compute_within_four_frames() {
+         assert!(!recent_compute(0, u64::MAX));
+diff --git a/crates/larp-gpu/src/rt/async_blas.rs b/crates/larp-gpu/src/rt/async_blas.rs
+index 57c1784..6f64623 100644
+--- a/crates/larp-gpu/src/rt/async_blas.rs
++++ b/crates/larp-gpu/src/rt/async_blas.rs
+@@ -47,6 +47,7 @@ pub(crate) fn parse_enabled(value: Option<&str>) -> bool {
+ /// Whether `LARP_ASYNC_BLAS=1` is enabled (strictly default-OFF).
+ #[inline]
+ pub(crate) fn enabled() -> bool {
++    if crate::host::legacy_active() { return false; }
+     static ON: OnceLock<bool> = OnceLock::new();
+     if let Some(&on) = ON.get() {
+         return on;
+diff --git a/crates/larp-gpu/src/t4.rs b/crates/larp-gpu/src/t4.rs
+index da8313e..668ba3e 100644
+--- a/crates/larp-gpu/src/t4.rs
++++ b/crates/larp-gpu/src/t4.rs
+@@ -6,6 +6,7 @@ use windows::Win32::Graphics::Direct3D12::*;
+ use windows::core::Interface;
+ 
+ pub(crate) fn p78_enabled() -> bool {
++    if crate::host::legacy_active() { return false; }
+     static ON: OnceLock<bool> = OnceLock::new();
+     crate::perf_flags::env_bool_default_off(
+         &ON,
