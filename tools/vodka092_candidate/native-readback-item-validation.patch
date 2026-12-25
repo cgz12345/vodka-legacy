@@ -1,0 +1,113 @@
+diff --git a/crates/larp-gpu/src/copyback/buffers.rs b/crates/larp-gpu/src/copyback/buffers.rs
+index e552d01..f7ac19c 100644
+--- a/crates/larp-gpu/src/copyback/buffers.rs
++++ b/crates/larp-gpu/src/copyback/buffers.rs
+@@ -562,6 +562,34 @@ pub fn card_written(resource: usize) -> bool {
+         && crate::resource::host_copy(this).is_some()
+ }
+ 
++/// The item selects a mip of one array slice (3D textures have a
++/// single subresource per mip; their slice is not a D3D12 array slice).
++fn item_subresource(mips:u32,slices:u32,is_3d:bool,level:u32,slice:u32)->Option<u32> {
++    if mips==0 || level>=mips {return None;}
++    if is_3d {return Some(level);}
++    if slice>=slices {return None;}
++    slice.checked_mul(mips)?.checked_add(level)
++}
++
++pub(crate) fn item_footprint_span(offset:u64,pitch:u32,rows:u32,depth:u32)->Option<u64> {
++    if rows==0||depth==0||pitch==0||pitch%256!=0||offset%512!=0 {return None;}
++    u64::from(pitch).checked_mul(u64::from(rows))?.checked_mul(u64::from(depth))?.checked_add(offset)
++}
++
++#[test]
++fn compat_readback_item_index_and_checked_span() {
++    assert_eq!(item_subresource(5,4,false,3,2),Some(13));
++    assert_eq!(item_subresource(5,4,false,5,0),None);
++    assert_eq!(item_subresource(5,4,false,0,4),None);
++    assert_eq!(item_subresource(5,9,true,2,8),Some(2));
++    assert_eq!(item_subresource(u32::MAX,4,false,2,3),None);
++    assert_eq!(item_footprint_span(512,256,3,2),Some(2048));
++    assert_eq!(item_footprint_span(1,256,3,2),None);
++    assert_eq!(item_footprint_span(0,128,3,2),None);
++    assert_eq!(item_footprint_span(0,256,0,2),None);
++    assert_eq!(item_footprint_span(0,u32::MAX-255,u32::MAX,u32::MAX),None);
++}
++
+ /// A block for an item over card-written texture `resource`
+ /// ([`card_written`]) of the title's level `level` and slice `slice`,
+ /// rows at the item's pitch `pitch`, at least `size` bytes: its address.
+@@ -572,16 +600,18 @@ pub fn item_block(resource: usize, level: u32, slice: u32, pitch: u32, size: u32
+     let host = crate::host::host().ok_or("no host")?;
+     // SAFETY: a live texture.
+     let d = unsafe { copy.texture.GetDesc() };
+-    let mips = u32::from(d.MipLevels).max(1);
+-    let subresource =
+-        if d.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D { level } else { level + slice * mips };
++    if d.SampleDesc.Count!=1 {return Err("an item cannot read back a multisample texture");}
++    let subresource=item_subresource(u32::from(d.MipLevels),u32::from(d.DepthOrArraySize),
++        d.Dimension==D3D12_RESOURCE_DIMENSION_TEXTURE3D,level,slice)
++        .ok_or("invalid item mip or array slice")?;
+     let mut footprint = D3D12_PLACED_SUBRESOURCE_FOOTPRINT::default();
+     let mut rows = 0u32;
+-    // SAFETY: outputs for one subresource.
++    let mut total=0u64;
++    // SAFETY: outputs for one validated subresource.
+     unsafe {
+-        host.device.GetCopyableFootprints(&d, subresource, 1, 0, Some(&raw mut footprint), Some(&raw mut rows), None, None)
++        host.device.GetCopyableFootprints(&d, subresource, 1, 0, Some(&raw mut footprint), Some(&raw mut rows), None, Some(&raw mut total))
+     };
+-    if footprint.Footprint.RowPitch == 0 || rows == 0 {
++    if total==0 || total==u64::MAX || footprint.Footprint.RowPitch == 0 || rows == 0 {
+         return Err("no copyable footprint of the item's level");
+     }
+     // Rows in order at the item's pitch, which its getter reads with; a
+@@ -592,8 +622,9 @@ pub fn item_block(resource: usize, level: u32, slice: u32, pitch: u32, size: u32
+         add(ITEM_PITCH, 1);
+         once!(pitch, host = footprint.Footprint.RowPitch, "a readback item's row pitch is not one the host's copy can write: its block's rows are at the host's");
+     }
+-    let bytes = u64::from(footprint.Footprint.RowPitch) * u64::from(rows) * u64::from(footprint.Footprint.Depth.max(1));
+-    let block = Block::make(bytes.max(u64::from(size))).ok_or("no read-back buffer")?;
++    let bytes=item_footprint_span(footprint.Offset,footprint.Footprint.RowPitch,rows,footprint.Footprint.Depth)
++        .ok_or("readback item footprint span overflow or misalignment")?;
++    let block = Block::make(bytes.max(total).max(u64::from(size))).ok_or("no read-back buffer")?;
+     let data = block.data;
+     add(MADE_BY + Case::Item as usize, 1);
+     add(MADE_BYTES_BY + Case::Item as usize, block.size);
+diff --git a/crates/larp-gpu/src/list.rs b/crates/larp-gpu/src/list.rs
+index 8f1a07c..210f2de 100644
+--- a/crates/larp-gpu/src/list.rs
++++ b/crates/larp-gpu/src/list.rs
+@@ -2390,8 +2390,31 @@ pub(crate) fn copy_into_block(
+     let (Some(list), Some(copy)) = (recording_host(this), crate::resource::host_copy(resource)) else {
+         return false;
+     };
+-    copy.note_drawn();
+     let texture = &copy.texture;
++    if !native_copy_subresource(copy.shape(),subresource) || copy.copy_geometry().samples!=1 {return false;}
++    let Some(host)=crate::host::host() else {return false;};
++    // The item block may have outlived a native texture replacement. Ask
++    // the actual current resource's footprint, and prove this existing
++    // pitched buffer still holds it before recording a barrier or copy.
++    let (d,b)=unsafe {(texture.GetDesc(),buffer.GetDesc())};
++    let mut native=D3D12_PLACED_SUBRESOURCE_FOOTPRINT::default();
++    let mut rows=0u32;
++    let mut total=0u64;
++    unsafe {host.device.GetCopyableFootprints(&d,subresource,1,0,
++        Some(&raw mut native),Some(&raw mut rows),None,Some(&raw mut total));}
++    let (a,n)=(footprint.Footprint,native.Footprint);
++    if total==0||total==u64::MAX||b.Dimension!=D3D12_RESOURCE_DIMENSION_BUFFER||
++        a.Format!=n.Format||[a.Width,a.Height,a.Depth]!=[n.Width,n.Height,n.Depth]||
++        a.RowPitch<n.RowPitch||
++        !crate::copyback::buffers::item_footprint_span(footprint.Offset,a.RowPitch,rows,a.Depth)
++            .is_some_and(|end|end<=b.Width) {
++        static WARNED:std::sync::atomic::AtomicU32=std::sync::atomic::AtomicU32::new(0);
++        if WARNED.fetch_add(1,std::sync::atomic::Ordering::Relaxed)<8 {
++            tracing::warn!(subresource,"readback item's native footprint no longer fits its block");
++        }
++        return false;
++    }
++    copy.note_drawn();
+     let layout = copy.rest().is_none().then(|| list.layout_of_now(&copy, subresource)).flatten();
+     // The title's `gctx_copy_from_texture_memory_q` uses `CopyMemoryToMemoryX`
+     // on the console and may not transition the texture into a copy-source
