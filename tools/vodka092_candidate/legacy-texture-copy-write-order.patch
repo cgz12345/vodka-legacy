@@ -1,0 +1,93 @@
+diff --git a/crates/larp-gpu/src/barriers/legacy.rs b/crates/larp-gpu/src/barriers/legacy.rs
+index a63c8679ffd0a3dbccdf614b33b1a2b44732f8c8..386b3cbe0cccad1bd2cbc4d650dd1d1d3bd38d3b 100644
+--- a/crates/larp-gpu/src/barriers/legacy.rs
++++ b/crates/larp-gpu/src/barriers/legacy.rs
+@@ -180,6 +180,16 @@ pub(super) fn record(list: &ID3D12GraphicsCommandList, globals: &[Global], textu
+     }
+ }
+ 
++/// A known ordinary COPY_DEST can legally stay in that state across a
++/// title enhanced barrier that explicitly orders overlapping copies. A
++/// null UAV barrier cannot establish this copy-write dependency. This
++/// intentionally does not guess the state of an UNDEFINED/alias/split or
++/// access-only barrier, or broaden to unrelated graphics write scopes.
++fn explicit_copy_write_order(sync:[u32;2],access:[u32;2],flags:u32)->bool {
++    flags==0 && access==[super::ACCESS_COPY_DEST;2] &&
++        sync.iter().all(|s|s & super::SYNC_SPLIT==0 && s & (super::SYNC_ALL|super::SYNC_COPY)!=0)
++}
++
+ fn record_ordered(globals: &[Global], textures: &[Texture], enabled: bool, mut emit: impl FnMut(&[D3D12_RESOURCE_BARRIER])) {
+     // The many global-only waits already issue exactly one barrier call.
+     // Keep that path free of the inline batch storage and per-entry work.
+@@ -213,6 +223,21 @@ fn record_ordered(globals: &[Global], textures: &[Texture], enabled: bool, mut e
+             batch.add(indices.into_iter().map(|sub| transition(resource, from, to, sub)), false, &mut emit);
+         } else if from == D3D12_RESOURCE_STATE_UNORDERED_ACCESS {
+             batch.add([uav()], false, &mut emit);
++        } else if from == D3D12_RESOURCE_STATE_COPY_DEST && explicit_copy_write_order(t.sync,t.access,t.flags) {
++            // D3D12 ordinary transitions order earlier accesses. Explicitly
++            // round-trip only the subresources named by this copy-write
++            // barrier; the resource remains COPY_DEST for the next copy.
++            // A plain UAV barrier would not order COPY writes. Keep both
++            // transitions adjacent, and in the original list order.
++            let indices=if t.sub[0]==u32::MAX && t.sub[1]==0 {
++                smallvec::smallvec![u32::MAX]
++            } else {
++                subresources(t.sub,crate::resource::shape_of(resource,&desc))
++            };
++            batch.add(indices.into_iter().flat_map(|sub|[
++                transition(resource,from,D3D12_RESOURCE_STATE_COMMON,sub),
++                transition(resource,D3D12_RESOURCE_STATE_COMMON,to,sub)
++            ]),false,&mut emit);
+         }
+     }
+     batch.flush(&mut emit);
+@@ -511,6 +536,30 @@ mod tests {
+             assert_eq!(grouped[2], [D3D12_RESOURCE_BARRIER_TYPE_TRANSITION.0]);
+             list.CopyResource(&placed, &src);
+             record(&list, &[], &[barrier(&placed, 8, 0)]);
++            let tex_old_upload=make(&tex_buffer_desc,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
++            tex_old_upload.Map(0,None,Some(&mut ptr)).unwrap();
++            std::ptr::write_bytes(ptr.cast::<u8>(),0x39,ROW_PITCH*ROWS);
++            tex_old_upload.Unmap(0,None);
++            // Actual earlier copy into mip 0 of the destination. The
++            // explicit same-layout copy-write dependency must not vanish.
++            list.CopyTextureRegion(&tex_part(&dst),0,0,0,&tex_rows(&tex_old_upload),None);
++            let ordered=Texture{sync:[super::super::SYNC_COPY;2],access:[super::super::ACCESS_COPY_DEST;2],
++                sub:[0,0,0,0,0,0],..barrier(&dst,8,8)};
++            for batched in [false,true] {
++                let mut transitions=Vec::new();
++                record_ordered(&[],&[ordered],batched,|b|{
++                    for entry in b {
++                        assert_eq!(entry.Type,D3D12_RESOURCE_BARRIER_TYPE_TRANSITION);
++                        let t=&entry.Anonymous.Transition;
++                        transitions.push((t.Subresource,t.StateBefore,t.StateAfter));
++                    }
++                    if batched {list.ResourceBarrier(b);}
++                });
++                assert_eq!(transitions,vec![
++                    (0,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_COMMON),
++                    (0,D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_COPY_DEST),
++                ]);
++            }
+             list.CopyResource(&dst, &src);
+             record(&list, &[], &[barrier(&src, 7, 0), barrier(&dst, 8, 1)]);
+             list.CopyTextureRegion(&tex_rows(&tex_back), 0, 0, 0, &tex_part(&dst), None);
+@@ -654,6 +703,18 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn explicit_copy_write_order_is_narrow() {
++        use super::super::{ACCESS_COPY_DEST,ACCESS_COPY_SOURCE,SYNC_COPY,SYNC_ALL,SYNC_NONE,SYNC_SPLIT};
++        assert!(explicit_copy_write_order([SYNC_COPY;2],[ACCESS_COPY_DEST;2],0));
++        assert!(explicit_copy_write_order([SYNC_ALL,SYNC_COPY],[ACCESS_COPY_DEST;2],0));
++        assert!(!explicit_copy_write_order([SYNC_NONE,SYNC_COPY],[ACCESS_COPY_DEST;2],0));
++        assert!(!explicit_copy_write_order([SYNC_COPY,SYNC_SPLIT],[ACCESS_COPY_DEST;2],0));
++        assert!(!explicit_copy_write_order([SYNC_COPY;2],[ACCESS_COPY_SOURCE,ACCESS_COPY_DEST],0));
++        assert!(!explicit_copy_write_order([SYNC_COPY;2],[0;2],0));
++        assert!(!explicit_copy_write_order([SYNC_COPY;2],[ACCESS_COPY_DEST;2],1));
++    }
++
+     #[test]
+     fn legacy_layouts_and_ranges() {
+         assert_eq!(state(0, 0), D3D12_RESOURCE_STATE_COMMON);
