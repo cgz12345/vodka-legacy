@@ -1,0 +1,1023 @@
+diff --git a/launcher/src-tauri/src/benchmark.rs b/launcher/src-tauri/src/benchmark.rs
+index 9dad8ec..b591a70 100644
+--- a/launcher/src-tauri/src/benchmark.rs
++++ b/launcher/src-tauri/src/benchmark.rs
+@@ -1,9 +1,9 @@
+-//! Run the published VIrage package and keep its results in the launcher folder.
++//! Run the source-built, hash-pinned VIrage package and keep results in the launcher folder.
+ 
+ use std::{
+     ffi::OsStr,
+     fs::{self, File},
+-    io::{Seek, SeekFrom, Write},
++    io::{Cursor, Read},
+     path::{Path, PathBuf},
+     process::{Command, Stdio},
+     sync::{
+@@ -24,33 +24,17 @@ use crate::{
+     settings::{self, DEFAULT, SETTINGS, Values},
+ };
+ 
+-const VERSION: &str = "0.7.3.post1";
+-const PACKAGE: &str = "virage-v0.7.3.post1-win-x64";
+-// Built from audited VIrage v0.7.3 source (commit 051e97ea + shutdown/warmup fixes)
+-// and pinned to the GTA Hub release that ships this package.
+-const SHA256: &str = "6cf62eefc08fa4f4b754e2d645f490c2cffeb32c93f35244c0749e9d197d1423";
+-
+-const PACKAGE_URL: &str =
+-    "https://git.gtahub.st/skuza/vodka/releases/download/v0.9.0/virage-v0.7.3.post1-win-x64.zip";
+-
+-fn package_redirect(url: &str) -> bool {
+-    let Some((id, file)) = url.strip_prefix("https://lucia.st/git/skuza/vodka/v0.9.0/")
+-        .and_then(|path| path.split_once('/')) else {
+-        return false;
+-    };
+-    !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()) && file == format!("{PACKAGE}.zip")
+-}
+-
+-#[test]
+-fn benchmark_package_only_accepts_its_gtahub_attachment() {
+-    let target = format!("https://lucia.st/git/skuza/vodka/v0.9.0/18745/{PACKAGE}.zip");
+-    assert!(package_redirect(&target));
+-    assert!(!package_redirect(&target.replace("lucia.st", "example.org")));
+-    assert!(!package_redirect(&target.replace("v0.9.0", "v0.9.1")));
+-    assert!(!package_redirect(&target.replace(PACKAGE, "other")));
+-}
++const VERSION: &str = "0.7.3.legacy1";
++const PACKAGE: &str = "virage-v0.7.3.legacy1-win-x64";
++const BUNDLED_ROOT: &str = "virage-v0.7.3-win-x64";
++const BUNDLE_FILE: &str = "virage-v0.7.3.legacy1-win-x64.zip";
++// Exact trusted output of the pinned release/0.7.x preflight repair, emitted
++// by Vodka Legacy research CI 51838008063. No runtime third-party download.
++const BUNDLE_SHA256: &str = "fc12a27c282de7822a6bb8ef63298bf1a2efb0941b09b3d3c9ca279c8e3ccb6f";
++const MANIFEST_SHA256: &str = "36cd896376a1ef389658a36dd64815c17ea9d9adf81285d5b6c800b8b713e04c";
++const VIRAGE_SOURCE_COMMIT: &str = "1ef24b5e800dcdaea355853843d36be14fe9a366";
+ const DISTURBED: &str = "Benchmark was disturbed by background load or window focus loss.";
+-const DOWNLOAD_LIMIT: u64 = 256 * 1024 * 1024;
++const BUNDLE_LIMIT: u64 = 32 * 1024 * 1024;
+ pub const TRACKS: &[&str] = &[
+     "virage-reference",
+     "atlantic",
+@@ -138,16 +122,40 @@ struct Metadata {
+     adapter: Option<String>,
+ }
+ 
+-#[derive(Deserialize, Serialize)]
++#[derive(Serialize)]
+ struct Summary {
+     fps_mean: f64,
+-    frametime_p95_ms: f64,
+-    frametime_p99_ms: f64,
++    frametime_p95_ms: Option<f64>,
++    frametime_p99_ms: Option<f64>,
++}
++
++// VIrage schema 3 has a frames/duration-weighted session mean but no
++// aggregate percentile, and its per-pass document uses avg_fps/p95_ms/p99_ms.
++// Never invent a session percentile by averaging per-pass percentiles.
++#[derive(Deserialize)]
++struct WireSummary {
++    #[serde(default, alias = "avg_fps")]
++    fps_mean: Option<f64>,
++    #[serde(default, alias = "p95_ms")]
++    frametime_p95_ms: Option<f64>,
++    #[serde(default, alias = "p99_ms")]
++    frametime_p99_ms: Option<f64>,
++}
++
++fn normalize_summary<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Option<Summary>, D::Error> {
++    let raw = Option::<WireSummary>::deserialize(d)?;
++    let measured = |value: Option<f64>| value.filter(|v| v.is_finite() && *v > 0.0);
++    Ok(raw.and_then(|s| Some(Summary {
++        fps_mean: measured(s.fps_mean)?,
++        frametime_p95_ms: measured(s.frametime_p95_ms),
++        frametime_p99_ms: measured(s.frametime_p99_ms),
++    })))
+ }
+ 
+ #[derive(Deserialize, Serialize)]
+ struct Pass {
+     name: String,
++    #[serde(default, deserialize_with = "normalize_summary")]
+     summary: Option<Summary>,
+ }
+ 
+@@ -164,7 +172,10 @@ struct Outcome {
+ 
+ #[derive(Deserialize)]
+ struct Report {
++    #[serde(default)]
++    schema: Option<u32>,
+     track: Option<Track>,
++    #[serde(default, deserialize_with = "normalize_summary")]
+     summary: Option<Summary>,
+     #[serde(default)]
+     passes: Vec<Pass>,
+@@ -177,6 +188,7 @@ pub struct Entry {
+     #[serde(flatten)]
+     meta: Metadata,
+     track_hash: Option<String>,
++    report_schema: Option<u32>,
+     summary: Option<Summary>,
+     passes: Vec<Pass>,
+ }
+@@ -192,6 +204,23 @@ pub struct Overview {
+     runs: Vec<Entry>,
+ }
+ 
++#[test]
++fn virage_schema_2_and_3_keep_real_metrics_and_missing_percentiles() {
++    let old: Report = serde_json::from_str(r#"{"schema":2,"track":{"sha256":"old"},"summary":{"fps_mean":12.5,"frametime_p95_ms":90.0,"frametime_p99_ms":110.0}}"#).unwrap();
++    let summary = old.summary.unwrap(); assert_eq!(summary.fps_mean, 12.5);
++    assert_eq!(summary.frametime_p95_ms, Some(90.0));
++    assert_eq!(summary.frametime_p99_ms, Some(110.0));
++    let new: Report = serde_json::from_str(r#"{"schema":3,"track":{"sha256":"new"},"summary":{"frames":4810,"duration_s":449,"fps_mean":10.71,"fps_mean_of_passes":11.54},"passes":[{"name":"road","summary":{"avg_fps":14.16,"p95_ms":82.6,"p99_ms":null}},{"name":"failed"},{"name":"invalid","summary":{"avg_fps":null,"p95_ms":null}}]}"#).unwrap();
++    assert_eq!(new.schema, Some(3));
++    let summary = new.summary.unwrap(); assert_eq!(summary.fps_mean, 10.71);
++    assert_eq!(summary.frametime_p95_ms, None); assert_eq!(summary.frametime_p99_ms, None);
++    let pass = new.passes[0].summary.as_ref().unwrap(); assert_eq!(pass.fps_mean, 14.16);
++    assert_eq!(pass.frametime_p95_ms, Some(82.6)); assert_eq!(pass.frametime_p99_ms, None);
++    assert!(new.passes[1].summary.is_none()); assert!(new.passes[2].summary.is_none());
++    let no_measurement: Report = serde_json::from_str(r#"{"schema":3,"summary":{"frames":0,"duration_s":0}}"#).unwrap();
++    assert!(no_measurement.summary.is_none());
++}
++
+ fn now() -> u64 {
+     SystemTime::now()
+         .duration_since(UNIX_EPOCH)
+@@ -266,9 +295,10 @@ pub fn overview(base: &Path, control: &Control, cache_dir: &Path) -> Overview {
+                 meta.status = "interrupted".to_owned();
+             }
+             let id = path.file_name()?.to_str()?.to_owned();
+-            let (track_hash, summary, passes) = saved.map_or((None, None, Vec::new()), |report| {
++            let (track_hash, report_schema, summary, passes) = saved.map_or((None, None, None, Vec::new()), |report| {
+                 (
+                     report.track.map(|track| track.sha256),
++                    Some(report.schema.unwrap_or(2)),
+                     report.summary,
+                     report.passes,
+                 )
+@@ -277,6 +307,7 @@ pub fn overview(base: &Path, control: &Control, cache_dir: &Path) -> Overview {
+                 id,
+                 meta,
+                 track_hash,
++                report_schema,
+                 summary,
+                 passes,
+             })
+@@ -334,93 +365,75 @@ fn complete(dir: &Path) -> bool {
+         && dir.join("manifest.json").is_file()
+ }
+ 
++fn digest(bytes: &[u8]) -> String {
++    format!("{:x}", Sha256::digest(bytes))
++}
++
++#[derive(Deserialize)]
++struct BundleManifest {
++    schema: u32,
++    version: String,
++    commit: String,
++    modified: bool,
++    files: std::collections::BTreeMap<String, String>,
++}
++
++fn verify_installed(dir: &Path) -> Result<()> {
++    ensure!(complete(dir), "The bundled VIrage installation is incomplete");
++    let raw = fs::read(dir.join("manifest.json"))?;
++    ensure!(digest(&raw) == MANIFEST_SHA256, "Bundled VIrage manifest SHA-256 mismatch");
++    let manifest: BundleManifest = serde_json::from_slice(&raw)?;
++    ensure!(manifest.schema == 1 && manifest.version == "0.7.3"
++        && manifest.commit == VIRAGE_SOURCE_COMMIT && manifest.modified,
++        "Bundled VIrage source identity mismatch");
++    for (name, sha) in manifest.files {
++        let path = Path::new(&name);
++        ensure!(path.components().all(|part| matches!(part, std::path::Component::Normal(_))),
++            "Unexpected bundled VIrage path");
++        let bytes = fs::read(dir.join(path))?;
++        ensure!(digest(&bytes) == sha, "Bundled VIrage file SHA-256 mismatch: {name}");
++    }
++    Ok(())
++}
++
++fn pin_bundle(path: &Path) -> Result<Vec<u8>> {
++    let meta = fs::metadata(path).context("Missing bundled VIrage archive. Extract the complete development package.")?;
++    ensure!(meta.is_file() && meta.len() <= BUNDLE_LIMIT, "Invalid bundled VIrage archive size");
++    let mut bytes = Vec::new();
++    File::open(path)?.take(BUNDLE_LIMIT + 1).read_to_end(&mut bytes)?;
++    ensure!(bytes.len() as u64 <= BUNDLE_LIMIT && digest(&bytes) == BUNDLE_SHA256,
++        "Bundled VIrage archive SHA-256 mismatch");
++    Ok(bytes)
++}
++
+ fn install(base: &Path, cancel: &CancellationToken) -> Result<Option<PathBuf>> {
++    if cancel.is_cancelled() { return Ok(None); }
+     let tools = base.join("benchmark-tools");
+     let installed = tools.join(PACKAGE);
+     if complete(&installed) {
++        verify_installed(&installed)?;
+         return Ok(Some(installed));
+     }
+-    ensure!(
+-        !installed.exists(),
+-        "The VIrage installation is incomplete. Remove {} and try again.",
+-        installed.display()
+-    );
+-    if cancel.is_cancelled() {
+-        return Ok(None);
+-    }
++    ensure!(!installed.exists(), "The VIrage installation is incomplete. Remove {} and try again.", installed.display());
++    let beside = base.join(BUNDLE_FILE);
++    // Installed Windows launchers and wrapped portable launchers may use
++    // a separate config base. Also look alongside the exact launcher EXE.
++    let bundle = if beside.is_file() { beside } else {
++        std::env::current_exe().ok().and_then(|exe| exe.parent().map(|p| p.join(BUNDLE_FILE)))
++            .filter(|path| path.is_file()).unwrap_or(beside)
++    };
++    let bytes = pin_bundle(&bundle)?;
++    if cancel.is_cancelled() { return Ok(None); }
+     fs::create_dir_all(&tools)?;
+     let staging = tempfile::tempdir_in(&tools)?;
+-    let client = reqwest::Client::builder()
+-        .https_only(true)
+-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+-            if matches!(attempt.previous(), [original] if original.as_str() == PACKAGE_URL)
+-                && package_redirect(attempt.url().as_str())
+-            {
+-                attempt.follow()
+-            } else {
+-                attempt.error("Unexpected VIrage package redirect")
+-            }
+-        }))
+-        .connect_timeout(Duration::from_secs(10))
+-        .read_timeout(Duration::from_secs(10))
+-        .timeout(Duration::from_secs(900))
+-        .user_agent(format!(
+-            "VODKA-Launcher/{}",
+-            crate::updater::CURRENT_VERSION
+-        ))
+-        .build()?;
+-    if cancel.is_cancelled() {
+-        return Ok(None);
+-    }
+-    let Some(archive) = download(client.get(PACKAGE_URL), cancel, &tools)? else {
+-        return Ok(None);
+-    };
+-    zip::ZipArchive::new(archive)?.extract(staging.path())?;
+-    let unpacked = staging.path().join(PACKAGE);
+-    ensure!(complete(&unpacked), "The VIrage archive is incomplete");
+-    if cancel.is_cancelled() {
+-        return Ok(None);
+-    }
++    zip::ZipArchive::new(Cursor::new(bytes))?.extract(staging.path())?;
++    let unpacked = staging.path().join(BUNDLED_ROOT);
++    verify_installed(&unpacked)?;
++    if cancel.is_cancelled() { return Ok(None); }
+     fs::rename(unpacked, &installed)?;
+     Ok(Some(installed))
+ }
+ 
+-fn download(
+-    request: reqwest::RequestBuilder,
+-    cancel: &CancellationToken,
+-    tools: &Path,
+-) -> Result<Option<File>> {
+-    // As in runtime installation, dropping the transfer interrupts both a
+-    // stalled send and a stalled body read, and discards the partial file.
+-    let transfer = async {
+-        let mut response = request.send().await?.error_for_status()?;
+-        let mut archive = tempfile::tempfile_in(tools)?;
+-        let mut hash = Sha256::new();
+-        let mut bytes = 0u64;
+-        while let Some(chunk) = response.chunk().await? {
+-            if cancel.is_cancelled() {
+-                return Ok(None);
+-            }
+-            bytes += chunk.len() as u64;
+-            ensure!(bytes <= DOWNLOAD_LIMIT, "The VIrage archive is too large");
+-            hash.update(&chunk);
+-            archive.write_all(&chunk)?;
+-        }
+-        let actual = format!("{:x}", hash.finalize());
+-        ensure!(
+-            actual.eq_ignore_ascii_case(SHA256),
+-            "SHA-256 mismatch for {PACKAGE}. Expected {SHA256}, received {actual}"
+-        );
+-        archive.seek(SeekFrom::Start(0))?;
+-        Ok::<_, anyhow::Error>(Some(archive))
+-    };
+-    let result = tauri::async_runtime::block_on(cancel.run_until_cancelled(transfer));
+-    if cancel.is_cancelled() {
+-        return Ok(None);
+-    }
+-    result.unwrap_or(Ok(None)).context("Downloading VIrage")
+-}
+-
+ /// The run's configuration and the title settings it changes.
+ fn variant_config(
+     base: &Config,
+@@ -1040,61 +1053,33 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn installed_package_skips_download() {
++    fn missing_or_tampered_bundle_never_creates_installation() {
+         let base = tempfile::tempdir().unwrap();
+-        let package = base.path().join("benchmark-tools").join(PACKAGE);
+-        fs::create_dir_all(package.join("tools")).unwrap();
+-        for file in ["virage.exe", "tools/virage.dll", "manifest.json"] {
+-            fs::write(package.join(file), []).unwrap();
+-        }
+         let control = Control::default();
+-        control.active.store(true, Ordering::Release);
+-        let status = overview(base.path(), &control, base.path());
+-        assert!(status.virage_installed && !status.downloading);
+-        assert_eq!(
+-            install(base.path(), &control.reset()).unwrap(),
+-            Some(package)
+-        );
++        let path = base.path().join(BUNDLE_FILE);
++        fs::write(&path, b"not a package").unwrap();
++        assert!(install(base.path(), &control.reset()).unwrap_err().to_string().contains("SHA-256"));
++        assert!(!base.path().join("benchmark-tools").exists());
++        control.stop();
++        assert!(install(base.path(), &control.cancel.lock().unwrap()).unwrap().is_none());
+     }
+ 
+     #[test]
+-    fn stop_interrupts_stalled_headers_and_partial_downloads() {
+-        use std::{io::Read, net::TcpListener, sync::mpsc};
+-        for partial in [false, true] {
+-            let base = tempfile::tempdir().unwrap();
+-            let control = Control::default();
+-            let cancel = control.reset();
+-            let server = TcpListener::bind("127.0.0.1:0").unwrap();
+-            let request = reqwest::Client::builder()
+-                .no_proxy()
+-                .timeout(Duration::from_secs(10))
+-                .build()
+-                .unwrap()
+-                .get(format!("http://{}", server.local_addr().unwrap()));
+-            let (tx, rx) = mpsc::channel();
+-            thread::scope(|scope| {
+-                scope.spawn(|| {
+-                    tx.send(download(request, &cancel, base.path())).unwrap();
+-                });
+-                let (mut socket, _) = server.accept().unwrap();
+-                let mut buf = [0; 1024];
+-                assert!(socket.read(&mut buf).unwrap() > 0);
+-                if partial {
+-                    socket
+-                        .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 42\r\n\r\nx")
+-                        .unwrap();
+-                }
+-                control.stop();
+-                assert!(
+-                    rx.recv_timeout(Duration::from_secs(2))
+-                        .unwrap()
+-                        .unwrap()
+-                        .is_none()
+-                );
+-            });
+-            assert_eq!(fs::read_dir(base.path()).unwrap().count(), 0);
+-            assert!(install(base.path(), &cancel).unwrap().is_none());
+-        }
++    fn exact_pinned_bundle_installs_then_rejects_changed_binary() {
++        // The isolated packaging workflow supplies the audited exact archive.
++        // Ordinary source tests can run without downloading a binary.
++        let Some(path) = std::env::var_os("VODKA_VIRAGE_TEST_BUNDLE") else { return; };
++        let base = tempfile::tempdir().unwrap();
++        fs::copy(path, base.path().join(BUNDLE_FILE)).unwrap();
++        let control = Control::default();
++        let package = install(base.path(), &control.reset()).unwrap().unwrap();
++        assert_eq!(package, base.path().join("benchmark-tools").join(PACKAGE));
++        assert!(overview(base.path(), &control, base.path()).virage_installed);
++        fs::remove_file(base.path().join(BUNDLE_FILE)).unwrap();
++        assert_eq!(install(base.path(), &control.reset()).unwrap(), Some(package.clone()));
++        fs::write(package.join("tools/virage.dll"), b"modified").unwrap();
++        assert!(install(base.path(), &control.reset()).unwrap_err().to_string().contains("SHA-256"));
++        eprintln!("exact pinned VIrage archive install and tamper rejection passed");
+     }
+ 
+     #[cfg(windows)]
+diff --git a/launcher/src-tauri/src/updater.rs b/launcher/src-tauri/src/updater.rs
+index 2b52df3..886e069 100644
+--- a/launcher/src-tauri/src/updater.rs
++++ b/launcher/src-tauri/src/updater.rs
+@@ -519,7 +519,7 @@ fn allowed_release_entry(raw: &str) -> Option<PathBuf> {
+     match (first, second) {
+         (
+             "vodka.exe" | "larp.exe" | "vodka-launcher.exe" | "BUILD-ID.txt" | "LICENSE" | "README.md"
+-            | "CHANGELOG.md",
++            | "CHANGELOG.md" | "virage-v0.7.3.legacy1-win-x64.zip" | "virage-v0.7.3.legacy1-source.zip",
+             None,
+         ) => Some(clean),
+         ("linux", Some(file))
+@@ -866,6 +866,16 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn portable_zip_allows_only_the_exact_pinned_virage_bundle_names() {
++        for name in ["virage-v0.7.3.legacy1-win-x64.zip", "virage-v0.7.3.legacy1-source.zip"] {
++            assert!(allowed_release_entry(name).is_some());
++            assert!(allowed_release_entry(&format!("benchmark-tools/{name}")).is_none());
++        }
++        assert!(allowed_release_entry("virage-v1.0.0-win-x64.zip").is_none());
++        assert!(allowed_release_entry("virage.dll").is_none());
++    }
++
+     #[test]
+     fn nomesh_release_accepts_only_known_variant_layouts() {
+         let file = "e4a9f58e3acfcf7b.compute.dxil";
+diff --git a/launcher/src/api/benchmark.ts b/launcher/src/api/benchmark.ts
+index d747cdd..91c5757 100644
+--- a/launcher/src/api/benchmark.ts
++++ b/launcher/src/api/benchmark.ts
+@@ -3,8 +3,8 @@ import type { Config } from '../types'
+ 
+ export interface BenchmarkSummary {
+   fps_mean: number
+-  frametime_p95_ms: number
+-  frametime_p99_ms: number
++  frametime_p95_ms: number | null
++  frametime_p99_ms: number | null
+ }
+ 
+ export interface BenchmarkVariant {
+@@ -33,6 +33,7 @@ export interface BenchmarkRun {
+   virage: string
+   adapter: string | null
+   trackHash: string | null
++  reportSchema: number | null
+   summary: BenchmarkSummary | null
+   passes: { name: string; summary: BenchmarkSummary | null }[]
+ }
+diff --git a/launcher/src/locales/ar.ts b/launcher/src/locales/ar.ts
+index 32d517a..0fe5da4 100644
+--- a/launcher/src/locales/ar.ts
++++ b/launcher/src/locales/ar.ts
+@@ -2058,6 +2058,8 @@ export default {
+   "Measure frame rates with VIrage and compare runs.": "قِس معدل الإطارات باستخدام VIrage وقارن بين التشغيلات.",
+   "Choose the game, VODKA and data folders in Settings first.": "اختر أولًا مجلدات اللعبة وVODKA والبيانات من الإعدادات.",
+   "Close the game before starting VIrage.": "أغلق اللعبة قبل تشغيل VIrage.",
++  "First run extracts the bundled VIrage package.": "عند التشغيل الأول، تُستخرج حزمة VIrage المرفقة.",
++  "Installing VIrage…": "جارٍ تثبيت VIrage…",
+   "First run downloads VIrage (~6.4 MB) from GTA Hub.": "عند التشغيل الأول، يُنزّل VIrage من GTA Hub (نحو 6.4 م.ب).",
+   "Downloading VIrage…": "جارٍ تنزيل VIrage…",
+   "Delete": "حذف",
+@@ -2099,6 +2101,7 @@ export default {
+   "Duration: {0} s": "المدة: {0} ث",
+   "Only finished runs can be compared.": "لا يمكن مقارنة إلا التشغيلات المكتملة.",
+   "Select at most 3 runs.": "اختر 3 تشغيلات على الأكثر.",
++  "This run used a different measurement format.": "استخدم هذا الاختبار تنسيق قياس مختلفًا.",
+   "This run used another track.": "استخدم هذا التشغيل مسارًا آخر.",
+   "Running": "قيد التشغيل",
+   "Complete": "مكتمل",
+diff --git a/launcher/src/locales/de.ts b/launcher/src/locales/de.ts
+index 3bc834f..74736f0 100644
+--- a/launcher/src/locales/de.ts
++++ b/launcher/src/locales/de.ts
+@@ -2058,6 +2058,8 @@ export default {
+   "Measure frame rates with VIrage and compare runs.": "Bildraten mit VIrage messen und Läufe vergleichen.",
+   "Choose the game, VODKA and data folders in Settings first.": "Wähle zuerst in den Einstellungen die Ordner für Spiel, VODKA und Daten.",
+   "Close the game before starting VIrage.": "Schließe das Spiel, bevor du VIrage startest.",
++  "First run extracts the bundled VIrage package.": "Beim ersten Start wird das mitgelieferte VIrage-Paket entpackt.",
++  "Installing VIrage…": "VIrage wird installiert…",
+   "First run downloads VIrage (~6.4 MB) from GTA Hub.": "Beim ersten Start wird VIrage (ca. 6,4 MB) von GTA Hub heruntergeladen.",
+   "Downloading VIrage…": "VIrage wird heruntergeladen…",
+   "Delete": "Löschen",
+@@ -2099,6 +2101,7 @@ export default {
+   "Duration: {0} s": "Dauer: {0} s",
+   "Only finished runs can be compared.": "Nur abgeschlossene Läufe lassen sich vergleichen.",
+   "Select at most 3 runs.": "Wähle höchstens 3 Läufe.",
++  "This run used a different measurement format.": "Dieser Lauf hat ein anderes Messformat verwendet.",
+   "This run used another track.": "Dieser Lauf nutzte eine andere Strecke.",
+   "Running": "Läuft",
+   "Complete": "Abgeschlossen",
+diff --git a/launcher/src/locales/es.ts b/launcher/src/locales/es.ts
+index dbd3ee8..c097334 100644
+--- a/launcher/src/locales/es.ts
++++ b/launcher/src/locales/es.ts
+@@ -2058,6 +2058,8 @@ export default {
+   "Measure frame rates with VIrage and compare runs.": "Mide los FPS con VIrage y compara las pruebas.",
+   "Choose the game, VODKA and data folders in Settings first.": "Primero elige en Ajustes las carpetas del juego, de VODKA y de datos.",
+   "Close the game before starting VIrage.": "Cierra el juego antes de iniciar VIrage.",
++  "First run extracts the bundled VIrage package.": "La primera vez se extrae el paquete VIrage incluido.",
++  "Installing VIrage…": "Instalando VIrage…",
+   "First run downloads VIrage (~6.4 MB) from GTA Hub.": "La primera vez se descarga VIrage (unos 6,4 MB) desde GTA Hub.",
+   "Downloading VIrage…": "Descargando VIrage…",
+   "Delete": "Eliminar",
+@@ -2099,6 +2101,7 @@ export default {
+   "Duration: {0} s": "Duración: {0} s",
+   "Only finished runs can be compared.": "Solo se pueden comparar pruebas terminadas.",
+   "Select at most 3 runs.": "Selecciona como máximo 3 pruebas.",
++  "This run used a different measurement format.": "Esta ejecución usó un formato de medición distinto.",
+   "This run used another track.": "Esta prueba usó otro recorrido.",
+   "Running": "En curso",
+   "Complete": "Terminada",
+diff --git a/launcher/src/locales/fr.ts b/launcher/src/locales/fr.ts
+index 568fabf..a6197a8 100644
+--- a/launcher/src/locales/fr.ts
++++ b/launcher/src/locales/fr.ts
+@@ -2288,6 +2288,8 @@ export default {
+   "Measure frame rates with VIrage and compare runs.": "Mesurez les FPS avec VIrage et comparez les runs.",
+   "Choose the game, VODKA and data folders in Settings first.": "Choisissez d’abord les dossiers du jeu, de VODKA et des données dans Réglages.",
+   "Close the game before starting VIrage.": "Fermez le jeu avant de lancer VIrage.",
++  "First run extracts the bundled VIrage package.": "Au premier lancement, le paquet VIrage fourni est extrait.",
++  "Installing VIrage…": "Installation de VIrage…",
+   "First run downloads VIrage (~6.4 MB) from GTA Hub.": "Au premier lancement, VIrage (environ 6,4 Mo) est téléchargé depuis GTA Hub.",
+   "Downloading VIrage…": "Téléchargement de VIrage…",
+   "Delete": "Supprimer",
+@@ -2329,6 +2331,7 @@ export default {
+   "Duration: {0} s": "Durée : {0} s",
+   "Only finished runs can be compared.": "Seuls les runs terminés peuvent être comparés.",
+   "Select at most 3 runs.": "Sélectionnez au plus 3 runs.",
++  "This run used a different measurement format.": "Cette exécution a utilisé un autre format de mesure.",
+   "This run used another track.": "Ce run a utilisé un autre parcours.",
+   "Running": "En cours",
+   "Complete": "Terminé",
+diff --git a/launcher/src/locales/it.ts b/launcher/src/locales/it.ts
+index d1a8b0b..2ee1f6d 100644
+--- a/launcher/src/locales/it.ts
++++ b/launcher/src/locales/it.ts
+@@ -2058,6 +2058,8 @@ export default {
+   "Measure frame rates with VIrage and compare runs.": "Misura i FPS con VIrage e confronta le prove.",
+   "Choose the game, VODKA and data folders in Settings first.": "Prima scegli nelle Impostazioni le cartelle del gioco, di VODKA e dei dati.",
+   "Close the game before starting VIrage.": "Chiudi il gioco prima di avviare VIrage.",
++  "First run extracts the bundled VIrage package.": "Al primo avvio viene estratto il pacchetto VIrage incluso.",
++  "Installing VIrage…": "Installazione di VIrage…",
+   "First run downloads VIrage (~6.4 MB) from GTA Hub.": "Al primo avvio viene scaricato VIrage (circa 6,4 MB) da GTA Hub.",
+   "Downloading VIrage…": "Download di VIrage in corso…",
+   "Delete": "Elimina",
+@@ -2099,6 +2101,7 @@ export default {
+   "Duration: {0} s": "Durata: {0} s",
+   "Only finished runs can be compared.": "Si possono confrontare solo prove completate.",
+   "Select at most 3 runs.": "Seleziona al massimo 3 prove.",
++  "This run used a different measurement format.": "Questa esecuzione ha usato un formato di misurazione diverso.",
+   "This run used another track.": "Questa prova ha usato un altro percorso.",
+   "Running": "In corso",
+   "Complete": "Completata",
+diff --git a/launcher/src/locales/ja.ts b/launcher/src/locales/ja.ts
+index 27e90cf..3ff65ee 100644
+--- a/launcher/src/locales/ja.ts
++++ b/launcher/src/locales/ja.ts
+@@ -2215,6 +2215,8 @@ export default {
+   "Measure frame rates with VIrage and compare runs.": "VIrage でフレームレートを計測し、実行結果を比較します。",
+   "Choose the game, VODKA and data folders in Settings first.": "先に設定でゲーム、VODKA、データのフォルダーを選んでください。",
+   "Close the game before starting VIrage.": "VIrage を開始する前にゲームを閉じてください。",
++  "First run extracts the bundled VIrage package.": "初回実行時に同梱の VIrage パッケージを展開します。",
++  "Installing VIrage…": "VIrage をインストール中…",
+   "First run downloads VIrage (~6.4 MB) from GTA Hub.": "初回実行時に GTA Hub から VIrage（約 6.4 MB）をダウンロードします。",
+   "Downloading VIrage…": "VIrage をダウンロード中…",
+   "Delete": "削除",
+@@ -2256,6 +2258,7 @@ export default {
+   "Duration: {0} s": "所要時間: {0} 秒",
+   "Only finished runs can be compared.": "比較できるのは完了した実行だけです。",
+   "Select at most 3 runs.": "選べるのは 3 つまでです。",
++  "This run used a different measurement format.": "この実行では異なる計測形式が使用されました。",
+   "This run used another track.": "この実行は別のコースを使いました。",
+   "Running": "実行中",
+   "Complete": "完了",
+diff --git a/launcher/src/locales/ko.ts b/launcher/src/locales/ko.ts
+index e9f8968..80cada3 100644
+--- a/launcher/src/locales/ko.ts
++++ b/launcher/src/locales/ko.ts
+@@ -2262,6 +2262,8 @@ export default {
+   "Measure frame rates with VIrage and compare runs.": "VIrage로 프레임 속도를 측정하고 실행 결과를 비교합니다.",
+   "Choose the game, VODKA and data folders in Settings first.": "먼저 설정에서 게임, VODKA, 데이터 폴더를 선택하세요.",
+   "Close the game before starting VIrage.": "VIrage를 시작하기 전에 게임을 닫으세요.",
++  "First run extracts the bundled VIrage package.": "처음 실행할 때 포함된 VIrage 패키지를 압축 해제합니다.",
++  "Installing VIrage…": "VIrage 설치 중…",
+   "First run downloads VIrage (~6.4 MB) from GTA Hub.": "처음 실행할 때 GTA Hub에서 VIrage(약 6.4MB)를 다운로드합니다.",
+   "Downloading VIrage…": "VIrage 다운로드 중…",
+   "Delete": "삭제",
+@@ -2303,6 +2305,7 @@ export default {
+   "Duration: {0} s": "소요 시간: {0}초",
+   "Only finished runs can be compared.": "완료된 실행만 비교할 수 있습니다.",
+   "Select at most 3 runs.": "최대 3개까지 선택하세요.",
++  "This run used a different measurement format.": "이 실행은 다른 측정 형식을 사용했습니다.",
+   "This run used another track.": "이 실행은 다른 코스를 사용했습니다.",
+   "Running": "실행 중",
+   "Complete": "완료",
+diff --git a/launcher/src/locales/pl.ts b/launcher/src/locales/pl.ts
+index 9926983..2c86447 100644
+--- a/launcher/src/locales/pl.ts
++++ b/launcher/src/locales/pl.ts
+@@ -2058,6 +2058,8 @@ export default {
+   "Measure frame rates with VIrage and compare runs.": "Mierz liczbę klatek z VIrage i porównuj przebiegi.",
+   "Choose the game, VODKA and data folders in Settings first.": "Najpierw wybierz w Ustawieniach foldery gry, VODKA i danych.",
+   "Close the game before starting VIrage.": "Zamknij grę przed uruchomieniem VIrage.",
++  "First run extracts the bundled VIrage package.": "Przy pierwszym uruchomieniu dołączony pakiet VIrage zostanie rozpakowany.",
++  "Installing VIrage…": "Instalowanie VIrage…",
+   "First run downloads VIrage (~6.4 MB) from GTA Hub.": "Przy pierwszym uruchomieniu program pobierze VIrage (ok. 6,4 MB) z serwisu GTA Hub.",
+   "Downloading VIrage…": "Pobieranie VIrage…",
+   "Delete": "Usuń",
+@@ -2099,6 +2101,7 @@ export default {
+   "Duration: {0} s": "Czas: {0} s",
+   "Only finished runs can be compared.": "Porównać można tylko ukończone przebiegi.",
+   "Select at most 3 runs.": "Wybierz najwyżej 3 przebiegi.",
++  "This run used a different measurement format.": "Ten przebieg używał innego formatu pomiaru.",
+   "This run used another track.": "Ten przebieg użył innej trasy.",
+   "Running": "Trwa",
+   "Complete": "Ukończony",
+diff --git a/launcher/src/locales/pt-BR.ts b/launcher/src/locales/pt-BR.ts
+index 17c0568..0aeebc4 100644
+--- a/launcher/src/locales/pt-BR.ts
++++ b/launcher/src/locales/pt-BR.ts
+@@ -2058,6 +2058,8 @@ export default {
+   "Measure frame rates with VIrage and compare runs.": "Meça os FPS com o VIrage e compare as execuções.",
+   "Choose the game, VODKA and data folders in Settings first.": "Primeiro escolha em Configurações as pastas do jogo, do VODKA e de dados.",
+   "Close the game before starting VIrage.": "Feche o jogo antes de iniciar o VIrage.",
++  "First run extracts the bundled VIrage package.": "Na primeira execução, o pacote VIrage incluído será extraído.",
++  "Installing VIrage…": "Instalando VIrage…",
+   "First run downloads VIrage (~6.4 MB) from GTA Hub.": "Na primeira execução, o VIrage (cerca de 6,4 MB) será baixado do GTA Hub.",
+   "Downloading VIrage…": "Baixando VIrage…",
+   "Delete": "Excluir",
+@@ -2099,6 +2101,7 @@ export default {
+   "Duration: {0} s": "Duração: {0} s",
+   "Only finished runs can be compared.": "Só execuções concluídas podem ser comparadas.",
+   "Select at most 3 runs.": "Selecione no máximo 3 execuções.",
++  "This run used a different measurement format.": "Esta execução usou outro formato de medição.",
+   "This run used another track.": "Esta execução usou outro percurso.",
+   "Running": "Em execução",
+   "Complete": "Concluída",
+diff --git a/launcher/src/locales/ru.ts b/launcher/src/locales/ru.ts
+index ee19e56..4aaae2e 100644
+--- a/launcher/src/locales/ru.ts
++++ b/launcher/src/locales/ru.ts
+@@ -2300,6 +2300,8 @@ export default {
+   "Measure frame rates with VIrage and compare runs.": "Измеряйте FPS с помощью VIrage и сравнивайте прогоны.",
+   "Choose the game, VODKA and data folders in Settings first.": "Сначала выберите в настройках папки игры, VODKA и данных.",
+   "Close the game before starting VIrage.": "Закройте игру перед запуском VIrage.",
++  "First run extracts the bundled VIrage package.": "При первом запуске распаковывается включённый пакет VIrage.",
++  "Installing VIrage…": "Установка VIrage…",
+   "First run downloads VIrage (~6.4 MB) from GTA Hub.": "При первом запуске VIrage (около 6,4 МБ) загрузится с GTA Hub.",
+   "Downloading VIrage…": "Загрузка VIrage…",
+   "Delete": "Удалить",
+@@ -2341,6 +2343,7 @@ export default {
+   "Duration: {0} s": "Длительность: {0} с",
+   "Only finished runs can be compared.": "Сравнивать можно только завершённые прогоны.",
+   "Select at most 3 runs.": "Выберите не более 3 прогонов.",
++  "This run used a different measurement format.": "В этом запуске использован другой формат измерения.",
+   "This run used another track.": "Этот прогон шёл по другому маршруту.",
+   "Running": "Выполняется",
+   "Complete": "Завершён",
+diff --git a/launcher/src/locales/tr.ts b/launcher/src/locales/tr.ts
+index 0bbdb47..f7c9077 100644
+--- a/launcher/src/locales/tr.ts
++++ b/launcher/src/locales/tr.ts
+@@ -2058,6 +2058,8 @@ export default {
+   "Measure frame rates with VIrage and compare runs.": "VIrage ile kare hızını ölç ve çalıştırmaları karşılaştır.",
+   "Choose the game, VODKA and data folders in Settings first.": "Önce Ayarlar’da oyun, VODKA ve veri klasörlerini seç.",
+   "Close the game before starting VIrage.": "VIrage’i başlatmadan önce oyunu kapat.",
++  "First run extracts the bundled VIrage package.": "İlk çalıştırmada birlikte gelen VIrage paketi açılır.",
++  "Installing VIrage…": "VIrage yükleniyor…",
+   "First run downloads VIrage (~6.4 MB) from GTA Hub.": "İlk çalıştırmada VIrage (yaklaşık 6,4 MB) GTA Hub’dan indirilir.",
+   "Downloading VIrage…": "VIrage indiriliyor…",
+   "Delete": "Sil",
+@@ -2099,6 +2101,7 @@ export default {
+   "Duration: {0} s": "Süre: {0} sn",
+   "Only finished runs can be compared.": "Yalnızca tamamlanmış çalıştırmalar karşılaştırılabilir.",
+   "Select at most 3 runs.": "En fazla 3 çalıştırma seç.",
++  "This run used a different measurement format.": "Bu çalıştırmada farklı bir ölçüm biçimi kullanıldı.",
+   "This run used another track.": "Bu çalıştırma başka bir parkur kullandı.",
+   "Running": "Çalışıyor",
+   "Complete": "Tamamlandı",
+diff --git a/launcher/src/locales/vi.ts b/launcher/src/locales/vi.ts
+index 43f6d4e..740ba8a 100644
+--- a/launcher/src/locales/vi.ts
++++ b/launcher/src/locales/vi.ts
+@@ -1976,6 +1976,8 @@ export default {
+   "Measure frame rates with VIrage and compare runs.": "Đo tốc độ khung hình bằng VIrage và so sánh các lần chạy.",
+   "Choose the game, VODKA and data folders in Settings first.": "Trước tiên, hãy chọn thư mục game, VODKA và dữ liệu trong Cài đặt.",
+   "Close the game before starting VIrage.": "Hãy đóng game trước khi khởi động VIrage.",
++  "First run extracts the bundled VIrage package.": "Lần chạy đầu sẽ giải nén gói VIrage đi kèm.",
++  "Installing VIrage…": "Đang cài đặt VIrage…",
+   "First run downloads VIrage (~6.4 MB) from GTA Hub.": "Lần chạy đầu sẽ tải VIrage (~6.4 MB) từ GTA Hub.",
+   "Downloading VIrage…": "Đang tải VIrage…",
+   "Delete": "Xóa",
+@@ -2017,6 +2019,7 @@ export default {
+   "Duration: {0} s": "Thời lượng: {0} giây",
+   "Only finished runs can be compared.": "Chỉ có thể so sánh các lần chạy đã hoàn tất.",
+   "Select at most 3 runs.": "Chọn tối đa 3 lần chạy.",
++  "This run used a different measurement format.": "Lần chạy này sử dụng định dạng đo khác.",
+   "This run used another track.": "Lần chạy này dùng lộ trình khác.",
+   "Running": "Đang chạy",
+   "Complete": "Hoàn tất",
+diff --git a/launcher/src/locales/zh-CN.ts b/launcher/src/locales/zh-CN.ts
+index 1724dea..a8a157d 100644
+--- a/launcher/src/locales/zh-CN.ts
++++ b/launcher/src/locales/zh-CN.ts
+@@ -2247,6 +2247,8 @@ export default {
+   "Measure frame rates with VIrage and compare runs.": "使用 VIrage 测量帧率并比较各次运行。",
+   "Choose the game, VODKA and data folders in Settings first.": "请先在设置中选择游戏、VODKA 和数据文件夹。",
+   "Close the game before starting VIrage.": "启动 VIrage 前请先关闭游戏。",
++  "First run extracts the bundled VIrage package.": "首次运行时会解压随附的 VIrage 安装包。",
++  "Installing VIrage…": "正在安装 VIrage…",
+   "First run downloads VIrage (~6.4 MB) from GTA Hub.": "首次运行时将从 GTA Hub 下载 VIrage（约 6.4 MB）。",
+   "Downloading VIrage…": "正在下载 VIrage…",
+   "Delete": "删除",
+@@ -2288,6 +2290,7 @@ export default {
+   "Duration: {0} s": "时长：{0} 秒",
+   "Only finished runs can be compared.": "只能比较已完成的运行。",
+   "Select at most 3 runs.": "最多选择 3 次运行。",
++  "This run used a different measurement format.": "本次测试使用了不同的测量格式。",
+   "This run used another track.": "此次运行使用了其他路线。",
+   "Running": "运行中",
+   "Complete": "已完成",
+diff --git a/launcher/src/locales/zh-TW.ts b/launcher/src/locales/zh-TW.ts
+index 1964cd4..76bec9d 100644
+--- a/launcher/src/locales/zh-TW.ts
++++ b/launcher/src/locales/zh-TW.ts
+@@ -2287,6 +2287,8 @@ export default {
+   "Measure frame rates with VIrage and compare runs.": "使用 VIrage 測量影格率並比較各次執行。",
+   "Choose the game, VODKA and data folders in Settings first.": "請先在設定中選擇遊戲、VODKA 和資料資料夾。",
+   "Close the game before starting VIrage.": "啟動 VIrage 前請先關閉遊戲。",
++  "First run extracts the bundled VIrage package.": "首次執行時會解壓縮隨附的 VIrage 安裝包。",
++  "Installing VIrage…": "正在安裝 VIrage…",
+   "First run downloads VIrage (~6.4 MB) from GTA Hub.": "首次執行時會從 GTA Hub 下載 VIrage（約 6.4 MB）。",
+   "Downloading VIrage…": "正在下載 VIrage…",
+   "Delete": "刪除",
+@@ -2328,6 +2330,7 @@ export default {
+   "Duration: {0} s": "時長：{0} 秒",
+   "Only finished runs can be compared.": "只能比較已完成的執行。",
+   "Select at most 3 runs.": "最多選擇 3 次執行。",
++  "This run used a different measurement format.": "本次測試使用了不同的測量格式。",
+   "This run used another track.": "此次執行使用了其他路線。",
+   "Running": "執行中",
+   "Complete": "已完成",
+diff --git a/launcher/src/pages/benchmark.ts b/launcher/src/pages/benchmark.ts
+index e53ba58..93456a0 100644
+--- a/launcher/src/pages/benchmark.ts
++++ b/launcher/src/pages/benchmark.ts
+@@ -127,7 +127,8 @@ function blocked(): string {
+   return ''
+ }
+ 
+-function number(value: number): string {
++function number(value: number | null): string {
++  if (value == null || !Number.isFinite(value)) return '—'
+   return value.toLocaleString(getLanguage(), { maximumFractionDigits: 2 })
+ }
+ 
+@@ -180,6 +181,7 @@ function variantName(index: number): string {
+ 
+ function comparable(run: BenchmarkRun): run is Measured {
+   return run.status === 'complete' && !run.warmup && !!run.trackHash && run.summary !== null
++    && (run.reportSchema === 2 || run.reportSchema === 3 || run.reportSchema == null)
+ }
+ 
+ function selectedRuns(): BenchmarkRun[] {
+@@ -189,12 +191,18 @@ function selectedRuns(): BenchmarkRun[] {
+ function selectable(run: BenchmarkRun): boolean {
+   const first = selectedRuns()[0]
+   return page.selected.includes(run.id) ||
+-    (comparable(run) && page.selected.length < MAX_SELECTION && (!first || first.trackHash === run.trackHash))
++    (comparable(run) && page.selected.length < MAX_SELECTION && (!first || sameMeasurement(first, run)))
++}
++
++function sameMeasurement(a: BenchmarkRun, b: BenchmarkRun): boolean {
++  return a.trackHash === b.trackHash && (a.reportSchema ?? 2) === (b.reportSchema ?? 2)
+ }
+ 
+ function unavailableReason(run: BenchmarkRun): string {
+   if (!comparable(run)) return t('Only finished runs can be compared.')
+   if (page.selected.length >= MAX_SELECTION) return t('Select at most 3 runs.')
++  const first = selectedRuns()[0]
++  if (first && (first.reportSchema ?? 2) !== (run.reportSchema ?? 2)) return t('This run used a different measurement format.')
+   return t('This run used another track.')
+ }
+ 
+@@ -203,13 +211,14 @@ function reportRuns(): Measured[] | undefined {
+   const chosen = selectedRuns()
+   const runs = chosen.filter(comparable)
+   const first = runs[0]
+-  return first && runs.length >= 1 && runs.length === chosen.length && runs.every(run => run.trackHash === first.trackHash)
++  return first && runs.length >= 1 && runs.length === chosen.length && runs.every(run => sameMeasurement(run, first))
+     ? runs
+     : undefined
+ }
+ 
+-function mean(values: number[]): number {
+-  return values.reduce((sum, value) => sum + value, 0) / values.length
++function mean(values: (number | null)[]): number | null {
++  if (!values.length || values.some(v => v == null || !Number.isFinite(v))) return null
++  return values.reduce<number>((sum, value) => sum + (value ?? 0), 0) / values.length
+ }
+ 
+ function chevron(open: boolean): string {
+@@ -423,7 +432,7 @@ function renderBenchmark(): string {
+   const reason = busy ? '' : blocked()
+   const downloading = page.history.downloading || (page.pending && !page.history.virageInstalled)
+   const head = busy
+-    ? `<span class="setting-desc" role="status">${tx(page.stopping ? 'Stopping…' : downloading ? 'Downloading VIrage…' : 'Running…')}</span>
++    ? `<span class="setting-desc" role="status">${tx(page.stopping ? 'Stopping…' : downloading ? 'Installing VIrage…' : 'Running…')}</span>
+        <button type="button" class="btn" data-bench-stop${page.stopping ? ' disabled' : ''}>${icons.stop}${tx('Stop')}</button>`
+     : `<button type="button" class="btn primary" data-bench-start${reason ? ' disabled' : ''}>${icons.play}${tx('Start benchmark')}</button>`
+   const status = renderStatus(reason, busy)
+@@ -436,7 +445,7 @@ function renderBenchmark(): string {
+       <div><h1 id="bench-title">${tx('Benchmark')}</h1><button type="button" class="bench-link" data-bench-link>${brand} · The VIrage Team · GPLv3+</button></div>
+       <div class="bench-actions">${head}</div>
+     </div>
+-    ${version && !busy && !page.history.virageInstalled ? `<p class="setting-desc">${tx('First run downloads VIrage (~6.4 MB) from GTA Hub.')}</p>` : ''}
++    ${version && !busy && !page.history.virageInstalled ? `<p class="setting-desc">${tx('First run extracts the bundled VIrage package.')}</p>` : ''}
+     ${status ? `<div class="page-cols"><div class="page-main bench-main">${options}</div><div class="bench-aside">${status}</div></div>` : `<div class="bench-main">${options}</div>`}
+     ${renderLatest()}
+     ${renderHistory()}
+diff --git a/launcher/src/pages/benchmark/report.ts b/launcher/src/pages/benchmark/report.ts
+index 75d2c4d..d8cf18c 100644
+--- a/launcher/src/pages/benchmark/report.ts
++++ b/launcher/src/pages/benchmark/report.ts
+@@ -20,9 +20,10 @@ const HEIGHT = 810
+ const MARGIN = 52
+ const SERIES = ['#60a5fa', '#c084fc']
+ 
+-function fpsAt(ms: number): number {
+-  const fps = ms > 0 ? 1000 / ms : 0
+-  return Number.isFinite(fps) ? fps : 0
++function fpsAt(ms: number | null): number | null {
++  if (ms == null || !Number.isFinite(ms) || ms <= 0) return null
++  const fps = 1000 / ms
++  return Number.isFinite(fps) ? fps : null
+ }
+ 
+ /** The launcher's current palette, so the report matches the theme in use. */
+@@ -131,8 +132,9 @@ export async function renderReport(
+     text(locale.name(run), x, y + 34, `650 20px ${theme.display}`, theme.fg)
+     const { fps_mean: fps, frametime_p95_ms: p95, frametime_p99_ms: p99 } = run.summary
+     text(`${locale.number(fps)} FPS`, x, y + 74, `700 32px ${theme.display}`, color)
+-    text(`P95  ${locale.number(p95)} ms`, x + 260, y + 72, `600 18px ${theme.sans}`, theme.fg)
+-    text(`P99  ${locale.number(p99)} ms`, x + 450, y + 72, `600 18px ${theme.sans}`, theme.fg)
++    const msLabel = (value: number | null) => fpsAt(value) == null ? '—' : `${locale.number(value!)} ms`
++    text(`P95  ${msLabel(p95)}`, x + 260, y + 72, `600 18px ${theme.sans}`, theme.fg)
++    text(`P99  ${msLabel(p99)}`, x + 450, y + 72, `600 18px ${theme.sans}`, theme.fg)
+     const meta = [`VODKA ${run.vodka}`, `VIrage ${run.virage}`, ...(run.adapter ? [run.adapter] : [])]
+     // Shrink the type until the settings and versions fit the card: nothing is cut.
+     let size = 16
+@@ -163,7 +165,7 @@ export async function renderReport(
+     fpsAt(run.summary.frametime_p95_ms),
+     fpsAt(run.summary.frametime_p99_ms),
+   ])
+-  const peak = Math.max(...values.flat(), 1)
++  const peak = Math.max(...values.flat().filter((v): v is number => v != null && Number.isFinite(v)), 1)
+   const step = peak > 500 ? Math.ceil(peak / 10) : peak > 200 ? 50 : peak > 80 ? 20 : 10
+   const scale = Math.ceil(peak / step) * step
+   const plotX = chartX + 58
+@@ -185,9 +187,13 @@ export async function renderReport(
+     const groupX = plotX + group * groupWidth + (groupWidth - barWidth * runs.length - 6 * (runs.length - 1)) / 2
+     ctx.textAlign = 'center'
+     values.forEach((row, index) => {
+-      const value = row[group] ?? 0
+-      const height = ((plotBottom - plotTop) * value) / scale
++      const value = row[group]
+       const x = groupX + index * (barWidth + 6)
++      if (value == null || !Number.isFinite(value)) {
++        text('—', x + barWidth / 2, plotBottom - 8, `700 13px ${theme.sans}`, theme.muted)
++        return
++      }
++      const height = ((plotBottom - plotTop) * value) / scale
+       ctx.fillStyle = colors[index] ?? theme.fg
+       ctx.beginPath()
+       ctx.roundRect(x, plotBottom - height, barWidth, height, [4, 4, 0, 0])
+diff --git a/launcher/tests/benchmark.test.mjs b/launcher/tests/benchmark.test.mjs
+index 9aa90a5..07f7ca2 100644
+--- a/launcher/tests/benchmark.test.mjs
++++ b/launcher/tests/benchmark.test.mjs
+@@ -31,7 +31,7 @@ function fixture(overrides = {}) {
+     benchmarkHistory: async () => idle, updateChrome() {}, definitions: new Map(),
+     flushPendingWrites: async () => calls.push('flush'), startBenchmark: async () => calls.push('start'),
+     ...overrides,
+-  }, '({ page, renderBenchmark, renderDetail, manageRun, refresh, start })')
++  }, '({ page, renderBenchmark, renderDetail, manageRun, refresh, start, selectable, reportRuns, number, mean })')
+   api.page.history = { ...idle }
+   return { ...api, calls }
+ }
+@@ -46,12 +46,12 @@ test('Benchmark variants show all output groups and keep the selected size', ()
+   assert.match(select, /value="2160x1440" selected/)
+ })
+ 
+-test('Benchmark explains the initial download and distinguishes it from running and stopping', () => {
++test('Benchmark explains the initial installation and distinguishes it from running and stopping', () => {
+   const { page, renderBenchmark } = fixture()
+-  assert.match(renderBenchmark(), /First run downloads VIrage/)
++  assert.match(renderBenchmark(), /First run extracts the bundled VIrage/)
+   Object.assign(page.history, { active: true, downloading: true })
+-  assert.match(renderBenchmark(), /Downloading VIrage…/)
+-  assert.doesNotMatch(renderBenchmark(), /First run downloads/)
++  assert.match(renderBenchmark(), /Installing VIrage…/)
++  assert.doesNotMatch(renderBenchmark(), /First run extracts/)
+   Object.assign(page.history, { downloading: false, virageInstalled: true })
+   assert.match(renderBenchmark(), /Running…/)
+   page.stopping = true
+@@ -129,7 +129,7 @@ test('PNG report uses its translated heading and finite chart coordinates for in
+     Path2D: class { addPath() {} }, document: { createElement: () => canvas },
+     getComputedStyle: () => ({ getPropertyValue: () => '' }),
+   }, '({ renderReport, fpsAt })')
+-  for (const ms of [0, -1, Infinity, NaN, Number.MIN_VALUE]) assert.equal(fpsAt(ms), 0)
++  for (const ms of [null, 0, -1, Infinity, NaN, Number.MIN_VALUE]) assert.equal(fpsAt(ms), null)
+   assert.equal(fpsAt(20), 50)
+   await renderReport([{ summary: { fps_mean: 60, frametime_p95_ms: 0, frametime_p99_ms: -1 } }], {
+     title: 'Rapport', credit: 'Avec VIrage', track: 'Atlantic', name: () => 'A', number: String, settings: () => [],
+@@ -137,4 +137,22 @@ test('PNG report uses its translated heading and finite chart coordinates for in
+   })
+   assert.ok(labels.includes('Rapport · Atlantic'))
+   assert.ok(labels.some(label => label.startsWith('Avec VIrage')))
++  assert.ok(labels.includes('P95  —'))
++  assert.ok(labels.includes('P99  —'))
++})
++
++test('schema-three benchmark summaries do not fabricate percentiles or mix measurement formats', () => {
++  const { page, selectable, reportRuns, number, mean } = fixture()
++  const base = { id: 'old', status: 'complete', warmup: false, trackHash: 'same', reportSchema: 2, summary: { fps_mean: 12, frametime_p95_ms: 90, frametime_p99_ms: 110 } }
++  const newer = { ...base, id: 'new', reportSchema: 3, summary: { fps_mean: 13, frametime_p95_ms: null, frametime_p99_ms: null } }
++  page.history.runs = [base, newer]
++  page.selected = ['old']
++  assert.equal(selectable(newer), false)
++  page.selected = ['old', 'new']
++  assert.equal(reportRuns(), undefined)
++  page.selected = ['new']
++  assert.equal(reportRuns().length, 1)
++  assert.equal(number(null), '—')
++  assert.equal(mean([90, null]), null)
++  assert.equal(mean([90, 110]), 100)
+ })
+diff --git a/scripts/build-release.ps1 b/scripts/build-release.ps1
+index e5a6dc0..a646f3a 100644
+--- a/scripts/build-release.ps1
++++ b/scripts/build-release.ps1
+@@ -42,6 +42,8 @@ SHA-256 supplied by that build, verified before and after packing.
+ .PARAMETER BuildId
+ Shared <commit12>-<yyyyMMddHHmmss> identity. Required for a fresh -WithLinux build.
+ With -SkipBuild the staged Windows executables provide the identity.
++.PARAMETER VirageBundleDir
++Directory of the exact CI-built VIrage 0.7.3 patched application and source ZIPs. Both SHA-256 pins are verified.
+ .PARAMETER AllowDirty
+ Packages a checkout with uncommitted changes, including untracked files (test builds only).
+ .EXAMPLE
+@@ -60,6 +62,7 @@ param(
+     [string]$LinuxLauncher,
+     [string]$LinuxLauncherSha256,
+     [string]$BuildId,
++    [string]$VirageBundleDir,
+     [switch]$AllowDirty,
+     [string]$PgoProfdata,
+     [switch]$AllowSlowToolchain,
+@@ -664,7 +667,23 @@ $payload = Join-Path $stage $package
+ $backup = Join-Path $stage 'previous'
+ $makensis = if (-not $SkipInstaller) { Find-Makensis } else { $null }
+ 
+-$rootFiles = @('vodka.exe', 'vodka-launcher.exe', 'BUILD-ID.txt', 'LICENSE', 'README.md', 'CHANGELOG.md')
++$viragePins = [ordered]@{
++    'virage-v0.7.3.legacy1-win-x64.zip' = @('virage-v0.7.3-win-x64.zip', 'fc12a27c282de7822a6bb8ef63298bf1a2efb0941b09b3d3c9ca279c8e3ccb6f')
++    'virage-v0.7.3.legacy1-source.zip' = @('virage-v0.7.3-source.zip', 'a85bd44d33db0b56c2d46cc93df5a2561e220cdcd49fc01ddde15fe1291f646b')
++}
++$virageCopies = [ordered]@{}
++if ($VirageBundleDir) {
++    foreach ($name in $viragePins.Keys) {
++        $path = Join-Path $VirageBundleDir $viragePins[$name][0]
++        $file = Get-Item -LiteralPath $path -ErrorAction Stop
++        if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
++            (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant() -cne $viragePins[$name][1]) {
++            throw "Wrong pinned VIrage artifact: $name"
++        }
++        $virageCopies[$name] = $file.FullName
++    }
++}
++$rootFiles = @('vodka.exe', 'vodka-launcher.exe', 'BUILD-ID.txt', 'LICENSE', 'README.md', 'CHANGELOG.md') + @($viragePins.Keys)
+ $subfolders = @{
+     'linux' = '^((setup|run|common)\.sh|README\.md)$'
+     'scripts' = '^get-runtimes\.ps1$'
+@@ -745,6 +764,9 @@ try {
+     foreach ($name in $copies.Keys) {
+         Copy-Item -LiteralPath (Join-Path $repo $copies[$name]) -Destination (Join-Path $payload $name)
+     }
++    foreach ($name in $virageCopies.Keys) {
++        Copy-Item -LiteralPath $virageCopies[$name] -Destination (Join-Path $payload $name)
++    }
+     # Updaters through v0.7.7 only install known notice filenames. Include
+     # both new licenses in the notices file those updaters already install.
+     $notices = Join-Path $payload 'licenses/D3D12MA-NOTICES.txt'
+@@ -762,7 +784,7 @@ try {
+     Add-Type -AssemblyName System.IO.Compression
+     Add-Type -AssemblyName System.IO.Compression.FileSystem
+     $zip = Join-Path $stage $zipName
+-    $entryNames = @('vodka.exe', 'vodka-launcher.exe', 'BUILD-ID.txt') + @($copies.Keys) +
++    $entryNames = @('vodka.exe', 'vodka-launcher.exe', 'BUILD-ID.txt') + @($copies.Keys) + @($virageCopies.Keys) +
+         @($shaderFiles.Keys | ForEach-Object { "shader-replace/$_" })
+     $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)
+     try {
+@@ -788,6 +810,13 @@ try {
+         try {
+             if ($reader.ReadToEnd().Trim() -cne $buildId) { throw 'Zipped BUILD-ID.txt disagrees with executable identity.' }
+         } finally { $reader.Dispose() }
++        foreach ($name in $virageCopies.Keys) {
++            $hasher = [Security.Cryptography.SHA256]::Create()
++            $stream = $entries[$name].Open()
++            try { $actual = [BitConverter]::ToString($hasher.ComputeHash($stream)).Replace('-', '').ToLowerInvariant() }
++            finally { $stream.Dispose(); $hasher.Dispose() }
++            if ($actual -cne $viragePins[$name][1]) { throw "Zipped VIrage artifact mismatch: $name" }
++        }
+         # Compare the archived bytes directly to the selected fresh shader outputs.
+         $zipHasher = [Security.Cryptography.SHA256]::Create()
+         try {

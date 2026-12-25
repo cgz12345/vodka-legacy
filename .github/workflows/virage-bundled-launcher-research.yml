@@ -1,0 +1,128 @@
+name: VIrage bundled launcher and result schema research
+on:
+  workflow_dispatch:
+  push:
+    branches: [vodka-dev]
+    paths:
+      - 'research/virage-bundled-launcher/**'
+      - '.github/workflows/virage-bundled-launcher-research.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  windows-bundle:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reconstruct exact source and verify research patch
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+          git init vodka-base
+          git -C vodka-base fetch --depth=1 https://git.gtahub.st/github/git.vodka.build--skuza--vodka.git refs/tags/v0.9.2:refs/tags/v0.9.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git -C vodka-base fetch --depth=1 https://git.gtahub.st/github/git.vodka.build--skuza--vodka.git refs/tags/v0.8.1:refs/tags/v0.8.1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git fetch --depth=1 origin 72fb6f46659201501929ec3da67f8ab2fed0f60b
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((git rev-parse FETCH_HEAD) -ne '72fb6f46659201501929ec3da67f8ab2fed0f60b') { throw 'wrong pinned wrapper' }
+          New-Item -ItemType Directory fixed092 | Out-Null
+          git archive --format=tar --output=fixed092.tar FETCH_HEAD tools larp/shaders/replace
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          tar -xf fixed092.tar -C fixed092
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python fixed092/tools/prepare-vodka092.py --vodka vodka-base --out vodka-candidate --ledger ledger092.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-Content ledger092.json -Raw | ConvertFrom-Json).source_tree -ne 'f5e7036d9f7408aa820262cb3779b3109368f17c') { throw 'wrong source tree' }
+          # Use Git's exact committed bytes irrespective of checkout CRLF.
+          git archive --format=tar --output=probe.tar HEAD research/virage-bundled-launcher/bundled-launcher.patch
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory probe | Out-Null
+          tar -xf probe.tar -C probe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $patch=(Resolve-Path 'probe/research/virage-bundled-launcher/bundled-launcher.patch').Path
+          if ((Get-FileHash $patch -Algorithm SHA256).Hash.ToLowerInvariant() -ne '75a911352f6425855be174db84943ec194bf45f105e3b4612b1750257bda2259') { throw 'wrong patch bytes' }
+          git -C vodka-candidate apply --index --whitespace=error-all $patch
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((git -C vodka-candidate write-tree) -ne '4f0904d55bc6bc2699b5946a2ad8e7a9da1e3f11') { throw 'wrong patched tree' }
+      - name: Fetch exact previously validated source-built VIrage packages
+        uses: actions/download-artifact@v4
+        with:
+          name: virage-073-pinned-preflight-research-879c52ffcac9f9ea43d384add0fa6d7235020c6b
+          run-id: 51838008063
+          github-token: ${{ github.token }}
+          path: virage-bundle
+      - name: Verify both exact artifact files and record patched source commit
+        run: |
+          if ((Get-FileHash virage-bundle/virage-v0.7.3-win-x64.zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'fc12a27c282de7822a6bb8ef63298bf1a2efb0941b09b3d3c9ca279c8e3ccb6f') { throw 'wrong VIrage app' }
+          if ((Get-FileHash virage-bundle/virage-v0.7.3-source.zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'a85bd44d33db0b56c2d46cc93df5a2561e220cdcd49fc01ddde15fe1291f646b') { throw 'wrong VIrage corresponding source' }
+          git -C vodka-candidate -c user.name='Vodka research CI' -c user.email='research@users.noreply.github.com' commit -m 'Isolated exact VIrage bundled launcher research'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((git -C vodka-candidate rev-parse 'HEAD^{tree}') -ne '4f0904d55bc6bc2699b5946a2ad8e7a9da1e3f11') { throw 'wrong research commit tree' }
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.21.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: vodka092-cargo-sources-${{ runner.os }}-${{ hashFiles('vodka-candidate/Cargo.lock', 'vodka-candidate/launcher/src-tauri/Cargo.lock', 'vodka-candidate/rust-toolchain.toml') }}
+      - uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: vodka-candidate/target/ffx-fg-v2.4.0/stock
+          key: vodka092-ffx-${{ runner.os }}-${{ hashFiles('vodka-candidate/crates/larp-gpu/build.rs') }}
+      - name: Fetch verified SDK
+        working-directory: vodka-candidate
+        shell: powershell
+        run: ./tools/fetch-ffx.ps1
+      - name: Typecheck normal and diagnostic runtime
+        working-directory: vodka-candidate
+        run: |
+          cargo check --locked -p larp -p larp-gpu -p larp-hle -p larp-game --tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo check --locked -p larp -p larp-gpu -p larp-hle -p larp-game --tests --features larp/diagnostics,larp/replay
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Full frontend and native launcher checks with verified archive
+        working-directory: vodka-candidate
+        run: |
+          $env:VODKA_VIRAGE_TEST_BUNDLE = (Resolve-Path '../virage-bundle/virage-v0.7.3-win-x64.zip').Path
+          ./scripts/check.ps1 -Scope Launcher
+      - name: Exact run-schema and genuine archive install receipts
+        working-directory: vodka-candidate/launcher/src-tauri
+        run: |
+          $env:VODKA_VIRAGE_TEST_BUNDLE = (Resolve-Path '../../../virage-bundle/virage-v0.7.3-win-x64.zip').Path
+          cargo test --locked virage_schema_2_and_3_keep_real_metrics_and_missing_percentiles -- --nocapture 2>&1 | Tee-Object virage-schema-test.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path virage-schema-test.log -SimpleMatch '1 passed; 0 failed; 0 ignored')) { throw 'schema test did not execute' }
+          cargo test --locked exact_pinned_bundle_installs_then_rejects_changed_binary -- --nocapture 2>&1 | Tee-Object virage-bundle-test.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path virage-bundle-test.log -SimpleMatch 'exact pinned VIrage archive install and tamper rejection passed')) { throw 'actual archive test did not execute' }
+          Remove-Item virage-schema-test.log, virage-bundle-test.log
+      - name: Actual paired development package with app and corresponding source
+        working-directory: vodka-candidate
+        run: |
+          $bundle = (Resolve-Path '../virage-bundle').Path
+          ./scripts/build-release.ps1 -SkipInstaller -CpuBaseline x86-64 -DeveloperSourceKeysOnly -VirageBundleDir $bundle
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "import hashlib,zipfile; z=zipfile.ZipFile('dist/vodka-win64.zip'); assert hashlib.sha256(z.read('virage-v0.7.3.legacy1-win-x64.zip')).hexdigest()=='fc12a27c282de7822a6bb8ef63298bf1a2efb0941b09b3d3c9ca279c8e3ccb6f'; assert hashlib.sha256(z.read('virage-v0.7.3.legacy1-source.zip')).hexdigest()=='a85bd44d33db0b56c2d46cc93df5a2561e220cdcd49fc01ddde15fe1291f646b'"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: isolated-VIrage-bundled-launcher-research-${{ github.sha }}
+          path: |
+            vodka-candidate/dist/vodka-win64.zip
+            vodka-candidate/dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30

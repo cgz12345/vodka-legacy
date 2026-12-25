@@ -1,0 +1,19 @@
+# Issue #322: verified offline VIrage bundle and schema 3 report support
+
+Independent research, not a release or the current V100 retest package. The earlier pinned VIrage source build passed Rust/Python tests, upstream package/wheel checks and fake-port validation ([CI 51838008063](https://github.com/cgz12345/vodka-legacy/actions/runs/51838008063)). The exact artifact 17869320208 was downloaded and its SHA256 `310c63aff5002886092b9a6394c27c67712f168aab69ac83c973048b8c02f2b2` independently checked. All 74 installed app files matched its manifest; the source archive contains the exact patched Rust file and GPL license. It is **not** a physical benchmark success.
+
+## Launcher bundle
+
+The old GTA Hub post1 package endpoint returns 404. Replace remote installation with an exact source-built local package. New independent install directory and displayed version `0.7.3.legacy1` avoid touching old benchmark tools or reports. The new packaged ZIP is read from beside the launcher/config base, bounded and SHA-256 verified before unpacking; all installed files are checked against the pinned manifest before launching, even on later runs. A missing, partial, or modified package produces a clear error rather than falling back to unverified executables. Cancellation discards staging. The pinned hashes are:
+
+- Application ZIP `fc12a27c282de7822a6bb8ef63298bf1a2efb0941b09b3d3c9ca279c8e3ccb6f`
+- Corresponding source ZIP `a85bd44d33db0b56c2d46cc93df5a2561e220cdcd49fc01ddde15fe1291f646b`
+- Application manifest `36cd896376a1ef389658a36dd64815c17ea9d9adf81285d5b6c800b8b713e04c`, DLL `cda8f4f70f84e154c9ad0607d154d6d79a41053ba450356c3b776c086cfff529`, upstream source `1ef24b5e800dcdaea355853843d36be14fe9a366` plus exact preflight patch.
+
+`build-release.ps1 -VirageBundleDir <directory>` requires both application and corresponding source ZIP, checks both pins before and after packaging, and adds only their exact renamed filenames at the package root. New updater allows only these two exact archive names, never loose DLLs or benchmark directories. Old updater versions may omit these new files; for this experimental round use a clean portable extraction. The research workflow uses a pinned, temporary build artifact while available; future builds must rebuild from the corresponding source and re-pin both archives if the artifact expires, not silently remove verification.
+
+## Schema compatibility
+
+Reviewed upstream v1.0.0 source commit `ac46df24c9c05956eea35b88cc5623790ebd05a9`, tree `a4f72aac60bcbd1372b74523a98d7d9506bcf71c`. Launcher CLI arguments still exist but schema 3 stores per-pass `avg_fps`, `p95_ms`, `p99_ms`; session `fps_mean` is frames/duration weighted and has **no aggregate percentile**. The old Rust summary required all three old-name fields, discarding the entire report. The adapter accepts schema 2 and schema 3, preserves source-provided metrics and null/absent percentiles, displays missing as a dash (including exported graph), and rejects comparisons across measurement formats rather than pretending native engine and historical presented-frame measurements are interchangeable. It does not switch the runtime to v1.0.0 yet; that needs new game/launcher route validation. Local combined frontend 496/496 tests and production TypeScript/Vite build passed, including schema-mixed-report and missing-metric tests.
+
+Patch from source tree `f5e7036d9f7408aa820262cb3779b3109368f17c` (wrapper `72fb6f46659201501929ec3da67f8ab2fed0f60b`) yields tree `4f0904d55bc6bc2699b5946a2ad8e7a9da1e3f11`; SHA256 `75a911352f6425855be174db84943ec194bf45f105e3b4612b1750257bda2259`. Windows isolated workflow exercises actual local archive install, re-use, tamper rejection, schema decoding, all launcher tests and coherent package ZIP with exact bundled app+source. No real game startup or performance claims. No release without authorization.
