@@ -1,28 +1,49 @@
 # Vodka Legacy
 
-Vodka Legacy is an independent compatibility fork of [Vodka](https://github.com/skuza-oss/vodka) and LARP. Legacy v0.8.11 uses upstream Vodka 0.8.1.
+Vodka Legacy is an independent compatibility fork of Vodka and LARP for older Direct3D 12 GPUs without native mesh shaders, hardware ray tracing or barycentrics support. Legacy **v0.9.2-a** is based on the last available upstream Vodka **0.9.2** source. Upstream has not published a newer version at the time of this release; Legacy maintenance continues independently.
 
-[**v0.8.11 (Windows x64)**](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.8.11) · [Direct ZIP download](https://github.com/cgz12345/vodka-legacy/releases/download/v0.8.11/vodka-nomesh-v0.8.11-win64.zip) · [v0.8.10 rollback](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.8.10) · [v0.8.9 rollback](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.8.9) · [v0.8.5 rollback](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.8.5)
+[**Download v0.9.2-a (Windows x64)**](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.9.2-a) · [Direct ZIP download](https://github.com/cgz12345/vodka-legacy/releases/download/v0.9.2-a/vodka-win64.zip) · [v0.8.11 rollback](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.8.11) · [All releases](https://github.com/cgz12345/vodka-legacy/releases)
 
-Vodka Legacy translates mesh shader work into compute and raster passes for Direct3D 12 GPUs without native mesh shaders. It also includes compatibility paths for missing barycentrics and ray tracing.
+| Choose | When to use it |
+| --- | --- |
+| **v0.9.2-a** — latest release | Upstream 0.9.2 integration with the matching new launcher and shader pack. Tested in gameplay on a Tesla V100. |
+| [v0.8.11](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.8.11) — rollback | Earlier community-tested Vodka 0.8.1-based release if the new build is worse on your GPU. |
+| [v0.8.10](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.8.10) / [v0.8.5](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.8.5) | Older compatibility and performance comparisons. |
 
-| Choose | When to use it | Executable |
-| --- | --- | --- |
-| **Vodka Legacy v0.8.10** | Vodka 0.8.1 with wide mesh dispatch, stable ambient lighting and Vega fixes | `vodka.exe` |
-| **Vodka Legacy v0.8.5** · prior release | Vodka 0.7.0 runtime, Radeon lighting changes and Mesh batch optimizations. Keep v0.8.4 available for rollback. | `vodka.exe` |
-| [Earlier LARP-based NoMesh v0.7.0](https://github.com/cgz12345/vodka-legacy/tree/daec7e03cd4b195de42c8365c831c629dd5b1583) | Use the earlier LARP-based NoMesh release if it runs better on your system or you need a comparison. | `larp.exe` |
+## What's new in v0.9.2-a
 
-> **Our earlier LARP-based v0.7.1 release was withdrawn** after reports of crashes and rendering regressions. I released it without enough gameplay testing, and I’m sorry for the time you spent troubleshooting. Please keep your saves and shader cache when changing versions.
+- Integrated upstream Vodka 0.9.2 with Legacy NoMesh, NoRT and older D3D12 compatibility paths.
+- Corrected the mismatched launcher, runtime and shader package in v0.9.0. **Use the included new 0.9.2 launcher**; it matches the runtime and 342 shader replacement files. Upstream automatic updates cannot replace the Legacy runtime.
+- Restored the Ambient Resolve binding contract. The maintainer no longer observed the black ground issue during V100 gameplay; confirmation on other GPUs is pending.
+- Added synchronization, GPU indirect argument, resource lifetime, readback, memory budget and shader-binding safeguards.
+- Adapted reviewed community Vega Wave64 GI, shader and scheduling changes. Experimental AMD refresh, fast mesh, scoped barriers and water tuning remain opt-in.
+
+Windows CI passed runtime and launcher regression tests, shader validation and package coherence. The maintainer played the released normal build on a Tesla V100 and reported no gameplay problems. An earlier controlled V100 retest measured about 22 FPS at 1080p with FG off, essentially matching v0.8.11. This is **not** a claim of universal performance or stability improvements. AMD/Intel, Pascal, Linux/Proton, long-session stability, close-water rendering and other known issues remain under investigation.
+
+### Install v0.9.2-a
+
+1. Download `vodka-win64.zip` from the [release assets](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.9.2-a) and extract everything into a fresh writable directory.
+2. Use the **included** `vodka-launcher.exe` and select your existing game directory. Do not mix the runtime, launcher, DLLs or shader replacements with older releases. Game/title files are not included.
+3. Start with default settings and frame generation off. Preserve your saves and a working older installation. If the new release is worse on your GPU, returning to v0.8.11 is fine.
+
+The internal build ID is `65a06186a950-20261225110622`. The release page includes the matching source archive, source ledger, SHA-256 checksums and detailed release notes.
+
+### Community thanks
+
+Thank you to **@meoxjdn** (PR #238 and reviewed portions of PR #315 / issue #303), **@vinsent0loy** (water/Wave64 research), **@Astinix**, **@lucabae**, **@rafabots**, **@wienernoob**, **@Fabrizio-Franco1405**, **@nestseravalizaveta-ops**, **@Abilzzx**, **@Someone7272**, and everyone contributing fixes, reports, logs, screenshots and voluntary hardware tests. Not all open PRs or issues are resolved by this release.
+
+I only have a Tesla V100 16 GB for testing. AMD and older NVIDIA/Intel compatibility work especially benefits from community help, but no player is expected to perform repeated tests. Source contributions are welcome.
 
 ## Development branches
 
-- [`vodka-patch`](https://github.com/cgz12345/vodka-legacy/tree/vodka-patch) — public/default branch.
-- [`vodka-dev`](https://github.com/cgz12345/vodka-legacy/tree/vodka-dev) — **the only active Vodka development branch**, used for future upstream integrations and all new fixes.
-- [`larp-patch`](https://github.com/cgz12345/vodka-legacy/tree/larp-patch) — preserved final LARP-based source.
+- [`vodka-patch`](https://github.com/cgz12345/vodka-legacy/tree/vodka-patch) — public/default branch for release documentation and historical replay.
+- [`vodka-dev`](https://github.com/cgz12345/vodka-legacy/tree/vodka-dev) — active Vodka maintenance branch. New Vodka PRs should target this branch; see the [developer workflow](https://github.com/cgz12345/vodka-legacy/blob/vodka-dev/docs/DEVELOPING_VODKA_092.md).
+- [`lmb-dev`](https://github.com/cgz12345/vodka-legacy/tree/lmb-dev) — independent experimental LMB migration; **not yet a playable release**.
+- [`larp-patch`](https://github.com/cgz12345/vodka-legacy/tree/larp-patch) — preserved LARP-based source.
 
-[Archived branches and exact commit history](https://github.com/cgz12345/vodka-legacy/blob/vodka-dev/docs/branch-archive-20261216.md). Use version tags for reproducible builds.
+[Archived branches and history](https://github.com/cgz12345/vodka-legacy/blob/vodka-dev/docs/branch-archive-20261216.md). Use exact release tags and source ledgers for reproducible builds.
 
-## Vodka Legacy v0.8.11 for Windows x64
+## Historical release — Vodka Legacy v0.8.11 for Windows x64
 
 This release directly fixes the **FPS regression introduced in v0.8.10** (#227, #248, #253, #257, #260) while keeping v0.8.10's wide anti-flicker mesh coverage, underwater tile-mask fix, and stable ambient lighting active by default — with **lower mesh scratch VRAM** and **no shader cache recompilation**. Built on [Vodka 0.8.1](https://github.com/skuza-oss/vodka/releases/tag/v0.8.1) ([changes since v0.8.10](https://github.com/cgz12345/vodka-legacy/compare/v0.8.10...v0.8.11)).
 
@@ -106,7 +127,7 @@ $env:LARP_NO_LIVE_QUADS='35dff73759428365,43fc2af1f70920f1,59b1ba494f18c894,b375
 .\vodka-launcher.exe
 ```
 
-This historical, temporary session-only workaround is not a recommendation for v0.8.10; keep the current release defaults. To undo it, close the game, launcher and PowerShell, then launch normally. AMD users should keep the original compatibility defaults.
+This historical, temporary session-only workaround is not a recommendation for newer releases; keep the current release defaults. To undo it, close the game, launcher and PowerShell, then launch normally. AMD users should keep the original compatibility defaults.
 
 ## Using v0.8.10
 
@@ -143,7 +164,9 @@ Existing player reports are greatly appreciated. No additional experiments, logs
 
 See [AGENTS.md](AGENTS.md) and the [build instructions](#build-from-source). Submit source changes only, not game binaries, assets or compiled shader caches. Accepted work will be credited to its authors. AI-assisted PRs are welcome, but avoid unverified claims, broad experimental changes and unnecessary performance regressions.
 
-## First launch
+## General first-launch guidance
+
+For v0.9.2-a, use the fresh package and matching launcher described above. The following settings and command examples are historical guidance from earlier versions; use the current launcher's options where they differ.
 
 Extract the whole ZIP into a new writable folder. Keep the DLLs and shader folders together. Use the same launcher and cache for preparation and play.
 
@@ -231,6 +254,8 @@ The archived LARP and Vodka histories share [fd650bb](https://github.com/cgz1234
 This comparison covers [Vodka 89c42a0](https://github.com/cgz12345/vodka-legacy/tree/89c42a0f62caa8344e1198f1013e0280325234fe) and [LARP 5c6e555](https://github.com/cgz12345/vodka-legacy/tree/5c6e555727f5498162c2dcab062aa4115c869f1c). The preserved LARP branch includes development work beyond the v0.7.0 download.
 
 ### Build from source
+
+**Reproduce v0.9.2-a:** use the exact matching source archive and source ledger from the [v0.9.2-a release](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.9.2-a). For ongoing development, see the [0.9.2 developer workflow](https://github.com/cgz12345/vodka-legacy/blob/vodka-dev/docs/DEVELOPING_VODKA_092.md).
 
 **Reproduce v0.8.10** with the [source replay instructions](https://github.com/cgz12345/vodka-legacy/blob/v0.8.10/docs/v081-sync.md) and [Windows build workflow](https://github.com/cgz12345/vodka-legacy/blob/v0.8.10/.github/workflows/vodka-075-sync.yml).
 
