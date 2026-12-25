@@ -1,0 +1,107 @@
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 33a1161..0c88b03 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -2781,6 +2781,7 @@ fn create() -> windows::core::Result<Host> {
+         // Legacy selection must be made here before all subsequent work.
+         let barrier_mode=BarrierMode::Enhanced;
+         SELECTED_BARRIER_MODE.set(barrier_mode).expect("host barrier mode selected once");
++        larp_shader::emit::set_host_ordinary_bindings(barrier_mode==BarrierMode::Legacy);
+         crate::slfg::warn_if_device_adapter_differs(device.GetAdapterLuid());
+         // Before anything else has a static sampler.
+         crate::pipeline::samplers::prime(&device);
+diff --git a/crates/larp-gpu/src/shader_cache.rs b/crates/larp-gpu/src/shader_cache.rs
+index 9869c6e..7025eb7 100644
+--- a/crates/larp-gpu/src/shader_cache.rs
++++ b/crates/larp-gpu/src/shader_cache.rs
+@@ -254,6 +254,11 @@ pub fn host_profile() -> &'static [u8; 32] {
+         hash.update(HOST_PROFILE_DOMAIN);
+         // Epoch-2 shader cache salt: separates native 16-bit MS/PS + bit-29..30 packed_shifts + Stage B/C blobs from Epoch-1/LC2.
+         hash.update(b"epoch3-w32-d2s3s4-v2");
++        // An ordinary backend's list-based binding ABI must not consume
++        // an enhanced translation/certificate even with the same GPU.
++        if larp_shader::emit::host_ordinary_bindings() {
++            hash.update(b"ordinary-list-bindings-v1");
++        }
+         let bank0 = crate::pipeline::cs_canon::cs_bank0();
+         hash.update(&[
+             u8::from(bank0.s23()),
+diff --git a/crates/larp-shader/src/emit/lower.rs b/crates/larp-shader/src/emit/lower.rs
+index 2bf24c0..f591914 100644
+--- a/crates/larp-shader/src/emit/lower.rs
++++ b/crates/larp-shader/src/emit/lower.rs
+@@ -24758,6 +24758,19 @@ mod static_view_promo_tests {
+         );
+     }
+ 
++    #[test]
++    fn ordinary_binding_backend_uses_list_shader_even_when_static_promotion_requested() {
++        let native=build_heavy_cs(11,ResourceType::Srv,ResourceType::Uav,1000);
++        let (ordinary,ops)=super::super::with_test_ordinary_bindings(true,||lower_with_ops(&native,true));
++        assert!(ordinary.static_views.is_empty());
++        assert!(ops.iter().filter(|s|s.as_str()=="createHandleFromHeap").count()>=12);
++        let (enhanced,_)=super::super::with_test_ordinary_bindings(false,||lower_with_ops(&native,true));
++        assert_eq!(enhanced.static_views.len(),12);
++        super::super::with_test_ordinary_bindings(true,|| {
++            super::super::with_ps_space4(true,||assert!(!super::super::ps_space4_enabled()));
++        });
++    }
++
+     #[test]
+     fn static_view_promo_skips_tiny_low_view_and_overflowing_shaders() {
+         // Tiny shader (< 500 insts & < 12 views): skip space4.
+diff --git a/crates/larp-shader/src/emit/mod.rs b/crates/larp-shader/src/emit/mod.rs
+index 3227021..9c32c8b 100644
+--- a/crates/larp-shader/src/emit/mod.rs
++++ b/crates/larp-shader/src/emit/mod.rs
+@@ -3503,6 +3503,34 @@ pub fn promo_window_enabled() -> bool {
+     read_cs_s23_override(&W11_PROMO_WINDOW_OVERRIDE, "W11-PROMO-WINDOW")
+ }
+ 
++// The renderer selects one actual resource-state backend before shader
++// translation. Ordinary binding does not yet prove promoted static-view
++// tables; generate the normal list-based shader instead, never a shader
++// that would be silently dropped later. This is immutable per process.
++static HOST_ORDINARY_BINDINGS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++
++pub fn set_host_ordinary_bindings(ordinary:bool) {
++    if let Err(v)=HOST_ORDINARY_BINDINGS.set(ordinary) {
++        assert_eq!(HOST_ORDINARY_BINDINGS.get(),Some(&v),"host binding backend changed");
++    }
++}
++
++pub fn host_ordinary_bindings()->bool {
++    #[cfg(test)]
++    if let Some(v)=HOST_ORDINARY_BINDINGS_TEST_OVERRIDE.get() {return v;}
++    HOST_ORDINARY_BINDINGS.get().copied().unwrap_or(false)
++}
++
++#[cfg(test)]
++thread_local! {
++    static HOST_ORDINARY_BINDINGS_TEST_OVERRIDE:std::cell::Cell<Option<bool>>=const{std::cell::Cell::new(None)};
++}
++
++#[cfg(test)]
++fn with_test_ordinary_bindings<R>(ordinary:bool,f:impl FnOnce()->R)->R {
++    with_opt_override(&HOST_ORDINARY_BINDINGS_TEST_OVERRIDE,ordinary,f)
++}
++
+ thread_local! {
+     static STATIC_VIEW_PROMO_OVERRIDE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+     static PS_SPACE4_OVERRIDE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+@@ -3523,6 +3551,7 @@ pub const DEFAULT_CS_SPACE4_MIN_INSTS: usize = 700;
+ /// Pure-native Tier-3 static SRV/UAV promotion into the 1-DW `space4` descriptor table
+ /// (CS `t0..t31` + `u0..u15`; PS `t0..t63` + `u0..u15`). Default ON (`LARP_STATIC_VIEW_PROMO=0` disables).
+ pub fn static_view_promo_enabled() -> bool {
++    if host_ordinary_bindings(){return false;}
+     if let Some(v) = STATIC_VIEW_PROMO_OVERRIDE.get() {
+         return v;
+     }
+@@ -3541,6 +3570,7 @@ pub fn with_static_view_promo<R>(on: bool, f: impl FnOnce() -> R) -> R {
+ /// Pixel-shader `space4` static view promotion (`t0..t63` SRVs + `u0..u15` UAVs).
+ /// Default ON (`LARP_PS_SPACE4=0` disables).
+ pub fn ps_space4_enabled() -> bool {
++    if host_ordinary_bindings(){return false;}
+     if let Some(v) = PS_SPACE4_OVERRIDE.get() {
+         return v;
+     }
