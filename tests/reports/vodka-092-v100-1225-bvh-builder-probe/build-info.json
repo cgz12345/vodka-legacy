@@ -1,0 +1,29 @@
+{
+  "repo_commit": "f7db6820c8d5494769db834a5caaf3894bb1b260",
+  "repo_commit_tree": "68ea48f90bce809e12ebd83597209513504a6ebb",
+  "repo_commit_date": "2026-12-25T21:09:40+08:00",
+  "repo_commit_subject": "Gated original title BVH builder and allocation lifecycle probe; add native-format and reflection GPU fixtures",
+  "candidate_source_commit": "ec214126a067844b9c9a39e03199146456daa42e",
+  "candidate_source_tree": "8dfdce219d2f287aaa5887f102f1d14af1b6c0db",
+  "base_source_tree": "af3624ddb9559623e741c2d1e8fb37b852901709",
+  "patches": 93,
+  "last_patch": "nonrt-native-builder-probe.patch",
+  "prepared_with": "repo-f7db682/tools/prepare-vodka092.py --vodka base --out probe-candidate --ledger probe-candidate.json",
+  "build_command": "scripts/build-release.ps1 -TargetDir <vodka-dev>/target-cache -SkipInstaller -CpuBaseline x86-64 -DeveloperSourceKeysOnly",
+  "build_id": "ec214126a067-20261225132143",
+  "vodka_exe_sha256": "442de854ec1c4b820c6d6705d03a65d5ef89ea5766f0dc4231ba9dce02a655e5",
+  "vodka_exe_bytes": 39651840,
+  "vodka_launcher_exe_sha256": "c128f1b0c31f5129a17b1aa921271f172145a8244cebe735faff24a4f9dd8493",
+  "zip_sha256": "f55a62cbf54dacf918991814835e3bfd0592ad312f4e05c19984fa53d43eb649",
+  "zip_bytes": 31774443,
+  "run_extras": {
+    "LARP_TITLE_BVH_BUILD_PROBE": "1",
+    "LARP_SOFTWARE_BVH_CAPTURE_STATS": "1",
+    "LARP_RT": "off",
+    "LARP_RT_MISS": "1"
+  },
+  "run_tag": "probe1",
+  "run_root": "vodka-dev/probe-f7db682 (独立 play/、独立 cache 副本、独立 runs/probe1/data 从 shared/data-master 拷贝)",
+  "process_returncode": 3221225477,
+  "process_returncode_hex": "0xC0000005"
+}

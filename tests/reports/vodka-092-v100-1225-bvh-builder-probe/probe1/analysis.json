@@ -1,0 +1,204 @@
+{
+  "probe_installed": {
+    "count": 1,
+    "samples": [
+      "2026-12-25T13:31:04.320875Z  WARN larp_gpu::bvh: experimental native title BVH builder probe: original calls and allocations preserved; raw rendering walkers disabled"
+    ],
+    "last": "2026-12-25T13:31:04.320875Z  WARN larp_gpu::bvh: experimental native title BVH builder probe: original calls and allocations preserved; raw rendering walkers disabled"
+  },
+  "probe_refused": [],
+  "builder_pipelines": {
+    "queued": 53,
+    "queued_samples": [
+      "2026-12-25T13:31:07.854200Z  INFO larp_gpu::pipeline: native title BVH builder probe: queued spilled compute pipeline shader=eaaf3a4f6c87b080",
+      "2026-12-25T13:31:07.856104Z  INFO larp_gpu::pipeline: native title BVH builder probe: queued spilled compute pipeline shader=4f3227f524514cd8",
+      "2026-12-25T13:31:07.856128Z  INFO larp_gpu::pipeline: native title BVH builder probe: queued spilled compute pipeline shader=ce2fc10ab6471ab8",
+      "2026-12-25T13:31:07.856180Z  INFO larp_gpu::pipeline: native title BVH builder probe: queued spilled compute pipeline shader=be6862bb8ce8d9e9",
+      "2026-12-25T13:31:07.856279Z  INFO larp_gpu::pipeline: native title BVH builder probe: queued spilled compute pipeline shader=0dd520d405264736",
+      "2026-12-25T13:31:07.856294Z  INFO larp_gpu::pipeline: native title BVH builder probe: queued spilled compute pipeline shader=0ddab4b63b1394e0"
+    ],
+    "lookup_events": 18,
+    "lookup_ready_true": 18,
+    "lookup_ready_false": 0,
+    "lookup_samples": [
+      "2026-12-25T13:33:33.897341Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash=\"3cea4534bbc15632\" ready=true count=1",
+      "2026-12-25T13:33:33.897423Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash=\"f6e47efa50226beb\" ready=true count=2",
+      "2026-12-25T13:33:33.897539Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash=\"f6e47efa50226beb\" ready=true count=3",
+      "2026-12-25T13:33:33.897541Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash=\"f6e47efa50226beb\" ready=true count=4",
+      "2026-12-25T13:33:33.897542Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash=\"f6e47efa50226beb\" ready=true count=5",
+      "2026-12-25T13:33:33.897544Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash=\"f6e47efa50226beb\" ready=true count=6",
+      "2026-12-25T13:33:33.897545Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash=\"f6e47efa50226beb\" ready=true count=7",
+      "2026-12-25T13:33:33.897545Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash=\"f6e47efa50226beb\" ready=true count=8"
+    ]
+  },
+  "native_calls": {
+    "reported_return_calls": 17,
+    "counts_by_kind": {
+      "\"build\"": 15,
+      "\"rehydrate\"": 2
+    },
+    "max_call_field": 32,
+    "allocation_count_values": [
+      8
+    ],
+    "allocation_epoch_values": [
+      8
+    ],
+    "ledger_invalid_seen": false,
+    "rehydrate_failed": {
+      "count": 0,
+      "samples": []
+    },
+    "samples": [
+      "2026-12-25T13:33:33.828516Z  INFO larp_gpu::bvh: native title builder CPU call returned; GPU completion not established kind=\"build\" count=16 call=1 allocation_count=8 allocation_epoch=8 ledger_invalid=false",
+      "2026-12-25T13:33:33.828570Z  INFO larp_gpu::bvh: native title builder CPU call returned; GPU completion not established kind=\"build\" count=16 call=2 allocation_count=8 allocation_epoch=8 ledger_invalid=false",
+      "2026-12-25T13:33:33.828611Z  INFO larp_gpu::bvh: native title builder CPU call returned; GPU completion not established kind=\"build\" count=16 call=3 allocation_count=8 allocation_epoch=8 ledger_invalid=false",
+      "2026-12-25T13:33:33.828659Z  INFO larp_gpu::bvh: native title builder CPU call returned; GPU completion not established kind=\"build\" count=16 call=4 allocation_count=8 allocation_epoch=8 ledger_invalid=false",
+      "2026-12-25T13:33:33.828709Z  INFO larp_gpu::bvh: native title builder CPU call returned; GPU completion not established kind=\"build\" count=16 call=5 allocation_count=8 allocation_epoch=8 ledger_invalid=false",
+      "2026-12-25T13:33:33.828758Z  INFO larp_gpu::bvh: native title builder CPU call returned; GPU completion not established kind=\"build\" count=16 call=6 allocation_count=8 allocation_epoch=8 ledger_invalid=false"
+    ]
+  },
+  "metadata_samples": {
+    "count": 16,
+    "aggregate": {
+      "total_count": 254,
+      "total_allocated_headers": 238,
+      "total_invalid": 0
+    },
+    "samples": [
+      {
+        "rehydrated": "false",
+        "count": "16",
+        "records": "16",
+        "allocated_headers": "16",
+        "invalid": "0",
+        "instance_claim": "0",
+        "plain_candidates": "0",
+        "packed_positions": "18",
+        "nonopaque": "12"
+      },
+      {
+        "rehydrated": "false",
+        "count": "16",
+        "records": "16",
+        "allocated_headers": "16",
+        "invalid": "0",
+        "instance_claim": "0",
+        "plain_candidates": "0",
+        "packed_positions": "27",
+        "nonopaque": "2"
+      },
+      {
+        "rehydrated": "false",
+        "count": "16",
+        "records": "16",
+        "allocated_headers": "16",
+        "invalid": "0",
+        "instance_claim": "0",
+        "plain_candidates": "0",
+        "packed_positions": "26",
+        "nonopaque": "0"
+      },
+      {
+        "rehydrated": "false",
+        "count": "16",
+        "records": "16",
+        "allocated_headers": "16",
+        "invalid": "0",
+        "instance_claim": "0",
+        "plain_candidates": "0",
+        "packed_positions": "17",
+        "nonopaque": "0"
+      },
+      {
+        "rehydrated": "false",
+        "count": "16",
+        "records": "16",
+        "allocated_headers": "16",
+        "invalid": "0",
+        "instance_claim": "0",
+        "plain_candidates": "0",
+        "packed_positions": "23",
+        "nonopaque": "0"
+      },
+      {
+        "rehydrated": "false",
+        "count": "16",
+        "records": "16",
+        "allocated_headers": "16",
+        "invalid": "0",
+        "instance_claim": "0",
+        "plain_candidates": "0",
+        "packed_positions": "13",
+        "nonopaque": "2"
+      },
+      {
+        "rehydrated": "false",
+        "count": "16",
+        "records": "16",
+        "allocated_headers": "16",
+        "invalid": "0",
+        "instance_claim": "0",
+        "plain_candidates": "0",
+        "packed_positions": "26",
+        "nonopaque": "1"
+      },
+      {
+        "rehydrated": "false",
+        "count": "16",
+        "records": "16",
+        "allocated_headers": "16",
+        "invalid": "0",
+        "instance_claim": "0",
+        "plain_candidates": "0",
+        "packed_positions": "25",
+        "nonopaque": "0"
+      }
+    ],
+    "lines": [
+      "2026-12-25T13:33:33.828211Z  INFO larp_gpu::rt: software BVH metadata sample; candidate counts are NOT captured triangles call=1 rehydrated=false count=16 records=16 omitted_records=0 top=0 bottom=16 instance_claim=0 dynamic=9 examined=64 truncated=0 allocated_headers=16 invalid=0 claimed_triangles=39315 plain_candidates=0 packed_positions=18 packed_indices=52 nonopaque=12",
+      "2026-12-25T13:33:33.828524Z  INFO larp_gpu::rt: software BVH metadata sample; candidate counts are NOT captured triangles call=2 rehydrated=false count=16 records=16 omitted_records=0 top=0 bottom=16 instance_claim=0 dynamic=3 examined=33 truncated=0 allocated_headers=16 invalid=0 claimed_triangles=17976 plain_candidates=0 packed_positions=27 packed_indices=27 nonopaque=2",
+      "2026-12-25T13:33:33.828574Z  INFO larp_gpu::rt: software BVH metadata sample; candidate counts are NOT captured triangles call=3 rehydrated=false count=16 records=16 omitted_records=0 top=0 bottom=16 instance_claim=0 dynamic=0 examined=26 truncated=0 allocated_headers=16 invalid=0 claimed_triangles=6914 plain_candidates=0 packed_positions=26 packed_indices=26 nonopaque=0",
+      "2026-12-25T13:33:33.828615Z  INFO larp_gpu::rt: software BVH metadata sample; candidate counts are NOT captured triangles call=4 rehydrated=false count=16 records=16 omitted_records=0 top=0 bottom=16 instance_claim=0 dynamic=5 examined=27 truncated=0 allocated_headers=16 invalid=0 claimed_triangles=15293 plain_candidates=0 packed_positions=17 packed_indices=17 nonopaque=0",
+      "2026-12-25T13:33:33.828663Z  INFO larp_gpu::rt: software BVH metadata sample; candidate counts are NOT captured triangles call=5 rehydrated=false count=16 records=16 omitted_records=0 top=0 bottom=16 instance_claim=0 dynamic=5 examined=33 truncated=0 allocated_headers=16 invalid=0 claimed_triangles=9624 plain_candidates=0 packed_positions=23 packed_indices=23 nonopaque=0",
+      "2026-12-25T13:33:33.828714Z  INFO larp_gpu::rt: software BVH metadata sample; candidate counts are NOT captured triangles call=6 rehydrated=false count=16 records=16 omitted_records=0 top=0 bottom=16 instance_claim=0 dynamic=9 examined=42 truncated=0 allocated_headers=16 invalid=0 claimed_triangles=13631 plain_candidates=0 packed_positions=13 packed_indices=26 nonopaque=2"
+    ]
+  },
+  "errors": {
+    "error_lines_total": 0,
+    "warn_lines_total": 93,
+    "bad_pattern_lines": 50,
+    "bad_by_module": {
+      "?": 47,
+      "larp_hle::modules::kernel:": 1,
+      "larp_gpu::pipeline::make:": 1,
+      "larp_gpu::rt:": 1
+    },
+    "bad_samples": [
+      "2026-12-25T13:31:03.603182Z  INFO larp_gpu::shader_replace: shader replacements: folder read folder=D:\\GTA6.CYBERLEEK\\test-1225\\vodka-dev/probe-f7db682\\play\\shader-replace usable=98 wide=98 wave64_gi_pairs=3 wave64_gi_requested=false no_ray64_pairs=13 no_ray=14 no_ray_wide=14 with_structure_views=64 with_interface=7 refused=0",
+      "2026-12-25T13:31:04.324265Z  INFO larp_hle::mouselook: menu mouse: map cursor, drag and wheel zoom hooked zoom=true raycast=true helpers=true",
+      "2026-12-25T13:31:07.672999Z  WARN larp_hle::modules::kernel: host DLL: outside the host policy, refused dll=\"rpcrt4.dll\"",
+      "2026-12-25T13:31:07.856326Z  INFO larp_gpu::descriptor::host: large descriptor heap probe failed; using portable capacity requested=2097152 error=\u53c2\u6570\u9519\u8bef\u3002 (0x80070057) hresult=HRESULT(0x80070057)",
+      "2026-12-25T13:31:08.041070Z  INFO larp_gpu::cardmem: streaming pressure: VRAM headroom percentage pct=5 dedicated_mb=16144",
+      "2026-12-25T13:31:08.357186Z  INFO vodka::hooks: hook: title fence wait counters fast_hits=0 spin_hits=0 wake_hits=1 timeout_hits=0 timeouts=2 fallbacks=0",
+      "2026-12-25T13:31:10.341874Z  INFO vodka::record_room: record pool: room for 40000 records, the title's 20000",
+      "2026-12-25T13:31:33.682278Z  INFO larp_gpu::reflex: Reflex since the last line: 1 sleeps before a game tick, 32.9 ms on average, the longest 32.9 ms; presents with a tick's frame number 0 and with one of their own 182; built frames the render thread did not begin 0 and posted ones the submit thread did not 0; calls refused 0; ticks without a sleep 0 limit_us",
+      "2026-12-25T13:31:37.381750Z  INFO larp_gpu::cardmem: card memory summary pools=Textures 325, Streamed 231, FedHeap 174, Copies 17, Bind 16, Geometry 8 idle_lowered=0 idle_raised=0 idle_max_us=0 host_textures_mb=323 placed_textures=12 placed_textures_mb=1 evicted_held=0 evicted_held_mb=0 ram_mb=5749 committed_mb=8745 pc_ram_free_mb=4819 pc_commit_free_mb=2217",
+      "2026-12-25T13:32:05.236417Z  INFO larp_gpu::cardmem: card memory summary pools=Textures 325, Streamed 231, FedHeap 174, Copies 17, Bind 16, Geometry 8 idle_lowered=0 idle_raised=0 idle_max_us=0 host_textures_mb=323 placed_textures=12 placed_textures_mb=1 evicted_held=0 evicted_held_mb=0 ram_mb=6670 committed_mb=9891 pc_ram_free_mb=3995 pc_commit_free_mb=2112",
+      "2026-12-25T13:32:08.451517Z  INFO larp_gpu::sessionwatch: session watch (LARP_SESSION_WATCH=0 for none): minute 1: no second of it in the world; MB and counts now, with the change since the last line: the card's own in use 1189, its budget 15376, the PC's shared with the card in use 494, on the card in no pool 111, the layer's pools on the card 1077, texture",
+      "2026-12-25T13:32:21.026486Z  INFO larp_gpu::cardmem: card memory summary pools=Textures 325, Streamed 231, FedHeap 174, Copies 17, Bind 16, Geometry 8 idle_lowered=0 idle_raised=0 idle_max_us=0 host_textures_mb=323 placed_textures=12 placed_textures_mb=1 evicted_held=0 evicted_held_mb=0 ram_mb=6338 committed_mb=9268 pc_ram_free_mb=4422 pc_commit_free_mb=2180",
+      "2026-12-25T13:32:41.367657Z  INFO larp_gpu::cardmem: card memory summary pools=Textures 325, Streamed 231, FedHeap 174, Copies 17, Bind 16, Geometry 8 idle_lowered=0 idle_raised=0 idle_max_us=0 host_textures_mb=323 placed_textures=12 placed_textures_mb=1 evicted_held=0 evicted_held_mb=0 ram_mb=6709 committed_mb=9601 pc_ram_free_mb=4204 pc_commit_free_mb=2140",
+      "2026-12-25T13:32:56.336739Z  INFO larp_gpu::cardmem: card memory summary pools=Textures 325, Streamed 231, FedHeap 174, Copies 17, Bind 16, Geometry 8 idle_lowered=0 idle_raised=0 idle_max_us=0 host_textures_mb=323 placed_textures=12 placed_textures_mb=1 evicted_held=0 evicted_held_mb=0 ram_mb=7026 committed_mb=9888 pc_ram_free_mb=3979 pc_commit_free_mb=2123",
+      "2026-12-25T13:33:08.790558Z  INFO larp_gpu::hostmem: streaming memory level=0 pool_mb=490 pool_budget_mb=3977 budget_refused_total=0 space_refused_total=0 memory=local_mb=Some(1190) effective_budget_mb=Some(14848) target_mb=Some(14384) shared_mb=Some(495) shared_budget_mb=Some(17608) pools_mb(local/pc)=[Streamed=231/0 Textures=325/0 Copies=17/0 FedHeap=174/0"
+    ]
+  },
+  "bvh_warnings": {
+    "count": 1,
+    "families": {
+      "WARN larp_gpu::bvh: experimental native title BVH builder probe: original calls and allocations preserved; raw rendering walkers disabled": 1
+    },
+    "samples": [
+      "2026-12-25T13:31:04.320875Z  WARN larp_gpu::bvh: experimental native title BVH builder probe: original calls and allocations preserved; raw rendering walkers disabled"
+    ]
+  }
+}
