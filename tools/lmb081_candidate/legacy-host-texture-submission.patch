@@ -1,0 +1,388 @@
+diff --git a/crates/larp-gpu/src/barriers/legacy.rs b/crates/larp-gpu/src/barriers/legacy.rs
+index 1e600b8..9290a10 100644
+--- a/crates/larp-gpu/src/barriers/legacy.rs
++++ b/crates/larp-gpu/src/barriers/legacy.rs
+@@ -447,6 +447,14 @@ impl TitleTextureSubmission {
+         Ok(Self{entries,run_count:lists.len()})
+     }
+ 
++    pub(crate) fn is_empty(&self)->bool {self.entries.is_empty()}
++
++    /// True even for a list whose first-state requirement needs no native
++    /// prologue. It still contributes to the virtual submitted state.
++    pub(crate) fn has_run(&self,run:usize)->bool {
++        self.entries.iter().any(|(_,chain)|chain.local_index(run).is_some())
++    }
++
+     pub(crate) fn needs_prologue(&self,run:usize)->windows::core::Result<bool> {
+         if run>=self.run_count {return Err(invalid(Error::Range));}
+         for (_,chain) in &self.entries {if !chain.actions(run).map_err(invalid)?.is_empty() {return Ok(true);}}
+@@ -1227,7 +1235,15 @@ mod tests {
+             assert!(batch.record_prologue(2,&actual_first).is_err());
+             batch.record_prologue(2,&actual_prologue).unwrap();
+             actual_prologue.Close().unwrap();
+-            queue.ExecuteCommandLists(&[Some(actual_first.cast().unwrap()),Some(actual_prologue.cast().unwrap()),Some(actual_last.cast().unwrap())]);
++            let mut prologues:Vec<Option<ID3D12CommandList>>=vec![None,None,Some(actual_prologue.cast().unwrap())];
++            let mut title_lists:Vec<Option<ID3D12CommandList>>=Vec::new();
++            assert!(crate::host::legacy_take_prologue(&mut prologues,0,batch.has_run(0),true).unwrap().is_none());
++            title_lists.push(Some(actual_first.cast().unwrap()));
++            assert!(crate::host::legacy_take_prologue(&mut prologues,1,batch.has_run(1),false).unwrap().is_none());
++            title_lists.push(Some(crate::host::legacy_take_prologue(&mut prologues,2,batch.has_run(2),true).unwrap().expect("actual run prologue")));
++            title_lists.push(Some(actual_last.cast().unwrap()));
++            assert!(prologues.iter().all(Option::is_none));
++            queue.ExecuteCommandLists(&title_lists);
+             let accepted:ID3D12Fence=device.CreateFence(0,D3D12_FENCE_FLAG_NONE).unwrap();
+             queue.Signal(&accepted,1).unwrap();
+             device.GetDeviceRemovedReason().unwrap();
+diff --git a/crates/larp-gpu/src/copyback.rs b/crates/larp-gpu/src/copyback.rs
+index e7ed80d..bc8995e 100644
+--- a/crates/larp-gpu/src/copyback.rs
++++ b/crates/larp-gpu/src/copyback.rs
+@@ -233,6 +233,9 @@ pub(crate) fn behind(
+     if kept.is_empty() && buffer_copies.is_empty() {
+         return None;
+     }
++    if host.barrier_mode() == crate::host::BarrierMode::Legacy && !kept.is_empty() {
++        crate::host::fail(format_args!("legacy title texture copyback needs submission-ordered copy-source brackets"));
++    }
+     let frame = crate::frame::current();
+     // Every host texture copied, once.
+     let mut sources: Vec<&Arc<HostTexture>> = Vec::new();
+@@ -258,12 +261,6 @@ pub(crate) fn behind(
+         // Fuse pre-copy texture + buffer barriers into one Barrier call (and
+         // post-copy barriers into one) on `ID3D12GraphicsCommandList7`.
+         if host.barrier_mode() == crate::host::BarrierMode::Legacy {
+-            // Title texture history/alias activation is the next port
+-            // stage. No enhanced barriers or generic UAV stand-in may be
+-            // used on an ordinary device.
+-            if !kept.is_empty() {
+-                crate::host::fail(format_args!("legacy title texture copyback needs layout-state integration"));
+-            }
+             readbacks::record_legacy(list,&buffer_copies)
+                 .unwrap_or_else(|e| crate::host::fail(format_args!("legacy title buffer readback could not establish states ({e})")));
+         } else {
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 8dc52f6..04ce005 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -8258,6 +8258,9 @@ struct Sent {
+     fence: u64,
+     /// Optional `t4_queue.fence` value for a cross-submission `LARP_ASYNC_BLAS=1` flight.
+     t4_fence: u64,
++    /// Retained ordinary texture owners of the actual command lists and
++    /// submission prologues, moved into the flight until its fence lands.
++    legacy_texture_owners: Vec<std::sync::Arc<crate::resource::HostTexture>>,
+     card: Option<CardPlan>,
+     back: Vec<Declared>,
+     /// Ranges its card copies wrote from other copies ([`Closed`]).
+@@ -8291,6 +8294,7 @@ struct Flight {
+     t4_fence: u64,
+     lists: Vec<crate::list::Detached>,
+     order: Vec<usize>,
++    _legacy_texture_owners: Vec<std::sync::Arc<crate::resource::HostTexture>>,
+     card: Option<CardPlan>,
+     back: Vec<Declared>,
+     closed: Vec<Closed>,
+@@ -12742,6 +12746,9 @@ impl Host {
+         if uploads.is_empty() {
+             return;
+         }
++        if self.barrier_mode==BarrierMode::Legacy {
++            fail(format_args!("ordinary title object texture uploads need tracked copy-destination brackets"));
++        }
+         crate::poolheap::send(self);
+         self.graphics_send(crate::queues::SEND_OBJECT_TEXTURES, |t| uploads.iter().any(|u| t.textures.contains_key(&(std::sync::Arc::as_ptr(&u.host) as usize))));
+         // Each texture is taken once to the copy layout and once out of it.
+@@ -15251,6 +15258,7 @@ impl Host {
+                 t4_fence: sent.t4_fence,
+                 lists,
+                 order,
++                _legacy_texture_owners: sent.legacy_texture_owners,
+                 card: sent.card,
+                 back: sent.back,
+                 closed: sent.closed,
+@@ -15363,6 +15371,7 @@ impl Host {
+                 t4_fence: sent.t4_fence,
+                 lists: Vec::new(),
+                 order: Vec::new(),
++                _legacy_texture_owners: sent.legacy_texture_owners,
+                 card: sent.card,
+                 back: sent.back,
+                 closed: sent.closed,
+@@ -15498,11 +15507,6 @@ impl Host {
+         if self.barrier_mode == BarrierMode::Legacy && queue != crate::queues::GRAPHICS {
+             fail(format_args!("ordinary title submission refused on non-owner host queue {queue}"));
+         }
+-        // The ordered prologue + retirement path is the next integration
+-        // step. Never execute a partially ported ordinary texture journal.
+-        if self.barrier_mode == BarrierMode::Legacy && runs.iter().any(|l|l.has_legacy_texture_journal()) {
+-            fail(format_args!("ordinary title texture submission needs its ordered prologue"));
+-        }
+         // Diagnostics, with the fed heap's check: the lists' host queue,
+         // for its lines (`crate::heapfeed::Reads::check`).
+         #[cfg(feature = "diagnostics")]
+@@ -15533,9 +15537,24 @@ impl Host {
+         #[cfg(feature = "diagnostics")]
+         let locked = std::time::Instant::now();
+         stages.to(crate::submitzones::Place::Plan);
++        // Snapshot and validate all actual title journals while this is the
++        // sole submission owner. Record every native prologue before any
++        // work of this submission is sent; a bad later journal cannot leave
++        // a partially submitted earlier list.
++        let (mut legacy_texture_plan, legacy_closed_prologues)=
++            self.prepare_legacy_texture_prologues(runs,own,late,queue);
+         let was_working = working(true);
+         submitting(1, runs.len());
+         let (behind, this_submission, floor, setup) = self.begin_submission(submitted, stages, runs, late, queue, after);
++        // At this point the real submission number exists. Preserve every
++        // prologue allocator lease until that submission retires, exactly
++        // as other layer-owned small DIRECT lists.
++        let mut legacy_prologues=legacy_closed_prologues.into_iter().map(|closed| {
++            closed.map(|(small,cmd)| {
++                keep_small(this_submission,small,Vec::new());
++                cmd
++            })
++        }).collect::<Vec<_>>();
+         // Uploads into title texture objects at the title's events
+         // (`crate::texevents`, the video planes): Loom C63 collects closed
+         // graphics prelude lists (`object_send`, `mips_send`, `texture_drain`)
+@@ -15579,7 +15598,11 @@ impl Host {
+             runs, stages, &mut batch, &mut settled, this_submission, queue, own, late,
+             &mut lists, &mut noted, &mut firsts, &mut ends, &mut groups_of, &mut budget_primes,
+             &mut signalled_work, &mut t4_packets, &mut uber_card_writes,
++            legacy_texture_plan.as_ref(), &mut legacy_prologues,
+         );
++        if legacy_prologues.iter().any(Option::is_some) {
++            fail(format_args!("ordinary title texture prologue was not attached to its native list"));
++        }
+         let runs_end = lists.len();
+         // Copies of the textures the title reads by raw address
+         // (`crate::copyback`), behind the lists that wrote them; every
+@@ -15688,6 +15711,7 @@ impl Host {
+                 }
+                 Err(e) => fail(format_args!("a submission sent ahead could not be followed by a signal ({e})")),
+             };
++            let legacy_texture_owners=self.publish_legacy_texture_plan(legacy_texture_plan.take());
+             if let Some(pass) = compaction {
+                 // ExecuteCommandLists has no HRESULT. Confirm the following
+                 // signal succeeded and that the device accepted the lists.
+@@ -15717,6 +15741,7 @@ impl Host {
+                 queue,
+                 fence,
+                 t4_fence,
++                legacy_texture_owners,
+                 card,
+                 back,
+                 closed,
+@@ -15744,7 +15769,7 @@ impl Host {
+         let groups = [&lists[..]];
+         self.finish_synchronous_submission(
+             submitted, &groups, stages, runs, this_submission, queue, budget_primes, signalled_work,
+-            compaction, card, &back, started, prepared,
++            compaction, card, &back, started, prepared, legacy_texture_plan.take(),
+             #[cfg(feature = "diagnostics")] lock,
+             #[cfg(feature = "diagnostics")] before,
+         );
+@@ -15808,6 +15833,7 @@ impl Host {
+         stages: &mut slow_submit::Stages, runs: &[&HostList], this_submission: u64, queue: usize,
+         budget_primes: Vec<&HostList>, signalled_work: Vec<AfterSignal>, compaction: Option<crate::rt::StaticCompactions>,
+         card: Option<CardPlan>, back: &[Declared], started: std::time::Instant, prepared: std::time::Instant,
++        legacy_texture_plan:Option<crate::barriers::LegacyTitleTextureSubmission>,
+         #[cfg(feature = "diagnostics")] lock: u64,
+         #[cfg(feature = "diagnostics")] before: u64,
+     ) {
+@@ -15822,6 +15848,9 @@ impl Host {
+             #[cfg(feature = "diagnostics")] runs,
+             #[cfg(feature = "diagnostics")] this_submission,
+         );
++        // The synchronous groups have been sent, signalled and waited for.
++        // Publish only now, before any title-visible completion callbacks.
++        let _legacy_texture_owners=self.publish_legacy_texture_plan(legacy_texture_plan);
+         for list in budget_primes {
+             list.card_budget_submitted(queue, submitted[queue]);
+         }
+@@ -16110,6 +16139,70 @@ impl Host {
+ 
+     #[inline(never)]
+     #[allow(clippy::too_many_arguments)]
++    /// Ordinary title-list preflight. No enhanced barrier is synthesized,
++    /// and no queue work is sent here. Each prologue is independently
++    /// allocated and closed before any part of this submission executes.
++    fn prepare_legacy_texture_prologues(
++        &self,runs:&[&HostList],own:bool,late:bool,queue:usize,
++    )->(Option<crate::barriers::LegacyTitleTextureSubmission>,Vec<Option<(Small,ID3D12CommandList)>>) {
++        if self.barrier_mode!=BarrierMode::Legacy {return (None,Vec::new());}
++        if queue!=crate::queues::GRAPHICS {fail(format_args!("ordinary title texture plan requires GRAPHICS"));}
++        let mut snapshots=Vec::with_capacity(runs.len());
++        for list in runs {
++            // Repeated-list global synchronization still uses the enhanced
++            // sync_on path. Refuse rather than silently drop that wait.
++            let repeat=list.repeat();
++            if repeat.again && repeat.syncs {
++                fail(format_args!("ordinary repeated title synchronization is not ported"));
++            }
++            let snapshot=list.legacy_texture_snapshot();
++            if list.released() || should_elide_untouched(own,late,list.untouched()) {
++                if !snapshot.is_empty() {
++                    fail(format_args!("ordinary texture journal on skipped title list"));
++                }
++                snapshots.push(Default::default());
++            } else {
++                // Entries belong to the enhanced layout model. No private
++                // writer may advance that model on an ordinary title list.
++                if !list.rec_ref(false).entries.is_empty() {
++                    fail(format_args!("unported enhanced texture layout entries in ordinary title list"));
++                }
++                snapshots.push(snapshot);
++            }
++        }
++        if snapshots.iter().all(|s|s.is_empty()) {return (None,Vec::new());}
++        let plan=crate::barriers::LegacyTitleTextureSubmission::prepare(
++            &self.queues[crate::queues::GRAPHICS],&snapshots)
++            .unwrap_or_else(|e|fail(format_args!("ordinary title texture submission preflight failed ({e})")));
++        let mut closed=Vec::with_capacity(runs.len());
++        for i in 0..runs.len() {
++            if !plan.needs_prologue(i).unwrap_or_else(|e|fail(format_args!("ordinary title prologue range failed ({e})"))) {
++                closed.push(None);
++                continue;
++            }
++            let small=self.small_list().unwrap_or_else(||fail(format_args!("no allocator for ordinary title texture prologue")));
++            plan.record_prologue(i,&small.1)
++                .unwrap_or_else(|e|fail(format_args!("ordinary title texture prologue failed ({e})")));
++            unsafe {small.1.Close()}.unwrap_or_else(|e|fail(format_args!("ordinary title texture prologue close failed ({e})")));
++            let cmd:ID3D12CommandList=small.1.cast()
++                .unwrap_or_else(|e|fail(format_args!("ordinary title texture prologue cast failed ({e})")));
++            closed.push(Some((small,cmd)));
++        }
++        (Some(plan),closed)
++    }
++
++    /// A native ExecuteCommandLists has no HRESULT. The caller has already
++    /// completed its queue signal (and wait, for synchronous groups).
++    /// Do not publish virtual state if the device rejected the submission.
++    fn publish_legacy_texture_plan(&self,plan:Option<crate::barriers::LegacyTitleTextureSubmission>)
++        ->Vec<std::sync::Arc<crate::resource::HostTexture>> {
++        let Some(plan)=plan else {return Vec::new();};
++        if plan.is_empty() {return Vec::new();}
++        unsafe {self.device.GetDeviceRemovedReason()}
++            .unwrap_or_else(|e|fail(format_args!("ordinary texture submission device removed ({e})")));
++        plan.commit().unwrap_or_else(|e|fail(format_args!("ordinary title texture final state publication failed ({e})")))
++    }
++
+     fn prepare_submission_lists<'a>(
+         &self, runs: &[&'a HostList], stages: &mut slow_submit::Stages, batch: &mut Batch,
+         settled: &mut std::time::Duration, this_submission: u64, queue: usize, own: bool, late: bool,
+@@ -16117,6 +16210,8 @@ impl Host {
+         ends: &mut Vec<usize>, groups_of: &mut Vec<usize>, budget_primes: &mut Vec<&'a HostList>,
+         signalled_work: &mut Vec<AfterSignal>, t4_packets: &mut Vec<(usize, usize, std::sync::Arc<crate::t4::Packet>)>,
+         uber_card_writes: &mut Vec<(u64, u64)>,
++        legacy_texture_plan:Option<&crate::barriers::LegacyTitleTextureSubmission>,
++        legacy_prologues:&mut [Option<ID3D12CommandList>],
+     ) {
+         let any_waits = PLANNED.with(|p| p.borrow().values().any(|v| matches!(v, Planned::Wait(..))));
+         for (i, list) in runs.iter().enumerate() {
+@@ -16167,9 +16262,16 @@ impl Host {
+             // A list given back with nothing recorded since (that of a
+             // title list submitted again with no reset) is not run: its
+             // allocator may have been reset since.
+-            if list.released() {
++            let released=list.released();
++            let elided=!released && should_elide_untouched(own,late,list.untouched());
++            let journalled=legacy_texture_plan.is_some_and(|p|p.has_run(i));
++            let prologue=if self.barrier_mode==BarrierMode::Legacy {
++                legacy_take_prologue(legacy_prologues,i,journalled,!released&&!elided)
++                    .unwrap_or_else(|why|fail(format_args!("ordinary title list/prologue mismatch: {why}")))
++            } else {None};
++            if released {
+                 crate::allocators::skipped();
+-            } else if should_elide_untouched(own, late, list.untouched()) {
++            } else if elided {
+                 #[cfg(feature = "diagnostics")]
+                 crate::allocators::sent_untouched();
+             } else {
+@@ -16179,7 +16281,16 @@ impl Host {
+                 }
+                 // Its title barriers run, in this order: the layouts they
+                 // leave are the textures' from here.
+-                list.layouts_submitted();
++                if self.barrier_mode==BarrierMode::Legacy {
++                    if !list.rec_ref(false).entries.is_empty() {
++                        fail(format_args!("ordinary title list acquired enhanced texture layout entries after preflight"));
++                    }
++                    if let Some(prologue)=prologue {
++                        lists.push(Some(prologue));
++                    }
++                } else {
++                    list.layouts_submitted();
++                }
+                 lists.push(Some((&*list.list).clone()));
+                 if crate::mini_pix::stamps_waiting() {
+                     let id = list.id();
+@@ -17234,17 +17345,13 @@ impl HostList {
+     pub(crate) fn enhanced_list(&self) -> &ID3D12GraphicsCommandList7 { self.interfaces.require_enhanced() }
+     pub(crate) fn legacy_barriers(&self) -> bool { self.interfaces.enhanced().is_none() }
+ 
+-    /// The strict texture-only barrier parser records a whole group through
+-    /// this fused gate. Actual submission prologue integration is still
+-    /// outstanding, so a list containing the journal cannot yet be sent.
++    /// The ordinary texture-only parser records a whole group through
++    /// this fused gate. Its independent journal is snapshotted by the
++    /// submission owner before emitting real prologue lists.
+     pub(crate) fn legacy_title_texture_group(&self,requests:&[crate::barriers::LegacyTitleTextureRequest])->windows::core::Result<()> {
+         self.rec_mut(true).legacy_title_textures.record_group(&self.list,requests)
+     }
+ 
+-    fn has_legacy_texture_journal(&self)->bool {
+-        !self.rec_ref(false).legacy_title_textures.is_empty()
+-    }
+-
+     /// Copy the immutable per-list journal before taking any actual
+     /// submitted-texture mutex. The real submit lock owns ordering.
+     fn legacy_texture_snapshot(&self)->crate::barriers::LegacyTitleTextures {
+@@ -26697,6 +26804,34 @@ const fn should_elide_untouched(own: bool, late: bool, untouched: bool) -> bool
+     !own && late && untouched
+ }
+ 
++/// Take the one prologue for this actual native list. Sparse positions
++/// cannot move a later prologue earlier; even a journal with an empty
++/// prologue must not be skipped after preflight.
++pub(crate) fn legacy_take_prologue<T>(slots:&mut [Option<T>],run:usize,journalled:bool,executed:bool)
++    ->Result<Option<T>,&'static str> {
++    if journalled && !executed {return Err("journalled list skipped after preflight");}
++    if journalled && run>=slots.len() {return Err("journalled list missing prologue position");}
++    let Some(slot)=slots.get_mut(run) else {return Ok(None);};
++    if slot.is_some() && !journalled {return Err("prologue has no title journal");}
++    Ok(slot.take())
++}
++
++#[test]
++fn legacy_adapter_native_prologue_matches_executed_title_run() {
++    let mut slots=[None,None,Some(7),Some(9)];
++    assert_eq!(legacy_take_prologue(&mut slots,0,true,true),Ok(None));
++    assert_eq!(legacy_take_prologue(&mut slots,1,false,false),Ok(None));
++    assert!(legacy_take_prologue(&mut slots,2,true,false).is_err());
++    assert!(legacy_take_prologue(&mut slots,2,false,true).is_err());
++    assert_eq!(slots,[None,None,Some(7),Some(9)]);
++    assert_eq!(legacy_take_prologue(&mut slots,2,true,true),Ok(Some(7)));
++    assert_eq!(legacy_take_prologue(&mut slots,3,true,true),Ok(Some(9)));
++    assert!(legacy_take_prologue(&mut slots,4,true,true).is_err());
++    assert_eq!(slots,[None,None,None,None]);
++    let mut empty:[Option<u8>;0]=[];
++    assert_eq!(legacy_take_prologue(&mut empty,4,false,true),Ok(None));
++}
++
+ #[cfg(test)]
+ mod copy_enhanced_barrier_tests {
+     use super::{
+diff --git a/crates/larp-gpu/src/host/wait_test_support.rs b/crates/larp-gpu/src/host/wait_test_support.rs
+index 2cd9b2d..256e928 100644
+--- a/crates/larp-gpu/src/host/wait_test_support.rs
++++ b/crates/larp-gpu/src/host/wait_test_support.rs
+@@ -95,6 +95,7 @@ fn test_flight(queue: usize, fence: u64) -> Late {
+         t4_fence: 0,
+         lists: Vec::new(),
+         order: Vec::new(),
++        _legacy_texture_owners: Vec::new(),
+         card: None,
+         back: Vec::new(),
+         closed: Vec::new(),
