@@ -238,3 +238,17 @@ without changing the tested candidate or increasing the old reflection
 luminance. Compare same-camera sunlit/shadowed surfaces, native TAAU vs
 external upscale, and FG off/on; read the current SSGI and BVH receipts
 before attributing any picture change to them.
+
+At 17:00:29 UTC [three further screenshots](https://github.com/cgz12345/vodka-legacy/issues/18#issuecomment-8071738239)
+show dense-city driving at 17/8 and 16/8 displayed/real FPS
+(122.1 and 123.3 ms, 1% lows 6/4), and a narrow shaded alley at
+25/12 (80.9 ms, 1% low 6). The first explicitly shows 6.3 of 7.1 GB
+with the VRAM-nearly-full warning. All use XeSS 2x, 960x544 to 1664x936.
+The yellow-green vehicle roof and blue tail strip retain chroma, while
+metal duct surfaces and shadowed walls have strong grey/white response.
+This reinforces the localized shaded/reflective-surface hypothesis and
+the separate performance/memory limitation; it is not a matched scene
+or proof of a specific shader fault. SHA256 of the three original PNGs:
+c403be6a474c3e8dfacb19a0e3a3556232e296846a0e3e13a862044fa843e67c,
+78376f2b7d56d766893201087c21ee5f3a4a3c8706d741a17ef9170f251b35a9,
+6ce87dcd03b6d7183a2b008e9f1ceb21818b1700d5568e54913310124c7ceabb.

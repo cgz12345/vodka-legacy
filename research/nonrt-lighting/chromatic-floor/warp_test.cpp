@@ -66,13 +66,13 @@ RGB tint(V4 room,V4 recent,double share){
     for(auto& x:delta){x=base*(1+weight*x);}
     return delta;
 }
-void near(double a,double b,const char* label){
+void near_value(double a,double b,const char* label){
     if(!std::isfinite(a)||std::abs(a-b)>3e-5*std::max(1.,std::abs(b))){
         std::ostringstream s;s<<label<<": "<<a<<" != "<<b;throw std::runtime_error(s.str());
     }
 }
-void near3(V4 v,RGB r,const char* label){
-    near(v.x,r[0],label);near(v.y,r[1],label);near(v.z,r[2],label);near(v.w,0.,label);
+void near_rgb(V4 v,RGB r,const char* label){
+    near_value(v.x,r[0],label);near_value(v.y,r[1],label);near_value(v.z,r[2],label);near_value(v.w,0.,label);
 }
 struct Warp {
     ComPtr<ID3D12Device> dev;ComPtr<ID3D12CommandQueue> queue;
@@ -142,20 +142,20 @@ int main(int argc,char** argv){
         for(size_t i=0;i<input.size();i++){
             auto c=input[i];auto r=output[i];RGB base=rgb(c.base),floor=rgb(c.floor),title=rgb(c.title);
             RGB filled=fill(base,floor),bounded=probe(title,filled,4.),merged=fill(bounded,filled),spec=tint(c.room,c.recent,.75);
-            near3(r.filled,filled,"filled");near3(r.probe,bounded,"probe");near3(r.merged,merged,"merged");near3(r.specular,spec,"tint");
-            near(luma(rgb(r.filled)),std::max(luma(base),luma(floor)),"floor energy");
-            near(luma(rgb(r.probe)),luma(legacy_cap(title,filled,4.)),"probe energy");
-            near(luma(rgb(r.merged)),std::max(luma(bounded),luma(filled)),"merge energy");
+            near_rgb(r.filled,filled,"filled");near_rgb(r.probe,bounded,"probe");near_rgb(r.merged,merged,"merged");near_rgb(r.specular,spec,"tint");
+            near_value(luma(rgb(r.filled)),std::max(luma(base),luma(floor)),"floor energy");
+            near_value(luma(rgb(r.probe)),luma(legacy_cap(title,filled,4.)),"probe energy");
+            near_value(luma(rgb(r.merged)),std::max(luma(bounded),luma(filled)),"merge energy");
             if(finite(c.room)&&finite(c.recent)&&c.room.w>0&&c.recent.w>0){
                 double energy=.75*std::min(luma(rgb(c.room)),luma(rgb(c.recent)));
-                near(luma(rgb(r.specular)),energy,"reflection energy");
+                near_value(luma(rgb(r.specular)),energy,"reflection energy");
                 if(energy>1e-6)for(double channel:rgb(r.specular))require(channel/energy>=.74999&&channel/energy<=1.25001,"reflection tint bound");
             }
         }
         require(output[0].specular.x>output[0].specular.z,"warm tint missing");
         require(output[1].specular.z>output[1].specular.x,"cool tint missing");
-        near(output[2].specular.x,output[2].specular.z,"neutral tint");
-        near(output[7].specular.x,output[7].specular.z,"disagreeing neutral");
+        near_value(output[2].specular.x,output[2].specular.z,"neutral tint");
+        near_value(output[7].specular.x,output[7].specular.z,"disagreeing neutral");
         std::cout<<"Passed "<<input.size()<<" synthetic GPU arithmetic contracts\n";return 0;
     }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}
 }
