@@ -1,0 +1,138 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 8d2a1e9..1d08201 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -837,6 +837,9 @@ pub(crate) struct State {
+     /// The bound targets as one number, for the zones of the card's time
+     /// (`crate::cardzones::mark`): another set, another zone.
+     targets_key: u64,
++    /// Actual native sample count of the live OM attachments. Zero
++    /// means no live image (e.g. all explicitly null outputs).
++    target_samples:u32,
+     /// What the bound depth view needs of its texture ([`depth_state`]):
+     /// `DEPTH_WRITE` or `DEPTH_READ`.
+     depth_state: u32,
+@@ -7379,6 +7382,36 @@ fn set(roots: &mut Vec<Root>, slot: u32, root: Root) {
+     roots[slot] = root;
+ }
+ 
++/// D3D12 requires the same native SampleDesc.Count on all live OM
++/// attachments and the graphics PSO. Null views are not native images.
++fn note_om_samples(current:&mut u32,actual:u32)->bool {
++    if actual==0 || (*current!=0 && *current!=actual){return false;}
++    *current=actual;
++    true
++}
++
++fn om_samples_match(bound:u32,pipeline:u32)->bool {
++    bound==0 || bound==pipeline
++}
++
++#[test]
++fn compat_om_sample_count_is_actual_and_pipeline_compatible() {
++    let mut current=0;
++    assert!(om_samples_match(current,1));
++    assert!(om_samples_match(current,4));
++    assert!(!note_om_samples(&mut current,0));
++    assert!(note_om_samples(&mut current,4));
++    assert!(note_om_samples(&mut current,4));
++    assert!(!note_om_samples(&mut current,1));
++    assert_eq!(current,4);
++    assert!(om_samples_match(current,4));
++    assert!(!om_samples_match(current,1));
++    let mut single=0;
++    assert!(note_om_samples(&mut single,1));
++    assert!(om_samples_match(single,1));
++    assert!(!om_samples_match(single,4));
++}
++
+ fn om_slots_complete(set:bool,requested:usize,actual:usize,depth_required:bool,bound_depth:usize)->bool {
+     !set || (requested==actual && (!depth_required||bound_depth!=0))
+ }
+@@ -7495,6 +7528,7 @@ impl State {
+             targets,
+             depth,
+             targets_key,
++            target_samples,
+             depth_state,
+             targets_noted,
+             topology,
+@@ -7618,6 +7652,7 @@ impl State {
+         targets.reuse();
+         *depth = 0;
+         *targets_key = 0;
++        *target_samples = 0;
+         *depth_state = 0;
+         *targets_noted = None;
+         *topology = 0;
+@@ -7784,6 +7819,7 @@ impl State {
+             targets,
+             depth,
+             targets_key,
++            target_samples,
+             depth_state,
+             targets_noted,
+             topology,
+@@ -7929,6 +7965,7 @@ impl State {
+         targets.reuse();
+         *depth = 0;
+         *targets_key = 0;
++        *target_samples = 0;
+         *depth_state = 0;
+         *targets_noted = None;
+         *topology = 0;
+@@ -8421,6 +8458,7 @@ impl State {
+         self.depth_handle=0;
+         self.targets_set=true;
+         self.targets_invalid=true;
++        self.target_samples=0;
+         self.target_views.clear();
+         self.depth_view=None;
+         self.target_holds.clear();
+@@ -8497,6 +8535,7 @@ impl State {
+         rtvs.clear();
+         let collect_rr = crate::rr::gbuffer::active(self.target_handles.len(), self.depth_view.is_some());
+         let mut gb_slots = smallvec::SmallVec::<[(usize, u32); 8]>::new();
++        let mut samples=0;
+         let pinned=|r:&crate::descriptor::RtvRecord|r.resource.is_null()
+             ||self.target_holds.iter().any(|h|h.get()==r.resource);
+         let mut valid=!self.targets_invalid && self.target_views.len()==self.target_handles.len()
+@@ -8523,7 +8562,8 @@ impl State {
+                 break;
+             };
+             let desc = record.desc();
+-            if !crate::host::native_rtv_view_valid(&copy,desc.as_ref()) {
++            if !crate::host::native_rtv_view_valid(&copy,desc.as_ref())
++                || !note_om_samples(&mut samples,copy.copy_geometry().samples) {
+                 valid=false;
+                 break;
+             }
+@@ -8544,7 +8584,8 @@ impl State {
+             let Some(copy)=crate::resource::host_copy(record.resource) else {valid=false;return None;};
+             let texture=&copy.texture;
+             let dd = record.depth_desc();
+-            if !crate::host::native_dsv_view_valid(&copy,dd.as_ref()) {
++            if !crate::host::native_dsv_view_valid(&copy,dd.as_ref())
++                || !note_om_samples(&mut samples,copy.copy_geometry().samples) {
+                 valid=false;
+                 return None;
+             }
+@@ -8568,6 +8609,7 @@ impl State {
+             Some(host.dsv(texture, dd.as_ref()))
+         });
+         valid &= om_slots_complete(true,self.target_handles.len(),rtvs.len(),self.depth_required(),self.depth);
++        self.target_samples=if valid {samples}else{0};
+         if !valid {
+             // Never emit a compacted OM table: a later live RTV would take
+             // the missing earlier slot. Unbind rather than render into it.
+@@ -9197,6 +9239,10 @@ impl State {
+     /// of these targets left them.
+     fn targets_used(&mut self, list: &HostList, p: &HostPipeline) -> bool {
+         if !self.om_ready(){return false;}
++        if !om_samples_match(self.target_samples,p.samples) {
++            once!(bound=self.target_samples,pipeline=p.samples,"graphics draw: native OM/PSO sample count mismatch");
++            return false;
++        }
+         // Observe native and emulated mesh draws even when the target-state
+         // tracker has already seen this depth buffer on the current list.
+         if self.depth != 0 && self.depth_state != DEPTH_READ && self.targets.is_empty() {
