@@ -1,0 +1,398 @@
+diff --git a/crates/larp-shader/build.rs b/crates/larp-shader/build.rs
+index 008002b..2fda8bf 100644
+--- a/crates/larp-shader/build.rs
++++ b/crates/larp-shader/build.rs
+@@ -64,6 +64,7 @@ const SOURCES: &[&str] = &[
+     "emit/mesh_layout.rs",
+     "emit/mesh_compute.rs",
+     "emit/mesh_unpack.rs",
++    "emit/bary_gs.rs",
+     "emit/mod.rs",
+     "emit/rect.rs",
+     "emit/sampler.rs",
+diff --git a/crates/larp-shader/src/emit/bary_gs.rs b/crates/larp-shader/src/emit/bary_gs.rs
+new file mode 100644
+index 0000000..0888b38
+--- /dev/null
++++ b/crates/larp-shader/src/emit/bary_gs.rs
+@@ -0,0 +1,204 @@
++//! Explicit private ordinary-triangle barycentric adapter. Based on the
++//! geometry-stage approach in Vodka Legacy (GPL-3.0-or-later), adapted to
++//! LMB's signature/PSV parser and scoped consumer. No default PSO opts in.
++//! Unlike a rectangle expansion, this emits exactly the original triangle.
++use super::bitcode::{Attr, Term, V};
++use super::container::SigElement;
++use super::mesh_unpack::{EMULATED_BARYCENTRICS, EMULATED_CORNER};
++use super::shader::{Geometry, Shader};
++use crate::{Container, FourCC, ShaderError};
++
++#[derive(Clone, Copy)]
++enum Src { Pass(usize), Corner(usize,u32), Weights }
++
++fn bad(what:&'static str)->ShaderError {ShaderError::Unsupported{offset:0,what}}
++fn reserved(name:&str)->bool {
++    name.eq_ignore_ascii_case(EMULATED_BARYCENTRICS) ||
++        name.to_ascii_uppercase().starts_with(EMULATED_CORNER)
++}
++fn same_semantic(a:&SigElement,b:&SigElement)->bool {
++    a.kind==b.kind && a.index==b.index && (a.kind!=0 || a.name.eq_ignore_ascii_case(&b.name))
++}
++fn source(inputs:&[SigElement],wanted:&SigElement)->Result<usize,ShaderError> {
++    let mut matches=inputs.iter().enumerate().filter(|(_,e)|same_semantic(e,wanted));
++    let (id,e)=matches.next().ok_or_else(||bad("barycentric GS input has no real VS source"))?;
++    if matches.next().is_some() || e.comp!=wanted.comp || e.cols!=wanted.cols || e.half || wanted.half {
++        return Err(bad("barycentric GS ambiguous or incompatible VS source"));
++    }
++    Ok(id)
++}
++fn validate(elements:&[SigElement])->Result<[u8;32],ShaderError> {
++    let mut masks=[0u8;32];let mut modes=[None;32];
++    for e in elements {
++        let row=e.row.filter(|&r|r<32).ok_or_else(||bad("barycentric GS invalid register"))? as usize;
++        if !(1..=4).contains(&e.cols) || e.col.checked_add(e.cols).is_none_or(|n|n>4) ||
++            e.half || !matches!(e.comp,4|5|9) {
++            return Err(bad("barycentric GS invalid or half-width components"));
++        }
++        let mask=((1u8<<e.cols)-1)<<e.col;
++        if masks[row]&mask!=0 || modes[row].is_some_and(|m|m!=e.interp) {
++            return Err(bad("barycentric GS overlapping or mixed-mode registers"));
++        }
++        masks[row]|=mask;modes[row]=Some(e.interp);
++    }
++    Ok(masks)
++}
++fn input_interp(e:&SigElement)->u8 {
++    match (e.kind,e.comp) {(3,_)=>4,(0|6|7,9)=>2,(0,_)=>1,_=>0}
++}
++fn raster_mode(e:&SigElement)->Result<u8,ShaderError> {
++    match (e.kind,e.comp,e.interp) {
++        (3,9,_)=>Ok(4),
++        (6|7,9,_)=>Ok(2),
++        (0,_,1)=>Ok(1),
++        (0,9,2|3|6)=>Ok(2),
++        (0,9,4|5|7)=>Ok(4),
++        _=>Err(bad("barycentric GS unsupported pixel interpolation")),
++    }
++}
++fn plan(mut inputs:Vec<SigElement>,pix:&[SigElement])->Result<(Vec<SigElement>,Vec<(SigElement,Src)>),ShaderError> {
++    if inputs.iter().any(|e| !matches!(e.kind,0|3|6|7) || (e.kind==0&&reserved(&e.name))) ||
++        inputs.iter().filter(|e|e.kind==3).count()!=1 || !inputs.iter().any(|e|e.kind==3&&e.comp==9&&e.cols==4&&e.col==0) {
++        return Err(bad("barycentric GS unsupported VS raster outputs"));
++    }
++    for e in &mut inputs {e.interp=input_interp(e);e.usage=(1u8<<e.cols.min(4))-1;}
++    validate(&inputs)?;
++    let mut outputs=Vec::new();let mut weights=false;
++    for pi in pix {
++        // Rasterizer-generated front face and sample index need no GS output.
++        if matches!(pi.kind,12|13) {continue;}
++        if !matches!(pi.kind,0|3|6|7) {return Err(bad("barycentric GS unsupported pixel system input"));}
++        let mut sig=pi.clone();
++        // Validate before shifting or writing a signature component mask.
++        if !(1..=4).contains(&sig.cols) || sig.half || sig.col.checked_add(sig.cols).is_none_or(|n|n>4) {
++            return Err(bad("barycentric GS invalid pixel components"));
++        }
++        sig.interp=raster_mode(pi)?;
++        let src=if pi.kind==0 && pi.name==EMULATED_BARYCENTRICS {
++            if weights || pi.comp!=9 || pi.col!=0 || pi.cols!=3 || !matches!(pi.interp,2..=7) {
++                return Err(bad("barycentric GS invalid weight input"));
++            }
++            weights=true;Src::Weights
++        } else if pi.kind==0 && reserved(&pi.name) {
++            let (k,name)=pi.name.strip_prefix(EMULATED_CORNER).and_then(|s|s.split_once('_'))
++                .ok_or_else(||bad("barycentric GS malformed corner"))?;
++            let k=k.parse::<u32>().ok().filter(|&k|matches!(k,1|2))
++                .ok_or_else(||bad("barycentric GS invalid corner index"))?;
++            if pi.interp!=1 {return Err(bad("barycentric GS corner is not flat"));}
++            let mut originals=pix.iter().filter(|e|e.kind==0&&e.name.eq_ignore_ascii_case(name)&&
++                e.index==pi.index&&e.comp==pi.comp&&e.cols==pi.cols&&e.col==pi.col&&!e.half);
++            let original=originals.next().ok_or_else(||bad("barycentric GS corner has no original pixel input"))?;
++            if originals.next().is_some() || original.interp!=1 {return Err(bad("barycentric GS ambiguous provoking input"));}
++            Src::Corner(source(&inputs,original)?,k)
++        } else {Src::Pass(source(&inputs,pi)?)};
++        sig.usage=(1u8<<sig.cols)-1;outputs.push((sig,src));
++    }
++    if !weights {return Err(bad("barycentric GS requires the explicit private weight ABI"));}
++    let mut masks=validate(&outputs.iter().map(|(e,_)|e.clone()).collect::<Vec<_>>())?;
++    // The rasterizer generates these pixel inputs, but do not allocate an
++    // omitted VS system output over an allocated pixel signature component.
++    // Reserve their complete rows conservatively (no GS output for them).
++    for e in pix.iter().filter(|e|matches!(e.kind,12|13)) {
++        if let Some(row)=e.row {
++            let row=usize::try_from(row).ok().filter(|&r|r<32).ok_or_else(||bad("barycentric GS invalid raster-generated register"))?;
++            masks[row]=15;
++        }
++    }
++    // Position and clip/cull are rasterizer inputs even if unused by PS.
++    for (id,input) in inputs.iter().enumerate().filter(|(_,e)|e.kind!=0) {
++        if outputs.iter().any(|(e,_)|same_semantic(e,input)) {continue;}
++        let row=masks.iter().position(|&m|m==0).ok_or_else(||bad("barycentric GS missing rasterizer row"))?;
++        let mut e=input.clone();e.row=Some(row as u32);e.col=0;
++        masks[row]=(1u8<<e.cols)-1;outputs.push((e,Src::Pass(id)));
++    }
++    validate(&outputs.iter().map(|(e,_)|e.clone()).collect::<Vec<_>>())?;
++    if outputs.iter().map(|(e,_)|u32::from(e.cols)).sum::<u32>()*3>1024 {
++        return Err(bad("barycentric GS output exceeds scalar capacity"));
++    }
++    Ok((inputs,outputs))
++}
++fn parse_stage(bytes:&[u8],kind:u32,part:FourCC)->Result<(Container<'_>,Vec<SigElement>),ShaderError> {
++    let c=Container::parse(bytes)?;
++    let version=c.part(FourCC::DXIL).and_then(|p|crate::dxbc::u32_at(p.data,0).ok());
++    if version.is_none_or(|v|v>>16!=kind) {return Err(bad("barycentric GS incompatible stage"));}
++    let sig=super::signature_with(c.part(part).ok_or_else(||bad("barycentric GS missing signature"))?.data,true)?;
++    Ok((c,sig))
++}
++/// Builds only an ordinary three-vertex triangle pass-through GS. The
++/// caller must prove its original pipeline is a compatible triangle stage
++/// without title GS/HS/DS or stream-output changes, and pair the translated
++/// private pixel consumer. Do not substitute this for rectangle expansion.
++pub fn triangle_barycentric_gs(vs:&[u8],ps:&[u8])->Result<Vec<u8>,ShaderError> {
++    let (_,inputs)=parse_stage(vs,1,FourCC::OSG1)?;
++    let (ps,mut pix)=parse_stage(ps,0,FourCC::ISG1)?;
++    if ps.part(FourCC::SFI0).is_some_and(|p|crate::dxbc::u32_at(p.data,0).is_ok_and(|f|f&0x20000!=0)) {
++        return Err(bad("barycentric GS cannot pair a native barycentric shader"));
++    }
++    let modes=super::psv_interps(ps.part(FourCC::PSV0).ok_or_else(||bad("barycentric GS missing PSV"))?.data,true)
++        .ok_or_else(||bad("barycentric GS malformed PSV"))?;
++    for e in &mut pix {
++        if let Some(row)=e.row {e.interp=modes.get(&(true,row,e.col,0)).copied().unwrap_or(0);}
++    }
++    let (inputs,outputs)=plan(inputs,&pix)?;
++    let mut s=Shader::new(false);s.geometry=Some(Geometry{max_vertices:3});s.inputs=inputs;
++    s.outputs=outputs.iter().map(|(e,_)|e.clone()).collect();
++    let block=s.entry;let stream=s.m.i8(0);
++    for vertex in 0..3u32 {
++        for (id,(e,src)) in outputs.iter().enumerate() {
++            for col in 0..e.cols {
++                let value=match *src {
++                    Src::Pass(from)=>column(&mut s,from,col,vertex),
++                    Src::Corner(from,corner)=>column(&mut s,from,col,corner),
++                    Src::Weights=>s.m.f32(if u32::from(col)==vertex {1f32.to_bits()}else{0}),
++                };
++                let name=if e.comp==9{"storeOutput.f32"}else{"storeOutput.i32"};
++                let args=[s.m.i32(id as u32),s.m.i32(0),s.m.i8(col),value];
++                s.op(block,name,Attr::NoUnwind,s.t.void,5,&args);
++            }
++        }
++        s.op(block,"emitStream",Attr::NoUnwind,s.t.void,97,&[stream]);
++    }
++    s.op(block,"cutStream",Attr::NoUnwind,s.t.void,98,&[stream]);s.m.terminate(block,Term::Ret);
++    Ok(s.finish())
++}
++fn column(s:&mut Shader,id:usize,col:u8,vertex:u32)->V {
++    let (name,ty)=if s.inputs[id].comp==9 {("loadInput.f32",s.t.f32)}else{("loadInput.i32",s.t.i32)};
++    let args=[s.m.i32(id as u32),s.m.i32(0),s.m.i8(col),s.m.i32(vertex)];
++    s.op(s.entry,name,Attr::ReadNone,ty,4,&args)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    fn element(name:&str,kind:u8,comp:u8,row:u32,cols:u8,interp:u8)->SigElement {
++        SigElement{name:name.into(),index:0,kind,comp,interp,row:Some(row),col:0,cols,usage:0,half:false}
++    }
++    #[test]
++    fn triangle_plan_rejects_missing_values_or_ambiguous_system_and_corner_contracts() {
++        let input=vec![element("SV_Position",3,9,0,4,4),element("ATTR",0,5,1,2,1),
++            element("SV_ClipDistance",6,9,2,1,2)];
++        let pixel=vec![element("ATTR",0,5,0,2,1),element("LARPV1_ATTR",0,5,1,2,1),
++            element("LARPV2_ATTR",0,5,2,2,1),element("LARPBARY",0,9,3,3,2)];
++        let (ins,out)=plan(input.clone(),&pixel).unwrap();
++        assert_eq!(ins.len(),3);assert_eq!(out.len(),6);
++        assert!(matches!(out[0].1,Src::Pass(1)));
++        assert!(matches!(out[1].1,Src::Corner(1,1)));
++        assert!(matches!(out[2].1,Src::Corner(1,2)));
++        assert!(matches!(out[3].1,Src::Weights));
++        assert!(out.iter().any(|(e,_)|e.kind==3&&e.cols==4));
++        assert!(out.iter().any(|(e,_)|e.kind==6));
++        let mut raster_generated=pixel.clone();raster_generated.push(element("SV_IsFrontFace",13,5,4,1,1));
++        let (_,planned)=plan(input.clone(),&raster_generated).unwrap();
++        assert!(!planned.iter().any(|(e,_)|e.row==Some(4)||e.kind==13));
++        let mut bad=pixel.clone();bad[0].comp=9;assert!(plan(input.clone(),&bad).is_err());
++        let mut bad=pixel.clone();bad[2].name="LARPV3_ATTR".into();assert!(plan(input.clone(),&bad).is_err());
++        let mut bad=pixel.clone();bad[1].interp=2;assert!(plan(input.clone(),&bad).is_err());
++        let mut bad=pixel.clone();bad[1].row=bad[0].row;assert!(plan(input.clone(),&bad).is_err());
++        let mut bad=pixel.clone();bad.remove(0);assert!(plan(input.clone(),&bad).is_err());
++        let mut bad=pixel.clone();bad.push(element("SV_PrimitiveID",10,5,4,1,1));assert!(plan(input.clone(),&bad).is_err());
++        let mut bad=input.clone();bad[1].half=true;assert!(plan(bad,&pixel).is_err());
++        let mut bad=input.clone();bad[1].name="larpbary".into();assert!(plan(bad,&pixel).is_err());
++        let mut bad=input.clone();bad.push(element("ATTR",0,5,4,2,1));assert!(plan(bad,&pixel).is_err());
++        let mut bad=input;bad[0].cols=3;assert!(plan(bad,&pixel).is_err());
++    }
++}
+diff --git a/crates/larp-shader/src/emit/host.rs b/crates/larp-shader/src/emit/host.rs
+index 1098a59..825d1cf 100644
+--- a/crates/larp-shader/src/emit/host.rs
++++ b/crates/larp-shader/src/emit/host.rs
+@@ -388,6 +388,13 @@ impl Host {
+         vs: &[u8],
+         ps: &[u8],
+     ) -> Result<ID3D12PipelineState, String> {
++        self.pipeline_with_geometry(root,vs,None,ps)
++    }
++
++    /// Same fixture PSO description with an explicitly supplied geometry stage.
++    pub(crate) fn pipeline_with_geometry(
++        &self, root:&ID3D12RootSignature, vs:&[u8], gs:Option<&[u8]>, ps:&[u8],
++    )->Result<ID3D12PipelineState,String> {
+         let inputs = sig(vs, FourCC::ISG1)?;
+         let names: Vec<CString> = inputs
+             .iter()
+@@ -419,6 +426,9 @@ impl Host {
+                 pShaderBytecode: ps.as_ptr().cast(),
+                 BytecodeLength: ps.len(),
+             },
++            GS: gs.map_or(D3D12_SHADER_BYTECODE::default(),|gs|D3D12_SHADER_BYTECODE{
++                pShaderBytecode:gs.as_ptr().cast(),BytecodeLength:gs.len(),
++            }),
+             SampleMask: u32::MAX,
+             RasterizerState: D3D12_RASTERIZER_DESC {
+                 FillMode: D3D12_FILL_MODE_SOLID,
+diff --git a/crates/larp-shader/src/emit/mesh_raster_tests.rs b/crates/larp-shader/src/emit/mesh_raster_tests.rs
+index 50effd5..54f2ab6 100644
+--- a/crates/larp-shader/src/emit/mesh_raster_tests.rs
++++ b/crates/larp-shader/src/emit/mesh_raster_tests.rs
+@@ -45,6 +45,13 @@ fn shaders(emu: &MeshEmu) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+     let x = cs.m.select(block, l0, lo, positive_or_zero);
+     let y = cs.m.select(block, l2, hi, lo);
+     let block = scratch.write_bits(&mut cs, block, false, 0, &[x,y,z,w], None).unwrap();
++    let block=if emu.vertex_dwords==5 {
++        // Test-only varying with distinct packed-word values at all corners.
++        let shift=cs.m.i32(16);let lo=cs.m.i32(0x3c00);
++        let hi=cs.m.bin(block,super::bitcode::Bin::Shl,lane,shift);
++        let value=cs.m.bin(block,super::bitcode::Bin::Or,hi,lo);
++        scratch.write_bits(&mut cs,block,false,4,&[value],None).unwrap()
++    }else{block};
+     let block = scratch.write_bits(&mut cs, block, true, 0, &[group], None).unwrap();
+     let tri = cs.m.i32((1<<10)|(2<<20));
+     let block = scratch.write_indices(&mut cs, block, tri, None, 0x3ff).unwrap();
+@@ -99,7 +106,7 @@ fn direct_mesh_compute_to_raster_two_chunks() {
+                 for shader in [&mut cs, &mut vs, &mut ps] {
+                     v.validate(shader).expect("direct raster DXIL validation");
+                 }
+-                warp_render(&cs,&vs,&ps,&chunks,false);
++                warp_render(&cs,&vs,None,&ps,&chunks,false);
+             }
+             Err(error) if std::env::var_os("LMB_REQUIRE_DXIL_VALIDATOR").is_some() => panic!("{error}"),
+             Err(_) => {},
+@@ -148,7 +155,7 @@ fn direct_mesh_synthetic_barycentrics_rasterize_actual_weights() {
+             Ok(mut v)=>{
+                 let (mut cs,mut vs,mut ps)=(cs,vs,ps);
+                 for s in [&mut cs,&mut vs,&mut ps] {v.validate(s).expect("barycentric raster DXIL validation");}
+-                warp_render(&cs,&vs,&ps,&chunks,true);
++                warp_render(&cs,&vs,None,&ps,&chunks,true);
+             }
+             Err(e) if std::env::var_os("LMB_REQUIRE_DXIL_VALIDATOR").is_some()=>panic!("{e}"),
+             Err(_)=>{},
+@@ -156,8 +163,81 @@ fn direct_mesh_synthetic_barycentrics_rasterize_actual_weights() {
+     }
+ }
+ 
++/// Real ordinary VS -> generated triangle GS -> paired private PS. The
++/// first flat input must come from vertex 0; the two synthetic flat inputs
++/// carry distinct packed words from actual vertices 1 and 2. Pixel readback
++/// also proves weights, winding, geometry coverage and scratch reuse.
++#[test]
++fn ordinary_triangle_geometry_emits_true_packed_corners_and_weights() {
++    let mut emu=layout();emu.vertex_dwords=5;
++    emu.vertex_outputs.push(MeshOutput{name:"ATTR".into(),index:7,kind:0,comp:5,interp:1,
++        row:Some(1),col:0,cols:1,dword_offset:4});
++    let chunks:Vec<_>=MeshDirectChunks::new(&emu,42,2,u64::from(emu.group_bytes())).unwrap().collect();
++    assert_eq!(chunks.len(),2);
++    let (cs,_,_)=shaders(&emu);
++    let element=|name:&str,index,row| SigElement{name:name.into(),index,kind:0,comp:5,interp:1,
++        row:Some(row),col:0,cols:1,usage:1,half:false};
++    let make_pixel=|paired:bool|{
++        let mut ps=Shader::new(true);
++        ps.inputs=vec![element("MATERIAL",0,0),element("ATTR",7,1)];
++        if paired {
++            ps.inputs.extend([element("LARPV1_ATTR",7,2),element("LARPV2_ATTR",7,3),
++                SigElement{name:"LARPBARY".into(),index:0,kind:0,comp:9,interp:2,
++                    row:Some(4),col:0,cols:3,usage:7,half:false}]);
++        }
++        ps.outputs=vec![SigElement{name:"SV_Target".into(),index:0,kind:16,comp:5,interp:0,
++            row:Some(0),col:0,cols:4,usage:15,half:false}];
++        let e=ps.entry;let zero=ps.m.i32(0);let z8=ps.m.i8(0);let undef=ps.m.undef(ps.t.i32);
++        let material=ps.op(e,"loadInput.i32",Attr::ReadNone,ps.t.i32,4,&[zero,zero,z8,undef]);
++        let mut good=ps.m.bool(true);
++        for k in 0..if paired{3}else{1} {
++            let id=ps.m.i32(k+1);
++            let v=ps.op(e,"loadInput.i32",Attr::ReadNone,ps.t.i32,4,&[id,zero,z8,undef]);
++            let expected=ps.m.i32((k<<16)|0x3c00);
++            let eq=ps.m.cmp(e,pred::EQ,v,expected);
++            good=ps.m.bin(e,super::bitcode::Bin::And,good,eq);
++        }
++        let fail=ps.m.i32(u32::MAX);let checked=ps.m.select(e,good,material,fail);
++        ps.op(e,"storeOutput.i32",Attr::NoUnwind,ps.t.void,5,&[zero,zero,z8,checked]);
++        for k in 0..3u8 {
++            let value=if paired {
++                let id=ps.m.i32(4);let col=ps.m.i8(k);
++                let f=ps.op(e,"loadInput.f32",Attr::ReadNone,ps.t.f32,4,&[id,zero,col,undef]);
++                ps.m.cast(e,super::bitcode::Cast::Bitcast,f,ps.t.i32)
++            }else{zero};
++            let col=ps.m.i8(k+1);ps.op(e,"storeOutput.i32",Attr::NoUnwind,ps.t.void,5,&[zero,zero,col,value]);
++        }
++        ps.m.terminate(e,Term::Ret);ps.finish()
++    };
++    let ordinary=make_pixel(false);
++    let vs=super::mesh_unpack_vertex_shader(&emu,Some(&ordinary)).unwrap();
++    let ps=make_pixel(true);
++    let gs=super::triangle_barycentric_gs(&vs,&ps).unwrap();
++    assert!(super::triangle_barycentric_gs(&vs,&ordinary).is_err());
++    assert!(super::triangle_barycentric_gs(&ps,&vs).is_err());
++    if let Some(dir)=std::env::var_os("LMB_TEST_DXIL_OUT") {
++        for (name,b) in [("lmb-triangle-gs.cs.dxil",&cs),("lmb-triangle-gs.vs.dxil",&vs),
++            ("lmb-triangle-gs.gs.dxil",&gs),("lmb-triangle-gs.ps.dxil",&ps)] {
++            std::fs::write(std::path::Path::new(&dir).join(name),b).unwrap();
++        }
++    }
++    #[cfg(windows)]
++    {
++        use super::validator::Validator;
++        match Validator::load(Validator::default_path().as_deref()) {
++            Ok(mut v)=>{
++                let (mut cs,mut vs,mut gs,mut ps)=(cs,vs,gs,ps);
++                for shader in [&mut cs,&mut vs,&mut gs,&mut ps] {v.validate(shader).expect("triangle GS DXIL validation");}
++                warp_render(&cs,&vs,Some(&gs),&ps,&chunks,true);
++            }
++            Err(error) if std::env::var_os("LMB_REQUIRE_DXIL_VALIDATOR").is_some()=>panic!("{error}"),
++            Err(_)=>{},
++        }
++    }
++}
++
+ #[cfg(windows)]
+-fn warp_render(cs: &[u8], vs: &[u8], ps: &[u8], chunks: &[super::MeshDirectChunk], bary:bool) {
++fn warp_render(cs: &[u8], vs: &[u8], gs:Option<&[u8]>, ps: &[u8], chunks: &[super::MeshDirectChunk], bary:bool) {
+     use windows::Win32::Foundation::RECT;
+     use windows::Win32::Graphics::Direct3D::*;
+     use windows::Win32::Graphics::Direct3D12::*;
+@@ -218,7 +298,7 @@ fn warp_render(cs: &[u8], vs: &[u8], ps: &[u8], chunks: &[super::MeshDirectChunk
+         let compute_root = root(&compute_params);
+         let raster_root = root(&raster_params);
+         let compute = host.compute_pipeline_with(&compute_root,cs).expect("compute PSO");
+-        let raster = host.pipeline_with(&raster_root,vs,ps).expect("graphics PSO");
++        let raster = host.pipeline_with_geometry(&raster_root,vs,gs,ps).expect("graphics PSO");
+         let resource = |heap: D3D12_HEAP_TYPE, desc: D3D12_RESOURCE_DESC, state: D3D12_RESOURCE_STATES| {
+             let mut out: Option<ID3D12Resource> = None;
+             let props = D3D12_HEAP_PROPERTIES { Type: heap, ..Default::default() };
+diff --git a/crates/larp-shader/src/emit/mod.rs b/crates/larp-shader/src/emit/mod.rs
+index f22eaf9..3227021 100644
+--- a/crates/larp-shader/src/emit/mod.rs
++++ b/crates/larp-shader/src/emit/mod.rs
+@@ -143,6 +143,7 @@ mod mesh_compute;
+ #[cfg(test)]
+ mod mesh_raster_tests;
+ mod mesh_unpack;
++mod bary_gs;
+ mod own_bits;
+ mod rect;
+ mod sampler;
+@@ -160,6 +161,7 @@ pub use sampler::{SamplerWords, StaticSampler, TITLE_SAMPLERS};
+ pub use interphigh::{
+     InterpHigh, interp_high_half, interp_high_half_setting, summary as interp_high_half_summary,
+ };
++pub use bary_gs::triangle_barycentric_gs;
+ pub use mesh_unpack::{MeshDirectChunk, MeshDirectChunks, mesh_unpack_draw_limits, mesh_unpack_vertex_shader, mesh_unpack_vertex_shader_with_barycentrics};
+ pub use mesh_layout::{INDIRECT_SLOT_MAP_FLAG, MESH_EMU_SPACE, MeshEmu, MeshOutput, packed_invalid_mask};
+ pub use meshexact::{MeshExact, mesh_exact, mesh_exact_setting, summary as mesh_exact_summary};
