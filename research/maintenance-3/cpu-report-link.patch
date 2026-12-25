@@ -1,0 +1,152 @@
+diff --git a/launcher/src-tauri/src/cpu.rs b/launcher/src-tauri/src/cpu.rs
+index 763a6b6..5856a22 100644
+--- a/launcher/src-tauri/src/cpu.rs
++++ b/launcher/src-tauri/src/cpu.rs
+@@ -42,6 +42,65 @@ fn unavailable() -> Vec<&'static str> {
+     Vec::new()
+ }
+ 
++// CPUID brand leaves contain at most 48 bytes of model text, not serial
++// numbers or machine names. Accept only printable ASCII up to the first NUL.
++fn brand_text(raw: &[u8]) -> Option<&str> {
++    let end = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
++    let value = raw.get(..end)?;
++    if value.len() > 48 || value.iter().any(|&b| !(0x20..=0x7e).contains(&b)) {
++        return None;
++    }
++    let name = std::str::from_utf8(value).ok()?.trim();
++    (!name.is_empty()).then_some(name)
++}
++
++#[cfg(target_arch = "x86_64")]
++fn model_name() -> Option<String> {
++    use std::arch::x86_64::__cpuid;
++    // CPUID is supported at the x86-64 baseline. Check the extended maximum
++    // first; never read unsupported brand leaves or a processor serial.
++    let max = unsafe { __cpuid(0x8000_0000) }.eax;
++    if max < 0x8000_0004 {
++        return None;
++    }
++    let mut raw = [0u8; 48];
++    for (i, leaf) in (0x8000_0002..=0x8000_0004).enumerate() {
++        let regs = unsafe { __cpuid(leaf) };
++        for (j, value) in [regs.eax, regs.ebx, regs.ecx, regs.edx].into_iter().enumerate() {
++            let off = i * 16 + j * 4;
++            raw[off..off + 4].copy_from_slice(&value.to_le_bytes());
++        }
++    }
++    brand_text(&raw).map(str::to_owned)
++}
++
++#[cfg(not(target_arch = "x86_64"))]
++fn model_name() -> Option<String> {
++    None
++}
++
++fn describe(model: Option<&str>, missing: Option<&[&str]>) -> [String; 2] {
++    let model = format!("CPU model: {}", model.unwrap_or("unknown"));
++    let features = match missing {
++        None => "CPU x86-64-v3 usable: unknown".to_owned(),
++        Some([]) => "CPU x86-64-v3 usable: yes".to_owned(),
++        Some(missing) => format!(
++            "CPU x86-64-v3 usable: no (unavailable: {})",
++            missing.join(", ").to_ascii_uppercase()
++        ),
++    };
++    [model, features]
++}
++
++/// Only included in the local, user-requested Copy diagnostics report.
++/// This describes the launcher's detected usable instruction set, not the
++/// target game's actual requirements or a guarantee about translated code.
++pub(crate) fn diagnostic_lines() -> [String; 2] {
++    let model = model_name();
++    let missing = unavailable();
++    describe(model.as_deref(), cfg!(target_arch = "x86_64").then_some(missing.as_slice()))
++}
++
+ fn marked_v3(mut reader: impl Read) -> io::Result<bool> {
+     // Keep the tail of every read so even a split marker can be recognized.
+     let mut buf = vec![0; 64 * 1024];
+@@ -94,6 +153,25 @@ mod tests {
+         assert!(check(&[], || panic!("checked a supported CPU")).is_none());
+     }
+ 
++    #[test]
++    fn diagnostic_cpu_brand_and_usable_features_are_distinct_from_gpu() {
++        assert_eq!(brand_text(b"  Intel CPU   \0ignored"), Some("Intel CPU"));
++        assert_eq!(brand_text(b""), None);
++        assert_eq!(brand_text(b"  \0"), None);
++        assert_eq!(brand_text(b"cpu\nInjected"), None);
++        assert_eq!(brand_text(&[b'A'; 49]), None);
++        assert_eq!(
++            describe(Some("Example CPU"), Some(&["avx2", "bmi2"])),
++            ["CPU model: Example CPU", "CPU x86-64-v3 usable: no (unavailable: AVX2, BMI2)"]
++        );
++        assert_eq!(
++            describe(None, None), ["CPU model: unknown", "CPU x86-64-v3 usable: unknown"]
++        );
++        assert_eq!(
++            describe(Some("Example CPU"), Some(&[]))[1], "CPU x86-64-v3 usable: yes"
++        );
++    }
++
+     #[test]
+     fn recognizes_markers_crossing_a_read_boundary() {
+         let mut bytes = vec![0; 64 * 1024 - 4];
+diff --git a/launcher/src-tauri/src/diagnostics.rs b/launcher/src-tauri/src/diagnostics.rs
+index 2fd2a97..6ee4bfc 100644
+--- a/launcher/src-tauri/src/diagnostics.rs
++++ b/launcher/src-tauri/src/diagnostics.rs
+@@ -20,9 +20,9 @@ use tauri::{State, async_runtime};
+ 
+ // The repository disables blank issues. Use the bug form's actual field IDs.
+ pub(crate) const ISSUE_URL: &str = concat!(
+-    "https://github.com/skuza-oss/vodka/issues/new?template=bug_report.yml",
+-    "&title=The%20game%20closed%20unexpectedly",
+-    "&what=The%20game%20closed%20unexpectedly.%20See%20diagnostics%20below.",
++    "https://github.com/cgz12345/vodka-legacy/issues/new?template=gpu-crash-report.yml",
++    "&title=%5BBug%5D%20The%20game%20closed%20unexpectedly",
++    "&description=The%20game%20closed%20unexpectedly.%20See%20diagnostics%20below.",
+     "&logs=Review%20and%20paste%20the%20copied%20diagnostics%20here."
+ );
+ 
+@@ -652,6 +652,9 @@ fn report(
+         devices.join("\n"),
+         hw.logical_cores,
+     );
++    for line in crate::cpu::diagnostic_lines() {
++        let _ = writeln!(text, "{}", scrub.line(&line));
++    }
+     // Never serialize Config or free-form paths. Launch choice strings must
+     // pass the same allow-lists as Play. settings::load returns known choices.
+     let data = &config.paths.data_dir;
+diff --git a/launcher/src-tauri/src/diagnostics/tests.rs b/launcher/src-tauri/src/diagnostics/tests.rs
+index e9ab5f3..ee14869 100644
+--- a/launcher/src-tauri/src/diagnostics/tests.rs
++++ b/launcher/src-tauri/src/diagnostics/tests.rs
+@@ -95,6 +95,8 @@ fn memory_report_lists_layout_and_each_module() {
+         "{text}",
+     );
+     assert!(text.contains("8192 MiB | 2667 MT/s | DDR4\nLogical cores: 8\n"), "{text}");
++    assert!(text.contains("\nCPU model: "), "{text}");
++    assert!(text.contains("\nCPU x86-64-v3 usable: "), "{text}");
+ }
+ 
+ #[test]
+@@ -246,12 +248,12 @@ fn safe_issue_form_is_allowlisted_and_contains_no_report_data() {
+     let url = reqwest::Url::parse(ISSUE_URL).unwrap();
+     assert_eq!(url.scheme(), "https");
+     assert_eq!(url.host_str(), Some("github.com"));
+-    assert_eq!(url.path(), "/skuza-oss/vodka/issues/new");
++    assert_eq!(url.path(), "/cgz12345/vodka-legacy/issues/new");
+     let fields: std::collections::HashMap<_, _> = url.query_pairs().collect();
+     assert_eq!(fields.len(), 4);
+-    assert_eq!(fields["template"], "bug_report.yml");
++    assert_eq!(fields["template"], "gpu-crash-report.yml");
+     assert!(!fields["title"].is_empty());
+-    assert!(fields["what"].contains("diagnostics"));
++    assert!(fields["description"].contains("diagnostics"));
+     assert!(fields["logs"].contains("paste"));
+     assert!(ISSUE_URL.len() < 400);
+ }

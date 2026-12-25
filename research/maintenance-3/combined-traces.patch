@@ -1,0 +1,354 @@
+diff --git a/crates/larp-gpu/src/dlss.rs b/crates/larp-gpu/src/dlss.rs
+index a9e104b..6cfc1a4 100644
+--- a/crates/larp-gpu/src/dlss.rs
++++ b/crates/larp-gpu/src/dlss.rs
+@@ -2816,28 +2816,30 @@ fn dispatch_recorded(ctx: &Context, desc: *const u8, title_list: This, epoch: u6
+     if let Some(xess) = &ctx.xess {
+         let mut code = FFX_ERROR;
+         let mut ran = false;
++        let asked = crate::xess::Dispatch {
++            color,
++            depth,
++            vectors,
++            exposure,
++            output: out,
++            jitter,
++            vectors_scale: scale,
++            render,
++            upscale,
++            pre_exposure,
++            reset,
++            record_frame,
++        };
+         crate::list::with_state(title_list, |list, state| {
+             ran = true;
+-            let asked = crate::xess::Dispatch {
+-                color,
+-                depth,
+-                vectors,
+-                exposure,
+-                output: out,
+-                jitter,
+-                vectors_scale: scale,
+-                render,
+-                upscale,
+-                pre_exposure,
+-                reset,
+-                record_frame,
+-            };
+             let reset = match crate::xess::dispatch(xess, list, state, &asked) {
+                 Ok(reset) => {
++                    xess.trace_dispatch(&asked, None);
+                     xess.dispatch_result(true, "", record_frame);
+                     reset
+                 }
+                 Err(reason) => {
++                    xess.trace_dispatch(&asked, Some(reason));
+                     xess.dispatch_result(false, reason, record_frame);
+                     crate::dlssfg::missed_upscale(Some(title_list));
+                     return;
+@@ -2864,6 +2866,7 @@ fn dispatch_recorded(ctx: &Context, desc: *const u8, title_list: This, epoch: u6
+             );
+         });
+         if !ran {
++            xess.trace_dispatch(&asked, Some("XeSS dispatch missing host command list"));
+             xess.dispatch_result(false, "XeSS dispatch missing host command list", record_frame);
+             xess.skipped();
+             crate::dlssfg::missed_upscale(None);
+diff --git a/crates/larp-gpu/src/mesh_emu.rs b/crates/larp-gpu/src/mesh_emu.rs
+index e6a142b..c6b5816 100644
+--- a/crates/larp-gpu/src/mesh_emu.rs
++++ b/crates/larp-gpu/src/mesh_emu.rs
+@@ -90,11 +90,90 @@ static STAT_HWM_NEW_MAXIMA:AtomicU64=AtomicU64::new(0);
+ static STAT_HWM_PEAK_OVER_CAP:AtomicU64=AtomicU64::new(0);
+ static STAT_HWM_PEAK_GAP:AtomicU32=AtomicU32::new(0);
+ 
++// Default-off CPU accounting for the adaptive feedback path. The GPU
++// ownership, copy decisions, barriers and returned maxima are unchanged.
++// Keep each outcome independent: a reporter can drain during a claim or poll.
++struct HwmCpuTrace {
++    claims: AtomicU64,
++    busy: AtomicU64,
++    polls: AtomicU64,
++    samples: AtomicU64,
++    words: AtomicU64,
++    wait_ns: AtomicU64,
++    poll_ns: AtomicU64,
++}
++
++impl HwmCpuTrace {
++    const fn new() -> Self {
++        Self {
++            claims: AtomicU64::new(0), busy: AtomicU64::new(0),
++            polls: AtomicU64::new(0), samples: AtomicU64::new(0),
++            words: AtomicU64::new(0), wait_ns: AtomicU64::new(0),
++            poll_ns: AtomicU64::new(0),
++        }
++    }
++
++    fn claim(&self, accepted: bool) {
++        let count = if accepted { &self.claims } else { &self.busy };
++        count.fetch_add(1, Ordering::Relaxed);
++    }
++
++    fn poll(&self, samples: u64, words: u64, wait_ns: u64, poll_ns: u64) {
++        for (counter, value) in [
++            (&self.polls, 1), (&self.samples, samples), (&self.words, words),
++            (&self.wait_ns, wait_ns), (&self.poll_ns, poll_ns),
++        ] {
++            counter.fetch_add(value, Ordering::Relaxed);
++        }
++    }
++
++    fn drain(&self) -> [u64; 7] {
++        [&self.claims, &self.busy, &self.polls, &self.samples,
++            &self.words, &self.wait_ns, &self.poll_ns]
++            .map(|counter| counter.swap(0, Ordering::Relaxed))
++    }
++}
++
++static HWM_CPU_TRACE: HwmCpuTrace = HwmCpuTrace::new();
++
++fn hwm_cpu_trace_enabled() -> bool {
++    static ENABLED: OnceLock<bool> = OnceLock::new();
++    *ENABLED.get_or_init(|| std::env::var_os("LARP_MESH_HWM_CPU_TRACE").is_some_and(|v| v == "1"))
++}
++
++fn ns(duration: std::time::Duration) -> u64 {
++    duration.as_nanos().min(u128::from(u64::MAX)) as u64
++}
++
++#[test]
++fn hwm_cpu_trace_independent_claims_and_completed_scan_words() {
++    let trace = HwmCpuTrace::new();
++    trace.claim(true);
++    trace.claim(false);
++    trace.claim(false);
++    trace.poll(0, 0, 2, 5);
++    trace.poll(2, 126, 3, 20);
++    assert_eq!(trace.drain(), [1, 2, 2, 2, 126, 5, 25]);
++    assert_eq!(trace.drain(), [0; 7]);
++    trace.poll(1, 63, 0, 8);
++    assert_eq!(trace.drain(), [0, 0, 1, 1, 63, 0, 8]);
++}
++
++
+ /// Logs per-frame mesh emulation breakdown alongside `host.rs`'s 5s FPS summary.
+ pub(crate) fn report(frames: f64) {
+     if frames <= 0.0 {
+         return;
+     }
++    if hwm_cpu_trace_enabled() {
++        let [claims, busy, polls, samples, words, wait_ns, poll_ns] = HWM_CPU_TRACE.drain();
++        if claims != 0 || busy != 0 || polls != 0 || samples != 0 || words != 0
++            || wait_ns != 0 || poll_ns != 0 {
++            // Independent concurrent interval counters, not a GPU duration.
++            tracing::info!(frames, claims, busy, polls, samples, words, wait_ns, poll_ns,
++                "mesh HWM CPU trace interval");
++        }
++    }
+     let db = STAT_DIRECT_BATCH.swap(0, Ordering::Relaxed);
+     let di = STAT_DIRECT_IMM.swap(0, Ordering::Relaxed);
+     let ib = STAT_INDIRECT_BATCH.swap(0, Ordering::Relaxed);
+@@ -485,7 +564,11 @@ impl Buffers {
+ 
+     pub(crate) fn claim_hwm_copy(&self, recording: u64) -> Option<u8> {
+         if !adaptive_wide_enabled() { return None; }
+-        self.hwm_slots.lock().unwrap_or_else(|e| e.into_inner()).claim(recording)
++        let slot = self.hwm_slots.lock().unwrap_or_else(|e| e.into_inner()).claim(recording);
++        if hwm_cpu_trace_enabled() {
++            HWM_CPU_TRACE.claim(slot.is_some());
++        }
++        slot
+     }
+ 
+     pub(crate) fn mark_hwm_copied(&self, slot: u8, recording: u64, queue: usize, fence: u64) {
+@@ -499,11 +582,20 @@ impl Buffers {
+     pub(crate) fn poll_hwm(&self, completed: impl Fn(usize) -> u64) {
+         if !adaptive_wide_enabled() { return; }
+         let active = (NEXT_EMU_ID.load(Ordering::Relaxed) as usize).min(MAX_EMU_PIPELINES);
+-        self.hwm_slots.lock().unwrap_or_else(|e| e.into_inner()).poll(completed, |s| {
++        let start = hwm_cpu_trace_enabled().then(std::time::Instant::now);
++        let mut slots = self.hwm_slots.lock().unwrap_or_else(|e| e.into_inner());
++        let acquired = start.map(|_| std::time::Instant::now());
++        let mut trace_samples = 0u64;
++        let mut trace_words = 0u64;
++        slots.poll(completed, |s| {
+             // SAFETY: the exact owning queue's successful copy signal has
+             // completed, the persistent mapping is live, and the slot is
+             // not available for another recording during this CPU read.
+             let slice = unsafe { std::slice::from_raw_parts(self.hwm_ptrs[s], active) };
++            if start.is_some() {
++                trace_samples += 1;
++                trace_words += slice.len().saturating_sub(1) as u64;
++            }
+             let mut changed=0u64;
+             for (id, &val) in slice.iter().enumerate().skip(1) {
+                 changed+=u64::from(merge_hwm_sample(&PIPELINE_HWM[id],val));
+@@ -511,6 +603,11 @@ impl Buffers {
+             STAT_HWM_SAMPLES.fetch_add(1,Ordering::Relaxed);
+             if changed!=0{STAT_HWM_NEW_MAXIMA.fetch_add(changed,Ordering::Relaxed);}
+         });
++        drop(slots);
++        if let (Some(start), Some(acquired)) = (start, acquired) {
++            HWM_CPU_TRACE.poll(trace_samples, trace_words,
++                ns(acquired.duration_since(start)), ns(acquired.elapsed()));
++        }
+     }
+ 
+     /// Fast vertex recomputation uses a narrower scratch/index capacity.
+diff --git a/crates/larp-gpu/src/pipeline/manifest.rs b/crates/larp-gpu/src/pipeline/manifest.rs
+index 38ef01a..3584b71 100644
+--- a/crates/larp-gpu/src/pipeline/manifest.rs
++++ b/crates/larp-gpu/src/pipeline/manifest.rs
+@@ -349,6 +349,8 @@ const RUNTIME_ONLY: &[&str] = &[
+     "LARP_BENCH_CPU",
+     "LARP_DESC_STATS",
+     "LARP_CARD_MESH_PIPELINES",
++    "LARP_MESH_HWM_CPU_TRACE",
++    "LARP_XESS_DISPATCH_TRACE",
+     "LARP_MESH_SCOPED_BARRIERS",
+     // Host-only arena capacity selection and bookkeeping probe; never shader translation.
+     "LARP_MESH_ARENA_BALANCED", "LARP_MESH_ARENA_PROBE",
+@@ -1532,6 +1534,8 @@ mod tests {
+         for key in [
+             "LARP_CACHE_GC", "LARP_CACHE_GC_GRACE_DAYS",
+             "LARP_D3D12_DRED",
++            "LARP_MESH_HWM_CPU_TRACE",
++            "LARP_XESS_DISPATCH_TRACE",
+             "LARP_MESH_DRAIN",
+             "LARP_MESH_ARENA_BALANCED", "LARP_MESH_ARENA_PROBE",
+             "LARP_THROTTLE_NV_COMPILER",
+diff --git a/crates/larp-gpu/src/xess.rs b/crates/larp-gpu/src/xess.rs
+index 60fa5df..538804e 100644
+--- a/crates/larp-gpu/src/xess.rs
++++ b/crates/larp-gpu/src/xess.rs
+@@ -366,7 +366,7 @@ unsafe extern "C" fn log(message: *const std::ffi::c_char, level: i32) {
+ }
+ 
+ mod policy;
+-use policy::{FailureStreak, fits_range, select_preset};
++use policy::{DispatchTraceGate, FailureStreak, fits_range, select_preset};
+ 
+ /// A context of the runtime's, destroyed when the last list that recorded
+ /// with it has run (each holds a share).
+@@ -417,6 +417,7 @@ impl Drop for Runtime {
+ pub(crate) struct Context {
+     runtime: Option<Arc<Runtime>>,
+     failures: Mutex<FailureStreak>,
++    trace: Mutex<DispatchTraceGate>,
+     /// The title's create flags, largest render size and output size.
+     flags: u32,
+     max_render: [u32; 2],
+@@ -436,6 +437,26 @@ impl Context {
+ }
+ 
+ impl Context {
++    /// Record identity/dimensions and the exact refusal reason without retaining
++    /// or inspecting textures, changing an output, or triggering a GPU readback.
++    /// The title's pointers are meaningful only within this process/recording.
++    pub(crate) fn trace_dispatch(&self, d: &Dispatch, reason: Option<&'static str>) {
++        static ENABLED: OnceLock<bool> = OnceLock::new();
++        if !*ENABLED.get_or_init(|| std::env::var_os("LARP_XESS_DISPATCH_TRACE").is_some_and(|v| v == "1")) {
++            return;
++        }
++        let report = self.trace.lock().unwrap_or_else(|e| e.into_inner()).report(d.record_frame, reason);
++        if !report { return; }
++        tracing::info!(frame = d.record_frame, context = %format_args!("{:p}", self),
++            requested_render = ?d.render, requested_output = ?d.upscale,
++            context_max_render = ?self.max_render, context_output = ?self.output,
++            color = %format_args!("{:p}", d.color), depth = %format_args!("{:p}", d.depth),
++            vectors = %format_args!("{:p}", d.vectors), exposure = %format_args!("{:p}", d.exposure),
++            output = %format_args!("{:p}", d.output), reset = d.reset,
++            jitter = ?d.jitter, pre_exposure = d.pre_exposure, reason = reason.unwrap_or("recorded"),
++            "XeSS SR dispatch identity (recording receipt, not GPU completion)");
++    }
++
+     pub(crate) fn skipped(&self) {
+         if let Some(runtime) = &self.runtime {
+             runtime.state.lock().unwrap_or_else(|e| e.into_inner()).skipped_locked();
+@@ -487,6 +508,7 @@ pub(crate) fn create(desc: *const u8) -> (Context, u32) {
+     let mut ctx = Context {
+         runtime: None,
+         failures: Mutex::new(FailureStreak::default()),
++        trace: Mutex::new(DispatchTraceGate::default()),
+         flags,
+         max_render,
+         output,
+diff --git a/crates/larp-gpu/src/xess/policy.rs b/crates/larp-gpu/src/xess/policy.rs
+index 4b8da27..5fa05e2 100644
+--- a/crates/larp-gpu/src/xess/policy.rs
++++ b/crates/larp-gpu/src/xess/policy.rs
+@@ -45,10 +45,72 @@ impl FailureStreak {
+     }
+ }
+ 
++/// Opt-in diagnostic throttling. Failures and successes have independent
++/// budgets, so a long period of valid gameplay cannot exhaust a later miss.
++/// Clock-zero dispatches use a local call sequence instead of claiming frames.
++#[derive(Default)]
++pub(crate) struct DispatchTraceGate {
++    calls: u64,
++    window: Option<u64>,
++    failure_count: u8,
++    last_failure: Option<(&'static str, u64)>,
++    last_success: Option<u64>,
++    recovery: bool,
++}
++
++impl DispatchTraceGate {
++    pub(crate) fn report(&mut self, frame: u64, reason: Option<&'static str>) -> bool {
++        self.calls = self.calls.saturating_add(1);
++        let tick = if frame == 0 { self.calls } else { frame };
++        let window = tick / 120;
++        if self.window != Some(window) {
++            self.window = Some(window);
++            self.failure_count = 0;
++        }
++        if let Some(reason) = reason {
++            self.recovery = true;
++            let due = self.last_failure.is_none_or(|(last, at)|
++                last != reason || tick < at || tick.saturating_sub(at) >= 120);
++            if !due || self.failure_count >= 4 { return false; }
++            self.failure_count += 1;
++            self.last_failure = Some((reason, tick));
++            true
++        } else {
++            let due = self.last_success.is_none_or(|at| tick < at || tick.saturating_sub(at) >= 120);
++            if due && (self.last_success.is_none() || self.recovery) {
++                self.last_success = Some(tick);
++                self.recovery = false;
++                true
++            } else { false }
++        }
++    }
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn dispatch_trace_gate_preserves_late_misses_and_caps_reason_churn() {
++        let mut gate = DispatchTraceGate::default();
++        assert!(gate.report(1, None));
++        for frame in 2..10_000 { assert!(!gate.report(frame, None)); }
++        assert!(gate.report(10_000, Some("missing")));
++        assert!(!gate.report(10_000, Some("missing")));
++        assert!(gate.report(10_000, Some("dimensions")));
++        assert!(gate.report(10_000, Some("context")));
++        assert!(gate.report(10_000, Some("jitter")));
++        assert!(!gate.report(10_001, Some("other")));
++        assert!(gate.report(10_001, None));
++        assert!(!gate.report(10_002, None));
++        assert!(gate.report(10_120, Some("jitter")));
++        // Unknown frame clock still bounds repeats and permits later failures.
++        let mut zero = DispatchTraceGate::default();
++        assert!(zero.report(0, Some("missing")));
++        for _ in 0..119 { assert!(!zero.report(0, Some("missing"))); }
++        assert!(zero.report(0, Some("missing")));
++    }
++
+     #[test]
+     fn persistent_refusal_not_duplicate_dispatch_triggers_recovery() {
+         let mut failures = FailureStreak::default();
