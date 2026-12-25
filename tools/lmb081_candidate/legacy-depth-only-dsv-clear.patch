@@ -1,0 +1,225 @@
+diff --git a/crates/larp-gpu/src/barriers/legacy.rs b/crates/larp-gpu/src/barriers/legacy.rs
+index fb02fe4..2382d05 100644
+--- a/crates/larp-gpu/src/barriers/legacy.rs
++++ b/crates/larp-gpu/src/barriers/legacy.rs
+@@ -1774,6 +1774,61 @@ mod tests {
+             back.resource().Unmap(0,None);
+             assert_eq!(resolved.lock_legacy_journal().unwrap().submitted.copy_bracket(0,false).unwrap().0.len(),1);
+             assert_eq!(resolved.lock_legacy_journal().unwrap().submitted.copy_bracket(1,false).unwrap().0.len(),0);
++            // Real depth-only array clear with exact DSV and state
++            // ownership. Read back slice 1 via the device's own footprint.
++            let depth_desc=D3D12_RESOURCE_DESC1{Format:windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_D32_FLOAT,
++                DepthOrArraySize:2,Flags:D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL,..d};
++            let depth=std::sync::Arc::new(crate::resource::HostTexture::new_legacy_for_test(
++                route.committed(&default_heap,D3D12_HEAP_FLAG_NONE,&depth_desc,0,None,&[]).unwrap().unwrap(),
++                super::super::LAYOUT_COMMON).unwrap());
++            let dsv_desc=D3D12_DEPTH_STENCIL_VIEW_DESC{Format:depth_desc.Format,ViewDimension:D3D12_DSV_DIMENSION_TEXTURE2DARRAY,
++                Flags:D3D12_DSV_FLAG_NONE,Anonymous:D3D12_DEPTH_STENCIL_VIEW_DESC_0{Texture2DArray:D3D12_TEX2D_ARRAY_DSV{
++                    MipSlice:0,FirstArraySlice:1,ArraySize:1}}};
++            let (actual_dsv,depth_use)=crate::host::legacy_dsv_clear_request(&device,&depth,&depth.texture,Some(&dsv_desc)).unwrap();
++            assert_eq!(depth_use.sub,[0,1,1,1,0,1]);
++            assert!(crate::host::legacy_dsv_clear_request(&device,&depth,&resolved.texture,Some(&dsv_desc)).is_err());
++            assert!(crate::host::legacy_dsv_clear_request(&device,&depth,&depth.texture,None).is_err());
++            let mut read_only=dsv_desc;read_only.Flags=D3D12_DSV_FLAG_READ_ONLY_DEPTH;
++            assert!(crate::host::legacy_dsv_clear_request(&device,&depth,&depth.texture,Some(&read_only)).is_err());
++            let dsv_heap:ID3D12DescriptorHeap=device.CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC{
++                Type:D3D12_DESCRIPTOR_HEAP_TYPE_DSV,NumDescriptors:1,Flags:D3D12_DESCRIPTOR_HEAP_FLAG_NONE,NodeMask:0}).unwrap();
++            let dsv=dsv_heap.GetCPUDescriptorHandleForHeapStart();
++            device.CreateDepthStencilView(&depth.texture,Some(&actual_dsv),dsv);
++            let depth_alloc:ID3D12CommandAllocator=device.CreateCommandAllocator(kind).unwrap();
++            let depth_list:ID3D12GraphicsCommandList=device.CreateCommandList(0,kind,&depth_alloc,None).unwrap();
++            let mut depth_snapshot=TitleTextures::default();
++            depth_snapshot.record_group(&depth_list,&[req(&depth,[0,4],[0,0x20])]).unwrap();
++            depth_snapshot.require_group(&depth_list,&[depth_use]).unwrap();
++            depth_list.ClearDepthStencilView(dsv,D3D12_CLEAR_FLAG_DEPTH,0.5,0,None);
++            depth_snapshot.record_group(&depth_list,&[req(&depth,[4,7],[0x20,0x800])]).unwrap();
++            let read=crate::list::legacy_copy_request_for_owner(depth.clone(),&depth.texture,Some(1),state::COPY_SOURCE).unwrap().unwrap();
++            depth_snapshot.require_group(&depth_list,&[read]).unwrap();
++            let mut footprint=D3D12_PLACED_SUBRESOURCE_FOOTPRINT::default();let mut total=0u64;
++            device.GetCopyableFootprints(&depth.texture.GetDesc(),1,1,0,Some(&mut footprint),None,None,Some(&mut total));
++            assert!(total>0&&total<=(PITCH*ROWS)as u64);
++            let depth_back=make_buffer(D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_NONE);
++            let src=D3D12_TEXTURE_COPY_LOCATION{pResource:std::mem::transmute_copy(&depth.texture),
++                Type:D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,Anonymous:D3D12_TEXTURE_COPY_LOCATION_0{SubresourceIndex:1}};
++            let dst=D3D12_TEXTURE_COPY_LOCATION{pResource:std::mem::transmute_copy(depth_back.resource()),
++                Type:D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,Anonymous:D3D12_TEXTURE_COPY_LOCATION_0{PlacedFootprint:footprint}};
++            depth_list.CopyTextureRegion(&dst,0,0,0,&src,None);
++            depth_list.Close().unwrap();
++            let plan=TitleTextureSubmission::prepare(&queue,&[depth_snapshot]).unwrap();
++            assert!(!plan.needs_prologue(0).unwrap());
++            queue.ExecuteCommandLists(&[Some(depth_list.cast().unwrap())]);queue.Signal(&fence,4).unwrap();
++            let retained=plan.commit().unwrap();assert_eq!(retained.len(),1);
++            let deadline=std::time::Instant::now()+std::time::Duration::from_secs(20);
++            while fence.GetCompletedValue()<4 {
++                device.GetDeviceRemovedReason().unwrap();assert!(std::time::Instant::now()<deadline);std::thread::yield_now();
++            }
++            p=std::ptr::null_mut();depth_back.resource().Map(0,None,Some(&mut p)).unwrap();
++            for y in 0..ROWS {
++                let row=std::slice::from_raw_parts(p.cast::<u8>().add(footprint.Offset as usize+y*footprint.Footprint.RowPitch as usize),ROW_BYTES);
++                assert!(row.chunks_exact(4).all(|bits|f32::from_le_bytes(bits.try_into().unwrap())==0.5),"ordinary D32 clear readback row {y}");
++            }
++            depth_back.resource().Unmap(0,None);
++            assert_eq!(depth.lock_legacy_journal().unwrap().submitted.copy_bracket(0,false).unwrap().0.len(),1);
++            assert_eq!(depth.lock_legacy_journal().unwrap().submitted.copy_bracket(1,false).unwrap().0.len(),0);
+             if let Ok(info)=device.cast::<ID3D12InfoQueue>() {
+                 for i in 0..info.GetNumStoredMessages() {
+                     let mut size=0;
+diff --git a/crates/larp-gpu/src/descriptor/host.rs b/crates/larp-gpu/src/descriptor/host.rs
+index daf6818..a992b3c 100644
+--- a/crates/larp-gpu/src/descriptor/host.rs
++++ b/crates/larp-gpu/src/descriptor/host.rs
+@@ -3916,6 +3916,34 @@ pub(crate) fn legacy_rtv_subresources(shape:[u32;3],d:&D3D12_RESOURCE_DESC,
+     }}
+ }
+ 
++/// Exact one-plane depth-only view. Stencil/multi-plane and depth
++/// twins require separate ownership and are deliberately not admitted.
++pub(crate) fn legacy_dsv_subresources(shape:[u32;3],d:&D3D12_RESOURCE_DESC,
++    view:&D3D12_DEPTH_STENCIL_VIEW_DESC)->Option<[u32;6]> {
++    if d.Dimension!=D3D12_RESOURCE_DIMENSION_TEXTURE2D || d.Width==0 || d.Height==0 ||
++        shape!=[u32::from(d.MipLevels),u32::from(d.DepthOrArraySize),1] ||
++        d.Flags.0&D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL.0==0 ||
++        d.Flags.0&(D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS.0|D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS.0)!=0 ||
++        !matches!(view.Format,DXGI_FORMAT_D32_FLOAT|DXGI_FORMAT_D16_UNORM) ||
++        view.Flags!=D3D12_DSV_FLAG_NONE {return None;}
++    // SAFETY: read only the native union arm matching ViewDimension.
++    unsafe {match (d.SampleDesc.Count,view.ViewDimension) {
++        (1,D3D12_DSV_DIMENSION_TEXTURE2D) if shape[1]==1 =>
++            legacy_2d_view_range(shape,view.Anonymous.Texture2D.MipSlice,1,0,1,0,false),
++        (1,D3D12_DSV_DIMENSION_TEXTURE2DARRAY) => {
++            let v=view.Anonymous.Texture2DArray;
++            legacy_2d_view_range(shape,v.MipSlice,1,v.FirstArraySlice,v.ArraySize,0,false)
++        }
++        (n,D3D12_DSV_DIMENSION_TEXTURE2DMS) if n>1 && shape[0]==1 && shape[1]==1 =>
++            legacy_2d_view_range(shape,0,1,0,1,0,false),
++        (n,D3D12_DSV_DIMENSION_TEXTURE2DMSARRAY) if n>1 && shape[0]==1 => {
++            let v=view.Anonymous.Texture2DMSArray;
++            legacy_2d_view_range(shape,0,1,v.FirstArraySlice,v.ArraySize,0,false)
++        }
++        _=>None,
++    }}
++}
++
+ /// A buffer view of title memory at `address` on its host copy: the first
+ /// element moves by the copy's offset.
+ /// Bytes per element of a buffer view.
+@@ -6870,6 +6898,18 @@ mod tests {
+         assert_eq!(legacy_rtv_subresources([1,3,1],&d,&rtv),Some([0,1,1,1,0,1]));
+         rtv.ViewDimension=D3D12_RTV_DIMENSION_TEXTURE2DMS;
+         assert_eq!(legacy_rtv_subresources([1,3,1],&d,&rtv),None);
++        d.SampleDesc.Count=1;d.MipLevels=4;d.Flags=D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
++        let mut dsv=D3D12_DEPTH_STENCIL_VIEW_DESC{Format:DXGI_FORMAT_D32_FLOAT,
++            ViewDimension:D3D12_DSV_DIMENSION_TEXTURE2DARRAY,Flags:D3D12_DSV_FLAG_NONE,
++            Anonymous:D3D12_DEPTH_STENCIL_VIEW_DESC_0{Texture2DArray:D3D12_TEX2D_ARRAY_DSV{
++                MipSlice:2,FirstArraySlice:1,ArraySize:2}}};
++        assert_eq!(legacy_dsv_subresources(shape,&d,&dsv),Some([2,1,1,2,0,1]));
++        dsv.Flags=D3D12_DSV_FLAG_READ_ONLY_DEPTH;
++        assert_eq!(legacy_dsv_subresources(shape,&d,&dsv),None);
++        dsv.Flags=D3D12_DSV_FLAG_NONE;dsv.Format=DXGI_FORMAT_D24_UNORM_S8_UINT;
++        assert_eq!(legacy_dsv_subresources(shape,&d,&dsv),None);
++        dsv.Format=DXGI_FORMAT_D32_FLOAT;
++        assert_eq!(legacy_dsv_subresources([4,3,2],&d,&dsv),None);
+     }
+ 
+     #[test]
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index cb23085..e805ebe 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -16961,6 +16961,17 @@ impl Host {
+         Ok((handle,request))
+     }
+ 
++    /// Exact ordinary single-plane writable depth view in the usual
++    /// scratch slot. No sanitized/default or null depth descriptor.
++    pub(crate) fn legacy_dsv_for_clear(&self,copy:&std::sync::Arc<crate::resource::HostTexture>,
++        native:&ID3D12Resource,desc:Option<&D3D12_DEPTH_STENCIL_VIEW_DESC>)
++        ->Result<(D3D12_CPU_DESCRIPTOR_HANDLE,crate::barriers::LegacyTitleTextureUse),&'static str> {
++        let (validated,request)=legacy_dsv_clear_request(&self.device,copy,native,desc)?;
++        let handle=self.target_views().1;
++        unsafe {self.device.CreateDepthStencilView(native,Some(&validated),handle);}
++        Ok((handle,request))
++    }
++
+     /// A host depth view of `resource` in this thread's depth slot, valid
+     /// until it is recorded or this thread makes another depth view
+     /// ([`TargetViews`]). Returns `None` (said once) if `resource` lacks
+@@ -17246,6 +17257,26 @@ fn validate_live_rtv_desc(
+     Some(Some(out))
+ }
+ 
++pub(crate) fn legacy_dsv_clear_request(device:&ID3D12Device,
++    copy:&std::sync::Arc<crate::resource::HostTexture>,native:&ID3D12Resource,
++    desc:Option<&D3D12_DEPTH_STENCIL_VIEW_DESC>)
++    ->Result<(D3D12_DEPTH_STENCIL_VIEW_DESC,crate::barriers::LegacyTitleTextureUse),&'static str> {
++    if copy.texture.as_raw()!=native.as_raw() || !copy.has_legacy_journal() ||
++        copy.in_alias_pool() || copy.rest().is_some() {return Err("ordinary DSV lacks the actual exclusive title owner");}
++    let view=desc.ok_or("ordinary DSV requires an explicit native descriptor")?;
++    if view.Flags!=D3D12_DSV_FLAG_NONE {return Err("ordinary DSV clear requires a writable depth-only view");}
++    let d=unsafe {native.GetDesc()};
++    let validated=validate_live_dsv_desc(&d,Some(view),|f|dsv_format_supported(device,f))
++        .flatten().ok_or("ordinary DSV incompatible with actual native texture")?;
++    if validated.Format!=d.Format && (!crate::barriers::is_typeless_format(d.Format.0 as u32) ||
++        crate::resource::family(validated.Format.0 as u32)!=d.Format.0 as u32) {
++        return Err("ordinary DSV requires a concrete compatible format or proved typeless family");
++    }
++    let sub=crate::descriptor::host::legacy_dsv_subresources(copy.shape(),&d,&validated)
++        .ok_or("ordinary DSV range is not represented")?;
++    Ok((validated,crate::barriers::LegacyTitleTextureUse{copy:copy.clone(),wanted:0x10,sub}))
++}
++
+ fn validate_live_dsv_desc(
+     res: &D3D12_RESOURCE_DESC,
+     desc: Option<&D3D12_DEPTH_STENCIL_VIEW_DESC>,
+diff --git a/crates/larp-gpu/src/list.rs b/crates/larp-gpu/src/list.rs
+index 985b80f..d983454 100644
+--- a/crates/larp-gpu/src/list.rs
++++ b/crates/larp-gpu/src/list.rs
+@@ -3630,16 +3630,22 @@ extern "system" fn clear_dsv(
+ ) {
+     let _zone = larp_tracy::zone_fine!("list: clear");
+     use windows::Win32::Graphics::Direct3D12::D3D12_CLEAR_FLAGS;
+-    let (Some(list), Some(record)) = (host_list(this), crate::descriptor::dsv_record(handle))
+-    else {
++    let Some(list)=host_list(this) else {return;};
++    let Some(record)=crate::descriptor::dsv_record(handle) else {
++        if list.legacy_barriers() {crate::host::fail(format_args!("ordinary DSV descriptor unavailable"));}
+         return;
+     };
+     let (Some(texture), Some(host)) = (
+         crate::resource::host_resource(record.resource),
+         crate::host::host(),
+     ) else {
++        if list.legacy_barriers() {crate::host::fail(format_args!("ordinary DSV resource unavailable"));}
+         return;
+     };
++    if list.legacy_barriers() && (flags!=1 || !depth.is_finite() || !(0.0..=1.0).contains(&depth) ||
++        (count>0 && rects.is_null())) {
++        crate::host::fail(format_args!("ordinary DSV clear requires valid depth-only arguments"));
++    }
+     let rects = (count > 0 && !rects.is_null()).then(|| {
+         // SAFETY: the title passes `count` rectangles, laid out as the host's.
+         unsafe { std::slice::from_raw_parts(rects.cast(), count as usize) }
+@@ -3658,6 +3664,22 @@ extern "system" fn clear_dsv(
+         format!("depth flags {flags:#x} to {depth} stencil {stencil}, {count} rectangles")
+     });
+     const DEPTH_WRITE: u32 = 0x10;
++    if list.legacy_barriers() {
++        if crate::resource::stands_in(record.resource) {crate::host::fail(format_args!("ordinary DSV clear refuses stand-in texture"));}
++        let copy=crate::resource::host_copy_made(record.resource)
++            .unwrap_or_else(||crate::host::fail(format_args!("ordinary DSV clear has no actual owner")));
++        let (dsv,request)=host.legacy_dsv_for_clear(&copy,texture,record.depth_desc().as_ref())
++            .unwrap_or_else(|e|crate::host::fail(format_args!("ordinary DSV clear refused: {e}")));
++        let _scope=list.recording_scope();
++        list.legacy_title_use_group(&[request])
++            .unwrap_or_else(|e|crate::host::fail(format_args!("ordinary DSV clear state preflight failed ({e})")));
++        list.uses(record.resource,&copy,DEPTH_WRITE);
++        crate::barriers::flush(list);
++        list.mark_work();
++        list.bump_indirect_epoch();
++        unsafe {list.list.ClearDepthStencilView(dsv,D3D12_CLEAR_FLAGS(1),depth,stencil,rects);}
++        return;
++    }
+     let _scope = list.recording_scope();
+     uses(list, record.resource, DEPTH_WRITE);
+     if crate::resource::depth_and_unordered(record.resource) {
