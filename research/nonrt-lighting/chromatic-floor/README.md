@@ -1,0 +1,58 @@
+# Chromatic floor arithmetic study
+
+Target: 0.9.2-a dry-day grey/white shadow appearance in public
+[Issue #18](https://github.com/cgz12345/vodka-legacy/issues/18#issuecomment-8071440196).
+The screenshots retain red car paint and warm direct sunlight, so
+blind global saturation adjustment is not an appropriate first step.
+See the report for exact visual observations and limitations.
+
+The source under test is the reconstructed candidate for wrapper
+48781ba0291b5df13038c95b5fe5bb5511f4238e, tree
+2a0348b98be14bae03a85ac560e6e0e6fec7fd49. This study does **not** alter its
+code, config, package, or any default. It uses deterministic synthetic
+nonnegative linear-RGB radiance, not screen-encoded RGB samples.
+
+Run:
+
+```
+python research/nonrt-lighting/chromatic-floor/energy_contract.py
+```
+
+## Why this experiment
+
+- Current `TINTED_FILL` combines a componentwise max with an additive
+  luminance fill. Even when the incoming RGB already meets the floor's
+  luminance, 35% of the componentwise max can add energy to dim channels.
+- A luminance-only floor can keep already sufficient RGB exactly and add
+  only the missing luminance. The final diffuse componentwise maximum
+  likewise creates surplus luminance when two differently colored
+  contributions cross in different channels.
+- The non-RT title probe component cap changes its chromaticity. A bounded
+  mixture of the original cap and its hue-preserving rescale could keep
+  precisely the old luminance while permitting part of the source tint.
+  This changes RGB component bounds and must remain opt-in pending game
+  visual testing, especially with noisy saturated probe inputs.
+- The default stable specular miss is grey by design: min of room/recent
+  luminance. An experimental tint can preserve that exact luminance,
+  keep channel ratios within [0.75,1.25], and become exactly neutral
+  when the normalized room/recent sources disagree.
+
+## Results and limits
+
+25,000 deterministic synthetic cases. Legacy tinted floor mean excess
+0.99%, p95 6.90%, max 30.67%; among already-sufficient inputs it still
+changes RGB in 25.51%. Legacy final merge (using the existing component
+cap) mean excess 1.71%, p95 12.32%, max 32.47% over the required
+max-luminance. The proposed luminance lower bound reaches exactly the
+required luminance, and never brightens an already sufficient input.
+Synthetic independent room/recent colors only admit a non-neutral
+reflection tint in 12.13% of cases, while matching warm/cool sources
+retain limited tint and neutral stays unchanged. New bounded probe
+hue and stable tint have unchanged luminance to floating-point tolerance.
+See `results.json` and the assertions for exact numbers.
+
+These metrics establish arithmetic invariants, not the frequency of
+visible bugs, a photometric calibration, WARP parity, improved gameplay,
+or correct scene geometry. The next step after the current maintainer
+test is a separate opt-in implementation, native WARP comparison, then
+same-camera user visual evaluation. No current release change.

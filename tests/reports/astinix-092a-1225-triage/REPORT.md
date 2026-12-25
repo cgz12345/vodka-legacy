@@ -192,3 +192,49 @@ A bounded 120-dispatch counter reports actual reset reasons (when any occur),
 rather than inferring them from FPS. Five standalone production-module CPU
 tests passed, including delayed worker-frame simulation and counter rollover;
 Windows validation and real GPU evidence are still required.
+
+### 16:45 UTC dry-day grey/white screenshots
+
+[Issue #18 follow-up](https://github.com/cgz12345/vodka-legacy/issues/18#issuecomment-8071440196):
+Astinix reports a grey/white image on 0.9.2-a even in the daytime with no
+rain and supplies two 1920x1080 screenshots (not a matched comparison).
+The first shows an 08:20 shaded alley with 22 shown / 11 real FPS,
+88.8 ms real frame time, 1% low 6; the second shows Escalera St, warm
+direct sun beside grey shadow, 20 shown / 10 real FPS, 101.9 ms,
+1% low 5. Both overlays show 960x544 to 1664x936, XeSS 2x.
+The car still has red paint and some foliage/direct sunlight retains
+warm color. This is not evidence that the complete output is globally
+desaturated. Dry shading, indirect light and fallback reflection are
+plausible additional targets, not just wet surfaces or frame generation.
+
+Purely descriptive pixel measurements in the original 8-bit screenshots:
+in screenshot 2, sunlit asphalt ROI (x240..419,y650..799) has median RGB
+(164,139,105) and median HSV saturation 0.353; shadowed asphalt
+(x1500..1769,y730..839) has median RGB (36,36,39) and saturation 0.068.
+In screenshot 1, the grey shaded wall ROI (1190..1459,150..269) has
+median RGB (122,126,128), saturation 0.047; foliage at
+(933..1079,30..147) retains saturation 0.351. These are different
+surfaces or spatial regions, display-encoded data, not a calibrated
+estimate of shader radiance or the correct art direction. No matching
+stable/upstream screenshot at the same camera/exposure is available.
+Original attachment SHA256 b75a93e2df9a5eea825f2f7107314229cfcc91396e4f2f573aee9fe6afdb4069
+and ef98c0bf7bb1e6dfd1ce5364c36e4a2db9b67e3c8a1d0b41ee6a44b6c3ef562e;
+raw images are not copied to the repository.
+
+Source audit: the Windows launcher enables TINTED_FILL/STABLE_AMBIENT
+by default. The old tinted floor still mixes 35% of a componentwise
+maximum even when enough luminance is already present, and the final
+diffuse merge also takes a componentwise maximum. Both can add neutral
+channels and change chromaticity/brightness. The default stable
+specular miss is deliberately scalar neutral, another possible source
+of washed-out shaded appearance. None of these observations proves the
+cause of the screenshots. The current exact 48781ba candidate is already
+in the maintainer's real V100 test, so do not perturb its defaults.
+
+A separate reproducible CPU arithmetic study is at
+`research/nonrt-lighting/chromatic-floor/energy_contract.py`.
+It tests bounded luminance floor and conservative reflection tint ideas
+without changing the tested candidate or increasing the old reflection
+luminance. Compare same-camera sunlit/shadowed surfaces, native TAAU vs
+external upscale, and FG off/on; read the current SSGI and BVH receipts
+before attributing any picture change to them.
