@@ -1,0 +1,225 @@
+diff --git a/crates/larp-gpu/src/descriptor/table_memo_tests.rs b/crates/larp-gpu/src/descriptor/table_memo_tests.rs
+index f83c0c8..27878b5 100644
+--- a/crates/larp-gpu/src/descriptor/table_memo_tests.rs
++++ b/crates/larp-gpu/src/descriptor/table_memo_tests.rs
+@@ -613,6 +613,7 @@ fn shift_only_stage_copy_reused_with_promotions() {
+         promo_cbvs: vec![promo],
+         memory: false,
+         structures: false,
++        direct_resource_heap: false,
+         stores: false,
+         stores_by_address: false,
+         replaced: false,
+@@ -1127,6 +1128,7 @@ fn stage_reading(named: Vec<Option<ResourceType>>, bits: Vec<u64>) -> Stage {
+         promo_cbvs: vec![],
+         memory: false,
+         structures: false,
++        direct_resource_heap: false,
+         stores: false,
+         stores_by_address: false,
+         replaced: false,
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 50bc072..14b15f3 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -6523,6 +6523,7 @@ impl State {
+         // until their actual descriptor identities/ranges are covered.
+         if list.legacy_barriers() && p.stages.iter().any(|stage| {
+             stage.static_views_param.is_some() || stage.heap_structures || stage.plan.structures
++                || stage.plan.direct_resource_heap
+                 || stage.plan.user_data_steps.iter().any(|step| matches!(step,
+                     crate::pipeline::host::UserDataStep::UnlistedRoot {
+                         root: crate::pipeline::host::UnlistedRootType::ResourceHeap, ..
+@@ -6900,7 +6901,9 @@ impl State {
+                 if !plan.table_used.is_empty() {
+                     crate::descriptor::host::drawstat::add(crate::descriptor::host::drawstat::LIST_NONE, 1);
+                 }
+-                self.sampler_tables(list, plan, title_compute);
++                if !self.sampler_tables(list, plan, title_compute) {
++                    made.push((0,u32::MAX));
++                }
+                 None
+             };
+             #[cfg(feature = "diagnostics")]
+@@ -10224,20 +10227,29 @@ impl State {
+         u: &UsedResource,
+         compute: bool,
+         writes: TableWrites<'_>,
+-    ) {
++    ) -> bool {
++        let ordinary=list.legacy_barriers();
+         let Some(Root::Table(table)) = self.roots_ref(compute).get(usize::from(u.slot)) else {
+-            return;
++            return !ordinary;
+         };
+-        let handle = table + u64::from(u.table_offset_dwords) * 4;
++        let Some(handle)=table.checked_add(u64::from(u.table_offset_dwords)*4) else {return !ordinary;};
+         let Some(heap) = self.heap_of(handle) else {
+-            return;
++            return !ordinary;
+         };
+         let (Some(host), Some(index)) = (heap.host(), heap.index(handle)) else {
+-            return;
++            return !ordinary;
+         };
++        if ordinary && (!heap.samplers() || u.kind!=ResourceType::Sampler || index>=host.count()) {
++            once!("ordinary mirrored resource descriptor is not a validated sampler slot");
++            return false;
++        }
+         #[cfg(feature = "diagnostics")]
+         crate::nullviews::clear();
+         if let Some(view) = host.mirror(index, handle, true) {
++            if ordinary && !matches!(view,View::Sampler(..)|View::ConsoleSampler(..)) {
++                once!("ordinary sampler mirror contains a non-sampler descriptor");
++                return false;
++            }
+             // Why the slot reads nothing: as made now, or as made before.
+             #[cfg(feature = "diagnostics")]
+             {
+@@ -10251,6 +10263,7 @@ impl State {
+                 crate::texlevels::bind(std::ptr::from_ref(list) as usize, handle);
+             }
+         }
++        true
+     }
+ 
+     /// Whether the table entry `u` names lies at or past the host heap's
+@@ -10279,7 +10292,7 @@ impl State {
+         list: &HostList,
+         plan: &Plan,
+         compute: bool,
+-    ) {
++    ) -> bool {
+         #[cfg(feature = "diagnostics")]
+         let _whole = {
+             use crate::descriptor::host::drawstat;
+@@ -10287,14 +10300,20 @@ impl State {
+         };
+         let use_provenance = crate::perf_flags::store_provenance();
+         for (u, index) in &plan.table_used {
++            if list.legacy_barriers() {
++                let writes=TableWrites::from_plan(&plan.tables[*index],use_provenance);
++                if !self.table_entry(list,u,compute,writes){return false;}
++                continue;
++            }
+             let Some(&Root::Table(table)) = self.roots_ref(compute).get(usize::from(u.slot)) else {
+                 continue;
+             };
+             if self.heap_of(table).is_some_and(|h| h.samplers()) && !self.past_host(u, compute) {
+                 let writes = TableWrites::from_plan(&plan.tables[*index], use_provenance);
+-                self.table_entry(list, u, compute, writes);
++                let _=self.table_entry(list, u, compute, writes);
+             }
+         }
++        true
+     }
+ 
+     /// The view tables the stage of `t` reads, as lists of host view slots
+@@ -11098,6 +11117,7 @@ impl State {
+             let slot = table_plan.slot;
+             let writes = TableWrites::from_plan(table_plan, use_provenance);
+             let Some(&Root::Table(table)) = self.roots_ref(compute).get(usize::from(slot)) else {
++                if list.legacy_barriers(){return None;}
+                 continue;
+             };
+             // A table of another heap (samplers): as without lists, its
+@@ -11107,9 +11127,8 @@ impl State {
+             // when it lies in it.)
+             let Some(first) = heap.index(table) else {
+                 for u in &table_plan.used {
+-                    if !self.past_host(u, compute) {
+-                        self.table_entry(list, u, compute, writes);
+-                    }
++                    if (list.legacy_barriers() || !self.past_host(u, compute))
++                        && !self.table_entry(list,u,compute,writes) {return None;}
+                 }
+                 continue;
+             };
+diff --git a/crates/larp-gpu/src/pipeline/host.rs b/crates/larp-gpu/src/pipeline/host.rs
+index 69bc0f0..78cae7d 100644
+--- a/crates/larp-gpu/src/pipeline/host.rs
++++ b/crates/larp-gpu/src/pipeline/host.rs
+@@ -657,6 +657,9 @@ pub(crate) struct Plan {
+     /// host structure (a structure view's root SRV).
+     pub(crate) memory: bool,
+     pub(crate) structures: bool,
++    /// Directly indexed title resource heap accesses cannot yet be proved
++    /// by the ordinary table-list descriptor journal.
++    pub(crate) direct_resource_heap:bool,
+     /// Hoisted from `Translated` / `HostShader` so bind avoids `Stage::translated()`.
+     pub(crate) stores: bool,
+     pub(crate) stores_by_address: bool,
+@@ -871,6 +874,7 @@ impl Plan {
+             promo_cbvs: host.promo_cbvs.clone(),
+             memory: host.root_srvs.contains(&SLOT_MEMORY),
+             structures: host.root_srvs.iter().any(|&s| sites::is_rtas_slot(s)),
++            direct_resource_heap:t.used.iter().any(|u|u.root==RootType::ResourceHeap && u.kind!=larp_shader::ResourceType::Sampler),
+             stores: t.stores,
+             stores_by_address: t.stores_by_address,
+             replaced: t.replaced,
+diff --git a/crates/larp-shader/src/emit/lower.rs b/crates/larp-shader/src/emit/lower.rs
+index f591914..3f681cf 100644
+--- a/crates/larp-shader/src/emit/lower.rs
++++ b/crates/larp-shader/src/emit/lower.rs
+@@ -15729,6 +15729,9 @@ impl<'a> Lower<'a> {
+             Some(root @ (RootType::Table | RootType::ResourceHeap | RootType::SamplerHeap)) => root,
+             _ => return Err("a descriptor outside the heaps"),
+         };
++        if super::host_ordinary_bindings() && root==RootType::ResourceHeap && !sampler {
++            return Err("ordinary directly indexed resource heap descriptor is not yet proved");
++        }
+         let li: &Inst = &self.x.p.blocks[load.0].insts[load.1];
+         let Fields::Flat {
+             addr: Some(Operand::Vector { reg, .. }),
+@@ -15879,6 +15882,9 @@ impl<'a> Lower<'a> {
+             Some(root @ (RootType::Table | RootType::ResourceHeap | RootType::SamplerHeap)) => root,
+             _ => return Err("a descriptor outside the heaps"),
+         };
++        if super::host_ordinary_bindings() && root==RootType::ResourceHeap && !sampler {
++            return Err("ordinary directly indexed resource heap descriptor is not yet proved");
++        }
+         // Under `W11-FLAT-TABLE-ULDC=1`, lower static 32-byte-aligned non-sampler
+         // `RootType::Table` slots (`entry < 16384` = 64 KiB) directly to
+         // `cbufferLoadLegacy.i32` on `b<slot>, space3` (`ULDC` + uniform regs).
+@@ -24714,6 +24720,11 @@ mod static_view_promo_tests {
+     }
+ 
+     fn lower_with_ops(native: &NativeProgram, promo_on: bool) -> (super::Lowered, Vec<String>) {
++        let (lowered,ops)=try_lower_with_ops(native,promo_on);
++        (lowered.unwrap(),ops)
++    }
++
++    fn try_lower_with_ops(native:&NativeProgram,promo_on:bool)->(Result<super::Lowered,crate::ShaderError>,Vec<String>) {
+         let p = ir::build(&native.code, native.wave64, native.vgprs).unwrap();
+         let st = structure::structure(&p).unwrap();
+         let res = resource::track(&p, &native.layout, native.stage, Some(&st)).unwrap();
+@@ -24730,10 +24741,28 @@ mod static_view_promo_tests {
+             mesh_stride: 0,
+         };
+         super::super::with_static_view_promo(promo_on, || {
+-            shader::recording(|| super::lower(&parts).unwrap())
++            shader::recording(|| super::lower(&parts))
+         })
+     }
+ 
++    #[test]
++    fn ordinary_direct_heap_load_is_refused_at_actual_lowering() {
++        let mut native=build_heavy_cs(11,ResourceType::Srv,ResourceType::Uav,1000);
++        for root in &mut native.layout {
++            if root.slot==0 && root.root==RootType::Table {root.root=RootType::ResourceHeap;}
++        }
++        for used in &mut native.used {
++            if used.slot==0 && used.root==RootType::Table {used.root=RootType::ResourceHeap;}
++        }
++        let (ordinary,_)=super::super::with_test_ordinary_bindings(true,||try_lower_with_ops(&native,false));
++        match ordinary {
++            Err(e)=>assert!(e.to_string().contains("ordinary directly indexed resource heap"),"{e}"),
++            Ok(_)=>panic!("ordinary direct heap descriptor was not refused at actual lowering"),
++        }
++        let (enhanced,_)=super::super::with_test_ordinary_bindings(false,||try_lower_with_ops(&native,false));
++        assert!(enhanced.is_ok(),"enhanced heap lowering must remain available");
++    }
++
+     #[test]
+     fn static_view_promo_promotes_heavy_static_srv_uav_and_respects_toggle() {
+         let native = build_heavy_cs(11, ResourceType::Srv, ResourceType::Uav, 1000);
