@@ -112,3 +112,38 @@ BLAKE3 1.8.7 dependency, including a two-BLAS/three-instance cache-key
 regression and shared snapshot ownership checks. This avoids a concrete
 redundant CPU copy/hash operation but does not establish a measured game FPS
 or quality improvement. Windows and real supported game checks remain pending.
+
+### Bind the native scene to the real near diffuse trace
+
+The previous experimental packet combined all recently validated top-level
+snapshots. A live TLAS is not necessarily the one the title uses for diffuse
+screen probes: the title also has far-cascade, leak-plug and unrelated ray
+views. Combining them could treat wrong geometry as a known occluder.
+
+The new capture records the exact near/opaque AS descriptor of eight
+individually matched screen-probe trace shaders, verified against their
+checked-in .compute.views and query-site notes (mask 0xda). It inspects the
+bound shader-visible descriptor heap on the title pipeline, including the
+no-RT path where the host skips the original walker; it does not claim that
+the GPU's indirect count was nonzero. The native-original builder has its
+own import hook, so the descriptor decoder does not require the host-DXR
+hook to be active. Direct and deferred calls carry the title frame even
+when the trace's viewport is unavailable. The spatial fallback's implicit
+worker frame is not a valid binding receipt.
+
+Only the exact current generation of the near descriptor observed for that
+title frame can supply opaque BLAS data. Unrelated, stale, missing or
+conflicting receipts fall back to screen-only instead of unioning TLASs.
+If parallel list translation has not yet recorded the relevant binding
+when the resolve is recorded, that query deliberately falls back; a
+120-attempt meter distinguishes missing/conflicting binding from a bound
+scene without a valid snapshot. This remains partial, bounded non-RT
+occlusion, not complete ray-traced GI or guaranteed visibility.
+
+Local checks: ten isolated production ledger/BLAS/instance tests (pinned
+BLAKE3 1.8.7), four actual frame-receipt module tests with stubbed title
+clock/camera, and all eight checked-in .compute.views bindings verified.
+Regression fixtures cover two simultaneous TLASs, stale generation, missing
+and conflicting same-frame observations, bounded history, and a valid
+frame-only receipt versus a fabricated worker frame. The actual Windows
+integration and rendering performance/quality still need validation.
