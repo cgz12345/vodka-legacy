@@ -1,0 +1,214 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 7a6fb46..8e13b1d 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -13186,10 +13186,10 @@ impl State {
+         };
+         unsafe {
+             if single {
+-                let prep = [cap, emu.info.max_primitives, args_off, 0, emu.emu_id];
++                let prep = [cap,emu.info.max_primitives,args_off,0,emu.emu_id,crate::mesh_emu::prep_feedback_floor(emu.emu_id)];
+                 l.SetComputeRootSignature(&bufs.prep_fast_root);
+                 bufs.bind_prep_pso(l,&bufs.prep_fast_pso);
+-                l.SetComputeRoot32BitConstants(0, 5, prep.as_ptr().cast(), 0);
++                l.SetComputeRoot32BitConstants(0, crate::mesh_emu::PREP_FAST_DWORDS, prep.as_ptr().cast(), 0);
+                 l.SetComputeRootShaderResourceView(1, args_base);
+                 l.SetComputeRootUnorderedAccessView(2, slot.indirect_va);
+                 l.SetComputeRootUnorderedAccessView(3, bufs.hwm_gpu_va);
+@@ -13522,12 +13522,12 @@ impl State {
+                 if !hwm_reused {
+                     crate::mesh_emu::transition(l, &bufs.hwm_gpu, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+                 }
+-                let fast_consts: [u32; 5] = [cap, emu.info.max_primitives, args_off, first_group, emu.emu_id];
++                let fast_consts=[cap,emu.info.max_primitives,args_off,first_group,emu.emu_id,crate::mesh_emu::prep_feedback_floor(emu.emu_id)];
+                 // SAFETY: an open list with live fast prep root signature, PSO and buffers.
+                 unsafe {
+                     l.SetComputeRootSignature(&bufs.prep_fast_root);
+                     bufs.bind_prep_pso(l,&bufs.prep_fast_pso);
+-                    l.SetComputeRoot32BitConstants(0, 5, fast_consts.as_ptr().cast(), 0);
++                    l.SetComputeRoot32BitConstants(0, crate::mesh_emu::PREP_FAST_DWORDS, fast_consts.as_ptr().cast(), 0);
+                     l.SetComputeRootShaderResourceView(1, args_base);
+                     l.SetComputeRootUnorderedAccessView(2, slot.indirect_va);
+                     l.SetComputeRootUnorderedAccessView(3, bufs.hwm_gpu_va);
+diff --git a/crates/larp-gpu/src/mesh_emu.rs b/crates/larp-gpu/src/mesh_emu.rs
+index d8a079c..ff324f5 100644
+--- a/crates/larp-gpu/src/mesh_emu.rs
++++ b/crates/larp-gpu/src/mesh_emu.rs
+@@ -198,6 +198,28 @@ fn hwm_budget_value(id:u32,adaptive:bool,load:impl FnOnce(usize)->u32)->u32 {
+     else {65535}
+ }
+ 
++// The CPU's value came from an actually completed GPU readback of this
++// never-reused pipeline ID. GPU HWM only increases; a stale CPU floor
++// can cause an extra atomic, never suppress a newly necessary update.
++fn feedback_floor(id:u32,adaptive:bool,load:impl FnOnce(usize)->u32)->u32 {
++    if adaptive&&id>0&&id<HWM_UNTRACKED {load(id as usize)}else{65535}
++}
++
++pub(crate) fn prep_feedback_floor(id:u32)->u32 {
++    feedback_floor(id,adaptive_wide_enabled(),|i|PIPELINE_HWM[i].load(Ordering::Relaxed))
++}
++
++pub(crate) const PREP_FAST_DWORDS:u32=6;
++
++#[test]
++fn prep_feedback_floor_only_skips_already_observed_or_disabled_maxima() {
++    assert_eq!(feedback_floor(1,true,|i|{assert_eq!(i,1);0}),0);
++    assert_eq!(feedback_floor(7,true,|_|42),42);
++    assert_eq!(feedback_floor(7,false,|_|panic!("disabled feedback")),65535);
++    assert_eq!(feedback_floor(HWM_UNTRACKED,true,|_|panic!("untracked feedback")),65535);
++    assert_eq!(feedback_floor(0,true,|_|panic!("reserved id")),65535);
++}
++
+ #[test]
+ fn hwm_ids_saturate_without_aliasing_and_untracked_budget_is_conservative() {
+     let next=std::sync::Arc::new(AtomicU32::new(HWM_UNTRACKED-2));
+@@ -1404,11 +1426,11 @@ pub(crate) fn flush_batch(
+                 l.SetComputeRootSignature(&bufs.prep_fast_root);
+                 bufs.bind_prep_pso(l,&bufs.prep_fast_pso);
+                 l.SetComputeRootUnorderedAccessView(3, bufs.hwm_gpu_va);
+-                let mut bindings = PrepBindings::<5>::new();
++                let mut bindings = PrepBindings::<6>::new();
+                 for item in items.iter().filter(|item| item.direct_groups == 0 && !indexed_draw(item)) {
+                     let ind_va = arena.indirect_va + (item.slot_index as u64) * ARENA_INDIRECT_STRIDE;
+-                    let consts = [item.cap, item.max_primitives, item.args_off, item.direct_base, item.emu_id];
+-                    prep_root_elided += bind_prep(l, &mut bindings, consts, 5, item.args_base);
++                    let consts = [item.cap,item.max_primitives,item.args_off,item.direct_base,item.emu_id,prep_feedback_floor(item.emu_id)];
++                    prep_root_elided += bind_prep(l, &mut bindings, consts, PREP_FAST_DWORDS, item.args_base);
+                     l.SetComputeRootUnorderedAccessView(2, ind_va);
+                     l.Dispatch(1, 1, 1);
+                 }
+@@ -1450,7 +1472,7 @@ pub(crate) fn flush_batch(
+             l.SetComputeRootSignature(&bufs.prep_fast_root);
+             bufs.bind_prep_pso(l,&bufs.prep_fast_pso);
+             l.SetComputeRootUnorderedAccessView(3, bufs.hwm_gpu_va);
+-            let mut bindings = PrepBindings::<5>::new();
++            let mut bindings = PrepBindings::<6>::new();
+             for item in items {
+                 if item.direct_groups != 0 {
+                     continue;
+@@ -1465,8 +1487,8 @@ pub(crate) fn flush_batch(
+                         item.dred_label.as_deref().unwrap_or("")
+                     )
+                 });
+-                let fast_consts: [u32; 5] = [item.cap, item.max_primitives, item.args_off, item.direct_base, item.emu_id];
+-                prep_root_elided += bind_prep(l, &mut bindings, fast_consts, 5, item.args_base);
++                let fast_consts=[item.cap,item.max_primitives,item.args_off,item.direct_base,item.emu_id,prep_feedback_floor(item.emu_id)];
++                prep_root_elided += bind_prep(l, &mut bindings, fast_consts, PREP_FAST_DWORDS, item.args_base);
+                 l.SetComputeRootUnorderedAccessView(2, ind_va);
+                 l.Dispatch(1, 1, 1);
+             }
+@@ -2052,6 +2074,7 @@ cbuffer PrepFastArgs : register(b0) {
+     uint args_offset;
+     uint first_group;
+     uint emu_id;
++    uint known_hwm;
+ };
+ 
+ ByteAddressBuffer args_buf  : register(t0);
+@@ -2061,7 +2084,7 @@ RWByteAddressBuffer hwm_buf : register(u1);
+ [numthreads(1, 1, 1)]
+ void main() {
+     uint gx = args_buf.Load(args_offset);
+-    if (gx > 0u && gx <= 65535u && emu_id < 16384u) {
++    if (gx > known_hwm && gx <= 65535u && emu_id < 16384u) {
+         uint prev;
+         hwm_buf.InterlockedMax(emu_id * 4u, gx, prev);
+     }
+@@ -2687,7 +2710,7 @@ fn create_prep_fast_pipeline(
+                 Constants: D3D12_ROOT_CONSTANTS {
+                     ShaderRegister: 0,
+                     RegisterSpace: 0,
+-                    Num32BitValues: 5,
++                    Num32BitValues: PREP_FAST_DWORDS,
+                 },
+             },
+             ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
+@@ -3177,9 +3200,16 @@ mod tests {
+                 upload
+             });
+             let card = make(D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+-            let hwm_card = make(D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
++            let hwm_card = make(D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
++            let hwm_zero=make(D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ,D3D12_RESOURCE_FLAG_NONE);
++            let mut zp=std::ptr::null_mut();
++            hwm_zero.Map(0,None,Some(&mut zp)).unwrap();
++            std::ptr::write_bytes(zp.cast::<u8>(),0,4096);
++            hwm_zero.Unmap(0,None);
++            list.CopyBufferRegion(&hwm_card,0,&hwm_zero,0,4096);
++            transition(&list,&hwm_card,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+             let back = make(D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_FLAG_NONE);
+-            let mut cache = PrepBindings::<5>::new();
++            let mut cache = PrepBindings::<6>::new();
+             let mut skipped = 0;
+             let mut expected = Vec::new();
+             for i in 0..32usize {
+@@ -3192,7 +3222,7 @@ mod tests {
+                 let source = (i / 4) % 2;
+                 let offset = (i / 2) % 2;
+                 let cap = if i < 16 { 8 } else { 4 };
+-                let constants = [cap, 16, offset as u32 * 4, 0, 1];
++                let constants = [cap, 16, offset as u32 * 4, 0, 1, 0];
+                 // Exercise opt-in scope with real WARP resources: the upload
+                 // arguments are not UAV-capable; a repeated HWM/count
+                 // resource must be deduplicated. The prep dispatch and exact
+@@ -3201,15 +3231,28 @@ mod tests {
+                     &list, true, i as u32, true, true, &sources[source],
+                     Some(&hwm_card), Some(&hwm_card),
+                 );
+-                skipped += bind_prep(&list, &mut cache, constants, 5, sources[source].GetGPUVirtualAddress());
++                skipped += bind_prep(&list, &mut cache, constants, PREP_FAST_DWORDS, sources[source].GetGPUVirtualAddress());
+                 list.SetComputeRootUnorderedAccessView(2, card.GetGPUVirtualAddress() + (i * 64) as u64);
+                 list.Dispatch(1, 1, 1);
+                 let groups = ([3u32, 11][source] + offset as u32 * 5).min(cap);
+                 expected.push(groups);
+             }
+             assert_eq!(skipped, 40);
++            // Disabled floor must leave id 2 zero; id 3 must advance
++            // from 3 to 11 when the next dispatch exceeds its known floor.
++            for (i,(id,floor,source)) in [(2u32,65535u32,1usize),(3,0,0),(3,3,1),(3,11,0)].into_iter().enumerate() {
++                uav_barrier_all(&list);
++                let c=[8,16,0,0,id,floor];
++                list.SetComputeRoot32BitConstants(0,PREP_FAST_DWORDS,c.as_ptr().cast(),0);
++                list.SetComputeRootShaderResourceView(1,sources[source].GetGPUVirtualAddress());
++                list.SetComputeRootUnorderedAccessView(2,card.GetGPUVirtualAddress()+((32+i)*64) as u64);
++                list.Dispatch(1,1,1);
++                expected.push([3u32,11][source].min(8));
++            }
+             transition(&list, &card, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE);
+-            list.CopyBufferRegion(&back, 0, &card, 0, 2048);
++            transition(&list,&hwm_card,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);
++            list.CopyBufferRegion(&back, 0, &card, 0, 36*64);
++            list.CopyBufferRegion(&back,36*64,&hwm_card,0,16);
+             list.Close().unwrap();
+             let fence: ID3D12Fence = device.CreateFence(0, D3D12_FENCE_FLAG_NONE).unwrap();
+             let cmd: ID3D12CommandList = list.cast().unwrap();
+@@ -3224,13 +3267,14 @@ mod tests {
+             device.GetDeviceRemovedReason().unwrap();
+             let mut ptr = std::ptr::null_mut();
+             back.Map(0, None, Some(&mut ptr)).unwrap();
+-            let words = std::slice::from_raw_parts(ptr.cast::<u32>(), 512);
++            let words = std::slice::from_raw_parts(ptr.cast::<u32>(), 36*16+4);
+             for (i, &groups) in expected.iter().enumerate() {
+                 let row = &words[i * 16..(i + 1) * 16];
+                 assert_eq!(&row[..3], &[groups, 1, 1]);
+                 assert_eq!(&row[4..8], &[groups * 48, 1, 0, 0]);
+                 assert_eq!(row[8], 0);
+             }
++            assert_eq!(&words[36*16..36*16+4],&[0,16,0,11]);
+             back.Unmap(0, None);
+             if let Ok(info) = device.cast::<ID3D12InfoQueue>() {
+                 for i in 0..info.GetNumStoredMessages() {
+@@ -3827,10 +3871,10 @@ void main(uint3 group : SV_GroupID, uint3 lane : SV_GroupThreadID) {
+                         list.Dispatch(1, 1, 1);
+                         transition(&list, &slot.slot_map, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COMMON);
+                     } else {
+-                        let c = [5u32, emu.max_primitives, 0, 0, 1];
++                        let c = [5u32, emu.max_primitives, 0, 0, 1, 0];
+                         list.SetComputeRootSignature(&bufs.prep_fast_root);
+                         list.SetPipelineState(&bufs.prep_fast_pso);
+-                        list.SetComputeRoot32BitConstants(0, 5, c.as_ptr().cast(), 0);
++                        list.SetComputeRoot32BitConstants(0, PREP_FAST_DWORDS, c.as_ptr().cast(), 0);
+                         list.SetComputeRootShaderResourceView(1, args_va);
+                         list.SetComputeRootUnorderedAccessView(2, slot.indirect_va);
+                         list.SetComputeRootUnorderedAccessView(3, bufs.hwm_gpu_va);
