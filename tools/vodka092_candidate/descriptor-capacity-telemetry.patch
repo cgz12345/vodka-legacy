@@ -1,0 +1,149 @@
+diff --git a/crates/larp-gpu/src/descriptor/host.rs b/crates/larp-gpu/src/descriptor/host.rs
+index dd4545d..5395ef9 100644
+--- a/crates/larp-gpu/src/descriptor/host.rs
++++ b/crates/larp-gpu/src/descriptor/host.rs
+@@ -80,6 +80,7 @@ pub(crate) struct HostHeap {
+     step: u32,
+     /// Slots mirroring the title's.
+     count: u32,
++    overflow: [TitleSlotOverflow; 4],
+     /// Dynamic slots from `dynamic_base` on: [`SINGLES`] in view heaps,
+     /// none in sampler heaps.
+     dynamic: u32,
+@@ -210,6 +211,47 @@ pub(crate) enum By {
+     Drain,
+ }
+ 
++impl By {
++    fn overflow_index(self) -> usize {
++        match self {
++            Self::Write => 0,
++            Self::Draw => 1,
++            Self::HeapPass => 2,
++            Self::Drain => 3,
++        }
++    }
++}
++
++/// Per host heap, per caller. Counts failed CPU mirror attempts, not
++/// distinct slots, live views, or shader-side samples of clamped indices.
++#[derive(Default)]
++struct TitleSlotOverflow {
++    attempts: std::sync::atomic::AtomicU64,
++    highest: std::sync::atomic::AtomicU32,
++}
++
++impl TitleSlotOverflow {
++    fn record(&self, index: u32) -> (u64, u32, bool) {
++        use std::sync::atomic::Ordering::Relaxed;
++        let highest = self.highest.fetch_max(index, Relaxed).max(index);
++        let attempts = self.attempts.fetch_add(1, Relaxed) + 1;
++        (attempts, highest, attempts.is_power_of_two())
++    }
++}
++
++#[test]
++fn title_slot_overflow_counts_attempts_and_bounds_reporting() {
++    let phases: [TitleSlotOverflow; 4] = Default::default();
++    let writes = &phases[By::Write.overflow_index()];
++    assert_eq!(writes.record(900_000), (1, 900_000, true));
++    assert_eq!(writes.record(900_001), (2, 900_001, true));
++    assert_eq!(writes.record(900_000), (3, 900_001, false));
++    assert_eq!(writes.record(900_002), (4, 900_002, true));
++    let draw = &phases[By::Draw.overflow_index()];
++    assert_eq!(draw.record(850_000), (1, 850_000, true));
++    assert_ne!(By::HeapPass.overflow_index(), By::Drain.overflow_index());
++}
++
+ /// An empty record on Radeon can still have a live descriptor while
+ /// slotfree holds the slot (lemonteaau's larp-amd#209 via vodka-rdna
+ /// 1d86ea3). Only the heap pass needs to distinguish this from removal.
+@@ -678,16 +720,28 @@ pub(crate) fn probe_view_limit() {
+                         NodeMask: 0,
+                     })
+             };
+-            made.is_ok()
++            made.map(drop)
+         };
+         // The replacement lighting shaders use the portable heap's fixed slots.
+         // On Radeon, translating for the larger heap also crashes amdxc64
+         // on RT resolves (vodka-rdna 1e96b93). Other drivers keep the probe.
+-        let probe = !crate::shader_replace::compact_views() && crate::vendor::policy().probe_large_heap;
+-        let views = if probe && fits(UNCAPPED_VIEWS) {
+-            UNCAPPED_VIEWS
+-        } else {
++        let compact = crate::shader_replace::compact_views();
++        let policy_allows_probe = crate::vendor::policy().probe_large_heap;
++        let views = if compact || !policy_allows_probe {
++            tracing::info!(compact, policy_allows_probe, "large descriptor heap probe skipped");
+             PORTABLE_VIEWS
++        } else {
++            match fits(UNCAPPED_VIEWS) {
++                Ok(()) => {
++                    tracing::info!(requested = UNCAPPED_VIEWS, "large descriptor heap probe succeeded");
++                    UNCAPPED_VIEWS
++                }
++                Err(e) => {
++                    tracing::info!(requested = UNCAPPED_VIEWS, error = %e, hresult = ?e.code(),
++                        "large descriptor heap probe failed; using portable capacity");
++                    PORTABLE_VIEWS
++                }
++            }
+         };
+         tracing::info!(
+             views,
+@@ -879,7 +933,7 @@ impl HostHeap {
+             if count > end {
+                 tracing::warn!(count, end, "host view heap: title slots past {end} read a null slot");
+                 tracing::warn!(count, end, missing = count - end, host_slots = size,
+-                    "descriptor capacity is insufficient: title textures (including UI) may read null; this is separate from shader heap memory");
++                    "requested title heap exceeds the directly mirrored slots; high shader indices clamp to null, but the allocation size alone does not establish actual high-slot use");
+ 
+             }
+             let fitted = count.min(end);
+@@ -963,6 +1017,7 @@ impl HostHeap {
+             gpu,
+             step,
+             count,
++            overflow: Default::default(),
+             dynamic,
+             dynamic_base,
+             sampler,
+@@ -3004,17 +3059,7 @@ impl HostHeap {
+             }
+         }
+         if index >= self.count {
+-            // Diagnostic (NVIDIA heap cap): the highest title slot past the
+-            // host heap seen so far.
+-            static HIGHEST: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+-            if HIGHEST.fetch_max(index, std::sync::atomic::Ordering::Relaxed) < index {
+-                tracing::warn!(
+-                    index,
+-                    count = self.count,
+-                    for_draw,
+-                    "host view heap: a title slot past its end, not made"
+-                );
+-            }
++            self.note_title_slot_overflow(index, by);
+             return (Mirrored::Resolved(None), None, false);
+         }
+         let write_ready = self.write_ready.get(index as usize);
+@@ -3026,6 +3071,18 @@ impl HostHeap {
+         self.resolve_slot(index, handle, by, again, batch, write_ready)
+     }
+ 
++    #[cold]
++    fn note_title_slot_overflow(&self, index: u32, by: By) {
++        let (attempts, highest, report) = self.overflow[by.overflow_index()].record(index);
++        if report {
++            tracing::warn!(
++                index, count = self.count, sampler = self.sampler, phase = ?by,
++                attempts, highest,
++                "host view heap: a title slot past its end, not made; CPU mirror attempts only"
++            );
++        }
++    }
++
+     // Keep matching descriptor writes out of the large view construction
+     // frame. A copied header can only skip a write, never make a slot.
+     fn resolve_slot(
