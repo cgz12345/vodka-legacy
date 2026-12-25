@@ -252,3 +252,57 @@ or proof of a specific shader fault. SHA256 of the three original PNGs:
 c403be6a474c3e8dfacb19a0e3a3556232e296846a0e3e13a862044fa843e67c,
 78376f2b7d56d766893201087c21ee5f3a4a3c8706d741a17ef9170f251b35a9,
 6ce87dcd03b6d7183a2b008e9f1ceb21818b1700d5568e54913310124c7ceabb.
+
+### Bridge shade and same-alley camera turn, 17:13–17:19 UTC
+
+[Sunlit view](https://github.com/cgz12345/vodka-legacy/issues/18#issuecomment-8072005878),
+[under the bridge](https://github.com/cgz12345/vodka-legacy/issues/18#issuecomment-8072048363),
+and [same alley, camera turned](https://github.com/cgz12345/vodka-legacy/issues/18#issuecomment-8072116842).
+The reporter says certain lighting looks fine, then that passing beneath
+the bridge into shade makes it grey, and that only the camera was turned
+between the last two alley screenshots.
+
+The bridge pair has 16/8 then 18/9 displayed/real FPS, 121.2 and 107.1 ms,
+both 6.5 of 7.1 GB VRAM and 1% low 6. Median display RGB for the same
+vehicle's approximately corresponding roof patches is (91,92,72)
+at ROI (930,624,1110,659) on the sunlit street versus (182,189,149) at
+(830,603,1010,640) beneath the bridge; luminance proxy 0.354→0.723.
+The blue rear trim likewise brightens, while the dark tail panel is
+similar. This makes a uniform global saturation correction particularly
+inappropriate. The alley pair shows 29/15 and 28/14 FPS, 67.6 and
+72.8 ms, 1% low 6. The visible sunlit wall changes to a shaded wall,
+and the same characters' clothes look brighter from the back; the camera
+angles expose different material surfaces. These are not aligned HDR
+samples. Auto-exposure, different surface orientation, title lighting
+and the screen-dependent indirect estimate could all contribute.
+The screenshots alone cannot distinguish them.
+
+SHA256 of the four original PNGs:
+4b793d82ccc9f9aa16150983897c9fd233797d4cf90e3048b35c5b8daaab64a9,
+130dd1118f4a4426b9252ca41c290458ee632a2bc2e3120f5c9bb0c2d2e2a9e3,
+5d5bda63bfc1c94c9f74607a7d6d3d25b36d9ae28b5fc333017b612c20a39f12,
+c10079a5fe620388078a0fe985afb911aa36b4f6bde8323f64619332e9420e41.
+
+The independent chromatic research kernel passed 4,104 WARP cases.
+Actual-source opt-in prototype WARP fixture also passed
+([CI 51820593269](https://github.com/cgz12345/vodka-legacy/actions/runs/51820593269)):
+offscreen red retention 0→0.003719, red offscreen RMSE
+0.411500→0.410732, mean RGB RMSE 0.015007→0.015015. This is a tiny
+difference in that synthetic scene, not an offscreen lighting solution
+or justification for a default change. Prototype remains unapplied.
+Existing world anchor visibility in the same run has offscreen red
+retention 0.175856, but neutral world diffuse showed 0 gain in its
+own fixture.
+
+The fixed candidate already includes screen-space history/visibility
+and partial BVH occlusion. For larger view turns, rays and depth do not
+recover radiance from the surfaces that leave the screen. The source
+uses a camera-dependent radiance grid and room mean; its stable
+100 ms filter also cannot cover all 107–123 ms real-frame intervals.
+Do not turn this observation into a chosen root cause until the
+matched hardware test, because the title can legitimately adapt
+exposure to camera orientation. A longer-term world-position/normal
+surfel cache with explicit age, material/scene generation and
+exposure-domain receipts is a possible direction. See
+`world-surfel/view_turn_fixture.py` for static/full, partial/short,
+and offscreen light-change failure controls. No current source change.

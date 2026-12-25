@@ -1,0 +1,202 @@
+{
+  "surfaces": 384,
+  "initial_reference_rgb": [
+    0.07738362807949302,
+    0.05675387971002506,
+    0.0822205576162893
+  ],
+  "known_occluded_surfaces": 72,
+  "fully_warmed_static_oracle": {
+    "capacity": 512,
+    "ttl_frames": 100,
+    "warmup_frames": 72,
+    "measured_frames": 91,
+    "cache_visible_weight_coverage": {
+      "min": 1.0,
+      "mean": 1.0
+    },
+    "max_cached_luma_excess_fraction": 0.0,
+    "metrics": {
+      "screen_only": {
+        "relative_rgb_rmse": 0.7680457088070926,
+        "relative_luma_rmse": 0.7568948017896078,
+        "luma_cv": 0.19078147965600836,
+        "min_luma": 0.006747299776302174,
+        "max_luma": 0.02512819911587662
+      },
+      "screen_normalized": {
+        "relative_rgb_rmse": 0.7548081808748646,
+        "relative_luma_rmse": 0.32884911022561164,
+        "luma_cv": 0.29621776364090924,
+        "min_luma": 0.0526285067608732,
+        "max_luma": 0.12317494460342499
+      },
+      "cached_no_occlusion": {
+        "relative_rgb_rmse": 0.03643144285542089,
+        "relative_luma_rmse": 0.04433281910041193,
+        "luma_cv": 0.0,
+        "min_luma": 0.0657704709598234,
+        "max_luma": 0.0657704709598234
+      },
+      "cached_known_occlusion": {
+        "relative_rgb_rmse": 1.243586660523087e-15,
+        "relative_luma_rmse": 6.610730797289904e-16,
+        "luma_cv": 4.407153864859942e-16,
+        "min_luma": 0.06297845835820617,
+        "max_luma": 0.06297845835820617
+      },
+      "cached_without_exposure_receipt": {
+        "relative_rgb_rmse": 0.20665675984578044,
+        "relative_luma_rmse": 0.06930080685256704,
+        "luma_cv": 0.06819648419974855,
+        "min_luma": 0.053558121679916255,
+        "max_luma": 0.06965433562720577
+      }
+    }
+  },
+  "partial_short_cache": {
+    "capacity": 128,
+    "ttl_frames": 24,
+    "warmup_frames": 10,
+    "measured_frames": 91,
+    "cache_visible_weight_coverage": {
+      "min": 0.2820500233263943,
+      "mean": 0.3874437698384422
+    },
+    "max_cached_luma_excess_fraction": 0.0,
+    "metrics": {
+      "screen_only": {
+        "relative_rgb_rmse": 0.7680457088070926,
+        "relative_luma_rmse": 0.7568948017896078,
+        "luma_cv": 0.19078147965600836,
+        "min_luma": 0.006747299776302174,
+        "max_luma": 0.02512819911587662
+      },
+      "screen_normalized": {
+        "relative_rgb_rmse": 0.7548081808748646,
+        "relative_luma_rmse": 0.32884911022561164,
+        "luma_cv": 0.29621776364090924,
+        "min_luma": 0.0526285067608732,
+        "max_luma": 0.12317494460342499
+      },
+      "cached_no_occlusion": {
+        "relative_rgb_rmse": 0.6218254886209874,
+        "relative_luma_rmse": 0.5885773086997075,
+        "luma_cv": 0.18164265880700614,
+        "min_luma": 0.019231655787268154,
+        "max_luma": 0.034087968134512876
+      },
+      "cached_known_occlusion": {
+        "relative_rgb_rmse": 0.6315581497873403,
+        "relative_luma_rmse": 0.6028032294221756,
+        "luma_cv": 0.16500067612419683,
+        "min_luma": 0.019231655787268154,
+        "max_luma": 0.03129595553289565
+      },
+      "cached_without_exposure_receipt": {
+        "relative_rgb_rmse": 0.654142741246582,
+        "relative_luma_rmse": 0.6098185517877643,
+        "luma_cv": 0.43806813381289283,
+        "min_luma": 0.010076323416033808,
+        "max_luma": 0.04621124268434491
+      }
+    }
+  },
+  "unobserved_light_changes_without_invalidation": {
+    "capacity": 512,
+    "ttl_frames": 100,
+    "warmup_frames": 72,
+    "measured_frames": 91,
+    "cache_visible_weight_coverage": {
+      "min": 1.0,
+      "mean": 1.0
+    },
+    "max_cached_luma_excess_fraction": 0.12839083637674298,
+    "metrics": {
+      "screen_only": {
+        "relative_rgb_rmse": 0.7639446098052098,
+        "relative_luma_rmse": 0.7558269226988872,
+        "luma_cv": 0.1486931882434948,
+        "min_luma": 0.006747299776302174,
+        "max_luma": 0.0187140167169637
+      },
+      "screen_normalized": {
+        "relative_rgb_rmse": 0.7006755874079194,
+        "relative_luma_rmse": 0.2814998022906582,
+        "luma_cv": 0.28309291965659683,
+        "min_luma": 0.0526285067608732,
+        "max_luma": 0.12317494460342499
+      },
+      "cached_no_occlusion": {
+        "relative_rgb_rmse": 0.1449765569100618,
+        "relative_luma_rmse": 0.13814153498823675,
+        "luma_cv": 0.04228487235151363,
+        "min_luma": 0.05860464092854484,
+        "max_luma": 0.0657704709598234
+      },
+      "cached_known_occlusion": {
+        "relative_rgb_rmse": 0.11466112314625904,
+        "relative_luma_rmse": 0.09694597293344019,
+        "luma_cv": 0.044197748310436366,
+        "min_luma": 0.05581262832692762,
+        "max_luma": 0.06297845835820617
+      },
+      "cached_without_exposure_receipt": {
+        "relative_rgb_rmse": 0.2914400738303208,
+        "relative_luma_rmse": 0.14114690072452368,
+        "luma_cv": 0.10623740125099562,
+        "min_luma": 0.046878180613548814,
+        "max_luma": 0.06965433562720577
+      }
+    }
+  },
+  "light_change_with_known_epoch_reset": {
+    "capacity": 512,
+    "ttl_frames": 100,
+    "warmup_frames": 72,
+    "measured_frames": 91,
+    "cache_visible_weight_coverage": {
+      "min": 0.23698852639167925,
+      "mean": 0.7425229262423594
+    },
+    "max_cached_luma_excess_fraction": 6.661338147750939e-16,
+    "metrics": {
+      "screen_only": {
+        "relative_rgb_rmse": 0.7639446098052098,
+        "relative_luma_rmse": 0.7558269226988872,
+        "luma_cv": 0.1486931882434948,
+        "min_luma": 0.006747299776302174,
+        "max_luma": 0.0187140167169637
+      },
+      "screen_normalized": {
+        "relative_rgb_rmse": 0.7006755874079194,
+        "relative_luma_rmse": 0.2814998022906582,
+        "luma_cv": 0.28309291965659683,
+        "min_luma": 0.0526285067608732,
+        "max_luma": 0.12317494460342499
+      },
+      "cached_no_occlusion": {
+        "relative_rgb_rmse": 0.33098167316691013,
+        "relative_luma_rmse": 0.31361228155733933,
+        "luma_cv": 0.3436483784423216,
+        "min_luma": 0.01750735588898071,
+        "max_luma": 0.0657704709598234
+      },
+      "cached_known_occlusion": {
+        "relative_rgb_rmse": 0.3552770183038383,
+        "relative_luma_rmse": 0.34599117801050033,
+        "luma_cv": 0.3657754466729994,
+        "min_luma": 0.01471534328736349,
+        "max_luma": 0.06297845835820617
+      },
+      "cached_without_exposure_receipt": {
+        "relative_rgb_rmse": 0.41884546379294724,
+        "relative_luma_rmse": 0.3750812419856911,
+        "luma_cv": 0.38704328350958506,
+        "min_luma": 0.021509349921000065,
+        "max_luma": 0.06875717783618462
+      }
+    }
+  },
+  "caveat": "Synthetic geometric/radiance oracle, exact exposure, not game shader output. Fully warmed case has complete coverage by construction; incomplete cache and stale lights can be bad. Unknown occlusion, changing emissivity, view/material identity, exposure domain and GPU budget need actual receipts and tests."
+}
