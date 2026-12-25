@@ -1,0 +1,502 @@
+diff --git a/crates/larp-gpu/src/barriers.rs b/crates/larp-gpu/src/barriers.rs
+index 6c13c9f..e5f1522 100644
+--- a/crates/larp-gpu/src/barriers.rs
++++ b/crates/larp-gpu/src/barriers.rs
+@@ -102,7 +102,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
+ mod legacy_state;
+ #[allow(dead_code)]
+ mod legacy;
+-pub(crate) use legacy::{ResourceDevice, JournaledTexture as LegacyJournaledTexture, TitleBuffers as LegacyTitleBuffers, TitleTextures as LegacyTitleTextures, TitleTextureSubmission as LegacyTitleTextureSubmission, prepare_title_texture_copy_brackets as legacy_title_texture_copy_brackets, validate_texture_transfer_buffer as legacy_validate_texture_transfer_buffer, TitleTextureRequest as LegacyTitleTextureRequest, desc1 as texture_desc1};
++pub(crate) use legacy::{ResourceDevice, JournaledTexture as LegacyJournaledTexture, TitleBuffers as LegacyTitleBuffers, TitleTextures as LegacyTitleTextures, TitleTextureSubmission as LegacyTitleTextureSubmission, prepare_title_texture_copy_brackets as legacy_title_texture_copy_brackets, validate_texture_transfer_buffer as legacy_validate_texture_transfer_buffer, TitleTextureRequest as LegacyTitleTextureRequest, TitleBarrierRequest as LegacyTitleBarrierRequest, desc1 as texture_desc1};
+ 
+ use crate::host::HostList;
+ 
+@@ -227,6 +227,7 @@ const LAYOUTS: [u32; 5] = [0x80 | 0x400 | 0x800 | 0x10, 0x80 | 0x800 | 0x40 | 0x
+ const MOST_GROUPS: u32 = 256;
+ const MOST_RECORDS: u32 = 1024;
+ 
++const GROUP_GLOBAL: u32 = 0;
+ const GROUP_TEXTURE: u32 = 1;
+ const GROUP_BUFFER: u32 = 2;
+ 
+@@ -3101,9 +3102,8 @@ fn capture_prior_before_stated(list: &HostList, read: &mut Read) {
+     }
+ }
+ 
+-/// Ordinary title groups are intentionally strict: do not pass unknown
+-/// groups, split barriers, discard/alias initialization, buffer/global
+-/// barriers or layered texture side effects through enhanced refinement.
++/// Ordinary title groups refuse unknown operations, split barriers,
++/// discard/alias initialization and unrepresented buffer/global access.
+ fn legacy_texture_record_ok(r:&TextureRecord)->bool {
+     const KNOWN_SYNC:u32=SYNC_ALL|SYNC_DRAW|SYNC_INDEX_INPUT|SYNC_SHADING|
+         SYNC_DEPTH_STENCIL|SYNC_RENDER_TARGET|SYNC_COPY|SYNC_RESOLVE|
+@@ -3126,41 +3126,130 @@ fn legacy_texture_record_ok(r:&TextureRecord)->bool {
+     pair_legal(r.sync[0],r.access[0]) && pair_legal(r.sync[1],r.access[1])
+ }
+ 
+-fn legacy_title_texture_groups(list:&HostList,count:u32,groups:*const u8)
+-    ->windows::core::Result<()> {
+-    use windows::Win32::Foundation::E_INVALIDARG;
+-    let invalid=|why:&str|windows::core::Error::new(E_INVALIDARG,why);
+-    if count==0 {return Ok(());}
+-    if groups.is_null() || count>MOST_GROUPS {return Err(invalid("invalid ordinary title group count"));}
+-    // First validate the entire raw input before any host texture creation.
+-    // Same title ABI/lifetime as read() but no global FULL fallback.
++/// A NULL-resource ordinary UAV barrier orders all prior/future UAV
++/// accesses; it cannot express copy, indirect, SRV or arbitrary COMMON
++/// accesses. The explicitly UAV-only case is a safe conservative widening.
++fn legacy_global_uav_ok(g: Global) -> bool {
++    const UAV_SYNC:u32=SYNC_ALL|SYNC_DRAW|SYNC_SHADING|SYNC_CLEAR_UAV;
++    g.access==[ACCESS_UNORDERED_ACCESS;2] &&
++        g.sync.iter().all(|&s|s!=SYNC_NONE && s & !UAV_SYNC==0 &&
++            pair_legal(s,ACCESS_UNORDERED_ACCESS))
++}
++
++enum RawLegacyBarrier<'a> {Texture(&'a TextureRecord),GlobalUav}
++
++/// The title owns the pointed-to ABI structures for this call. Validate all
++/// groups and records before resolving resources or emitting anything.
++unsafe fn legacy_raw_groups<'a>(count:u32,groups:*const u8)
++    ->Result<Vec<RawLegacyBarrier<'a>>,&'static str> {
++    if count==0 {return Ok(Vec::new());}
++    if groups.is_null() || !groups.cast::<Group>().is_aligned() || count>MOST_GROUPS {
++        return Err("invalid ordinary title group count/pointer");
++    }
+     let groups=unsafe {std::slice::from_raw_parts(groups.cast::<Group>(),count as usize)};
+     let mut raw=Vec::new();
+     for g in groups {
+-        if g.kind!=GROUP_TEXTURE || g.records.is_null() || g.count==0 || g.count>MOST_RECORDS {
+-            return Err(invalid("ordinary title group requires explicit texture-only barriers"));
++        if g.records.is_null() || g.count==0 || g.count>MOST_RECORDS {
++            return Err("invalid ordinary title record count/pointer");
++        }
++        match g.kind {
++            GROUP_TEXTURE=>{
++                if !g.records.cast::<TextureRecord>().is_aligned() {return Err("misaligned ordinary texture barrier");}
++                let records=unsafe {std::slice::from_raw_parts(g.records.cast::<TextureRecord>(),g.count as usize)};
++                if !records.iter().all(legacy_texture_record_ok) {return Err("unsupported ordinary title texture barrier");}
++                raw.extend(records.iter().map(RawLegacyBarrier::Texture));
++            }
++            GROUP_BUFFER=>{
++                if !g.records.cast::<BufferRecord>().is_aligned() {return Err("misaligned ordinary buffer barrier");}
++                let records=unsafe {std::slice::from_raw_parts(g.records.cast::<BufferRecord>(),g.count as usize)};
++                for r in records {
++                    // The title's guest pointer may have multiple physical
++                    // backings. Only a whole-resource UAV dependency can be
++                    // conservatively widened without inventing a host state.
++                    if r.resource==0 || r.offset!=0 || r.size!=u64::MAX ||
++                        !legacy_global_uav_ok(Global{sync:r.sync,access:r.access}) {
++                        return Err("unsupported ordinary title buffer barrier");
++                    }
++                    raw.push(RawLegacyBarrier::GlobalUav);
++                }
++            }
++            GROUP_GLOBAL=>{
++                if !g.records.cast::<Global>().is_aligned() {return Err("misaligned ordinary global barrier");}
++                let records=unsafe {std::slice::from_raw_parts(g.records.cast::<Global>(),g.count as usize)};
++                for &g in records {
++                    if !legacy_global_uav_ok(g) {return Err("unsupported ordinary title global barrier");}
++                    raw.push(RawLegacyBarrier::GlobalUav);
++                }
++            }
++            _=>return Err("unknown ordinary title barrier group"),
+         }
+-        let records=unsafe {std::slice::from_raw_parts(g.records.cast::<TextureRecord>(),g.count as usize)};
+-        if !records.iter().all(legacy_texture_record_ok) {return Err(invalid("unsupported ordinary title texture barrier"));}
+-        raw.extend(records);
+     }
++    Ok(raw)
++}
++
++fn legacy_title_groups(list:&HostList,count:u32,groups:*const u8)
++    ->windows::core::Result<()> {
++    use windows::Win32::Foundation::E_INVALIDARG;
++    let invalid=|why:&str|windows::core::Error::new(E_INVALIDARG,why);
++    if count==0 {return Ok(());}
++    let raw=unsafe {legacy_raw_groups(count,groups)}.map_err(invalid)?;
+     let mut requests=Vec::with_capacity(raw.len());
+     for r in raw {
+-        let resource=r.resource as crate::object::This;
+-        let copy=crate::resource::with_host_side(resource,|copy,twin|{
+-            if twin.is_some() || copy.in_alias_pool() || copy.rest().is_some() || !copy.has_legacy_journal() {
+-                None
+-            } else {Some(copy.clone())}
+-        }).flatten().ok_or_else(||invalid("ordinary texture has no exclusive creation-state journal"))?;
+-        let [before,after]=texture_sides(r.layout,r.access,r.sync,false);
+-        requests.push(LegacyTitleTextureRequest{copy,layout:[before.0,after.0],access:[before.1,after.1],sub:r.sub});
+-    }
+-    list.legacy_title_texture_group(&requests)?;
+-    for r in &requests {r.copy.clear_known_zero_at_birth();}
++        match r {
++            RawLegacyBarrier::GlobalUav=>requests.push(LegacyTitleBarrierRequest::GlobalUav),
++            RawLegacyBarrier::Texture(r)=>{
++                let resource=r.resource as crate::object::This;
++                let copy=crate::resource::with_host_side(resource,|copy,twin|{
++                    if twin.is_some() || copy.in_alias_pool() || copy.rest().is_some() || !copy.has_legacy_journal() {
++                        None
++                    } else {Some(copy.clone())}
++                }).flatten().ok_or_else(||invalid("ordinary texture has no exclusive creation-state journal"))?;
++                let [before,after]=texture_sides(r.layout,r.access,r.sync,false);
++                requests.push(LegacyTitleBarrierRequest::Texture(LegacyTitleTextureRequest{
++                    copy,layout:[before.0,after.0],access:[before.1,after.1],sub:r.sub}));
++            }
++        }
++    }
++    list.legacy_title_barrier_group(&requests)?;
++    for r in &requests {
++        if let LegacyTitleBarrierRequest::Texture(r)=r {r.copy.clear_known_zero_at_birth();}
++    }
+     list.bump_indirect_epoch();
+     Ok(())
+ }
+ 
++#[test]
++fn legacy_adapter_global_uav_groups_are_strict_and_ordered() {
++    let texture=TextureRecord{sync:[SYNC_NONE,SYNC_COPY],access:[ACCESS_NO_ACCESS,ACCESS_COPY_DEST],
++        layout:[LAYOUT_UNDEFINED,LAYOUT_COPY_DEST],resource:1,sub:WHOLE,flags:0,_pad:0};
++    let g=Global{sync:[SYNC_COMPUTE_SHADING,SYNC_CLEAR_UAV],access:[ACCESS_UNORDERED_ACCESS;2]};
++    assert!(legacy_global_uav_ok(g));
++    assert!(legacy_global_uav_ok(Global{sync:[SYNC_ALL;2],..g}));
++    for sync in [SYNC_NONE,SYNC_SPLIT,SYNC_COPY,SYNC_EXECUTE_INDIRECT,SYNC_ALL|SYNC_COMPUTE_SHADING,0x0400_0000] {
++        assert!(!legacy_global_uav_ok(Global{sync:[sync,SYNC_COMPUTE_SHADING],..g}));
++    }
++    for access in [ACCESS_COMMON,ACCESS_NO_ACCESS,ACCESS_SHADER_RESOURCE,ACCESS_INDIRECT_ARGUMENT,
++                   ACCESS_COPY_DEST,ACCESS_UNORDERED_ACCESS|ACCESS_SHADER_RESOURCE] {
++        assert!(!legacy_global_uav_ok(Global{access:[ACCESS_UNORDERED_ACCESS,access],..g}));
++    }
++    let mut buf=BufferRecord{sync:g.sync,access:g.access,resource:1,offset:0,size:u64::MAX};
++    let t_group=||Group{kind:GROUP_TEXTURE,count:1,records:std::ptr::from_ref(&texture).cast()};
++    let g_group=||Group{kind:GROUP_GLOBAL,count:1,records:std::ptr::from_ref(&g).cast()};
++    let b_group=|b:&BufferRecord|Group{kind:GROUP_BUFFER,count:1,records:std::ptr::from_ref(b).cast()};
++    let groups=[t_group(),g_group(),b_group(&buf),t_group()];
++    let parsed=unsafe {legacy_raw_groups(groups.len() as u32,groups.as_ptr().cast())}.unwrap();
++    assert!(matches!(&parsed[..],[RawLegacyBarrier::Texture(_),RawLegacyBarrier::GlobalUav,
++        RawLegacyBarrier::GlobalUav,RawLegacyBarrier::Texture(_)]));
++    // Any invalid later record refuses the entire call, including the valid
++    // prefixes; the caller has not yet resolved or recorded any resource.
++    buf.offset=4;
++    let invalid=[t_group(),g_group(),b_group(&buf)];
++    assert!(unsafe {legacy_raw_groups(invalid.len() as u32,invalid.as_ptr().cast())}.is_err());
++    buf.offset=0;buf.size=64;
++    let invalid=[t_group(),b_group(&buf)];
++    assert!(unsafe {legacy_raw_groups(invalid.len() as u32,invalid.as_ptr().cast())}.is_err());
++}
++
+ #[test]
+ fn legacy_adapter_texture_group_refuses_unknown_side_effects() {
+     let mut r=TextureRecord{sync:[SYNC_NONE,SYNC_COPY],access:[ACCESS_NO_ACCESS,ACCESS_COPY_DEST],
+@@ -3177,8 +3266,8 @@ fn legacy_adapter_texture_group_refuses_unknown_side_effects() {
+ 
+ pub(crate) fn title_groups(list: &HostList, count: u32, groups: *const u8) -> bool {
+     if list.legacy_barriers() {
+-        if let Err(error)=legacy_title_texture_groups(list,count,groups) {
+-            crate::host::fail(format_args!("ordinary title texture group refused: {error}"));
++        if let Err(error)=legacy_title_groups(list,count,groups) {
++            crate::host::fail(format_args!("ordinary title barrier group refused: {error}"));
+         }
+         return false;
+     }
+diff --git a/crates/larp-gpu/src/barriers/legacy.rs b/crates/larp-gpu/src/barriers/legacy.rs
+index ff065f1..f2dc371 100644
+--- a/crates/larp-gpu/src/barriers/legacy.rs
++++ b/crates/larp-gpu/src/barriers/legacy.rs
+@@ -86,6 +86,17 @@ fn uav(resource: &ID3D12Resource) -> D3D12_RESOURCE_BARRIER {
+     }
+ }
+ 
++/// The resource-less native barrier orders every UAV access, not an
++/// arbitrary access pair. Only the strict raw title parser may select it.
++fn global_uav() -> D3D12_RESOURCE_BARRIER {
++    D3D12_RESOURCE_BARRIER {
++        Type:D3D12_RESOURCE_BARRIER_TYPE_UAV,Flags:D3D12_RESOURCE_BARRIER_FLAG_NONE,
++        Anonymous:D3D12_RESOURCE_BARRIER_0{UAV:ManuallyDrop::new(D3D12_RESOURCE_UAV_BARRIER{
++            pResource:ManuallyDrop::new(None),
++        })},
++    }
++}
++
+ fn alias(resource: &ID3D12Resource) -> D3D12_RESOURCE_BARRIER {
+     D3D12_RESOURCE_BARRIER {
+         Type: D3D12_RESOURCE_BARRIER_TYPE_ALIASING, Flags: D3D12_RESOURCE_BARRIER_FLAG_NONE,
+@@ -319,6 +330,7 @@ impl TextureRecording {
+ /// One texture of a barrier group. The caller has positively identified the
+ /// allocation and its unique journal owner; no transient COM pointer can
+ /// confer creation-state evidence.
++#[derive(Clone,Copy)]
+ struct GroupTexture<'a> {
+     resource:&'a ID3D12Resource,
+     shape:Shape,
+@@ -326,20 +338,34 @@ struct GroupTexture<'a> {
+     request:TextureRequest,
+ }
+ 
++enum GroupBarrier<'a> {Texture(GroupTexture<'a>),GlobalUav}
++
++#[derive(Clone,Copy,Debug,PartialEq,Eq)]
++enum PlannedBarrier {Texture(usize,Action),GlobalUav}
++
++struct PlannedGroup {
++    pending:HashMap<usize,TextureRecording>,
++    actions:Vec<PlannedBarrier>,
++}
++
+ #[derive(Clone,Default)]
+ struct TextureRecordingBatch {
+     recordings:HashMap<usize,TextureRecording>,
+ }
+ 
+ impl TextureRecordingBatch {
+-    /// Plan every resource and range in the original group order. Only
+-    /// after every request is valid do we emit any native commands. The
+-    /// per-resource first/last journal does not advance on a failed group.
+-    fn record_group(&mut self,list:&ID3D12GraphicsCommandList,items:&[GroupTexture<'_>])->Result<(),Error> {
++    /// Plan every resource and range in original call order, including
++    /// resource-less UAV ordering. This is a transaction even if a later
++    /// texture follows an accepted global barrier.
++    fn plan_group(&self,list:&ID3D12GraphicsCommandList,items:&[GroupBarrier<'_>])->Result<PlannedGroup,Error> {
+         if queue(list)?!=Queue::Direct {return Err(Error::Queue);}
+         let mut pending:HashMap<usize,TextureRecording>=HashMap::new();
+         let mut actions=Vec::new();
+         for item in items {
++            let GroupBarrier::Texture(item)=item else {
++                actions.push(PlannedBarrier::GlobalUav);
++                continue;
++            };
+             let key=item.resource.as_raw() as usize;
+             let entry=match pending.entry(key) {
+                 std::collections::hash_map::Entry::Occupied(e)=>e.into_mut(),
+@@ -356,18 +382,34 @@ impl TextureRecordingBatch {
+             };
+             if entry.shape!=item.shape || entry.flags!=item.flags {return Err(Error::BeforeMismatch);}
+             let planned=entry.journal.record(item.request)?;
+-            actions.extend(planned.into_iter().map(|a|(key,a)));
++            actions.extend(planned.into_iter().map(|a|PlannedBarrier::Texture(key,a)));
+         }
++        Ok(PlannedGroup{pending,actions})
++    }
++
++    fn record_barriers(&mut self,list:&ID3D12GraphicsCommandList,items:&[GroupBarrier<'_>])->Result<(),Error> {
++        let PlannedGroup{pending,actions}=self.plan_group(list,items)?;
+         // No fallible state checks or new resource lookups after this point.
+-        for (key,action) in actions {emit(list,&pending[&key].resource,action);}
++        for action in actions {
++            match action {
++                PlannedBarrier::Texture(key,action)=>emit(list,&pending[&key].resource,action),
++                PlannedBarrier::GlobalUav=>unsafe {list.ResourceBarrier(&[global_uav()]);},
++            }
++        }
+         for (key,new) in pending {self.recordings.insert(key,new);}
+         Ok(())
+     }
++
++    #[cfg(test)]
++    fn record_group(&mut self,list:&ID3D12GraphicsCommandList,items:&[GroupTexture<'_>])->Result<(),Error> {
++        self.record_barriers(list,&items.iter().copied().map(GroupBarrier::Texture).collect::<Vec<_>>())
++    }
+ }
+ 
+ /// Actual title resource and range handed in by the strict group parser.
+ /// A HostTexture's actual legacy journal owner remains retained with the
+ /// open list. These cannot be filled/placed/alias or layer-owned textures.
++#[derive(Clone)]
+ pub(crate) struct TitleTextureRequest {
+     pub(crate) copy:std::sync::Arc<crate::resource::HostTexture>,
+     pub(crate) layout:[u32;2],
+@@ -375,20 +417,31 @@ pub(crate) struct TitleTextureRequest {
+     pub(crate) sub:[u32;6],
+ }
+ 
++pub(crate) enum TitleBarrierRequest {
++    Texture(TitleTextureRequest),
++    GlobalUav,
++}
++
+ #[derive(Clone,Default)]
+ pub(crate) struct TitleTextures {
+     batch:TextureRecordingBatch,
+     owners:HashMap<usize,std::sync::Arc<crate::resource::HostTexture>>,
++    // A barrier-only list still must be sent, even without texture owners.
++    has_global_uav:bool,
+ }
+ 
+ impl TitleTextures {
+-    pub(crate) fn is_empty(&self)->bool {self.batch.recordings.is_empty()}
++    pub(crate) fn is_empty(&self)->bool {self.batch.recordings.is_empty() && !self.has_global_uav}
+ 
+-    pub(crate) fn record_group(&mut self,list:&ID3D12GraphicsCommandList,requests:&[TitleTextureRequest])
++    pub(crate) fn record_barriers(&mut self,list:&ID3D12GraphicsCommandList,requests:&[TitleBarrierRequest])
+         ->windows::core::Result<()> {
+         let mut owners=HashMap::new();
+         let mut items=Vec::with_capacity(requests.len());
++        let mut global=false;
+         for r in requests {
++            let TitleBarrierRequest::Texture(r)=r else {
++                items.push(GroupBarrier::GlobalUav);global=true;continue;
++            };
+             let copy=&r.copy;
+             if !copy.has_legacy_journal() || copy.in_alias_pool() || copy.rest().is_some() {
+                 return Err(invalid("title texture has no eligible ordinary creation-state owner"));
+@@ -401,13 +454,19 @@ impl TitleTextures {
+                 return Err(invalid("conflicting title texture state owner"));
+             }
+             owners.entry(key).or_insert_with(||copy.clone());
+-            items.push(GroupTexture{resource:&copy.texture,shape:Shape(copy.shape()),flags:copy.flags(),
+-                request:TextureRequest{layout:r.layout,access:r.access,sub:r.sub,discard:false,alias_activation:false}});
++            items.push(GroupBarrier::Texture(GroupTexture{resource:&copy.texture,shape:Shape(copy.shape()),flags:copy.flags(),
++                request:TextureRequest{layout:r.layout,access:r.access,sub:r.sub,discard:false,alias_activation:false}}));
+         }
+-        self.batch.record_group(list,&items).map_err(invalid)?;
++        self.batch.record_barriers(list,&items).map_err(invalid)?;
+         self.owners.extend(owners);
++        self.has_global_uav|=global;
+         Ok(())
+     }
++
++    #[cfg(test)]
++    fn record_group(&mut self,list:&ID3D12GraphicsCommandList,requests:&[TitleTextureRequest])->windows::core::Result<()> {
++        self.record_barriers(list,&requests.iter().cloned().map(TitleBarrierRequest::Texture).collect::<Vec<_>>())
++    }
+ }
+ 
+ /// Actual production title-resource plan, assembled under the host submit
+@@ -417,10 +476,12 @@ impl TitleTextures {
+ pub(crate) struct TitleTextureSubmission {
+     entries:Vec<(std::sync::Arc<crate::resource::HostTexture>,IndexedTextureChain)>,
+     run_count:usize,
++    global_runs:Vec<bool>,
+ }
+ 
+ impl TitleTextureSubmission {
+     pub(crate) fn prepare(submit_queue:&ID3D12CommandQueue,lists:&[TitleTextures])->windows::core::Result<Self> {
++        if unsafe {submit_queue.GetDesc()}.Type!=D3D12_COMMAND_LIST_TYPE_DIRECT {return Err(invalid(Error::Queue));}
+         type OwnerRecords<'a>=(std::sync::Arc<crate::resource::HostTexture>,Vec<(usize,&'a TextureRecording)>);
+         // Stable resource lock order even for more than one owner.
+         let mut owners=std::collections::BTreeMap::<usize,OwnerRecords<'_>>::new();
+@@ -444,7 +505,7 @@ impl TitleTextureSubmission {
+             };
+             entries.push((copy,chain));
+         }
+-        Ok(Self{entries,run_count:lists.len()})
++        Ok(Self{entries,run_count:lists.len(),global_runs:lists.iter().map(|l|l.has_global_uav).collect()})
+     }
+ 
+     pub(crate) fn is_empty(&self)->bool {self.entries.is_empty()}
+@@ -452,7 +513,7 @@ impl TitleTextureSubmission {
+     /// True even for a list whose first-state requirement needs no native
+     /// prologue. It still contributes to the virtual submitted state.
+     pub(crate) fn has_run(&self,run:usize)->bool {
+-        self.entries.iter().any(|(_,chain)|chain.local_index(run).is_some())
++        self.global_runs.get(run).copied().unwrap_or(false) || self.entries.iter().any(|(_,chain)|chain.local_index(run).is_some())
+     }
+ 
+     pub(crate) fn needs_prologue(&self,run:usize)->windows::core::Result<bool> {
+@@ -932,7 +993,7 @@ mod tests {
+     use windows::core::Interface;
+     use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_12_0;
+     use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIAdapter, IDXGIFactory4};
+-    use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_FORMAT_R8G8B8A8_TYPELESS, DXGI_SAMPLE_DESC};
++    use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_FORMAT_R8G8B8A8_TYPELESS, DXGI_FORMAT_R32_UINT, DXGI_SAMPLE_DESC};
+     const WHOLE: [u32; 6] = [u32::MAX, 0, 0, 0, 0, 0];
+ 
+     fn desc() -> D3D12_RESOURCE_DESC1 {
+@@ -1236,7 +1297,21 @@ mod tests {
+             earlier.CopyTextureRegion(&sub(&ordered),0,0,0,&rows(upload.resource()),None);
+             earlier.CopyTextureRegion(&sub(&aux),0,0,0,&rows(upload.resource()),None);
+             let read=request(8,7,[0x400,0x800]);
+-            early.record_group(&earlier,&[item(&ordered,flags,read),item(&aux,flags,read)]).unwrap();
++            let invalid_mixed=[GroupBarrier::Texture(item(&ordered,flags,read)),
++                GroupBarrier::GlobalUav,GroupBarrier::Texture(item(&aux,flags,bad))];
++            assert_eq!(early.record_barriers(&earlier,&invalid_mixed),Err(Error::Range));
++            let mixed=[GroupBarrier::Texture(item(&ordered,flags,read)),
++                GroupBarrier::GlobalUav,GroupBarrier::Texture(item(&aux,flags,read))];
++            let plan=early.plan_group(&earlier,&mixed).unwrap();
++            assert_eq!(plan.actions,vec![
++                PlannedBarrier::Texture(ordered.as_raw() as usize,Action::Transition{
++                    sub:u32::MAX,from:state::COPY_DEST,to:state::COPY_SOURCE}),
++                PlannedBarrier::GlobalUav,
++                PlannedBarrier::Texture(aux.as_raw() as usize,Action::Transition{
++                    sub:u32::MAX,from:state::COPY_DEST,to:state::COPY_SOURCE})]);
++            // The rejected later texture did not commit either journal or
++            // emit the prefix. Record the already-validated ordering for real.
++            early.record_barriers(&earlier,&mixed).unwrap();
+             earlier.CopyTextureRegion(&rows(aux_back.resource()),0,0,0,&sub(&aux),None);
+             earlier.Close().unwrap();
+             let stale=ordered_state.prepare(&queue,&late).unwrap();
+@@ -1264,9 +1339,45 @@ mod tests {
+             assert_eq!(ordered_state.chain_prologue(&prologue,&chain,2),Err(Error::Range));
+             ordered_state.chain_prologue(&prologue,&chain,1).unwrap();
+             prologue.Close().unwrap();
++            // Real UAV work on an independent native list. Clear the same
++            // buffer twice, with only the production global UAV action between
++            // them, transition to COPY_SOURCE and read the last value back.
++            let global_alloc:ID3D12CommandAllocator=device.CreateCommandAllocator(kind).unwrap();
++            let global_list:ID3D12GraphicsCommandList=device.CreateCommandList(0,kind,&global_alloc,None).unwrap();
++            let global_buffer=make_buffer(D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
++                D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
++            let global_back=make_buffer(D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_NONE);
++            let cpu_heap:ID3D12DescriptorHeap=device.CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC{
++                Type:D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,NumDescriptors:1,..Default::default()}).unwrap();
++            let gpu_heap:ID3D12DescriptorHeap=device.CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC{
++                Type:D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,NumDescriptors:1,
++                Flags:D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,..Default::default()}).unwrap();
++            let uav_desc=D3D12_UNORDERED_ACCESS_VIEW_DESC{Format:DXGI_FORMAT_R32_UINT,
++                ViewDimension:D3D12_UAV_DIMENSION_BUFFER,Anonymous:D3D12_UNORDERED_ACCESS_VIEW_DESC_0{
++                    Buffer:D3D12_BUFFER_UAV{NumElements:(ROWS*PITCH/4) as u32,..Default::default()}}};
++            let cpu=cpu_heap.GetCPUDescriptorHandleForHeapStart();
++            let gpu=gpu_heap.GetGPUDescriptorHandleForHeapStart();
++            device.CreateUnorderedAccessView(global_buffer.resource(),None,Some(&uav_desc),cpu);
++            device.CreateUnorderedAccessView(global_buffer.resource(),None,Some(&uav_desc),gpu_heap.GetCPUDescriptorHandleForHeapStart());
++            global_list.SetDescriptorHeaps(&[Some(gpu_heap.clone())]);
++            global_list.ClearUnorderedAccessViewUint(gpu,cpu,global_buffer.resource(),&[0x11223344;4],&[]);
++            let mut global_snapshot=TitleTextures::default();
++            assert!(global_snapshot.is_empty());
++            global_snapshot.record_barriers(&global_list,&[TitleBarrierRequest::GlobalUav]).unwrap();
++            assert!(!global_snapshot.is_empty());
++            let plan=TitleTextureSubmission::prepare(&queue,&[global_snapshot]).unwrap();
++            assert!(plan.has_run(0));assert!(!plan.needs_prologue(0).unwrap());
++            assert!(plan.is_empty());
++            assert_eq!(global_uav().Type,D3D12_RESOURCE_BARRIER_TYPE_UAV);
++            assert!(global_uav().Anonymous.UAV.pResource.is_none());
++            global_list.ClearUnorderedAccessViewUint(gpu,cpu,global_buffer.resource(),&[0x55667788;4],&[]);
++            emit(&global_list,global_buffer.resource(),Action::Transition{sub:u32::MAX,
++                from:state::UAV,to:state::COPY_SOURCE});
++            global_list.CopyBufferRegion(global_back.resource(),0,global_buffer.resource(),0,(ROWS*PITCH) as u64);
++            global_list.Close().unwrap();
+             let cmd:ID3D12CommandList=list.cast().unwrap();
+             let tail_cmd:ID3D12CommandList=tail.cast().unwrap();
+-            queue.ExecuteCommandLists(&[Some(cmd),Some(tail_cmd)]);
++            queue.ExecuteCommandLists(&[Some(cmd),Some(tail_cmd),Some(global_list.cast().unwrap())]);
+             // Native order must match the provisional order, with the
+             // pre-recorded prologue immediately before its title list.
+             queue.ExecuteCommandLists(&[Some(earlier.cast().unwrap()),Some(prologue.cast().unwrap()),Some(later.cast().unwrap())]);
+@@ -1382,6 +1493,10 @@ mod tests {
+                 }
+                 r.Unmap(0,None);
+             }
++            p=std::ptr::null_mut();
++            global_back.resource().Map(0,None,Some(&mut p)).unwrap();
++            assert!(std::slice::from_raw_parts(p.cast::<u32>(),ROWS*PITCH/4).iter().all(|&v|v==0x55667788));
++            global_back.resource().Unmap(0,None);
+             for back in [tracked_back.resource(),tail_back.resource()] {
+                 p=std::ptr::null_mut();
+                 back.Map(0,None,Some(&mut p)).unwrap();
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 70e662e..2de166c 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -17372,11 +17372,11 @@ impl HostList {
+     pub(crate) fn enhanced_list(&self) -> &ID3D12GraphicsCommandList7 { self.interfaces.require_enhanced() }
+     pub(crate) fn legacy_barriers(&self) -> bool { self.interfaces.enhanced().is_none() }
+ 
+-    /// The ordinary texture-only parser records a whole group through
++    /// The ordinary title parser records an entire mixed call through
+     /// this fused gate. Its independent journal is snapshotted by the
+     /// submission owner before emitting real prologue lists.
+-    pub(crate) fn legacy_title_texture_group(&self,requests:&[crate::barriers::LegacyTitleTextureRequest])->windows::core::Result<()> {
+-        self.rec_mut(true).legacy_title_textures.record_group(&self.list,requests)
++    pub(crate) fn legacy_title_barrier_group(&self,requests:&[crate::barriers::LegacyTitleBarrierRequest])->windows::core::Result<()> {
++        self.rec_mut(true).legacy_title_textures.record_barriers(&self.list,requests)
+     }
+ 
+     /// Copy the immutable per-list journal before taking any actual
