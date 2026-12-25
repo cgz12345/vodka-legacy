@@ -446,3 +446,11 @@ A root CBV has no descriptor size field; bind a direct native address only when 
 Pure root reach matrix 1/1 passed; final scoped Windows normal 29.92s / diagnostics 29.40s checks passed; explicit fixture and minimum 24 required by native CI. Real title hardware not yet covered.
 
 Base 60751e8205bb7c3233ed7c17657cef214f92d673, output eb570ae19c6344d3fb41a70ef18b9483e14c77e2.
+
+### Stage 40: fix normalized quotient precision reported by local hardware
+
+The local report 687e8632 logged 8-bit UNORM 3/255 returning 0x3c40c0c2 rather than exact 0x3c40c0c1. Reproduced these exact bit patterns on CPU: collapsing the two split reciprocal terms to one rounded reciprocal gives the reported wrong value; separately rounded products and addition give the expected result. The translator applies global fast flags and an explicit non-strict FMad pass. Mark the exact three operations in IR, exclude them from contraction and strip the internal flag from LLVM emission; retain fast math elsewhere. CPU test now exercises the actual reciprocal constants for every code of widths 1–16, not only the historical integer model. Added native full-fast GPU regression with unchanged expected bits.
+
+Actual CPU targeted 2/2, full shader 791 passed / 9 ignored, scoped Windows normal 39.17s diagnostics 24.01s passed. Native hardware and WARP execution await CI/retest; no claim of physical fix yet. Source digest invalidates the affected shader cache. No release.
+
+Base eb570ae19c6344d3fb41a70ef18b9483e14c77e2, output 6d1a4d9758598ab26f96dff53e7f1f5a3b8d1e37.
