@@ -1,0 +1,5 @@
+# CI67: exact high-water ID exhaustion and capacity bounds
+
+- Previously every pipeline allocated after table exhaustion reused the last valid feedback index, mixing unrelated group sizes; the allocation counter could eventually wrap. The concurrent allocator saturates at the existing shader's out-of-range sentinel. Untracked pipelines use the full adaptive scratch range instead of an unrelated or cold-small observation. Tracked IDs and adaptive-disabled behavior stay unchanged; actual GPU geometry remains bounded by the existing maximum dispatch/storage capacity.
+- The real budget planner now returns zero if even one group cannot fit rather than claiming an invalid one-group allocation, and handles an actual capacity below its nominal 128 KiB minimum without a clamp panic. No change to normal capacity choices. Production pure tests 2/2 (concurrent exact saturation; range matrix and explicit small/large boundaries) pass. Scoped Windows runtime/diagnostics typechecks 24.12s / 27.28s pass. Native and real hardware remain unverified.
+- Base 9bd0941921fdbd37022466ec3312870dd054063e, output 1c65bff9d5284e5768f0223fddcaa21b4647a30a.
