@@ -1,0 +1,109 @@
+diff --git a/crates/larp-gpu/src/descriptor.rs b/crates/larp-gpu/src/descriptor.rs
+index 971af7a..c873aca 100644
+--- a/crates/larp-gpu/src/descriptor.rs
++++ b/crates/larp-gpu/src/descriptor.rs
+@@ -664,6 +664,11 @@ const RTV_TAG: u32 = u32::from_le_bytes(*b"vRTV");
+ const _: () = assert!(size_of::<RtvRecord>() <= 112);
+ 
+ impl RtvRecord {
++    /// A positively null title RTV handle, not an unknown nonzero record.
++    pub(crate) fn unbound()->Self {
++        Self{tag:RTV_TAG,described:0,resource:std::ptr::null(),desc:[0;6]}
++    }
++
+     /// The view description in the host's type (the same layout).
+     pub(crate) fn desc(
+         &self,
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index dc382a6..06d8bd0 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -8069,6 +8069,12 @@ impl State {
+     }
+ 
+     pub(crate) fn set_pipeline(&mut self, pipeline: This) {
++        // Explicit zero-handle slots derive their typed null from the
++        // current graphics PSO. Rebuild even if the title kept its OM set.
++        if self.pipeline!=pipeline as usize&&self.targets_set&&self.target_handles.contains(&0) {
++            self.pending_replay=true;
++            self.targets_noted=None;
++        }
+         self.pipeline = pipeline as usize;
+         // A pipeline set puts its own sample mask back on the four pixels of
+         // the quad.
+@@ -8404,6 +8410,10 @@ impl State {
+         list.flush_mesh_emu();
+         self.target_views.clear();
+         for &h in handles {
++            if h==0 {
++                self.target_views.push(crate::descriptor::RtvRecord::unbound());
++                continue;
++            }
+             match crate::descriptor::rtv_record(h) {
+                 Some(record) => self.target_views.push(record),
+                 None => once!(
+@@ -8439,7 +8449,19 @@ impl State {
+         let mut gb_slots = smallvec::SmallVec::<[(usize, u32); 8]>::new();
+         let mut valid=self.target_views.len()==self.target_handles.len()
+             && (self.depth_handle==0||self.depth_view.is_some());
+-        for record in &self.target_views {
++        for (slot,record) in self.target_views.iter().enumerate() {
++            // An explicit empty handle is not a missing unknown nonzero
++            // record. Preserve this slot using the real title PSO format.
++            if self.target_views.len()==self.target_handles.len()
++                && self.target_handles.get(slot)==Some(&0) && record.resource.is_null() {
++                if collect_rr {gb_slots.push((0,0));}
++                if let Some(desc)=crate::pipeline::host::null_rtv_hint(self.pipeline as This,slot) {
++                    rtvs.push(host.rtv(rtvs.len() as u32,None,Some(&desc)));
++                } else {
++                    valid=false;
++                }
++                continue;
++            }
+             let Some(texture) = crate::resource::host_resource(record.resource) else {
+                 if collect_rr {
+                     gb_slots.push((0, 0));
+diff --git a/crates/larp-gpu/src/pipeline/host.rs b/crates/larp-gpu/src/pipeline/host.rs
+index e9f6abd..41ac2d5 100644
+--- a/crates/larp-gpu/src/pipeline/host.rs
++++ b/crates/larp-gpu/src/pipeline/host.rs
+@@ -26,6 +26,39 @@ pub(crate) use super::make::{QuadVariant, quad_variant};
+ #[path = "compiler_guard.rs"]
+ pub(crate) mod compiler_guard;
+ 
++/// Native typed null view for an explicitly empty title output slot.
++fn null_output_view(format:u32,samples:u32)->Option<D3D12_RENDER_TARGET_VIEW_DESC> {
++    let typeless=crate::resource::family(format)==format&&crate::resource::family(format.saturating_add(1))==format;
++    if format==0||typeless||samples==0||matches!(format,20|40|45|55){return None;}
++    Some(D3D12_RENDER_TARGET_VIEW_DESC{
++        Format:DXGI_FORMAT(format as i32),
++        ViewDimension:if samples>1{D3D12_RTV_DIMENSION_TEXTURE2DMS}else{D3D12_RTV_DIMENSION_TEXTURE2D},
++        Anonymous:Default::default(),
++    })
++}
++
++/// Uses the already recorded title graphics PSO description; never starts
++/// a pipeline compile for a null target.
++pub(crate) fn null_rtv_hint(this:crate::object::This,slot:usize)->Option<D3D12_RENDER_TARGET_VIEW_DESC> {
++    if this.is_null(){return None;}
++    let g=super::pipeline(this).host.graphics.as_ref()?;
++    if slot>=g.targets.NumRenderTargets as usize{return None;}
++    null_output_view(g.targets.RTFormats.get(slot)?.0 as u32,g.samples.Count)
++}
++
++#[test]
++fn compat_null_output_view_uses_pipeline_format_and_sample_type() {
++    let a=null_output_view(28,1).unwrap();
++    assert_eq!(a.Format.0,28);
++    assert_eq!(a.ViewDimension,D3D12_RTV_DIMENSION_TEXTURE2D);
++    let b=null_output_view(10,4).unwrap();
++    assert_eq!(b.Format.0,10);
++    assert_eq!(b.ViewDimension,D3D12_RTV_DIMENSION_TEXTURE2DMS);
++    assert!(null_output_view(0,1).is_none());
++    assert!(null_output_view(27,1).is_none());
++    assert!(null_output_view(40,1).is_none());
++}
++
+ /// A stream's graphics state, owned (the title's stream lives only for the
+ /// creation call). Subobjects the stream leaves out keep D3D12's defaults.
+ pub(crate) struct GraphicsState {
