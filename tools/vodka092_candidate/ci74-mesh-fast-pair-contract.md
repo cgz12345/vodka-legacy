@@ -1,0 +1,11 @@
+# CI74: enforce coherent fast mesh index ABI
+
+The local V100 report's sw-fast run had fast=true and allocated the larger 2 MiB compact slots (584 MiB modeled pool), but all 22 mesh telemetry intervals reported fast_direct=0 and fast_indirect=0; no fast-pipeline acceptance log. Thus its single +3.0% FPS observation did not exercise fast mesh and is not evidence of improvement.
+
+Actual code defect: the previous explicit-fast fallback could keep the indexed VS while substituting the non-indexed corner index producer if the indexed producer failed validation/interface. This is not a compatible pair: the indexed producer emits 1+group*max_vertices+vertex and zero cull sentinel; the corner producer emits un-biased indices and packed primitive words with a different cull strategy. Always build and validate the complete same-mode pair, trying corner only for a manually allowed fallback. Keep exact interface/layout validation, no eligibility relaxation and no default switch changes. Record bounded pipeline rejection reasons (including first incompatible interface field) so a requested but unused path can be diagnosed rather than credited with FPS.
+
+Production pure pair selection test 1/1 (success, fallback, constrained automatic policy), scoped Windows normal 1m02s / diagnostics 1m15s passed, exact reconstructed source match. Native CI and V100 game coverage pending. No speed claim.
+
+Water and ground issue audit: GTX 1070 #308 original launcher log SHA-256 dce179d2a354a52d1d55ca8207fcbddd67ba187c802b6e33a731d4b34a72b495 says executable version 0.9.1 dev in 0.9.0 directory, only 96 usable root replacements and rejected 34fb51b8a0312e82 for missing b128 sidecar. In exact local V100 0.9.2 report that GI replacement is accepted; the previous package mismatch was already addressed. Both water shaders 6f225b641c5b0708 and 926c46bab3b86bd6 were accepted in both old and candidate logs with matching fingerprints, so a missing water interface is not established for this report. The newer #281 community archive was read only as untrusted data and its HLSL patch matches the prior source-built optional CI29 tuning; no external binary used. Do not assume the early street scene validates close-range water.
+
+Base 95ee9554150bdeebcdf7cfa404bd0eb84f3d307b, output 22fa2b1bae198dcbd3be8ddd055f8c151f1e17e8.
