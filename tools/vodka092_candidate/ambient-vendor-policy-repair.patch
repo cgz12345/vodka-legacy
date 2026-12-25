@@ -1,0 +1,28 @@
+diff --git a/crates/larp-gpu/src/ambient.rs b/crates/larp-gpu/src/ambient.rs
+index 644fa87..6cd0142 100644
+--- a/crates/larp-gpu/src/ambient.rs
++++ b/crates/larp-gpu/src/ambient.rs
+@@ -2338,7 +2338,7 @@ pub(crate) fn note_diffuse(role: Role, attempt: Attempt) {
+     let last = LAST.load(Relaxed);
+     if now.saturating_sub(last) < 10_000 || LAST.compare_exchange(last, now, Relaxed, Relaxed).is_err() { return; }
+     tracing::info!(
+-        amd = larp_shader::emit::host_is_amd(),
++        vendor = ?crate::vendor::policy().vendor,
+         radiance_recorded = COUNTS[0].swap(0, Relaxed),
+         radiance_skipped = COUNTS[1].swap(0, Relaxed),
+         diffuse_recorded = COUNTS[2].swap(0, Relaxed),
+diff --git a/crates/larp-gpu/src/vendor.rs b/crates/larp-gpu/src/vendor.rs
+index 56e27b4..e447dcc 100644
+--- a/crates/larp-gpu/src/vendor.rs
++++ b/crates/larp-gpu/src/vendor.rs
+@@ -1828,10 +1828,6 @@ mod tests {
+                 "ambient.rs",
+                 "let raise_without_depth = if larp_shader::emit::host_is_amd() && larp_shader::emit::mesh_emulation() && !crate::rt::on() {",
+             ),
+-            (
+-                "ambient.rs",
+-                "if crate::rt::on() || !larp_shader::emit::host_is_amd() || !larp_shader::emit::mesh_emulation()",
+-            ),
+             (
+                 "ambient.rs",
+                 "if crate::rt::on() || !larp_shader::emit::host_is_amd() || !larp_shader::emit::mesh_emulation() {",

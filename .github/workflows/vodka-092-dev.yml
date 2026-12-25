@@ -83,7 +83,9 @@ jobs:
       - name: Windows PowerShell package guard
         working-directory: vodka-candidate
         shell: powershell
-        run: ./scripts/tests/build-release.ps1
+        run: |
+          ./scripts/tests/build-release.ps1
+          ./scripts/tests/shader-dependencies.ps1
       - name: Runtime regression checks
         id: runtime
         working-directory: vodka-candidate
@@ -101,6 +103,16 @@ jobs:
       - name: Compile paired portable development package
         working-directory: vodka-candidate
         run: ./scripts/build-release.ps1 -SkipInstaller -CpuBaseline x86-64 -DeveloperSourceKeysOnly
+      - name: Validate actual packaged distant-shadow miss variants
+        working-directory: vodka-candidate
+        env:
+          RUST_TEST_THREADS: '1'
+        run: |
+          $env:LARP_SHADER_REPLACE = (Resolve-Path 'dist/vodka-win64/shader-replace').Path
+          cargo test --locked -p larp-gpu --lib shader_replace::tests::packaged_distant_shadow_miss_contract -- --ignored --exact --nocapture 2>&1 |
+            Tee-Object -FilePath distant-shadow-miss-loader.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path distant-shadow-miss-loader.log -SimpleMatch '1 passed; 0 failed; 0 ignored')) { throw 'Distant-shadow replacement contract fixture was not executed.' }
       - name: Verify packaged identities and shader bytes
         run: |
           $stage = 'vodka-candidate/dist/vodka-win64'

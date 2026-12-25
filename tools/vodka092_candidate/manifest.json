@@ -3,7 +3,7 @@
   "upstream_tree": "f298391192a514a1f11ae6a69754fc774bd2d2e1",
   "previous_legacy_tree": "3ec96f22c9cd5a36cf7ef46d810ba8e80e87e78f",
   "composite_tree": "c2771b415c2caa37f93eb91fd61f1e9cae3211e6",
-  "source_tree": "d6e8ccd0ba46efe35d44eda140ac18f93021ea53",
+  "source_tree": "b59e68e7daa08646e64a38c25d198c7181833919",
   "overlay_sha256": "12544aea7f655f6275cbeb43bd6f0dc24921d2be5f392efe9a0864956c21181c",
   "uncompressed_sha256": "8c42606e4a0e7fd97db903914c4a2d73bed21c91eb654d3b8866f75d8fbeb1e8",
   "parts": 13,
@@ -195,6 +195,16 @@
       "name": "ambient-attempt-diagnostics.patch",
       "sha256": "a78f012bcb62c443dd05ee7081b4b03a981a0d9c16b4bc9a8eba90f033ca7ba2",
       "source_tree": "d6e8ccd0ba46efe35d44eda140ac18f93021ea53"
+    },
+    {
+      "name": "no-dxr-distant-shadow-miss.patch",
+      "sha256": "1d468a05e49f16b00fc3ad5b67da42dd667e2841482530980decb325ef1f76fd",
+      "source_tree": "00f6624d4d3e70e4d9ee27ae9fae053f68dd4fb3"
+    },
+    {
+      "name": "ambient-vendor-policy-repair.patch",
+      "sha256": "e8d44d01ae79966800152773a9b43fe74e68b7854bc2de691406a953f131846e",
+      "source_tree": "b59e68e7daa08646e64a38c25d198c7181833919"
     }
   ],
   "compact_experiment": true

@@ -1,0 +1,895 @@
+diff --git a/apps/larp/build.rs b/apps/larp/build.rs
+index e51f04a..8330c8a 100644
+--- a/apps/larp/build.rs
++++ b/apps/larp/build.rs
+@@ -297,11 +297,22 @@ fn replacements() {
+                     "unexpected Wave64 GI shader: {name}");
+                 gi_seen.push(name.to_owned());
+             }
+-            let include = if variant.starts_with("no-ray64") {
+-                let original = shaders.join("nomesh-variants").join(variant.replace("no-ray64", "no-ray"));
+-                include.max(modified(&original.join(path.file_name().unwrap())))
+-                    .max(modified(&original.join("trace_shadow_rays.hlsli")))
+-                    .max(modified(&original.join("no_ray_query.hlsli")))
++            let include = if no_ray {
++                // Several no-ray variants include the native source, and
++                // the Wave64 wrapper includes its ordinary no-ray source.
++                // Track both .hlsl dependencies, not only .hlsli files.
++                let native = if variant.ends_with("/heap-2097152") {
++                    shaders.join("nomesh-variants/heap-2097152")
++                } else { sources.clone() };
++                let name=path.file_name().unwrap();
++                let mut newest=include.max(modified(&native.join(name)));
++                if variant.starts_with("no-ray64") {
++                    let original = shaders.join("nomesh-variants").join(variant.replace("no-ray64", "no-ray"));
++                    newest=newest.max(modified(&original.join(name)))
++                        .max(modified(&original.join("trace_shadow_rays.hlsli")))
++                        .max(modified(&original.join("no_ray_query.hlsli")));
++                }
++                newest
+             } else if variant.starts_with("wave64") {
+                 // The reviewed GI variants differ only in the fixed wave
+                 // size; fail if a future upstream integration changes their base.
+diff --git a/crates/larp-gpu/src/shader_replace.rs b/crates/larp-gpu/src/shader_replace.rs
+index 5c6135e..a84d38f 100644
+--- a/crates/larp-gpu/src/shader_replace.rs
++++ b/crates/larp-gpu/src/shader_replace.rs
+@@ -400,6 +400,29 @@ fn road_enabled() -> bool {
+         ASKED.get_or_init(|| std::env::var("LARP_ROAD_REPLACEMENT").ok()).as_deref())
+ }
+ 
++// Four distant shadow walkers reported dropped on no-DXR Pascal (#308).
++// Their empty-scene variants preserve the non-traversal body, but have not
++// been exercised in the title on actual hardware. Default remains unchanged.
++const DISTANT_SHADOW_MISS: [ReplacementKey;4] = [
++    (ReplacementHash(0x1782_9ac7_1aab_4e8d),"compute"),
++    (ReplacementHash(0xa1b2_0bc4_7e3c_9597),"compute"),
++    (ReplacementHash(0xafee_a48b_bb99_13ad),"compute"),
++    (ReplacementHash(0xe8c9_6235_8d86_2e3f),"compute"),
++];
++
++fn distant_shadow_requested(asked:Option<&str>)->bool {
++    asked.is_some_and(|v|v.trim()=="1")
++}
++
++fn distant_shadow_miss_enabled()->bool {
++    static ON:OnceLock<bool>=OnceLock::new();
++    *ON.get_or_init(||distant_shadow_requested(std::env::var("LARP_NORT_DISTANT_SHADOW").ok().as_deref()))
++}
++
++fn distant_shadow_allowed(key:ReplacementKey,bundled:bool,miss:bool,enabled:bool)->bool {
++    !(bundled && miss && DISTANT_SHADOW_MISS.contains(&key)) || enabled
++}
++
+ /// The slots are 0 and 1 in an offline translation told no layout: it keeps the
+ /// translation. A lookup never asks the card (`larp translate` has none open).
+ /// The game settles the slots before its first (`Shader::translated_slow`).
+@@ -692,6 +715,26 @@ fn validate_compact_pack(normal: &Path, compact: &Path) -> Result<(), String> {
+     Ok(())
+ }
+ 
++#[cfg(test)]
++fn assert_distant_shadow_variants(pack:&Replacements,wide:bool) {
++    for key in DISTANT_SHADOW_MISS {
++        let base=pack.files.get(&key).expect("native distant-shadow shader");
++        assert!(base.requires_ray && base.bindings.iter().any(Binding::structure));
++        for i in 0..=usize::from(wide) {
++            let regular=if i==0 {base.no_ray.as_deref()} else {base.no_ray_wide.as_deref()};
++            for (file,wave) in [(regular,32),(base.no_ray64[i].as_deref(),64)] {
++                let file=file.expect("paired distant-shadow miss variant");
++                assert_eq!(file.fixed_wave,Some(wave));
++                assert!(!file.requires_ray && file.views.is_empty() && !file.heap);
++                let mut host=larp_shader::emit::host::stub_ps();
++                strip_distant_shadow_walk(&mut host,file).expect("no traversal resource binding");
++                assert!(file.bindings.iter().any(|b|b.kind==4 && b.space==ROOT_CBV_SPACE &&
++                    (b.lower..=b.upper).contains(&u32::from(SLOT_TABLES))),"table list must remain");
++            }
++        }
++    }
++}
++
+ #[test]
+ fn compact_generated_pack_is_complete_and_loadable() {
+     let Some(root) = std::env::var_os("LARP_COMPACT_TEST_PACK").map(PathBuf::from) else { return };
+@@ -708,6 +751,7 @@ fn compact_generated_pack_is_complete_and_loadable() {
+     }
+     assert!(files.files.values().all(|f| f.wave64_gi[1].is_none()));
+     assert!(files.bundled);
++    assert_distant_shadow_variants(&files,false);
+     for (key, _) in ROADS {
+         let road = files.files.get(key).expect("generated compact road program");
+         assert!(packaged_road(*key, &road.bytes, files.bundled));
+@@ -782,6 +826,9 @@ impl Replacements {
+     /// must agree. A missing or refused sidecar never falls back to -O3.
+     fn active(&self, key: ReplacementKey, use_od: bool) -> Option<&File> {
+         let base = self.files.get(&key)?;
++        if !distant_shadow_allowed(key,self.bundled,larp_shader::emit::sites::missed(),distant_shadow_miss_enabled()) {
++            return None;
++        }
+         // rr-raw:begin
+         // The raw reflections run their own form of this program, made from the title's. Asked
+         // here: the folder is read before the settings are.
+@@ -1893,6 +1940,33 @@ fn with_views(host: &HostShader, views: &[View]) -> Result<HostShader, String> {
+     Ok(with)
+ }
+ 
++/// A translated unbuilt console walk has the title address directory and
++/// faults in its root interface despite the replacement not reading either.
++/// If these remain, Plan::memory drops the new no-DXR dispatch. Remove only
++/// audited traversal roots and their host-generated constants, after checking
++/// the actual replacement PSV resource *ranges*. Do not compact user data.
++fn strip_distant_shadow_walk(host:&mut HostShader,file:&File)->Result<(), &'static str> {
++    use larp_shader::emit::{SLOT_MEMORY,SLOT_FAULTS,USER_MEMORY_BASE};
++    let traversal_srv=|slot:u8|slot==SLOT_MEMORY || is_rtas_slot(slot);
++    let traversal_uav=|slot:u8|slot==SLOT_FAULTS || slot==SLOT_RT_COUNTS ||
++        slot==crate::rt::SLOT_POOL || is_rtas_slot(slot);
++    if file.requires_ray || !file.views.is_empty() || file.heap ||
++        file.bindings.iter().any(|b|{
++            if b.space!=ROOT_CBV_SPACE {return false;}
++            if b.upper<b.lower {return true;}
++            (0..=255u8).any(|slot| (b.lower..=b.upper).contains(&u32::from(slot)) &&
++                ((matches!(b.kind,3..=5) && traversal_srv(slot)) ||
++                 (matches!(b.kind,6..=9) && traversal_uav(slot))))
++        }) {
++        return Err("distant-shadow miss variant still binds a traversal resource");
++    }
++    host.root_srvs.retain(|&s|!traversal_srv(s));
++    host.root_uavs.retain(|&s|!traversal_uav(s));
++    host.user_data.retain(|u|!matches!(u.root,RootType::Other(k)
++        if k==USER_MEMORY_BASE || (USER_RTAS..USER_RTAS+u32::from(RTAS_VIEWS)).contains(&k)));
++    Ok(())
++}
++
+ /// Puts the replacement for program `hash` of `stage`, if the folder has a
+ /// usable one, in place of `host`'s code, with the structure views it
+ /// declares added to the interface. The file's path when it did.
+@@ -1911,6 +1985,14 @@ pub fn apply(hash: &str, stage: &str, host: &mut HostShader) -> Option<&'static
+             return None;
+         }
+     };
++    if files().bundled && larp_shader::emit::sites::missed() &&
++        ReplacementHash::parse(hash).is_some_and(|h|DISTANT_SHADOW_MISS.iter().any(|&(known,kind)|known==h && kind==stage)) {
++        if let Err(why)=strip_distant_shadow_walk(&mut with,file) {
++            REFUSED.fetch_add(1,Relaxed);
++            tracing::warn!(hash,stage,why,"experimental distant-shadow miss replacement refused");
++            return None;
++        }
++    }
+     // Hand-written replacements read table CBVs/SRVs through `t252` (`SLOT_TABLES`)
+     // and view shifts through `t253` (`SLOT_SHIFTS`), not promoted root CBVs/SRVs or
+     // packed shifts. Normalize `with` BEFORE validating replacement bindings so
+@@ -2541,7 +2623,7 @@ mod tests {
+             }
+             pairs += 1;
+         }
+-        assert_eq!(pairs, 8);
++        assert_eq!(pairs, 12);
+     }
+ 
+     #[test]
+@@ -2676,6 +2758,47 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn distant_shadow_miss_policy_and_prunes_only_unbound_walk_roots() {
++        use super::{RootType,UserData,SLOT_TABLES,SLOT_RTAS,USER_RTAS,ROOT_CBV_SPACE};
++        use larp_shader::emit::{SLOT_MEMORY,SLOT_FAULTS,USER_MEMORY_BASE};
++        for key in super::DISTANT_SHADOW_MISS {
++            assert!(!super::distant_shadow_allowed(key,true,true,false));
++            assert!(super::distant_shadow_allowed(key,true,true,true));
++            assert!(super::distant_shadow_allowed(key,true,false,false));
++            assert!(super::distant_shadow_allowed(key,false,true,false));
++        }
++        assert!(super::distant_shadow_allowed(super::FACE_RIG,true,true,false));
++        assert!(!super::distant_shadow_requested(None));
++        assert!(super::distant_shadow_requested(Some(" 1 ")));
++        assert!(!super::distant_shadow_requested(Some("true")));
++        let mut file=test_file(1);
++        let mut host=larp_shader::emit::host::stub_ps();
++        host.root_srvs=vec![1,SLOT_TABLES,SLOT_MEMORY,SLOT_RTAS];
++        host.root_uavs=vec![2,SLOT_FAULTS,super::SLOT_RT_COUNTS,crate::rt::SLOT_POOL];
++        host.user_data=vec![
++            UserData{index:3,slot:0,root:RootType::Constants,dword:0},
++            UserData{index:16,slot:0,root:RootType::Other(USER_MEMORY_BASE),dword:0},
++            UserData{index:17,slot:0,root:RootType::Other(USER_RTAS),dword:0},
++        ];
++        file.bindings=vec![super::Binding{kind:4,space:ROOT_CBV_SPACE,lower:253,upper:254,resource_kind:Some(11)}];
++        assert!(super::strip_distant_shadow_walk(&mut host,&file).is_err());
++        assert_eq!(host.root_srvs,vec![1,SLOT_TABLES,SLOT_MEMORY,SLOT_RTAS]);
++        assert_eq!(host.user_data.len(),3);
++        file.bindings=vec![super::Binding{kind:4,space:ROOT_CBV_SPACE,lower:u32::from(SLOT_TABLES),upper:u32::from(SLOT_TABLES),resource_kind:Some(11)}];
++        super::strip_distant_shadow_walk(&mut host,&file).unwrap();
++        assert_eq!(host.root_srvs,vec![1,SLOT_TABLES]);
++        assert_eq!(host.root_uavs,vec![2]);
++        assert_eq!(host.user_data.len(),1);assert_eq!(host.user_data[0].index,3);
++    }
++
++    #[test]
++    #[ignore = "requires generated developer replacement pack"]
++    fn packaged_distant_shadow_miss_contract() {
++        let pack=super::read(&packaged_dir(),true).unwrap();
++        super::assert_distant_shadow_variants(&pack,true);
++    }
++
+     #[test]
+     fn promoted_table_dimensions_must_match_psv_even_for_typed_views() {
+         let mut file = test_file(1);
+diff --git a/scripts/build-release.ps1 b/scripts/build-release.ps1
+index 979e436..e5a6dc0 100644
+--- a/scripts/build-release.ps1
++++ b/scripts/build-release.ps1
+@@ -526,7 +526,24 @@ function Get-ShaderOutput([IO.FileInfo]$source, [string]$name) {
+     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing shader output '$path'." }
+     $output = Get-Item -LiteralPath $path
+     if ($source.Extension -eq '.hlsl') {
+-        if ($output.Length -lt 32 -or $output.LastWriteTimeUtc -lt $source.LastWriteTimeUtc -or
++        $staleDependency = $false
++        if ($name -match '^no-ray(?:64)?/') {
++            $nativeDir = if ($name -match '/heap-2097152/') {
++                Join-Path $repo 'shaders/nomesh-variants/heap-2097152'
++            } else { $shaderSource }
++            $dependencies = @(Join-Path $nativeDir $source.Name)
++            if ($name -match '^no-ray64/') {
++                $ordinaryDir = if ($name -match '/heap-2097152/') {
++                    Join-Path $repo 'shaders/nomesh-variants/no-ray/heap-2097152'
++                } else { Join-Path $repo 'shaders/nomesh-variants/no-ray' }
++                $dependencies += Join-Path $ordinaryDir $source.Name
++            }
++            foreach ($dep in $dependencies) {
++                if (-not (Test-Path -LiteralPath $dep -PathType Leaf) -or
++                    $output.LastWriteTimeUtc -lt (Get-Item -LiteralPath $dep).LastWriteTimeUtc) { $staleDependency = $true }
++            }
++        }
++        if ($output.Length -lt 32 -or $output.LastWriteTimeUtc -lt $source.LastWriteTimeUtc -or $staleDependency -or
+             ($latestInclude -and $output.LastWriteTimeUtc -lt $latestInclude.LastWriteTimeUtc)) {
+             throw "Shader output '$path' is incomplete or stale. Rebuild before packaging."
+         }
+diff --git a/scripts/tests/shader-dependencies.ps1 b/scripts/tests/shader-dependencies.ps1
+new file mode 100644
+index 0000000..e1d6849
+--- /dev/null
++++ b/scripts/tests/shader-dependencies.ps1
+@@ -0,0 +1,47 @@
++$ErrorActionPreference='Stop'
++$scriptFile=Join-Path $PSScriptRoot '../build-release.ps1'
++$tokens=$null; $errors=$null
++$ast=[System.Management.Automation.Language.Parser]::ParseFile($scriptFile,[ref]$tokens,[ref]$errors)
++if ($errors.Count) { throw ($errors | Out-String) }
++$functionAst=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-ShaderOutput'},$true)
++if (-not $functionAst) { throw 'Missing exact packager function' }
++. ([scriptblock]::Create($functionAst.Extent.Text))
++$repo=Join-Path ([IO.Path]::GetTempPath()) ('vodka-shader-deps-' + [guid]::NewGuid().ToString('N'))
++New-Item -ItemType Directory -Path $repo | Out-Null
++try {
++$shaderSource=Join-Path $repo 'shaders/replace'
++$shaderOutput=Join-Path $repo 'target/shader-replace'
++$latestInclude=$null
++$base='1234567890abcdef.compute'
++function Make-File([string]$path,[DateTime]$stamp){
++  New-Item -ItemType Directory -Path (Split-Path -Parent $path) -Force | Out-Null
++  [IO.File]::WriteAllText($path,('A'*64))
++  (Get-Item -LiteralPath $path).LastWriteTimeUtc=$stamp
++}
++$old=[DateTime]::UtcNow.AddMinutes(-10);$new=$old.AddMinutes(5);$later=$old.AddMinutes(8)
++foreach($wide in @($false,$true)){
++ $suffix=if($wide){'/heap-2097152'}else{''}
++ $nativeDir=if($wide){Join-Path $repo 'shaders/nomesh-variants/heap-2097152'}else{$shaderSource}
++ $native=Join-Path $nativeDir "$base.hlsl"
++ $ordinary=Join-Path $repo "shaders/nomesh-variants/no-ray$suffix/$base.hlsl"
++ $wave=Join-Path $repo "shaders/nomesh-variants/no-ray64$suffix/$base.hlsl"
++ $noName="no-ray$suffix/$base.dxil"; $waveName="no-ray64$suffix/$base.dxil"
++ Make-File $native $old; Make-File $ordinary $old; Make-File $wave $old
++ Make-File (Join-Path $shaderOutput $noName) $new
++ Make-File (Join-Path $shaderOutput $waveName) $new
++ Get-ShaderOutput (Get-Item $ordinary) $noName | Out-Null
++ Get-ShaderOutput (Get-Item $wave) $waveName | Out-Null
++ (Get-Item $native).LastWriteTimeUtc=$later
++ foreach($pair in @(@($ordinary,$noName),@($wave,$waveName))){
++   $rejected=$false
++   try { Get-ShaderOutput (Get-Item $pair[0]) $pair[1] | Out-Null } catch { $rejected=$_.Exception.Message -match 'stale' }
++   if(-not $rejected){throw 'stale native dependency not rejected'}
++ }
++ (Get-Item $native).LastWriteTimeUtc=$old; (Get-Item $ordinary).LastWriteTimeUtc=$later
++ $rejected=$false
++ try { Get-ShaderOutput (Get-Item $wave) $waveName | Out-Null } catch { $rejected=$_.Exception.Message -match 'stale' }
++ if(-not $rejected){throw 'stale ordinary dependency not rejected'}
++}
++"Exact package shader dependency guard: portable + wide, both stale native and stale ordinary rejection PASS"
++
++} finally { Remove-Item -LiteralPath $repo -Recurse -Force }
+diff --git a/shaders/nomesh-variants/heap-2097152/17829ac71aab4e8d.compute.hlsl b/shaders/nomesh-variants/heap-2097152/17829ac71aab4e8d.compute.hlsl
+index 2093209..586aa54 100644
+--- a/shaders/nomesh-variants/heap-2097152/17829ac71aab4e8d.compute.hlsl
++++ b/shaders/nomesh-variants/heap-2097152/17829ac71aab4e8d.compute.hlsl
+@@ -1,3 +1,4 @@
++#include "../../replace/distant_shadow_query.hlsli"
+ // 17829ac71aab4e8d, compute: CS_RTDistantShadowTraceTemporalUpsample4X32_Tiled. For one pixel of
+ // each 2 x 2 of a tile, a ray from the pixel's position, moved off the surface and 4096 back along
+ // a uniform direction L, traced along L through one structure and, where it has no hit there,
+@@ -53,8 +54,8 @@ RWBuffer<float4> heap_rwbuf(uint i) { RWBuffer<float4> r = ResourceDescriptorHea
+ RWTexture2D<float4> heap_rwtex2d(uint i) { RWTexture2D<float4> r = ResourceDescriptorHeap[i]; return r; }
+ // The host top levels of structure views 0 and 1 (17829ac71aab4e8d.compute.views: table slot 1
+ // +0x60, site 1; table slot 1 +0x20, site 2).
+-RaytracingAccelerationStructure scene0 : register(t248, space1);
+-RaytracingAccelerationStructure scene1 : register(t249, space1);
++LARP_DS_SCENE(scene0, t248);
++LARP_DS_SCENE(scene1, t249);
+ 
+ // The bytes (0, 4, 8 or 12) by which the raw view at each host view heap slot begins before the
+ // console's view (larp_shader::emit::SLOT_SHIFTS, t253 space1): added to every byte offset through a
+@@ -472,7 +473,7 @@ void comp_main()
+                         if (_1159 && (0.0f <= _1082) && (_1082 < _1167) && !any(isnan(rq1_origin)) && !any(isnan(rq1_direction)))
+                         {
+                             uint rq1_count = 0u;
+-                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq1;
++                            LARP_DS_QUERY(RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES) rq1;
+                             RayDesc rq1_ray = { rq1_origin, _1082, rq1_direction, _1167 };
+                             rq1.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xA0u, rq1_ray);
+                             while (rq1.Proceed())
+@@ -685,7 +686,7 @@ void comp_main()
+                                 if ((0.0f <= _1153) && (_1153 < _4636) && !any(isnan(rq2_origin)) && !any(isnan(rq2_direction)))
+                                 {
+                                     uint rq2_count = 0u;
+-                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq2;
++                                    LARP_DS_QUERY(RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES) rq2;
+                                     RayDesc rq2_ray = { rq2_origin, _1153, rq2_direction, _4636 };
+                                     rq2.TraceRayInline(scene1, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xA0u, rq2_ray);
+                                     while (rq2.Proceed())
+diff --git a/shaders/nomesh-variants/heap-2097152/a1b20bc47e3c9597.compute.hlsl b/shaders/nomesh-variants/heap-2097152/a1b20bc47e3c9597.compute.hlsl
+index 4bfcc56..a6368b6 100644
+--- a/shaders/nomesh-variants/heap-2097152/a1b20bc47e3c9597.compute.hlsl
++++ b/shaders/nomesh-variants/heap-2097152/a1b20bc47e3c9597.compute.hlsl
+@@ -1,3 +1,4 @@
++#include "../../replace/distant_shadow_query.hlsli"
+ // a1b20bc47e3c9597, compute: CS_RTDistantShadowTrace32_Tiled_d6296256_Wrapped, the distant shadow of
+ // the directional light (pass_rt_dirshadow_dispatch), one wave of 32 lanes per group of 8 x 4 pixels.
+ //
+@@ -36,8 +37,8 @@ struct BindlessCBV_1_1_1
+ 
+ ByteAddressBuffer _39 : register(t252, space1);
+ // The host top levels of the two structure views (a1b20bc47e3c9597.compute.views).
+-RaytracingAccelerationStructure sceneP : register(t248, space1); // table slot 1 +0x60: sites 1 and 3
+-RaytracingAccelerationStructure sceneQ : register(t249, space1); // table slot 1 +0x20: sites 2 and 4
++LARP_DS_SCENE(sceneP, t248); // table slot 1 +0x60: sites 1 and 3
++LARP_DS_SCENE(sceneQ, t249); // table slot 1 +0x20: sites 2 and 4
+ Texture2D<float4> heap_tex2d_nu(uint i) { Texture2D<float4> r = ResourceDescriptorHeap[NonUniformResourceIndex(i)]; return r; }
+ 
+ // A table's constant view, by its dword of the table's list (t252): with the top bit set its constants lie in
+@@ -630,7 +631,7 @@ void comp_main()
+                     if ((rq_tmin < rq_tmax) && !any(isnan(rq_origin)) && !any(isnan(rq_direction)))
+                     {
+                         uint rq_count = 0u;
+-                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                        LARP_DS_QUERY(RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES) rq;
+                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+                         rq.TraceRayInline(sceneP, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xA0u, rq_ray);
+                         while (rq.Proceed())
+@@ -795,7 +796,7 @@ void comp_main()
+                             if ((rq_tmin < rq_tmax) && !any(isnan(rq_origin)) && !any(isnan(rq_direction)))
+                             {
+                                 uint rq_count = 0u;
+-                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                LARP_DS_QUERY(RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES) rq;
+                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+                                 rq.TraceRayInline(sceneQ, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xA0u, rq_ray);
+                                 while (rq.Proceed())
+@@ -1224,7 +1225,7 @@ void comp_main()
+                                     if ((rq_tmin < rq_tmax) && !any(isnan(rq_origin)) && !any(isnan(rq_direction)))
+                                     {
+                                         uint rq_count = 0u;
+-                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                        LARP_DS_QUERY(RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES) rq;
+                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+                                         rq.TraceRayInline(sceneP, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xA0u, rq_ray);
+                                         while (rq.Proceed())
+@@ -1385,7 +1386,7 @@ void comp_main()
+                                             if ((rq_tmin < rq_tmax) && !any(isnan(rq_origin)) && !any(isnan(rq_direction)))
+                                             {
+                                                 uint rq_count = 0u;
+-                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                                LARP_DS_QUERY(RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES) rq;
+                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+                                                 rq.TraceRayInline(sceneQ, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xA0u, rq_ray);
+                                                 while (rq.Proceed())
+diff --git a/shaders/nomesh-variants/heap-2097152/afeea48bbb9913ad.compute.hlsl b/shaders/nomesh-variants/heap-2097152/afeea48bbb9913ad.compute.hlsl
+index 8810241..c905dd2 100644
+--- a/shaders/nomesh-variants/heap-2097152/afeea48bbb9913ad.compute.hlsl
++++ b/shaders/nomesh-variants/heap-2097152/afeea48bbb9913ad.compute.hlsl
+@@ -1,3 +1,4 @@
++#include "../../replace/distant_shadow_query.hlsli"
+ // afeea48bbb9913ad, compute: CS_RTDistantShadowTraceLeakPlugTemporalUpsample4X32_Tiled, the distant
+ // shadow of a pixel quad: a short contact ray toward the light (site 1), then the far shadow ray in
+ // two parts, each with a candidate body for alpha-tested casters (sites 2 and 3), then the quad's
+@@ -54,9 +55,9 @@ RWBuffer<float4> heap_rwbuf(uint i) { RWBuffer<float4> r = ResourceDescriptorHea
+ RWTexture2D<float4> heap_rwtex2d(uint i) { RWTexture2D<float4> r = ResourceDescriptorHeap[i]; return r; }
+ // The host top levels of the structure views the three sites trace
+ // (afeea48bbb9913ad.compute.views): view C (table slot 1 +0xA0), P (+0x60), Q (+0x20).
+-RaytracingAccelerationStructure scene_c : register(t248, space1);
+-RaytracingAccelerationStructure scene_p : register(t249, space1);
+-RaytracingAccelerationStructure scene_q : register(t250, space1);
++LARP_DS_SCENE(scene_c, t248);
++LARP_DS_SCENE(scene_p, t249);
++LARP_DS_SCENE(scene_q, t250);
+ 
+ // The bytes (0, 4, 8 or 12) by which the raw view at each host view heap slot begins before the
+ // console's view (larp_shader::emit::SLOT_SHIFTS, t253 space1): added to every byte offset through a
+@@ -505,7 +506,7 @@ void comp_main()
+                         float rq1_t = 0.0f;
+                         if (!any(isnan(rq1_origin)) && !any(isnan(rq1_direction)))
+                         {
+-                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq1;
++                            LARP_DS_QUERY(RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES) rq1;
+                             RayDesc rq1_ray = { rq1_origin, 0.0f, rq1_direction, 20.0f };
+                             rq1.TraceRayInline(scene_c, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_NON_OPAQUE, 0x10u, rq1_ray);
+                             while (rq1.Proceed())
+@@ -669,7 +670,7 @@ void comp_main()
+                             if ((rq2_tmin < _4058) && !isnan(_3962) && !isnan(_4058) && !any(isnan(rq2_origin)) && !any(isnan(rq2_direction)))
+                             {
+                                 uint rq2_count = 0u;
+-                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq2;
++                                LARP_DS_QUERY(RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES) rq2;
+                                 RayDesc rq2_ray = { rq2_origin, rq2_tmin, rq2_direction, _4058 };
+                                 rq2.TraceRayInline(scene_p, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xA0u, rq2_ray);
+                                 while (rq2.Proceed())
+@@ -906,7 +907,7 @@ void comp_main()
+                                     if ((rq3_tmin < _7492) && !isnan(_4045) && !isnan(_7492) && !any(isnan(rq3_origin)) && !any(isnan(rq3_direction)))
+                                     {
+                                         uint rq3_count = 0u;
+-                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq3;
++                                        LARP_DS_QUERY(RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES) rq3;
+                                         RayDesc rq3_ray = { rq3_origin, rq3_tmin, rq3_direction, _7492 };
+                                         rq3.TraceRayInline(scene_q, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xA0u, rq3_ray);
+                                         while (rq3.Proceed())
+diff --git a/shaders/nomesh-variants/heap-2097152/e8c962358d862e3f.compute.hlsl b/shaders/nomesh-variants/heap-2097152/e8c962358d862e3f.compute.hlsl
+index cf8da3b..2666fbd 100644
+--- a/shaders/nomesh-variants/heap-2097152/e8c962358d862e3f.compute.hlsl
++++ b/shaders/nomesh-variants/heap-2097152/e8c962358d862e3f.compute.hlsl
+@@ -1,3 +1,4 @@
++#include "../../replace/distant_shadow_query.hlsli"
+ // e8c962358d862e3f, compute: CS_RTDistantShadowTraceLeakPlug32_Tiled_d6296256_Wrapped, the
+ // directional shadow of each pixel of a tile toward the light, then of its neighbouring pixel,
+ // with a short contact ray first for some pixel classes.
+@@ -71,9 +72,9 @@ RWTexture2D<float4> heap_rwtex2d(uint i) { RWTexture2D<float4> r = ResourceDescr
+ // The host top levels of the structure views this program traces (e8c962358d862e3f.compute.views):
+ // view 0, C, table slot 1 +0xA0 (site 1); view 1, P, +0x60 (sites 2 and 4); view 2, Q, +0x20
+ // (sites 3 and 5).
+-RaytracingAccelerationStructure scene_c : register(t248, space1);
+-RaytracingAccelerationStructure scene_p : register(t249, space1);
+-RaytracingAccelerationStructure scene_q : register(t250, space1);
++LARP_DS_SCENE(scene_c, t248);
++LARP_DS_SCENE(scene_p, t249);
++LARP_DS_SCENE(scene_q, t250);
+ 
+ // The bytes (0, 4, 8 or 12) by which the raw view at each host view heap slot begins before the
+ // console's view (larp_shader::emit::SLOT_SHIFTS, t253 space1): added to every byte offset through a
+@@ -622,7 +623,7 @@ void comp_main()
+                     float rq1_t = 20.0f;
+                     if (!any(isnan(rq1_origin)) && !any(isnan(rq1_direction)))
+                     {
+-                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq1;
++                        LARP_DS_QUERY(RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES) rq1;
+                         RayDesc rq1_ray = { rq1_origin, 0.0f, rq1_direction, 20.0f };
+                         rq1.TraceRayInline(scene_c, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_NON_OPAQUE, 0x10u, rq1_ray);
+                         while (rq1.Proceed())
+@@ -789,7 +790,7 @@ void comp_main()
+                         if ((rq2_tmin < rq2_tmax) && !any(isnan(rq2_origin)) && !any(isnan(rq2_direction)))
+                         {
+                             uint rq2_count = 0u;
+-                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq2;
++                            LARP_DS_QUERY(RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES) rq2;
+                             RayDesc rq2_ray = { rq2_origin, rq2_tmin, rq2_direction, rq2_tmax };
+                             rq2.TraceRayInline(scene_p, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xA0u, rq2_ray);
+                             while (rq2.Proceed())
+@@ -936,7 +937,7 @@ void comp_main()
+                                 if ((rq3_tmin < rq3_tmax) && !any(isnan(rq3_origin)) && !any(isnan(rq3_direction)))
+                                 {
+                                     uint rq3_count = 0u;
+-                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq3;
++                                    LARP_DS_QUERY(RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES) rq3;
+                                     RayDesc rq3_ray = { rq3_origin, rq3_tmin, rq3_direction, rq3_tmax };
+                                     rq3.TraceRayInline(scene_q, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xA0u, rq3_ray);
+                                     while (rq3.Proceed())
+@@ -1398,7 +1399,7 @@ void comp_main()
+                                         if ((rq4_tmin < rq4_tmax) && !any(isnan(rq4_origin)) && !any(isnan(rq4_direction)))
+                                         {
+                                             uint rq4_count = 0u;
+-                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq4;
++                                            LARP_DS_QUERY(RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES) rq4;
+                                             RayDesc rq4_ray = { rq4_origin, rq4_tmin, rq4_direction, rq4_tmax };
+                                             rq4.TraceRayInline(scene_p, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xA0u, rq4_ray);
+                                             while (rq4.Proceed())
+@@ -1545,7 +1546,7 @@ void comp_main()
+                                                 if ((rq5_tmin < rq5_tmax) && !any(isnan(rq5_origin)) && !any(isnan(rq5_direction)))
+                                                 {
+                                                     uint rq5_count = 0u;
+-                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq5;
++                                                    LARP_DS_QUERY(RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES) rq5;
+                                                     RayDesc rq5_ray = { rq5_origin, rq5_tmin, rq5_direction, rq5_tmax };
+                                                     rq5.TraceRayInline(scene_q, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xA0u, rq5_ray);
+                                                     while (rq5.Proceed())
+diff --git a/shaders/nomesh-variants/no-ray/17829ac71aab4e8d.compute.hlsl b/shaders/nomesh-variants/no-ray/17829ac71aab4e8d.compute.hlsl
+new file mode 100644
+index 0000000..c3ef293
+--- /dev/null
++++ b/shaders/nomesh-variants/no-ray/17829ac71aab4e8d.compute.hlsl
+@@ -0,0 +1,2 @@
++// Experimental deterministic empty-scene traversal. Keep all other code.
++#include "../../replace/17829ac71aab4e8d.compute.hlsl"
+diff --git a/shaders/nomesh-variants/no-ray/a1b20bc47e3c9597.compute.hlsl b/shaders/nomesh-variants/no-ray/a1b20bc47e3c9597.compute.hlsl
+new file mode 100644
+index 0000000..b665f09
+--- /dev/null
++++ b/shaders/nomesh-variants/no-ray/a1b20bc47e3c9597.compute.hlsl
+@@ -0,0 +1,2 @@
++// Experimental deterministic empty-scene traversal. Keep all other code.
++#include "../../replace/a1b20bc47e3c9597.compute.hlsl"
+diff --git a/shaders/nomesh-variants/no-ray/afeea48bbb9913ad.compute.hlsl b/shaders/nomesh-variants/no-ray/afeea48bbb9913ad.compute.hlsl
+new file mode 100644
+index 0000000..133c49e
+--- /dev/null
++++ b/shaders/nomesh-variants/no-ray/afeea48bbb9913ad.compute.hlsl
+@@ -0,0 +1,2 @@
++// Experimental deterministic empty-scene traversal. Keep all other code.
++#include "../../replace/afeea48bbb9913ad.compute.hlsl"
+diff --git a/shaders/nomesh-variants/no-ray/e8c962358d862e3f.compute.hlsl b/shaders/nomesh-variants/no-ray/e8c962358d862e3f.compute.hlsl
+new file mode 100644
+index 0000000..711a184
+--- /dev/null
++++ b/shaders/nomesh-variants/no-ray/e8c962358d862e3f.compute.hlsl
+@@ -0,0 +1,2 @@
++// Experimental deterministic empty-scene traversal. Keep all other code.
++#include "../../replace/e8c962358d862e3f.compute.hlsl"
+diff --git a/shaders/nomesh-variants/no-ray/heap-2097152/17829ac71aab4e8d.compute.hlsl b/shaders/nomesh-variants/no-ray/heap-2097152/17829ac71aab4e8d.compute.hlsl
+new file mode 100644
+index 0000000..c9cbb26
+--- /dev/null
++++ b/shaders/nomesh-variants/no-ray/heap-2097152/17829ac71aab4e8d.compute.hlsl
+@@ -0,0 +1,2 @@
++// Same shader, wide view heap ABI.
++#include "../../heap-2097152/17829ac71aab4e8d.compute.hlsl"
+diff --git a/shaders/nomesh-variants/no-ray/heap-2097152/a1b20bc47e3c9597.compute.hlsl b/shaders/nomesh-variants/no-ray/heap-2097152/a1b20bc47e3c9597.compute.hlsl
+new file mode 100644
+index 0000000..d901c19
+--- /dev/null
++++ b/shaders/nomesh-variants/no-ray/heap-2097152/a1b20bc47e3c9597.compute.hlsl
+@@ -0,0 +1,2 @@
++// Same shader, wide view heap ABI.
++#include "../../heap-2097152/a1b20bc47e3c9597.compute.hlsl"
+diff --git a/shaders/nomesh-variants/no-ray/heap-2097152/afeea48bbb9913ad.compute.hlsl b/shaders/nomesh-variants/no-ray/heap-2097152/afeea48bbb9913ad.compute.hlsl
+new file mode 100644
+index 0000000..3d6f937
+--- /dev/null
++++ b/shaders/nomesh-variants/no-ray/heap-2097152/afeea48bbb9913ad.compute.hlsl
+@@ -0,0 +1,2 @@
++// Same shader, wide view heap ABI.
++#include "../../heap-2097152/afeea48bbb9913ad.compute.hlsl"
+diff --git a/shaders/nomesh-variants/no-ray/heap-2097152/e8c962358d862e3f.compute.hlsl b/shaders/nomesh-variants/no-ray/heap-2097152/e8c962358d862e3f.compute.hlsl
+new file mode 100644
+index 0000000..1dd3ec1
+--- /dev/null
++++ b/shaders/nomesh-variants/no-ray/heap-2097152/e8c962358d862e3f.compute.hlsl
+@@ -0,0 +1,2 @@
++// Same shader, wide view heap ABI.
++#include "../../heap-2097152/e8c962358d862e3f.compute.hlsl"
+diff --git a/shaders/nomesh-variants/no-ray/heap-2097152/no_ray_query.hlsli b/shaders/nomesh-variants/no-ray/heap-2097152/no_ray_query.hlsli
+index 672e873..450d59d 100644
+--- a/shaders/nomesh-variants/no-ray/heap-2097152/no_ray_query.hlsli
++++ b/shaders/nomesh-variants/no-ray/heap-2097152/no_ray_query.hlsli
+@@ -14,6 +14,7 @@ struct LarpMissQuery
+     uint CommittedInstanceIndex() { return 0u; }
+     uint CommittedGeometryIndex() { return 0u; }
+     uint CommittedPrimitiveIndex() { return 0u; }
++    uint CandidateType() { return 0u; } // Proceed is always false.
+     uint CandidateGeometryIndex() { return 0u; }
+     uint CandidateInstanceContributionToHitGroupIndex() { return 0u; }
+     uint CandidateInstanceID() { return 0u; }
+diff --git a/shaders/nomesh-variants/no-ray/no_ray_query.hlsli b/shaders/nomesh-variants/no-ray/no_ray_query.hlsli
+index 672e873..450d59d 100644
+--- a/shaders/nomesh-variants/no-ray/no_ray_query.hlsli
++++ b/shaders/nomesh-variants/no-ray/no_ray_query.hlsli
+@@ -14,6 +14,7 @@ struct LarpMissQuery
+     uint CommittedInstanceIndex() { return 0u; }
+     uint CommittedGeometryIndex() { return 0u; }
+     uint CommittedPrimitiveIndex() { return 0u; }
++    uint CandidateType() { return 0u; } // Proceed is always false.
+     uint CandidateGeometryIndex() { return 0u; }
+     uint CandidateInstanceContributionToHitGroupIndex() { return 0u; }
+     uint CandidateInstanceID() { return 0u; }
+diff --git a/shaders/nomesh-variants/no-ray64/17829ac71aab4e8d.compute.hlsl b/shaders/nomesh-variants/no-ray64/17829ac71aab4e8d.compute.hlsl
+new file mode 100644
+index 0000000..69b4c19
+--- /dev/null
++++ b/shaders/nomesh-variants/no-ray64/17829ac71aab4e8d.compute.hlsl
+@@ -0,0 +1,3 @@
++// One 32-thread group; upper wave lanes are inactive.
++#define WaveSize(n) WaveSize(64)
++#include "../no-ray/17829ac71aab4e8d.compute.hlsl"
+diff --git a/shaders/nomesh-variants/no-ray64/a1b20bc47e3c9597.compute.hlsl b/shaders/nomesh-variants/no-ray64/a1b20bc47e3c9597.compute.hlsl
+new file mode 100644
+index 0000000..f2e8359
+--- /dev/null
++++ b/shaders/nomesh-variants/no-ray64/a1b20bc47e3c9597.compute.hlsl
+@@ -0,0 +1,3 @@
++// One 32-thread group; upper wave lanes are inactive.
++#define WaveSize(n) WaveSize(64)
++#include "../no-ray/a1b20bc47e3c9597.compute.hlsl"
+diff --git a/shaders/nomesh-variants/no-ray64/afeea48bbb9913ad.compute.hlsl b/shaders/nomesh-variants/no-ray64/afeea48bbb9913ad.compute.hlsl
+new file mode 100644
+index 0000000..78fbe12
+--- /dev/null
++++ b/shaders/nomesh-variants/no-ray64/afeea48bbb9913ad.compute.hlsl
+@@ -0,0 +1,3 @@
++// One 32-thread group; upper wave lanes are inactive.
++#define WaveSize(n) WaveSize(64)
++#include "../no-ray/afeea48bbb9913ad.compute.hlsl"
+diff --git a/shaders/nomesh-variants/no-ray64/e8c962358d862e3f.compute.hlsl b/shaders/nomesh-variants/no-ray64/e8c962358d862e3f.compute.hlsl
+new file mode 100644
+index 0000000..b85e9c5
+--- /dev/null
++++ b/shaders/nomesh-variants/no-ray64/e8c962358d862e3f.compute.hlsl
+@@ -0,0 +1,3 @@
++// One 32-thread group; upper wave lanes are inactive.
++#define WaveSize(n) WaveSize(64)
++#include "../no-ray/e8c962358d862e3f.compute.hlsl"
+diff --git a/shaders/nomesh-variants/no-ray64/heap-2097152/17829ac71aab4e8d.compute.hlsl b/shaders/nomesh-variants/no-ray64/heap-2097152/17829ac71aab4e8d.compute.hlsl
+new file mode 100644
+index 0000000..1bd2466
+--- /dev/null
++++ b/shaders/nomesh-variants/no-ray64/heap-2097152/17829ac71aab4e8d.compute.hlsl
+@@ -0,0 +1,3 @@
++// One 32-thread group; upper wave lanes are inactive.
++#define WaveSize(n) WaveSize(64)
++#include "../../no-ray/heap-2097152/17829ac71aab4e8d.compute.hlsl"
+diff --git a/shaders/nomesh-variants/no-ray64/heap-2097152/a1b20bc47e3c9597.compute.hlsl b/shaders/nomesh-variants/no-ray64/heap-2097152/a1b20bc47e3c9597.compute.hlsl
+new file mode 100644
+index 0000000..8ad4d76
+--- /dev/null
++++ b/shaders/nomesh-variants/no-ray64/heap-2097152/a1b20bc47e3c9597.compute.hlsl
+@@ -0,0 +1,3 @@
++// One 32-thread group; upper wave lanes are inactive.
++#define WaveSize(n) WaveSize(64)
++#include "../../no-ray/heap-2097152/a1b20bc47e3c9597.compute.hlsl"
+diff --git a/shaders/nomesh-variants/no-ray64/heap-2097152/afeea48bbb9913ad.compute.hlsl b/shaders/nomesh-variants/no-ray64/heap-2097152/afeea48bbb9913ad.compute.hlsl
+new file mode 100644
+index 0000000..7144868
+--- /dev/null
++++ b/shaders/nomesh-variants/no-ray64/heap-2097152/afeea48bbb9913ad.compute.hlsl
+@@ -0,0 +1,3 @@
++// One 32-thread group; upper wave lanes are inactive.
++#define WaveSize(n) WaveSize(64)
++#include "../../no-ray/heap-2097152/afeea48bbb9913ad.compute.hlsl"
+diff --git a/shaders/nomesh-variants/no-ray64/heap-2097152/e8c962358d862e3f.compute.hlsl b/shaders/nomesh-variants/no-ray64/heap-2097152/e8c962358d862e3f.compute.hlsl
+new file mode 100644
+index 0000000..c1c5d29
+--- /dev/null
++++ b/shaders/nomesh-variants/no-ray64/heap-2097152/e8c962358d862e3f.compute.hlsl
+@@ -0,0 +1,3 @@
++// One 32-thread group; upper wave lanes are inactive.
++#define WaveSize(n) WaveSize(64)
++#include "../../no-ray/heap-2097152/e8c962358d862e3f.compute.hlsl"
+diff --git a/shaders/replace/17829ac71aab4e8d.compute.hlsl b/shaders/replace/17829ac71aab4e8d.compute.hlsl
+index 21f252f..dc719b9 100644
+--- a/shaders/replace/17829ac71aab4e8d.compute.hlsl
++++ b/shaders/replace/17829ac71aab4e8d.compute.hlsl
+@@ -1,3 +1,4 @@
++#include "distant_shadow_query.hlsli"
+ // 17829ac71aab4e8d, compute: CS_RTDistantShadowTraceTemporalUpsample4X32_Tiled. For one pixel of
+ // each 2 x 2 of a tile, a ray from the pixel's position, moved off the surface and 4096 back along
+ // a uniform direction L, traced along L through one structure and, where it has no hit there,
+@@ -53,8 +54,8 @@ RWBuffer<float4> heap_rwbuf(uint i) { RWBuffer<float4> r = ResourceDescriptorHea
+ RWTexture2D<float4> heap_rwtex2d(uint i) { RWTexture2D<float4> r = ResourceDescriptorHeap[i]; return r; }
+ // The host top levels of structure views 0 and 1 (17829ac71aab4e8d.compute.views: table slot 1
+ // +0x60, site 1; table slot 1 +0x20, site 2).
+-RaytracingAccelerationStructure scene0 : register(t248, space1);
+-RaytracingAccelerationStructure scene1 : register(t249, space1);
++LARP_DS_SCENE(scene0, t248);
++LARP_DS_SCENE(scene1, t249);
+ 
+ // The bytes (0, 4, 8 or 12) by which the raw view at each host view heap slot begins before the
+ // console's view (larp_shader::emit::SLOT_SHIFTS, t253 space1): added to every byte offset through a
+@@ -472,7 +473,7 @@ void comp_main()
+                         if (_1159 && (0.0f <= _1082) && (_1082 < _1167) && !any(isnan(rq1_origin)) && !any(isnan(rq1_direction)))
+                         {
+                             uint rq1_count = 0u;
+-                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq1;
++                            LARP_DS_QUERY(RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES) rq1;
+                             RayDesc rq1_ray = { rq1_origin, _1082, rq1_direction, _1167 };
+                             rq1.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xA0u, rq1_ray);
+                             while (rq1.Proceed())
+@@ -685,7 +686,7 @@ void comp_main()
+                                 if ((0.0f <= _1153) && (_1153 < _4636) && !any(isnan(rq2_origin)) && !any(isnan(rq2_direction)))
+                                 {
+                                     uint rq2_count = 0u;
+-                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq2;
++                                    LARP_DS_QUERY(RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES) rq2;
+                                     RayDesc rq2_ray = { rq2_origin, _1153, rq2_direction, _4636 };
+                                     rq2.TraceRayInline(scene1, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xA0u, rq2_ray);
+                                     while (rq2.Proceed())
+diff --git a/shaders/replace/a1b20bc47e3c9597.compute.hlsl b/shaders/replace/a1b20bc47e3c9597.compute.hlsl
+index a6b195c..d04ae76 100644
+--- a/shaders/replace/a1b20bc47e3c9597.compute.hlsl
++++ b/shaders/replace/a1b20bc47e3c9597.compute.hlsl
+@@ -1,3 +1,4 @@
++#include "distant_shadow_query.hlsli"
+ // a1b20bc47e3c9597, compute: CS_RTDistantShadowTrace32_Tiled_d6296256_Wrapped, the distant shadow of
+ // the directional light (pass_rt_dirshadow_dispatch), one wave of 32 lanes per group of 8 x 4 pixels.
+ //
+@@ -36,8 +37,8 @@ struct BindlessCBV_1_1_1
+ 
+ ByteAddressBuffer _39 : register(t252, space1);
+ // The host top levels of the two structure views (a1b20bc47e3c9597.compute.views).
+-RaytracingAccelerationStructure sceneP : register(t248, space1); // table slot 1 +0x60: sites 1 and 3
+-RaytracingAccelerationStructure sceneQ : register(t249, space1); // table slot 1 +0x20: sites 2 and 4
++LARP_DS_SCENE(sceneP, t248); // table slot 1 +0x60: sites 1 and 3
++LARP_DS_SCENE(sceneQ, t249); // table slot 1 +0x20: sites 2 and 4
+ Texture2D<float4> heap_tex2d_nu(uint i) { Texture2D<float4> r = ResourceDescriptorHeap[NonUniformResourceIndex(i)]; return r; }
+ 
+ // A table's constant view, by its dword of the table's list (t252): with the top bit set its constants lie in
+@@ -630,7 +631,7 @@ void comp_main()
+                     if ((rq_tmin < rq_tmax) && !any(isnan(rq_origin)) && !any(isnan(rq_direction)))
+                     {
+                         uint rq_count = 0u;
+-                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                        LARP_DS_QUERY(RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES) rq;
+                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+                         rq.TraceRayInline(sceneP, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xA0u, rq_ray);
+                         while (rq.Proceed())
+@@ -795,7 +796,7 @@ void comp_main()
+                             if ((rq_tmin < rq_tmax) && !any(isnan(rq_origin)) && !any(isnan(rq_direction)))
+                             {
+                                 uint rq_count = 0u;
+-                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                LARP_DS_QUERY(RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES) rq;
+                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+                                 rq.TraceRayInline(sceneQ, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xA0u, rq_ray);
+                                 while (rq.Proceed())
+@@ -1224,7 +1225,7 @@ void comp_main()
+                                     if ((rq_tmin < rq_tmax) && !any(isnan(rq_origin)) && !any(isnan(rq_direction)))
+                                     {
+                                         uint rq_count = 0u;
+-                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                        LARP_DS_QUERY(RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES) rq;
+                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+                                         rq.TraceRayInline(sceneP, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xA0u, rq_ray);
+                                         while (rq.Proceed())
+@@ -1385,7 +1386,7 @@ void comp_main()
+                                             if ((rq_tmin < rq_tmax) && !any(isnan(rq_origin)) && !any(isnan(rq_direction)))
+                                             {
+                                                 uint rq_count = 0u;
+-                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                                LARP_DS_QUERY(RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES) rq;
+                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+                                                 rq.TraceRayInline(sceneQ, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xA0u, rq_ray);
+                                                 while (rq.Proceed())
+diff --git a/shaders/replace/afeea48bbb9913ad.compute.hlsl b/shaders/replace/afeea48bbb9913ad.compute.hlsl
+index 0926692..cddd5dd 100644
+--- a/shaders/replace/afeea48bbb9913ad.compute.hlsl
++++ b/shaders/replace/afeea48bbb9913ad.compute.hlsl
+@@ -1,3 +1,4 @@
++#include "distant_shadow_query.hlsli"
+ // afeea48bbb9913ad, compute: CS_RTDistantShadowTraceLeakPlugTemporalUpsample4X32_Tiled, the distant
+ // shadow of a pixel quad: a short contact ray toward the light (site 1), then the far shadow ray in
+ // two parts, each with a candidate body for alpha-tested casters (sites 2 and 3), then the quad's
+@@ -54,9 +55,9 @@ RWBuffer<float4> heap_rwbuf(uint i) { RWBuffer<float4> r = ResourceDescriptorHea
+ RWTexture2D<float4> heap_rwtex2d(uint i) { RWTexture2D<float4> r = ResourceDescriptorHeap[i]; return r; }
+ // The host top levels of the structure views the three sites trace
+ // (afeea48bbb9913ad.compute.views): view C (table slot 1 +0xA0), P (+0x60), Q (+0x20).
+-RaytracingAccelerationStructure scene_c : register(t248, space1);
+-RaytracingAccelerationStructure scene_p : register(t249, space1);
+-RaytracingAccelerationStructure scene_q : register(t250, space1);
++LARP_DS_SCENE(scene_c, t248);
++LARP_DS_SCENE(scene_p, t249);
++LARP_DS_SCENE(scene_q, t250);
+ 
+ // The bytes (0, 4, 8 or 12) by which the raw view at each host view heap slot begins before the
+ // console's view (larp_shader::emit::SLOT_SHIFTS, t253 space1): added to every byte offset through a
+@@ -505,7 +506,7 @@ void comp_main()
+                         float rq1_t = 0.0f;
+                         if (!any(isnan(rq1_origin)) && !any(isnan(rq1_direction)))
+                         {
+-                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq1;
++                            LARP_DS_QUERY(RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES) rq1;
+                             RayDesc rq1_ray = { rq1_origin, 0.0f, rq1_direction, 20.0f };
+                             rq1.TraceRayInline(scene_c, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_NON_OPAQUE, 0x10u, rq1_ray);
+                             while (rq1.Proceed())
+@@ -669,7 +670,7 @@ void comp_main()
+                             if ((rq2_tmin < _4058) && !isnan(_3962) && !isnan(_4058) && !any(isnan(rq2_origin)) && !any(isnan(rq2_direction)))
+                             {
+                                 uint rq2_count = 0u;
+-                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq2;
++                                LARP_DS_QUERY(RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES) rq2;
+                                 RayDesc rq2_ray = { rq2_origin, rq2_tmin, rq2_direction, _4058 };
+                                 rq2.TraceRayInline(scene_p, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xA0u, rq2_ray);
+                                 while (rq2.Proceed())
+@@ -906,7 +907,7 @@ void comp_main()
+                                     if ((rq3_tmin < _7492) && !isnan(_4045) && !isnan(_7492) && !any(isnan(rq3_origin)) && !any(isnan(rq3_direction)))
+                                     {
+                                         uint rq3_count = 0u;
+-                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq3;
++                                        LARP_DS_QUERY(RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES) rq3;
+                                         RayDesc rq3_ray = { rq3_origin, rq3_tmin, rq3_direction, _7492 };
+                                         rq3.TraceRayInline(scene_q, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xA0u, rq3_ray);
+                                         while (rq3.Proceed())
+diff --git a/shaders/replace/distant_shadow_query.hlsli b/shaders/replace/distant_shadow_query.hlsli
+new file mode 100644
+index 0000000..91e79a4
+--- /dev/null
++++ b/shaders/replace/distant_shadow_query.hlsli
+@@ -0,0 +1,9 @@
++// Keep native and experimental empty-scene variants from the same source.
++#ifdef LARP_NO_RAY_TRACING
++#include "../nomesh-variants/no-ray/no_ray_query.hlsli"
++#define LARP_DS_SCENE(name, slot) LARP_RAY_SCENE(name, slot)
++#define LARP_DS_QUERY(flags) LARP_RAY_QUERY(flags)
++#else
++#define LARP_DS_SCENE(name, slot) RaytracingAccelerationStructure name : register(slot, space1)
++#define LARP_DS_QUERY(flags) RayQuery<flags>
++#endif
+diff --git a/shaders/replace/e8c962358d862e3f.compute.hlsl b/shaders/replace/e8c962358d862e3f.compute.hlsl
+index 38ee579..06de7b9 100644
+--- a/shaders/replace/e8c962358d862e3f.compute.hlsl
++++ b/shaders/replace/e8c962358d862e3f.compute.hlsl
+@@ -1,3 +1,4 @@
++#include "distant_shadow_query.hlsli"
+ // e8c962358d862e3f, compute: CS_RTDistantShadowTraceLeakPlug32_Tiled_d6296256_Wrapped, the
+ // directional shadow of each pixel of a tile toward the light, then of its neighbouring pixel,
+ // with a short contact ray first for some pixel classes.
+@@ -71,9 +72,9 @@ RWTexture2D<float4> heap_rwtex2d(uint i) { RWTexture2D<float4> r = ResourceDescr
+ // The host top levels of the structure views this program traces (e8c962358d862e3f.compute.views):
+ // view 0, C, table slot 1 +0xA0 (site 1); view 1, P, +0x60 (sites 2 and 4); view 2, Q, +0x20
+ // (sites 3 and 5).
+-RaytracingAccelerationStructure scene_c : register(t248, space1);
+-RaytracingAccelerationStructure scene_p : register(t249, space1);
+-RaytracingAccelerationStructure scene_q : register(t250, space1);
++LARP_DS_SCENE(scene_c, t248);
++LARP_DS_SCENE(scene_p, t249);
++LARP_DS_SCENE(scene_q, t250);
+ 
+ // The bytes (0, 4, 8 or 12) by which the raw view at each host view heap slot begins before the
+ // console's view (larp_shader::emit::SLOT_SHIFTS, t253 space1): added to every byte offset through a
+@@ -622,7 +623,7 @@ void comp_main()
+                     float rq1_t = 20.0f;
+                     if (!any(isnan(rq1_origin)) && !any(isnan(rq1_direction)))
+                     {
+-                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq1;
++                        LARP_DS_QUERY(RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES) rq1;
+                         RayDesc rq1_ray = { rq1_origin, 0.0f, rq1_direction, 20.0f };
+                         rq1.TraceRayInline(scene_c, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_NON_OPAQUE, 0x10u, rq1_ray);
+                         while (rq1.Proceed())
+@@ -789,7 +790,7 @@ void comp_main()
+                         if ((rq2_tmin < rq2_tmax) && !any(isnan(rq2_origin)) && !any(isnan(rq2_direction)))
+                         {
+                             uint rq2_count = 0u;
+-                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq2;
++                            LARP_DS_QUERY(RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES) rq2;
+                             RayDesc rq2_ray = { rq2_origin, rq2_tmin, rq2_direction, rq2_tmax };
+                             rq2.TraceRayInline(scene_p, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xA0u, rq2_ray);
+                             while (rq2.Proceed())
+@@ -936,7 +937,7 @@ void comp_main()
+                                 if ((rq3_tmin < rq3_tmax) && !any(isnan(rq3_origin)) && !any(isnan(rq3_direction)))
+                                 {
+                                     uint rq3_count = 0u;
+-                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq3;
++                                    LARP_DS_QUERY(RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES) rq3;
+                                     RayDesc rq3_ray = { rq3_origin, rq3_tmin, rq3_direction, rq3_tmax };
+                                     rq3.TraceRayInline(scene_q, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xA0u, rq3_ray);
+                                     while (rq3.Proceed())
+@@ -1398,7 +1399,7 @@ void comp_main()
+                                         if ((rq4_tmin < rq4_tmax) && !any(isnan(rq4_origin)) && !any(isnan(rq4_direction)))
+                                         {
+                                             uint rq4_count = 0u;
+-                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq4;
++                                            LARP_DS_QUERY(RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES) rq4;
+                                             RayDesc rq4_ray = { rq4_origin, rq4_tmin, rq4_direction, rq4_tmax };
+                                             rq4.TraceRayInline(scene_p, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xA0u, rq4_ray);
+                                             while (rq4.Proceed())
+@@ -1545,7 +1546,7 @@ void comp_main()
+                                                 if ((rq5_tmin < rq5_tmax) && !any(isnan(rq5_origin)) && !any(isnan(rq5_direction)))
+                                                 {
+                                                     uint rq5_count = 0u;
+-                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq5;
++                                                    LARP_DS_QUERY(RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES) rq5;
+                                                     RayDesc rq5_ray = { rq5_origin, rq5_tmin, rq5_direction, rq5_tmax };
+                                                     rq5.TraceRayInline(scene_q, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xA0u, rq5_ray);
+                                                     while (rq5.Proceed())
