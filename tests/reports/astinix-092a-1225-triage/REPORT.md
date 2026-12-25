@@ -135,3 +135,23 @@ complaint. The 16,953,127-byte log begins with the exact SHA256-verified
 
 Reproduce only the new portion using `python analyze_continuation.py
 launcher.0.9.2a.2.log`. See `continuation-aggregate.json`.
+
+### Earlier observations and clearer clip (15:53–15:56 UTC)
+
+In his [follow-up](https://github.com/cgz12345/vodka-legacy/issues/18#issuecomment-8070390896)
+Astinix points to [0.8.5](https://github.com/cgz12345/vodka-legacy/issues/18#issuecomment-7671912304)
+and [December 21](https://github.com/cgz12345/vodka-legacy/issues/18#issuecomment-7905308427):
+the artifact also occurs with frame generation disabled, including FSR
+and XeSS; native TAAU seemed better but could not be combined with FG.
+This predates 0.9.2-a and motivates a separate TAAU + XeSS FG experiment.
+The [clearer clip](https://github.com/cgz12345/vodka-legacy/issues/18#issuecomment-8070463370)
+is 8.899s, 1920×1080, 60fps capture (not game FPS).
+At 4.5s/5.0s the jacket exhibits strong rippling bands and the overlay
+shows 10/9 FPS with no active FG multiplier, 105.2/105.4ms real frame
+time. Before/after frames recover to roughly 18–20 shown FPS. This is
+visual evidence of a coincident presentation change, not a causal
+diagnosis, and the user reports it independently of FG. The raw
+attachment is not copied into the repository.
+
+See [native TAAU + XeSS FG](../../../docs/NATIVE_TAAU_XESS_FG.md) for
+the adapted PR #202 path and developer-only A/B plan.
