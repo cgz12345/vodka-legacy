@@ -1,0 +1,315 @@
+{
+  "upstream_commit": "eb5ba05611369b495a6cdffde0dd7fe9fd794485",
+  "upstream_tree": "52cc80ae81eef6891def36861bb824ea835d0864",
+  "source_tree": "4b863d2063202f433da9562c2b8867e6fc76dc2d",
+  "candidate": true,
+  "production_ready": false,
+  "post_patches": [
+    {
+      "name": "opus-clang-path.patch",
+      "sha256": "b4acc2d2398d48929cc6883cfcb3888cfe534291104b1ef8c74e107d17eb97d4",
+      "source_tree": "f68404d3d70bfcc79e2747600d2c8fced01c817c"
+    },
+    {
+      "name": "mesh-layout-space52.patch",
+      "sha256": "41832b51c48b8c5c662487772d76628c5c96ff4a1c72460a4c33e39a1a7ddc3c",
+      "source_tree": "dbb10092e6b9bf6ed597400616bb11dfdc5e1a5c"
+    },
+    {
+      "name": "scratch-bindings-space52.patch",
+      "sha256": "07e3d70029b7c972cb1ac6761b5fed91472ce507ff6896664904b9d5f8ce8013",
+      "source_tree": "9c73e0165d066228a76129d8a9b2b55619c9f062"
+    },
+    {
+      "name": "direct-unpack-vs.patch",
+      "sha256": "ddfbe2d9ef08fe553229b7e42e5d09ba2c725cd7e07404ddcca766b31e514597",
+      "source_tree": "e3b960e7df5f531785b0af0a0a5e83db6fffb55d"
+    },
+    {
+      "name": "direct-compute-scratch.patch",
+      "sha256": "ed6ac91cfe47e30c95f7a02d08684b8dfb7d2147fa957fbcb8e68b89d95e2cb3",
+      "source_tree": "65296ad309c37c26c3bad9907b99ed84acac65a7"
+    },
+    {
+      "name": "direct-title-mesh-lowering.patch",
+      "sha256": "9cd5b92f470a5e2a216063c713db4b2cc5c686a059bb2d8a83b78b046b0cc405",
+      "source_tree": "366adcead64ce338a623612bcd1239daffc6d45e"
+    },
+    {
+      "name": "direct-chunk-planner.patch",
+      "sha256": "0dfb82ca316fe36fbc17ceaacdf9cda9c099ed91059fecff198e90c36ccf81ba",
+      "source_tree": "6cb7787ce9b9ed02b506ef3a9196fb85e68d8fc6"
+    },
+    {
+      "name": "direct-paired-psos-and-raster-fixture.patch",
+      "sha256": "e80b4b618a94037a44431ab7d773892dc2f695428d683d70d1a21f3abd8d8f34",
+      "source_tree": "ece99f020603ab65afb5121b96b8b184250d1d4d"
+    },
+    {
+      "name": "direct-runtime-recorder.patch",
+      "sha256": "9c6614f0b0de5ba3908d9b5ec204b3e041739d612a7c772604c8d1480a397c67",
+      "source_tree": "b48605b76daaff90203f1f9f9d6b0c42c66f76bf"
+    },
+    {
+      "name": "nomesh-single-indirect.patch",
+      "sha256": "e8a01ed38269bb5ade87629eef5acf2ada5433b2bf594d47c115f2f6e411f997",
+      "source_tree": "b3cb8b14338500aec927fc95358642aae43ae2b8"
+    },
+    {
+      "name": "nomesh-system-warp-fixture.patch",
+      "sha256": "c18aec6b9588486e343ab37bd4b8619f13c29288d1093922653317aa37b2b5b2",
+      "source_tree": "56e136b49dcb8b5c0e9dce690bb2f70229688382"
+    },
+    {
+      "name": "nomesh-mapped-title-and-pair.patch",
+      "sha256": "9c55768e4ca145a38991fae55c6bccbc1e2e7797a41bdab33562ad28b6bfe181",
+      "source_tree": "c99f2b6926a873f58d8cf3f79bd343ef173f8673"
+    },
+    {
+      "name": "nomesh-multi-window-prep.patch",
+      "sha256": "be8b940316583ec7ee637550b37386e62d72ba30fad370c4d86c58f652cad8b9",
+      "source_tree": "14a8561ee5b0c0df9daa76bfe3a36c69e2a0bd2b"
+    },
+    {
+      "name": "nomesh-packed-runtime-router.patch",
+      "sha256": "c92d144124f41a1d74e861e2391d62f833ddc8ee9972679c4a6b58cac169fa80",
+      "source_tree": "a3049852019d589f0de0486b3fd2a15a85e4e300"
+    },
+    {
+      "name": "nomesh-no-dxr-clean-miss.patch",
+      "sha256": "d5adaa64a8f159fdb1340dfabc8db257f344ff660aa0ff7dc5197b9acf55a2b2",
+      "source_tree": "5c127e8ca4163a3d2e1599b50d4be6773f54b7bc"
+    },
+    {
+      "name": "legacy-resource-state-adapter.patch",
+      "sha256": "8cb3a74eb5776f00dd4cd5718b6c6323b5d35d0acad7208dd21bbc97ec3c6532",
+      "source_tree": "902be4e4d1f489fa160c73bec45231da78600507"
+    },
+    {
+      "name": "legacy-production-api-routing.patch",
+      "sha256": "4c508e31da9230130d31a7c3c3e4b1dadefab526e87e72d14ac0e65ad30c09c8",
+      "source_tree": "65eb263864d184c0cecb48c616a35e2af161a867"
+    },
+    {
+      "name": "legacy-title-buffer-transfers.patch",
+      "sha256": "fa2c56634fdb2faef2a6a46f7912114491b11c15ffafead95e8537e816bf54fa",
+      "source_tree": "a9098a48395486756db10de249fdb11b5d500de0"
+    },
+    {
+      "name": "legacy-texture-submission-journal.patch",
+      "sha256": "a88ed395da065fe391c10ddfd85108858a696053eb918110d9cf23482e67bfe5",
+      "source_tree": "bca2384445c6e0c1cf66902bda96476ed222841f"
+    },
+    {
+      "name": "legacy-direct-queue-policy.patch",
+      "sha256": "e10835da5500dd717ad6cf17d8ef2eef5e63a474b6125d97bb6bb58ac9e62561",
+      "source_tree": "df95b67f714a344e6d6e0d47a4ea6f8ae47b6b24"
+    },
+    {
+      "name": "legacy-multi-texture-recording.patch",
+      "sha256": "bb716f16dd0b012d63092f076522076d0e07b9cf07898d863f86846965956945",
+      "source_tree": "41b81c3873fa72baefdd660a8c588c0878b33f6e"
+    },
+    {
+      "name": "legacy-ordered-texture-chain.patch",
+      "sha256": "714322dd86f94d7f5c979595ed9705bbb229c6ee759ce6f28859e699749de2d5",
+      "source_tree": "d4712cc4caa87b54c39667d08995f70c4f2093bd"
+    },
+    {
+      "name": "legacy-title-submission-batch.patch",
+      "sha256": "9016aa9f48de6a8a55166dc023a6d618d5f7f70db7d58a4c3b83f36150f09e8f",
+      "source_tree": "781b4dc028936ad1e1b54a71f4794974ce24352b"
+    },
+    {
+      "name": "legacy-host-texture-submission.patch",
+      "sha256": "e99f477bb3f251ff166adf3d034a1fd8478add17115b7d1f040b2d2109f6d571",
+      "source_tree": "e5b62f9deaa9140cdd1e3250df5e275d8eb0002f"
+    },
+    {
+      "name": "legacy-private-texture-copy-brackets.patch",
+      "sha256": "2727a872aab1a75604c4794d612d9a7f9716ce8986bd74d405aae0745b4ae3d3",
+      "source_tree": "3565df2115e98c19222ca8ffc7a237ae853828ac"
+    },
+    {
+      "name": "legacy-title-global-uav.patch",
+      "sha256": "b829392ae1caf3d53006f96e6d711fe65975ff2dbd9cb406f9df443fedea5a08",
+      "source_tree": "f56a2c04c1e2ecd997ddbe7a07815a462d143580"
+    },
+    {
+      "name": "nomesh-barycentric-producer.patch",
+      "sha256": "2739c50efd1056d7ad3a9ec0391452fcbd1299c49696cb53d2e4130857a18933",
+      "source_tree": "fd122ba340424353200fd9d093f9e72b80cfac6d"
+    },
+    {
+      "name": "nomesh-barycentric-consumer.patch",
+      "sha256": "d51e8515c4717ea5f358eb6e2c1102962b5efb33335d76b8438304d175b937a6",
+      "source_tree": "a8876af7a45aef38f76c21a8abac9a2394c24c1c"
+    },
+    {
+      "name": "nomesh-title-packed-mesh-exports.patch",
+      "sha256": "e3bf4aad95811e9adb6d278d53724a20911ec116434379ec317dbca05af4a125",
+      "source_tree": "c175e33814510cdf33e26270ec580f4c617346ab"
+    },
+    {
+      "name": "nomesh-ordinary-triangle-bary-gs.patch",
+      "sha256": "2709dfb365331e00a621e5f1234d2f99ad12e3bc2140693002980a245753179e",
+      "source_tree": "dbf2208e1b9a6dd218a704b832395a6d53562304"
+    },
+    {
+      "name": "nomesh-ordinary-bary-pipeline.patch",
+      "sha256": "f15b57455505718f3c7fef149b03b49514f02ab2e8040ac1971022eaa3ad75b8",
+      "source_tree": "71234d5b9c7905933957c7d99d1f6aea43fdc4d3"
+    },
+    {
+      "name": "legacy-title-use-requirements.patch",
+      "sha256": "4fec47e7556f993e02c8a4b5bf3e0d082453f8afd8a2bff1c0187c0fc0102d89",
+      "source_tree": "171c6f7cf208ede1c450cee84b67e15f36de6742"
+    },
+    {
+      "name": "legacy-explicit-2d-view-ranges.patch",
+      "sha256": "5902f69e7b30dd8f569944a075cbc3b630503f08d1cc64a1efc7a3dcb2352556",
+      "source_tree": "ed7541c28fc86d3665435462aa634c8744d674b0"
+    },
+    {
+      "name": "legacy-title-texture-copy-preflight.patch",
+      "sha256": "f79fea500b7a56c6f05c61f5c21572a993c6c5c1a35ed82be32281a6898a805c",
+      "source_tree": "19e3b25da7a0e5c9b979f3eb865375675be06b00"
+    },
+    {
+      "name": "legacy-local-private-copy-brackets.patch",
+      "sha256": "fd171c359622cabe78e2cdc3495572cb21b5c642f7e5a5093deaf5f14808eedd",
+      "source_tree": "c697e85952ee4bbfe95ddf0f014f130ce38d69bf"
+    },
+    {
+      "name": "legacy-full-colour-resolve.patch",
+      "sha256": "7003ef3e5f90bf2996e1d5d151ca9b003c79ca08003ef1984c792d75c2dd6119",
+      "source_tree": "26eb436c31233c3cd92ff7ec857338b74b9d57b2"
+    },
+    {
+      "name": "legacy-rtv-clear-ranges.patch",
+      "sha256": "691e0d2b65fbb5815b5562c8637976a2f2e546ede471f25d760316d3b5b83471",
+      "source_tree": "4ed601a2b876fc0db86c6c88a56b4ca491c28bf6"
+    },
+    {
+      "name": "legacy-depth-only-dsv-clear.patch",
+      "sha256": "30371de9f3572db1a4db01e43c64dc033fe0142f22971daec672bd504f653444",
+      "source_tree": "ebaca2d26cfe2bc85b5b032b67c40abe25be4bb6"
+    },
+    {
+      "name": "legacy-ordinary-om-target-ranges.patch",
+      "sha256": "b46d1f476774db7f97b17c28fc4cda52efc17984c64ee910da94c0cbb6208747",
+      "source_tree": "47799520df7fa8678145a97447b3225941aa987f"
+    },
+    {
+      "name": "legacy-ordinary-descriptor-scope.patch",
+      "sha256": "90958f37be11e3d81327fd189e3e753eb581f61d466a0b9ba09262177b299fd2",
+      "source_tree": "6dcd76edf49a1f8aa0b847ae5b5e4c818cda079e"
+    },
+    {
+      "name": "legacy-ordinary-proof-cache-policy.patch",
+      "sha256": "c8eeaa8b67cf120157dd683d59c8d5b715af8818eaa4b0a3c6f18fd94f86223b",
+      "source_tree": "84ff8adf2ac7b0bc83fd842202874b19cd2f8ade"
+    },
+    {
+      "name": "legacy-ordinary-descriptor-owner.patch",
+      "sha256": "192e738534cb694ee3626265d3e389281f8875c3c28bc2fde875b84a49396cc3",
+      "source_tree": "19460795b76efc217ba3ff5888937b4ff66269f4"
+    },
+    {
+      "name": "legacy-ordinary-scratch-receipts.patch",
+      "sha256": "226c4b2006b99fe959635d69e0060b2c30978ccab45df2e0ed04b69133888a15",
+      "source_tree": "e42c47e2d2b3307c2d3fa362b06a7a196dee8623"
+    },
+    {
+      "name": "legacy-list-shader-binding-policy.patch",
+      "sha256": "608d31489e9cf7b4e5bce1c8504f3f65bd0f9b64cbd7fae675005493adbe8f32",
+      "source_tree": "8edb2f898b571cffc2f477e17a52769f7764c238"
+    },
+    {
+      "name": "legacy-ordinary-descriptor-route-gate.patch",
+      "sha256": "4e8f58de9c1bc6314b4ca71706a43b58d323e00df1524cca6fac158b8872055d",
+      "source_tree": "8d8ffb5d53f183c1ad9a058a9ae36c1d603ebb36"
+    },
+    {
+      "name": "legacy-ordinary-present.patch",
+      "sha256": "0306433cf9c6fc6d05df81b0be2fb989dfdd2d0a0e53ab63a82680234ad96330",
+      "source_tree": "baba9c8513c58bd929fd64598cf943c98064e5c9"
+    },
+    {
+      "name": "legacy-fixed-direct-tex2d.patch",
+      "sha256": "71abfaa477e932c50103d37c7ae5f698dac749072d0548f3c266c52870e789f2",
+      "source_tree": "599cd0db188b8a8993477fccf5eab302237983ac"
+    },
+    {
+      "name": "legacy-fixed-direct-tex2d-uav.patch",
+      "sha256": "5022a250a3ac6611c888f15d9c352801c8ffa8ee657787107eb07288b5972e16",
+      "source_tree": "71654dbc92a5295b7cbe335a7e32ca249bd9479d"
+    },
+    {
+      "name": "legacy-fixed-direct-tex2d-array.patch",
+      "sha256": "8a032af32457bb4cf07558ceab5cb3d83273e657bade2997eba70e9b9e316c68",
+      "source_tree": "64f1d8f9f5745494e7a3ce9413e9dd5e8b630064"
+    },
+    {
+      "name": "legacy-fixed-direct-tex2d-uint.patch",
+      "sha256": "40c5e18fad3753f29e79912c3ddb947fe66716f41feed06f22cd18b82178e33b",
+      "source_tree": "130e868b7189735e91b75fb6328a30fb5c7166f3"
+    },
+    {
+      "name": "legacy-root-indexed-direct-tex2d.patch",
+      "sha256": "a18bd0fc6e886eb351d31f6a820ef6e2eab2a6e248f4d8ef9f376baf6851874d",
+      "source_tree": "b16acdb3c5b8b30f6278c38796532144b43535dd"
+    },
+    {
+      "name": "legacy-root-indexed-direct-tex2d-uav.patch",
+      "sha256": "4219d97be066eace41b16ddbac483c79493652800f2fc1002100b6e51658a325",
+      "source_tree": "df3cfc365a2c3e04b31281c250d476cf7a401258"
+    },
+    {
+      "name": "legacy-direct-scalar-buffer-read.patch",
+      "sha256": "a9f05f9aff45a54d9f76e165d2962c4ce2f24d8dff39d4d0ba26d2b86d56f07a",
+      "source_tree": "4fff5f3a914620635372c3cd9d356c6e7d118883"
+    },
+    {
+      "name": "legacy-padded-upload-scalar-cbv.patch",
+      "sha256": "c567256a8c2862aeb8b8788b3d4e616911e84b4d562885fdf169b02b4e212cb9",
+      "source_tree": "c2faa3513f134388dcc9e2e5e6420f66eaa3b645"
+    },
+    {
+      "name": "legacy-direct-vector-read-upload.patch",
+      "sha256": "344b9d353173967e02e297f48df3bafa5ab5d9626bfa4ad35f911e88bc844ddd",
+      "source_tree": "a24bfea1b9e10a92ef5a36da9b988785f5c397db"
+    },
+    {
+      "name": "legacy-direct-vector-native-fixture.patch",
+      "sha256": "9d6778e31b5cfd65365ae46c444edc29651688a13528a9f4c53a6918846e52f2",
+      "source_tree": "3d0d30f04ceb1c8856a7b5a3653275d41407962b"
+    },
+    {
+      "name": "legacy-private-constant-staging.patch",
+      "sha256": "0cdfccc6909ac8bdf5ddf405ae5b28fe47bcf19ff968d96fb47c7ad4c0f384d3",
+      "source_tree": "9a8c0fe0e070e6af9af65945a621e28dd44cdda5"
+    },
+    {
+      "name": "legacy-exact-buffer-read-scope.patch",
+      "sha256": "d5bec67fad7ed4b5242a781f7619f02701c7c1de4b7be4f6279404adeeead750",
+      "source_tree": "60751e8205bb7c3233ed7c17657cef214f92d673"
+    },
+    {
+      "name": "legacy-root-cbv-proof.patch",
+      "sha256": "def06a60feb4817d200cff21310370a8f148e94aa1ccec4d135e6cdf819af819",
+      "source_tree": "eb570ae19c6344d3fb41a70ef18b9483e14c77e2"
+    },
+    {
+      "name": "shader-normalized-exact-fp.patch",
+      "sha256": "384d047551e778ecd744e33e96de5d551907f37c2e5f3b1757e416ca7bce40b0",
+      "source_tree": "6d1a4d9758598ab26f96dff53e7f1f5a3b8d1e37"
+    },
+    {
+      "name": "enhanced-nomesh-capability-and-perm-workaround.patch",
+      "sha256": "012ce1380d9461c54ca347353f23956db63952700215e7cebeb6e16492113a04",
+      "source_tree": "4b863d2063202f433da9562c2b8867e6fc76dc2d"
+    }
+  ],
+  "source_commit": "c019538480e906eef261c8962c27140c22bc9bef"
+}

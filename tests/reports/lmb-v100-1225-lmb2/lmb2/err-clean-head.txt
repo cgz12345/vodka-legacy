@@ -1,0 +1,60 @@
+D3D12 runtime: asking Windows for SDK version 616 (no D3D12\D3D12Core.dll beside larp.exe)
+2026-12-25T10:51:15.404389Z  INFO larp_core::logging: log: lines written by the larp-log thread
+2026-12-25T10:51:15.404473Z  INFO larp: global allocator: active allocator="mimalloc-v3"
+2026-12-25T10:51:15.404485Z  INFO larp_core::large_pages: large pages: disabled (LARP_LARGE_PAGES=0 default) mode="off"
+2026-12-25T10:51:15.564064Z  WARN larp::nvprofile: NVIDIA shader heap (DRS 0x001ABC0F) for larp.exe: not set, the driver default 512 MiB; no D3D12\D3D12Core.dll beside larp.exe: the Agility SDK runtime is not used
+2026-12-25T10:51:15.564108Z  WARN larp::nvprofile: ================================================================================
+!!! REQUIRED NVIDIA SETUP MISSING -- BUILD WILL NOT WORK PROPERLY WITHOUT THIS !!!
+NVIDIA Shader Heap is NOT set to 2048 MiB for larp.exe (currently 512 MiB (NVIDIA driver default)).
+THIS BUILD WILL BE UNSTABLE (crashes, 0x887A0005 Device Lost, broken rendering,
+or pipeline failures) WITHOUT `nv-profile --mb 2048`.
+
+Fix once in an Administrator PowerShell:
+  Set-Location -LiteralPath "D:\GTA6.CYBERLEEK\test-1225\lmb-dev\play"; .\larp.exe nv-profile --mb 2048 --heap-only
+================================================================================
+================================================================================
+!!! REQUIRED NVIDIA SETUP MISSING -- BUILD WILL NOT WORK PROPERLY WITHOUT THIS !!!
+NVIDIA Shader Heap is NOT set to 2048 MiB for larp.exe (currently 512 MiB (NVIDIA driver default)).
+THIS BUILD WILL BE UNSTABLE (crashes, 0x887A0005 Device Lost, broken rendering,
+or pipeline failures) WITHOUT `nv-profile --mb 2048`.
+
+Fix once in an Administrator PowerShell:
+  Set-Location -LiteralPath "D:\GTA6.CYBERLEEK\test-1225\lmb-dev\play"; .\larp.exe nv-profile --mb 2048 --heap-only
+================================================================================
+2026-12-25T10:51:15.564490Z  WARN larp::nvprofile: NVIDIA shader heap is below 2048 MiB; skipping interactive prompt due to bypass condition reason=BenchEnv exe=larp.exe current_mb=None
+2026-12-25T10:51:15.565196Z  INFO larp::mods: winmm.dll path=C:\Windows\SYSTEM32\winmm.dll kind="Windows' own" when="loaded now" host=real name
+advisor        WARNING: NVIDIA driver 582.78 on NVIDIA Tesla V100-SXM2-16GB (RainCandy Technology) is below 621.01. Update to 621.01 or newer to prevent crashes, DLSS/FG errors, and shader failures.
+[advisor] NVIDIA 着色器堆仍为默认 512 MiB（可能导致 0x887A0005 设备丢失崩溃）。
+[advisor] 请在管理员 PowerShell 中执行一次修复：larp.exe nv-profile --mb 2048
+2026-12-25T10:51:15.732369Z  INFO larp_core::thread_policy: thread policy: LARP_SMT_POLICY=prio active (priority tiering only; CPU sets untouched) mode="prio" effective="prio"
+2026-12-25T10:51:15.732387Z  INFO larp::thread_policy: LARP_PHASE_AWARE_SPIN=1: SysDependency spin before futex wait depends on run_phases update=128 render=0
+2026-12-25T10:51:15.732395Z  INFO larp::thread_policy: LARP_SYSDEP_LINKED_RECHECK: SysDependency workers recheck the linked pool before sleeping enabled=true
+2026-12-25T10:51:15.732399Z  INFO larp::thread_policy: LARP_SYSDEP_QUEUE_WAKE: pool 0 published-work policy mode=Off
+2026-12-25T10:51:15.950597Z  INFO larp_gpu::pipeline::make: pipelines: graphics pipeline residency keep_graphics_pipelines=false
+2026-12-25T10:51:15.950713Z  INFO larp_gpu::pipeline::created: pipelines: the build's seed of drawn pipelines (LARP_SEED_PIPELINES=0 to disable) drawn=2403 quads=283 on=true
+2026-12-25T10:51:15.999355Z  INFO larp_gpu::shader_replace: shader replacements: OSG1/ISG1/PSG1 signature type and mask guard (LARP_REPLACE_SIG_GUARD) enabled=true
+2026-12-25T10:51:16.000690Z  INFO larp_hle::modules::dstorage::store: dstorage store: read dir=D:\GTA6.CYBERLEEK\test-1225\lmb-dev\cache\dstorage entries=0 mb=0 bad_records=0 torn_index_bytes=0 unindexed_data_bytes=0
+2026-12-25T10:51:16.000717Z  INFO larp_hle::modules::dstorage::store: dstorage store: serving active generation two_hit=false
+2026-12-25T10:51:17.477503Z  INFO larp_loader::tls: static TLS: staged transactional commit (LARP_TLS_ELIDE=1, LARP_TLS_KEEP_INDEX=1, LARP_TLS_LEGACY_47118ED=0) index=15 keep_index=true remaining_thunks=20931 guards_skipped=10192 slide_inlined=1732 cmp_je_nopped=8308 scaled_native=20384 mixed_rewritten=3803 dirty_pages=7182 total_pages=24384 cow_saved_kb=68808 legacy_47118ed=false
+2026-12-25T10:51:17.478498Z  INFO larp_gpu::cardmem: card memory: budget 14848 MB (--card-budget); the lower of it and the system's holds
+2026-12-25T10:51:17.491360Z  INFO larp_hle::modules::audio::device: audio endpoint hooks spatial=true wasapi=true
+2026-12-25T10:51:17.491468Z  INFO larp_hle::modules::audio::device: audio device diagnostics ready buffer_floor_ms=0
+2026-12-25T10:51:17.501163Z  INFO larp::run: prompts: LARP_PROMPTS=auto picked the button style controls="auto" style="key caps"
+2026-12-25T10:51:17.501695Z  WARN larp_hle::modules::gameinput::mouse: no controls.ini or bindings.ini found (default keybinds in use). To customise keys, edit bindings.ini or controls.ini in your Larp folder, or set LARP_CONTROLS_INI / LARP_BINDINGS_INI searched=D:\GTA6.CYBERLEEK\test-1225\lmb-dev\controls.ini; D:\GTA6.CYBERLEEK\test-1225\lmb-dev\play\controls.ini; D:\GTA6.CYBERLEEK\test-1225\lmb-dev\runs\lmb2\data\7952987A\controls.ini; D:\GTA6.CYBERLEEK\test-1225\lmb-dev\runs\lmb2\data\controls.ini; D:\GTA6.CYBERLEEK\test-1225\lmb-dev\play\controls.ini
+2026-12-25T10:51:17.501762Z  INFO larp_hle::modules::gameinput::mouse: mouse & keyboard config ready sensitivity=1.0 invert_y=false wheel_invert=false binds=23 profile="modern"
+2026-12-25T10:51:17.503190Z  INFO larp_hle::modules::gameinput::playstation: adaptive triggers: hooks ready in standby (will activate automatically when a PlayStation pad connects; LARP_DS_TRIGGERS=0 disables)
+2026-12-25T10:51:17.503771Z  INFO larp_hle::modules::gameinput::haptics: haptics: DualSense PS5 feel ps5_gain=false engine_haptics=false shake_levels=false
+2026-12-25T10:51:17.503849Z  INFO larp_hle::modules::gameinput::haptics: haptics: mixer hook ready in standby (will start automatically when a PlayStation pad connects; LARP_DS_HAPTICS=0 disables)
+2026-12-25T10:51:17.503884Z  INFO larp_hle::native_pause::exitgame: pause menu: Exit Game ends the title (LARP_EXIT_GAME=0 leaves it to the title)
+2026-12-25T10:51:17.503922Z  INFO larp_hle::modules::xmem: xmem: reserved low-4GiB cushion for 32-bit title allocations at=0x36e60000 size_mb=512
+2026-12-25T10:51:17.503961Z  INFO larp_hle::modules::placement: priority boost (LARP_PRIORITY_BOOST=keep): keeping Windows wake boost enabled; process wake boost is on now
+2026-12-25T10:51:17.504232Z  WARN larp_hle::settings: settings: D:\GTA6.CYBERLEEK\test-1225\lmb-dev\runs\lmb2\data\7952987A\settings.ini line 183: unknown key `decoration_texture_shift`, ignored
+2026-12-25T10:51:17.504242Z  WARN larp_hle::settings: settings: D:\GTA6.CYBERLEEK\test-1225\lmb-dev\runs\lmb2\data\7952987A\settings.ini line 211: unknown key `object_detail_distance`, ignored
+2026-12-25T10:51:17.504244Z  WARN larp_hle::settings: settings: D:\GTA6.CYBERLEEK\test-1225\lmb-dev\runs\lmb2\data\7952987A\settings.ini line 215: unknown key `texture_distance_all`, ignored
+2026-12-25T10:51:17.504244Z  WARN larp_hle::settings: settings: D:\GTA6.CYBERLEEK\test-1225\lmb-dev\runs\lmb2\data\7952987A\settings.ini line 219: unknown key `texture_distance_high_mat`, ignored
+2026-12-25T10:51:17.504245Z  WARN larp_hle::settings: settings: D:\GTA6.CYBERLEEK\test-1225\lmb-dev\runs\lmb2\data\7952987A\settings.ini line 223: unknown key `texture_distance_medium_mat`, ignored
+2026-12-25T10:51:17.504246Z  WARN larp_hle::settings: settings: D:\GTA6.CYBERLEEK\test-1225\lmb-dev\runs\lmb2\data\7952987A\settings.ini line 227: unknown key `texture_distance_low_mat`, ignored
+2026-12-25T10:51:17.504247Z  WARN larp_hle::settings: settings: D:\GTA6.CYBERLEEK\test-1225\lmb-dev\runs\lmb2\data\7952987A\settings.ini line 231: unknown key `texture_distance_buildings`, ignored
+2026-12-25T10:51:17.504248Z  WARN larp_hle::settings: settings: D:\GTA6.CYBERLEEK\test-1225\lmb-dev\runs\lmb2\data\7952987A\settings.ini line 235: unknown key `texture_distance_objects`, ignored
+2026-12-25T10:51:17.504248Z  WARN larp_hle::settings: settings: D:\GTA6.CYBERLEEK\test-1225\lmb-dev\runs\lmb2\data\7952987A\settings.ini line 239: unknown key `texture_distance_hd_models`, ignored
+2026-12-25T10:51:17.504249Z  WARN larp_hle::settings: settings: D:\GTA6.CYBERLEEK\test-1225\lmb-dev\runs\lmb2\data\7952987A\settings.ini line 243: unknown key `texture_distance_lone_hd`, ignored
