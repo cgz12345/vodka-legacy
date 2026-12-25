@@ -1,0 +1,370 @@
+diff --git a/crates/larp-gpu/src/pipeline/host.rs b/crates/larp-gpu/src/pipeline/host.rs
+index 70b6e2d..0d36fab 100644
+--- a/crates/larp-gpu/src/pipeline/host.rs
++++ b/crates/larp-gpu/src/pipeline/host.rs
+@@ -1156,25 +1156,77 @@ pub(crate) struct FastMeshPipeline {
+     pub(crate) used: std::sync::atomic::AtomicBool,
+ }
+ 
++fn mesh_fast_interface_difference(a: &larp_shader::emit::HostShader, b: &larp_shader::emit::HostShader) -> Option<&'static str> {
++    macro_rules! field {
++        ($($name:ident),* $(,)?) => { $(if a.$name != b.$name {return Some(stringify!($name));})* };
++    }
++    field!(user_data, root_cbvs, root_srvs, root_uavs, samplers, static_samplers,
++        root_indexed_views, half_views, slot_views, constant_reads, promoted_cbvs,
++        promoted_srvs, promoted_table_srvs, promoted_bundle, promoted_samplers,
++        promoted_table_uavs, raw_uav_shift_base, packed_shifts);
++    None
++}
++
+ fn mesh_fast_interface_matches(a: &larp_shader::emit::HostShader, b: &larp_shader::emit::HostShader) -> bool {
+-    a.user_data == b.user_data
+-        && a.root_cbvs == b.root_cbvs
+-        && a.root_srvs == b.root_srvs
+-        && a.root_uavs == b.root_uavs
+-        && a.samplers == b.samplers
+-        && a.static_samplers == b.static_samplers
+-        && a.root_indexed_views == b.root_indexed_views
+-        && a.half_views == b.half_views
+-        && a.slot_views == b.slot_views
+-        && a.constant_reads == b.constant_reads
+-        && a.promoted_cbvs == b.promoted_cbvs
+-        && a.promoted_srvs == b.promoted_srvs
+-        && a.promoted_table_srvs == b.promoted_table_srvs
+-        && a.promoted_bundle == b.promoted_bundle
+-        && a.promoted_samplers == b.promoted_samplers
+-        && a.promoted_table_uavs == b.promoted_table_uavs
+-        && a.raw_uav_shift_base == b.raw_uav_shift_base
+-        && a.packed_shifts == b.packed_shifts
++    mesh_fast_interface_difference(a,b).is_none()
++}
++
++// Indexed and corner producers encode a different first vertex and a
++// different cull sentinel. A successful indexed VS must never be paired
++// with a failed-indexed-producer fallback from the corner ABI. Retry the
++// whole coherent pair for an explicit opt-in, not either half alone.
++fn select_fast_mesh_pair<T>(minimal_only:bool, mut build:impl FnMut(bool)->Option<T>) -> Option<(bool,T)> {
++    for indexed in [true,false] {
++        if !indexed && minimal_only {break;}
++        if let Some(pair)=build(indexed){return Some((indexed,pair));}
++    }
++    None
++}
++
++#[test]
++fn fast_mesh_pair_fallback_never_mixes_index_bias_or_cull_sentinel() {
++    let mut attempts=Vec::new();
++    let got=select_fast_mesh_pair(false,|indexed|{
++        attempts.push(indexed);
++        // A valid indexed VS and invalid indexed CS is not a usable
++        // pair. Corner can succeed only with both corner shaders.
++        (!indexed).then_some((false,false))
++    });
++    assert_eq!(attempts,[true,false]);
++    assert_eq!(got,Some((false,(false,false))));
++    attempts.clear();
++    let got=select_fast_mesh_pair(true,|indexed|{
++        attempts.push(indexed);
++        (!indexed).then_some((false,false))
++    });
++    assert_eq!(got,None);
++    assert_eq!(attempts,[true]);
++    attempts.clear();
++    assert_eq!(select_fast_mesh_pair(false,|indexed|{
++        attempts.push(indexed);Some((indexed,indexed))
++    }),Some((true,(true,true))));
++    assert_eq!(attempts,[true]);
++}
++
++#[derive(Clone,Copy)]
++enum FastMeshReject { Ineligible, Vertex, VertexInterface, Index, IndexInterface, Layout, Validation, Guard, Native, Count }
++
++fn fast_mesh_reject(phase:FastMeshReject, hash:&str, indexed:Option<bool>, detail:&str) {
++    use std::sync::atomic::{AtomicU64,Ordering};
++    static COUNTS:[AtomicU64;FastMeshReject::Count as usize]=[const{AtomicU64::new(0)};FastMeshReject::Count as usize];
++    let n=COUNTS[phase as usize].fetch_add(1,Ordering::Relaxed);
++    // Bounded even for thousands of title pipelines; one example per
++    // rejection category, plus power-of-two aggregate counts.
++    if n==0 || (n+1).is_power_of_two() {
++        let reason=match phase{
++            FastMeshReject::Ineligible=>"title eligibility",FastMeshReject::Vertex=>"vertex translation",
++            FastMeshReject::VertexInterface=>"vertex interface",FastMeshReject::Index=>"index translation",
++            FastMeshReject::IndexInterface=>"index interface",FastMeshReject::Layout=>"index layout",
++            FastMeshReject::Validation=>"DXIL validation",FastMeshReject::Guard=>"position guard",
++            FastMeshReject::Native=>"native pipeline or root",FastMeshReject::Count=>"unknown",
++        };
++        tracing::info!(shader=hash,?indexed,reason,detail,count=n+1,"mesh fast candidate refused");
++    }
+ }
+ 
+ /// Compute + unpack-VS pipeline state for a mesh shader emulated on GPUs
+@@ -2953,137 +3005,152 @@ impl HostPipeline {
+                 Some(FusedMeshPipeline { cs_pso, cs_root, cs_ib_param })
+             })();
+             let fast = (|| -> Option<FastMeshPipeline> {
+-                if !crate::mesh_emu::fast_enabled()
+-                    || ms_translated.replaced || ms_translated.stores
++                if !crate::mesh_emu::fast_enabled() {return None;}
++                if ms_translated.replaced || ms_translated.stores
+                     || ms_translated.stores_by_address || ms_translated.stores_images
+                     || !ms_translated.host.root_uavs.is_empty()
+                     || quad_stage.is_some()
+                 {
++                    fast_mesh_reject(FastMeshReject::Ineligible,&ms_shader.hash,None,
++                        "replacement, writes, root UAV, or quad stage");
+                     return None;
+                 }
+                 use larp_shader::emit::{self, validator::Validator};
+-                let (mut vs, indexed) = match crate::shader_cache::mesh_vertex_shader(&ms_shader.container, &emu_meta, ps_dxil, true) {
+-                    Ok(vs) => (vs, true),
+-                    Err(_) if crate::mesh_emu::fast_requires_minimal() => return None,
+-                    Err(_) => (crate::shader_cache::mesh_vertex_shader(&ms_shader.container, &emu_meta, ps_dxil, false).ok()?, false),
++                let mut validator = match Validator::load(Validator::default_path().as_deref()) {
++                    Ok(v)=>v,
++                    Err(_)=>{fast_mesh_reject(FastMeshReject::Validation,&ms_shader.hash,None,"validator unavailable");return None;}
+                 };
+-                if !mesh_fast_interface_matches(&ms_translated.host, &vs) {
+-                    return None;
+-                }
+-                let mut validator = Validator::load(Validator::default_path().as_deref()).ok()?;
+-                let compatible = |cs: &larp_shader::emit::HostShader| {
+-                    mesh_fast_interface_matches(&ms_translated.host, cs)
+-                        && cs.mesh_emu.as_ref() == Some(&emu_meta)
+-                };
+-                let minimal = if indexed {
+-                    crate::shader_cache::mesh_indices_shader(&ms_shader.container, true).ok()
+-                        .filter(compatible)
+-                        .and_then(|mut cs| {
+-                            validator.validate(&mut cs.dxil).ok()?;
+-                            Some(cs)
+-                        })
+-                } else { None };
+-                let indices_only = minimal.is_some();
+-                if crate::mesh_emu::fast_requires_minimal() && !indices_only {
+-                    return None;
+-                }
+-                let cs = match minimal {
+-                    Some(cs) => cs,
+-                    None => {
+-                        let mut cs = crate::shader_cache::mesh_indices_shader(&ms_shader.container, false).ok()?;
+-                        if !compatible(&cs) { return None; }
+-                        validator.validate(&mut cs.dxil).ok()?;
+-                        cs
++                let (indexed,(vs,cs))=select_fast_mesh_pair(crate::mesh_emu::fast_requires_minimal(), |indexed| {
++                    let mut vs=match crate::shader_cache::mesh_vertex_shader(&ms_shader.container,&emu_meta,ps_dxil,indexed) {
++                        Ok(v)=>v,
++                        Err(e)=>{fast_mesh_reject(FastMeshReject::Vertex,&ms_shader.hash,Some(indexed),&e);return None;}
++                    };
++                    if let Some(field)=mesh_fast_interface_difference(&ms_translated.host,&vs) {
++                        fast_mesh_reject(FastMeshReject::VertexInterface,&ms_shader.hash,Some(indexed),field);
++                        return None;
+                     }
+-                };
+-                validator.validate(&mut vs.dxil).ok()?;
++                    let mut cs=match crate::shader_cache::mesh_indices_shader(&ms_shader.container,indexed) {
++                        Ok(v)=>v,
++                        Err(e)=>{fast_mesh_reject(FastMeshReject::Index,&ms_shader.hash,Some(indexed),&e);return None;}
++                    };
++                    if let Some(field)=mesh_fast_interface_difference(&ms_translated.host,&cs) {
++                        fast_mesh_reject(FastMeshReject::IndexInterface,&ms_shader.hash,Some(indexed),field);
++                        return None;
++                    }
++                    if cs.mesh_emu.as_ref()!=Some(&emu_meta) {
++                        fast_mesh_reject(FastMeshReject::Layout,&ms_shader.hash,Some(indexed),"mesh layout");
++                        return None;
++                    }
++                    if validator.validate(&mut vs.dxil).is_err() || validator.validate(&mut cs.dxil).is_err() {
++                        fast_mesh_reject(FastMeshReject::Validation,&ms_shader.hash,Some(indexed),"shader pair");
++                        return None;
++                    }
++                    Some((vs,cs))
++                })?;
++                // The indexed producer writes biased hardware indices only;
++                // the corner producer instead writes packed primitive words.
++                let indices_only=indexed;
+                 let guard_gs = if guard_positions {
+-                    let mut gs = emit::mesh_position_guard_gs(&vs.dxil, ps_dxil).ok()?;
+-                    validator.validate(&mut gs).ok()?;
++                    let mut gs=match emit::mesh_position_guard_gs(&vs.dxil,ps_dxil) {
++                        Ok(gs)=>gs,
++                        Err(_)=>{fast_mesh_reject(FastMeshReject::Guard,&ms_shader.hash,Some(indexed),"GS generation");return None;}
++                    };
++                    if validator.validate(&mut gs).is_err() {
++                        fast_mesh_reject(FastMeshReject::Guard,&ms_shader.hash,Some(indexed),"GS validation");
++                        return None;
++                    }
+                     Some(gs)
+                 } else { None };
+-                let descriptor = |kind, register, visibility| D3D12_ROOT_PARAMETER1 {
+-                    ParameterType: kind,
+-                    Anonymous: D3D12_ROOT_PARAMETER1_0 {
+-                        Descriptor: D3D12_ROOT_DESCRIPTOR1 {
+-                            ShaderRegister: register,
+-                            RegisterSpace: emit::MESH_EMU_SPACE,
+-                            Flags: D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE,
++                let built=(|| {
++                    let descriptor = |kind, register, visibility| D3D12_ROOT_PARAMETER1 {
++                        ParameterType: kind,
++                        Anonymous: D3D12_ROOT_PARAMETER1_0 {
++                            Descriptor: D3D12_ROOT_DESCRIPTOR1 {
++                                ShaderRegister: register,
++                                RegisterSpace: emit::MESH_EMU_SPACE,
++                                Flags: D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE,
++                            },
+                         },
+-                    },
+-                    ShaderVisibility: visibility,
+-                };
+-                let cs_ib_param = cs_params.len() as u32;
+-                cs_params.push(descriptor(D3D12_ROOT_PARAMETER_TYPE_UAV, 1, D3D12_SHADER_VISIBILITY_ALL));
+-                let (cs_root, cs_blob) = root_signature(&host.device, &cs_params, &cs_samplers, D3D12_ROOT_SIGNATURE_FLAG_CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED | D3D12_ROOT_SIGNATURE_FLAG_SAMPLER_HEAP_DIRECTLY_INDEXED).ok()?;
+-                let cs_desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
+-                    pRootSignature: unsafe { std::mem::transmute_copy(&cs_root) },
+-                    CS: D3D12_SHADER_BYTECODE {
+-                        pShaderBytecode: cs.dxil.as_ptr().cast(),
+-                        BytecodeLength: cs.dxil.len(),
+-                    },
+-                    ..Default::default()
+-                };
+-                let name = super::blobs::name("mesh-fast-cs", &cs_blob, &[&cs.dxil], "");
+-                let cs_pso = super::blobs::pipeline(&name, "mesh-fast-cs", |cached| unsafe {
+-                    host.device.CreateComputePipelineState(&*with_cached(&cs_desc, cached.cached, |d, c| d.CachedPSO = c))
+-                }).ok()?;
+-                let mut params = Vec::new();
+-                let mut ranges = Vec::new();
+-                let mut samplers = Vec::new();
+-                let mut bound = vec![push_stage(ms_shader, 0, D3D12_SHADER_VISIBILITY_VERTEX, false,
+-                    &mut params, &mut ranges, &mut samplers)?];
+-                for (i, &(shader, visibility, sq)) in stages.iter().enumerate().skip(1) {
+-                    bound.push(push_stage(shader, i, visibility, sq, &mut params, &mut ranges, &mut samplers)?);
+-                }
+-                let gfx_srv_param = params.len() as u32;
+-                params.push(descriptor(D3D12_ROOT_PARAMETER_TYPE_SRV, 0, D3D12_SHADER_VISIBILITY_VERTEX));
+-                let gfx_base_param = params.len() as u32;
+-                params.push(D3D12_ROOT_PARAMETER1 {
+-                    ParameterType: D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
+-                    Anonymous: D3D12_ROOT_PARAMETER1_0 {
+-                        Constants: D3D12_ROOT_CONSTANTS {
+-                            ShaderRegister: 0,
+-                            RegisterSpace: emit::MESH_EMU_SPACE,
+-                            Num32BitValues: 1,
++                        ShaderVisibility: visibility,
++                    };
++                    let cs_ib_param = cs_params.len() as u32;
++                    cs_params.push(descriptor(D3D12_ROOT_PARAMETER_TYPE_UAV, 1, D3D12_SHADER_VISIBILITY_ALL));
++                    let (cs_root, cs_blob) = root_signature(&host.device, &cs_params, &cs_samplers, D3D12_ROOT_SIGNATURE_FLAG_CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED | D3D12_ROOT_SIGNATURE_FLAG_SAMPLER_HEAP_DIRECTLY_INDEXED).ok()?;
++                    let cs_desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
++                        pRootSignature: unsafe { std::mem::transmute_copy(&cs_root) },
++                        CS: D3D12_SHADER_BYTECODE {
++                            pShaderBytecode: cs.dxil.as_ptr().cast(),
++                            BytecodeLength: cs.dxil.len(),
+                         },
+-                    },
+-                    ShaderVisibility: D3D12_SHADER_VISIBILITY_VERTEX,
+-                });
+-                let gfx_map_param = params.len() as u32;
+-                params.push(descriptor(D3D12_ROOT_PARAMETER_TYPE_SRV, 1, D3D12_SHADER_VISIBILITY_VERTEX));
+-                let (gfx_root, gfx_blob) = root_signature(&host.device, &params, &samplers, D3D12_ROOT_SIGNATURE_FLAG_CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED | D3D12_ROOT_SIGNATURE_FLAG_SAMPLER_HEAP_DIRECTLY_INDEXED | D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT).ok()?;
+-                let gfx_desc = D3D12_GRAPHICS_PIPELINE_STATE_DESC {
+-                    pRootSignature: unsafe { std::mem::transmute_copy(&gfx_root) },
+-                    VS: D3D12_SHADER_BYTECODE {
+-                        pShaderBytecode: vs.dxil.as_ptr().cast(),
+-                        BytecodeLength: vs.dxil.len(),
+-                    },
+-                    PS: ps_code,
+-                    GS: guard_gs.as_ref().map_or(D3D12_SHADER_BYTECODE::default(), |gs| D3D12_SHADER_BYTECODE {
+-                        pShaderBytecode: gs.as_ptr().cast(),
+-                        BytecodeLength: gs.len(),
+-                    }),
+-                    BlendState: graphics_compat.blend,
+-                    SampleMask: sample_mask,
+-                    RasterizerState: graphics_compat.raster,
+-                    DepthStencilState: g.depth,
+-                    IBStripCutValue: D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_DISABLED,
+-                    PrimitiveTopologyType: D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE,
+-                    NumRenderTargets: g.targets.NumRenderTargets,
+-                    RTVFormats: g.targets.RTFormats,
+-                    DSVFormat: g.depth_format,
+-                    SampleDesc: g.samples,
+-                    ..Default::default()
+-                };
+-                let name = super::blobs::name("mesh-fast-gfx", &gfx_blob, &[&vs.dxil, ps_dxil.unwrap_or(&[]), guard_gs.as_deref().unwrap_or(&[])], &blob_state);
+-                let gfx_pso = make_emu_gfx(&gfx_root, &gfx_desc, "mesh-fast-gfx", &name).ok()?;
+-                tracing::info!(shader = %ms_shader.hash, indexed, indices_only, guarded = guard_positions, "mesh fast pipeline accepted");
+-                Some(FastMeshPipeline {
+-                    cs_pso, cs_root, cs_ib_param, gfx_pso, gfx_root,
+-                    gfx_stages: bound, gfx_srv_param, gfx_base_param, gfx_map_param, indexed, indices_only,
+-                    used: std::sync::atomic::AtomicBool::new(false),
+-                })
++                        ..Default::default()
++                    };
++                    let name = super::blobs::name("mesh-fast-cs", &cs_blob, &[&cs.dxil], "");
++                    let cs_pso = super::blobs::pipeline(&name, "mesh-fast-cs", |cached| unsafe {
++                        host.device.CreateComputePipelineState(&*with_cached(&cs_desc, cached.cached, |d, c| d.CachedPSO = c))
++                    }).ok()?;
++                    let mut params = Vec::new();
++                    let mut ranges = Vec::new();
++                    let mut samplers = Vec::new();
++                    let mut bound = vec![push_stage(ms_shader, 0, D3D12_SHADER_VISIBILITY_VERTEX, false,
++                        &mut params, &mut ranges, &mut samplers)?];
++                    for (i, &(shader, visibility, sq)) in stages.iter().enumerate().skip(1) {
++                        bound.push(push_stage(shader, i, visibility, sq, &mut params, &mut ranges, &mut samplers)?);
++                    }
++                    let gfx_srv_param = params.len() as u32;
++                    params.push(descriptor(D3D12_ROOT_PARAMETER_TYPE_SRV, 0, D3D12_SHADER_VISIBILITY_VERTEX));
++                    let gfx_base_param = params.len() as u32;
++                    params.push(D3D12_ROOT_PARAMETER1 {
++                        ParameterType: D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
++                        Anonymous: D3D12_ROOT_PARAMETER1_0 {
++                            Constants: D3D12_ROOT_CONSTANTS {
++                                ShaderRegister: 0,
++                                RegisterSpace: emit::MESH_EMU_SPACE,
++                                Num32BitValues: 1,
++                            },
++                        },
++                        ShaderVisibility: D3D12_SHADER_VISIBILITY_VERTEX,
++                    });
++                    let gfx_map_param = params.len() as u32;
++                    params.push(descriptor(D3D12_ROOT_PARAMETER_TYPE_SRV, 1, D3D12_SHADER_VISIBILITY_VERTEX));
++                    let (gfx_root, gfx_blob) = root_signature(&host.device, &params, &samplers, D3D12_ROOT_SIGNATURE_FLAG_CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED | D3D12_ROOT_SIGNATURE_FLAG_SAMPLER_HEAP_DIRECTLY_INDEXED | D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT).ok()?;
++                    let gfx_desc = D3D12_GRAPHICS_PIPELINE_STATE_DESC {
++                        pRootSignature: unsafe { std::mem::transmute_copy(&gfx_root) },
++                        VS: D3D12_SHADER_BYTECODE {
++                            pShaderBytecode: vs.dxil.as_ptr().cast(),
++                            BytecodeLength: vs.dxil.len(),
++                        },
++                        PS: ps_code,
++                        GS: guard_gs.as_ref().map_or(D3D12_SHADER_BYTECODE::default(), |gs| D3D12_SHADER_BYTECODE {
++                            pShaderBytecode: gs.as_ptr().cast(),
++                            BytecodeLength: gs.len(),
++                        }),
++                        BlendState: graphics_compat.blend,
++                        SampleMask: sample_mask,
++                        RasterizerState: graphics_compat.raster,
++                        DepthStencilState: g.depth,
++                        IBStripCutValue: D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_DISABLED,
++                        PrimitiveTopologyType: D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE,
++                        NumRenderTargets: g.targets.NumRenderTargets,
++                        RTVFormats: g.targets.RTFormats,
++                        DSVFormat: g.depth_format,
++                        SampleDesc: g.samples,
++                        ..Default::default()
++                    };
++                    let name = super::blobs::name("mesh-fast-gfx", &gfx_blob, &[&vs.dxil, ps_dxil.unwrap_or(&[]), guard_gs.as_deref().unwrap_or(&[])], &blob_state);
++                    let gfx_pso = make_emu_gfx(&gfx_root, &gfx_desc, "mesh-fast-gfx", &name).ok()?;
++                    tracing::info!(shader = %ms_shader.hash, indexed, indices_only, guarded = guard_positions, "mesh fast pipeline accepted");
++                    Some(FastMeshPipeline {
++                        cs_pso, cs_root, cs_ib_param, gfx_pso, gfx_root,
++                        gfx_stages: bound, gfx_srv_param, gfx_base_param, gfx_map_param, indexed, indices_only,
++                        used: std::sync::atomic::AtomicBool::new(false),
++                    })
++
++                })();
++                if built.is_none() {
++                    fast_mesh_reject(FastMeshReject::Native,&ms_shader.hash,Some(indexed),
++                        if super::blobs::passed_over(){"warm-only pass over"}else{"root, CS, or GFX PSO"});
++                }
++                built
+             })();
+             let batch_safe = cs_stage.mesh_batch_safe() && gfx_bound.iter().all(Stage::mesh_batch_safe);
+             if retained_mesh_cbvs {
