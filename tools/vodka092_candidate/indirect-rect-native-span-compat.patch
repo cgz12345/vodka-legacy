@@ -1,0 +1,37 @@
+diff --git a/crates/larp-gpu/src/indirect.rs b/crates/larp-gpu/src/indirect.rs
+index 9c9ef44..122a47c 100644
+--- a/crates/larp-gpu/src/indirect.rs
++++ b/crates/larp-gpu/src/indirect.rs
+@@ -1221,7 +1221,18 @@ fn clamp_into_at(
+ /// callers. The private repeated count can grow to RUN only.
+ fn clamp_output_bytes(spec:(u32,u32,u32), how:u32, has_count:bool)->Option<u64> {
+     let bytes=record_bytes(spec,0,None)?;
+-    if bytes==0 || how & !(IN_PARTS|REPEAT_RECORD|FINAL_GATHER)!=0 {return None;}
++    if bytes==0 {return None;}
++    // expand_rect_draw uses this same native clamp recorder. Its GPU
++    // kernel preserves DRAW stride or emits tightly packed 16-byte DRAW
++    // records for DRAW_INDEXED. Never combine expansion with compute modes.
++    if how&(RECT_EXPAND_DRAW|RECT_EXPAND_INDEXED)!=0 {
++        return match (how,spec.0) {
++            (RECT_EXPAND_DRAW,0)=>Some(bytes),
++            (RECT_EXPAND_INDEXED,1)=>16u64.checked_mul(u64::from(spec.2)),
++            _=>None,
++        };
++    }
++    if how & !(IN_PARTS|REPEAT_RECORD|FINAL_GATHER)!=0 {return None;}
+     let split=how&IN_PARTS!=0;
+     let repeat=how&REPEAT_RECORD!=0;
+     if (split||repeat) && spec!=(2,PART_BYTES as u32,1) {return None;}
+@@ -1368,6 +1379,12 @@ mod guarded_tests {
+         assert_eq!(clamp_output_bytes((2,16,1),IN_PARTS,false),None);
+         assert_eq!(clamp_output_bytes((1,20,1),IN_PARTS,false),None);
+         assert_eq!(clamp_output_bytes(one,8,false),None);
++        assert_eq!(clamp_output_bytes((0,24,4),RECT_EXPAND_DRAW,true),Some(96));
++        assert_eq!(clamp_output_bytes((1,28,4),RECT_EXPAND_INDEXED,false),Some(64));
++        assert_eq!(clamp_output_bytes((0,24,4),RECT_EXPAND_INDEXED,true),None);
++        assert_eq!(clamp_output_bytes((1,28,4),RECT_EXPAND_DRAW,false),None);
++        assert_eq!(clamp_output_bytes((0,24,4),RECT_EXPAND_DRAW|IN_PARTS,true),None);
++        assert_eq!(clamp_output_bytes((1,28,4),RECT_EXPAND_DRAW|RECT_EXPAND_INDEXED,true),None);
+     }
+ 
+     #[test]
