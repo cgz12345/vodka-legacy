@@ -1,0 +1,125 @@
+name: Publish authorized Vodka Legacy 0.9.2-a
+on:
+  push:
+    branches: [vodka-dev]
+    paths: ['.github/workflows/publish-v092-a.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: vodka-legacy-v092-a
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/vodka-dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TARGET: 999b5fc01317b5707a6a39b80f1923bd3f9de746
+      RUN_ID: '51772458937'
+      ARTIFACT_ID: '17844993839'
+      ARTIFACT_NAME: vodka-legacy-092-candidate-999b5fc01317b5707a6a39b80f1923bd3f9de746
+      ARTIFACT_DIGEST: sha256:4974aa30120a145f087cc3a25d106c589e0167f1bdacf3218ccd335d4a84f647
+      ZIP_SHA: 5a38f4dae3e701000c687716b3de4021cbfe59ef7f9f655bb1a3d7700d619213
+      SOURCE_TREE: be48b3d2fdb3f4bc73703fc9635e1c273f430572
+      SOURCE_COMMIT: 65a06186a950f01925a8187074f2877368d1c077
+      UPSTREAM: 330ec3044bb28214297d22537148ecd81efd78fd
+      BUILD_ID: 65a06186a950-20261225110622
+      RELEASE_TAG: v0.9.2-a
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 999b5fc01317b5707a6a39b80f1923bd3f9de746
+          path: pinned-wrapper
+          persist-credentials: false
+      - name: Verify the exact already-tested CI artifact
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = cgz12345/vodka-legacy
+          test "$GITHUB_REF" = refs/heads/vodka-dev
+          test "$(git -C pinned-wrapper rev-parse HEAD)" = "$TARGET"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" > artifact.json
+          python - <<'PY'
+          import json, os
+          r=json.load(open("run.json")); a=json.load(open("artifact.json"))
+          assert r["id"]==int(os.environ["RUN_ID"]) and r["head_sha"]==os.environ["TARGET"]
+          assert r["status"]=="completed" and r["conclusion"]=="success"
+          assert a["id"]==int(os.environ["ARTIFACT_ID"]) and a["name"]==os.environ["ARTIFACT_NAME"] and not a["expired"]
+          assert a["digest"]==os.environ["ARTIFACT_DIGEST"]
+          assert a["workflow_run"]["id"]==r["id"] and a["workflow_run"]["head_sha"]==os.environ["TARGET"]
+          PY
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$ARTIFACT_NAME" --dir original
+          python - <<'PY'
+          import hashlib,json,os,pathlib,re,shutil,zipfile
+          root=pathlib.Path("original")
+          def only(name):
+              matches=list(root.rglob(name)); assert len(matches)==1,(name,matches)
+              return matches[0]
+          archive=only("vodka-win64.zip"); sums=only("SHA256SUMS.txt"); ledger=only("candidate092.json")
+          assert len([p for p in root.rglob("*") if p.is_file()])==3
+          def digest(p):
+              with p.open("rb") as f: return hashlib.file_digest(f,"sha256").hexdigest()
+          expected=os.environ["ZIP_SHA"]
+          assert digest(archive)==expected
+          assert sums.read_text(encoding="utf-8-sig").strip()==expected+"  vodka-win64.zip"
+          a=json.loads(ledger.read_text(encoding="utf-8-sig"))
+          assert a["source_tree"]==os.environ["SOURCE_TREE"] and a["source_commit"]==os.environ["SOURCE_COMMIT"]
+          assert a["upstream_commit"]==os.environ["UPSTREAM"] and a["candidate"] is True
+          assert a["shader_cache_identity"]=="source-only"
+          build=os.environ["BUILD_ID"]
+          with zipfile.ZipFile(archive) as z:
+              names=z.namelist()
+              assert len({n.casefold() for n in names})==len(names) and z.testzip() is None
+              assert z.read("BUILD-ID.txt").decode("utf-8-sig").strip()==build
+              for n in ("vodka.exe","vodka-launcher.exe"):
+                  data=z.read(n); assert data[:2]==b"MZ"
+                  assert set(re.findall(rb"VODKA-BUILD-ID:([0-9a-f]{12}-\d{14});",data))=={build.encode()},n
+              assert set(re.findall(rb"VODKA-SHADER-CACHE-MODE:([a-z-]+);",z.read("vodka.exe")))=={b"source-only"}
+              assert len([n for n in names if n.startswith("shader-replace/") and not n.endswith("/")])==342
+              assert {"LICENSE","scripts/get-runtimes.ps1","README.md"} <= set(names)
+          dst=pathlib.Path("dist");dst.mkdir()
+          shutil.copyfile(archive,dst/"vodka-win64.zip")
+          shutil.copyfile(ledger,dst/"SOURCE-LEDGER.json")
+          (dst/"SHA256SUMS.txt").write_text(expected+"  vodka-win64.zip\n")
+          assert digest(dst/"vodka-win64.zip")==expected
+          PY
+      - name: Reconstruct exact corresponding GPL source
+        run: |
+          set -euo pipefail
+          git init vodka-base
+          git -C vodka-base fetch --depth=1 https://git.gtahub.st/github/git.vodka.build--skuza--vodka.git refs/tags/v0.9.2:refs/tags/v0.9.2
+          git -C vodka-base fetch --depth=1 https://git.gtahub.st/github/git.vodka.build--skuza--vodka.git refs/tags/v0.8.1:refs/tags/v0.8.1
+          python pinned-wrapper/tools/prepare-vodka092.py --vodka vodka-base --out vodka-source --ledger source-check.json
+          test "$(git -C vodka-source rev-parse HEAD)" = "$SOURCE_COMMIT"
+          test "$(git -C vodka-source rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          git -C vodka-source archive --format=zip -o "$PWD/dist/vodka-legacy-v0.9.2-a-source.zip" HEAD
+          python - <<'PY'
+          from pathlib import Path
+          import hashlib,zipfile
+          p=Path("dist/vodka-legacy-v0.9.2-a-source.zip")
+          with zipfile.ZipFile(p) as z:
+              assert z.testzip() is None and {"LICENSE","Cargo.lock","Cargo.toml"} <= set(z.namelist())
+          with p.open("rb") as f: digest=hashlib.file_digest(f,"sha256").hexdigest()
+          with Path("dist/SHA256SUMS.txt").open("a") as f: f.write(f"{digest}  {p.name}\n")
+          PY
+      - name: Upload exact release assets and publish after verification
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite." >&2; exit 1
+          fi
+          gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --target "$TARGET" --title "Vodka Legacy 0.9.2-a" --notes-file docs/releases/v0.9.2-a.md --draft dist/vodka-win64.zip dist/SHA256SUMS.txt dist/SOURCE-LEDGER.json dist/vodka-legacy-v0.9.2-a-source.zip
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,assets,tagName > release.json
+          python - <<'PY'
+          import json,pathlib
+          a=json.load(open("release.json")); assert a["isDraft"] and a["tagName"]=="v0.9.2-a"
+          assert {x["name"]:x["size"] for x in a["assets"]}=={p.name:p.stat().st_size for p in pathlib.Path("dist").iterdir()}
+          PY
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,url,tagName,assets
