@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import subprocess
 from pathlib import Path
 
 BASE = "2a0348b98be14bae03a85ac560e6e0e6fec7fd49"
@@ -20,6 +21,13 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def tracked_bytes(path):
+    root = Path(__file__).resolve().parents[2]
+    name = path.resolve().relative_to(root).as_posix()
+    # Git archive uses committed bytes, independent of Windows checkout CRLF.
+    return subprocess.check_output(["git", "-C", str(root), "show", "HEAD:" + name])
+
+
 def stage(copied_wrapper):
     root = Path(__file__).resolve().parents[1]
     original = root.parent / "tools/vodka092_candidate/manifest.json"
@@ -36,7 +44,7 @@ def stage(copied_wrapper):
         raise ValueError("unexpected base source")
     additions = []
     for path, name, sha, tree in PATCHES:
-        data = (root / path).read_bytes()
+        data = tracked_bytes(root / path)
         if digest(data) != sha:
             raise ValueError(f"patch digest mismatch: {path}")
         dest = copied.parent / name

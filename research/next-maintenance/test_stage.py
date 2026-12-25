@@ -15,18 +15,19 @@ LIVE = P.resolve().parents[2] / "tools/vodka092_candidate/manifest.json"
 class StageTest(unittest.TestCase):
     def test_exact_copied_manifest_and_duplicate_rejected(self):
         live = LIVE.read_bytes()
-        self.assertEqual(hashlib.sha256(live).hexdigest(), stage.MANIFEST_SHA256)
+        canonical = stage.tracked_bytes(LIVE)
+        self.assertEqual(hashlib.sha256(canonical).hexdigest(), stage.MANIFEST_SHA256)
         with tempfile.TemporaryDirectory() as d:
             copy = Path(d)
             manifest = copy / "tools/vodka092_candidate/manifest.json"
             manifest.parent.mkdir(parents=True)
-            manifest.write_bytes(live)
+            manifest.write_bytes(canonical)
             stage.stage(copy)
             body = json.loads(manifest.read_text())
             self.assertEqual(body["source_tree"], stage.PATCHES[-1][3])
             self.assertEqual(body["hardware_test_base"], stage.BASE)
             self.assertFalse(body["production_ready"])
-            self.assertEqual(len(body["post_patches"]), len(json.loads(live)["post_patches"]) + 3)
+            self.assertEqual(len(body["post_patches"]), len(json.loads(canonical)["post_patches"]) + 3)
             for _, name, sha, tree in stage.PATCHES:
                 self.assertEqual(hashlib.sha256((manifest.parent / name).read_bytes()).hexdigest(), sha)
                 self.assertIn(dict(name=name, sha256=sha, source_tree=tree), body["post_patches"])
@@ -43,7 +44,7 @@ class StageTest(unittest.TestCase):
             copy = Path(d)
             manifest = copy / "tools/vodka092_candidate/manifest.json"
             manifest.parent.mkdir(parents=True)
-            manifest.write_bytes(LIVE.read_bytes() + b" ")
+            manifest.write_bytes(stage.tracked_bytes(LIVE) + b" ")
             with self.assertRaisesRegex(ValueError, "SHA256 mismatch"):
                 stage.stage(copy)
             self.assertEqual([p.name for p in manifest.parent.iterdir()], ["manifest.json"])
