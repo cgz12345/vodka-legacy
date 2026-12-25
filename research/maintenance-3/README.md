@@ -15,4 +15,24 @@ The [#295 report](https://github.com/cgz12345/vodka-legacy/issues/295) includes 
 
 The launcher previously directed Report issue to the upstream repository and a nonmatching issue-template name. Its new fixed link targets this project's existing `gpu-crash-report.yml` and actual `description` and `logs` fields, containing only static text. The local, user-initiated Copy diagnostics includes bounded, redacted CPUID brand text (no serial or machine name) and the available x86-64-v3 instruction check that the launcher already uses. The report distinguishes unsupported and unknown from supported; no data is transmitted, no CPU capability check is bypassed, no new AVX2 instruction translation is claimed. Existing #314 contributor work remains separate.
 
-The new support patch gives final tree `d19c803f83564302b541ce7de0c55944d8990308`. Copied manifest stage verifies each SHA and tree, refuses the live source wrapper, duplicate and tampered staged inputs. Exact tests check the CPU brand and feature formatting, correct issue form and local report integration. The normal portable package plus VIrage paired source, shadow shader bytes, full runtime/launcher and PDB gates are still required. Both trace switches are default OFF. Real graphics/compatibility validation still requires actual game hardware.
+The new support patch gives final tree `d19c803f83564302b541ce7de0c55944d8990308`. Copied manifest stage verifies each SHA and tree, refuses the live source wrapper, duplicate and tampered staged inputs. Exact tests check the CPU brand and feature formatting, correct issue form and local report integration. The normal portable package plus VIrage paired source, shadow shader bytes, full runtime/launcher and PDB gates have now passed; see the exact verified build receipt below. Both trace switches are default OFF. Real graphics/compatibility validation still requires actual game hardware.
+
+## Verified build receipt (2026-12-25 UTC)
+
+[Windows CI 51851249667](https://github.com/cgz12345/vodka-legacy/actions/runs/51851249667) completed successfully, including all exact policy/diagnostic tests, full runtime and launcher regressions, the actual portable ZIP/shadow variants and linked-symbol verification. The independently downloaded archives were CRC-checked and their outer digests matched GitHub's artifact receipts. The inner ZIP contained 360 entries (258 DXIL files); both bundled VIrage archives matched the pinned digests. The source ledger matched an independent local reconstruction.
+
+| Field | Exact value |
+|---|---|
+| Wrapper | `c734c5d47233705209c3b6f6a351317230554156` |
+| Source commit | `8e0153a6c559e5f71159d3a8decf70fc3f4efaee` |
+| Source tree | `d19c803f83564302b541ce7de0c55944d8990308` |
+| BUILD-ID | `8e0153a6c559-20261225214134` |
+| Portable [artifact 17875831162](https://github.com/cgz12345/vodka-legacy/actions/runs/51851249667/artifacts/17875831162) SHA-256 | `86ed335d39ccac7687033c2715bde9edcad6f03c369c856634c27fb7db8c8995` |
+| Inner portable ZIP SHA-256 | `842a51b40c5edc9e97c1c1ccef41b1865adcb32c9dd5820bd8e3c33f01c3c48b` |
+| Runtime EXE SHA-256 | `4c017afde1c6d21b4d514b941c4ab0fc76455fb0387395560905efc64a92365b` |
+| Launcher EXE SHA-256 | `713f125718f4eed15ec121f51638090569fb3bac0cad57e3d2f3635f978a994c` |
+| [Symbols artifact 17876291678](https://github.com/cgz12345/vodka-legacy/actions/runs/51851249667/artifacts/17876291678) SHA-256 | `0e59442eb4fd970d20d4ac8b27c7105140ebb9990bb63148bcc21a316fd9831b` |
+| PDB SHA-256 | `e71ceb381f5f618e273c12ede94ff01996ff411b6a13e1854c7b4d04939bbfd3` |
+| PE/PDB CodeView GUID, Age | `28e2db7c-f8e6-41c9-a920-f0eb698dad30`, 1 |
+
+The independently generated PDB receipt matched all five CI receipt fields. This artifact remains an isolated **research** candidate, not a production release or proof of game compatibility/performance. Keep the original physical target unchanged until its report is reviewed. In particular, neither the Radeon performance diagnosis nor the phone-preview rendering diagnosis is established by CI.
