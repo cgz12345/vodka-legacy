@@ -320,3 +320,9 @@ An owner/discard fixture checks scope lifetime and identity. This is not complet
 Ordinary texture slots cannot report an old Seen ready result. Disable stage-elision, transient table memo and fast carry across fills, own derived-table caching and byte-view cached reuse for ordinary binding only. Standing tables retain their existing owed-entry machinery so explicit texture reads remain owed per use. Static-view alias bindings, heap structures and directly indexed ResourceHeap user-data paths are conservatively refused until the actual descriptors and state requirements are accounted for. Enhanced mode retains its existing cache behavior.
 
 This is a conservative coverage guard, not a performance optimization or an assertion that all descriptor access is proved. Further work must cover static/dynamic views, actual null/unsupported descriptor handling, non-table shader access and native integration. The ordinary runtime selector remains closed.
+
+### Stage 22: validate the actual retained ordinary texture descriptor owner
+
+The staged descriptor exposes the native resource actually retained by its slot; ordinary explicit texture use verifies this resource against the current title texture owner's native identity rather than trusting the TextureSide metadata alone. Fresh own-list and byte-view allocations likewise validate the actual native resource returned by the descriptor maker, and refuse native-null fallback for real textures. Unknown placed texture descriptors, incompatible binding kind, refused texture staging or texture half-twin access fail explicitly. Genuine typed null descriptors remain distinct. Enhanced mode is unchanged.
+
+Further integration still needs proof coverage of standing scratch slot identities, failed or gone records, native mirror paths and the previously refused dynamic/static resource paths. This is not a full proof of shader binding correctness and does not open the runtime selector.

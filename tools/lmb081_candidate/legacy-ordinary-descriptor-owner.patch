@@ -1,0 +1,125 @@
+diff --git a/crates/larp-gpu/src/descriptor/stage.rs b/crates/larp-gpu/src/descriptor/stage.rs
+index 7b02676..c943719 100644
+--- a/crates/larp-gpu/src/descriptor/stage.rs
++++ b/crates/larp-gpu/src/descriptor/stage.rs
+@@ -1778,6 +1778,15 @@ impl Taken {
+         }
+     }
+ 
++    /// Actual native resource retained by the staged descriptor itself.
++    /// A framed buffer view has no independently held texture resource.
++    pub(crate) fn actual_resource(&self) -> Option<&ID3D12Resource> {
++        match &self.shows {
++            Shows::Kept(k) => live_ref(*k).staged.resource.as_ref(),
++            Shows::Framed(_) => None,
++        }
++    }
++
+     /// Of a texture view, what a use of it finds it to be, if its making
+     /// kept that ([`Kept::texture`]).
+     pub(crate) fn texture(&self) -> Option<&super::host::TextureUse> {
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index f6e7013..d79ebf6 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -13123,6 +13123,9 @@ impl State {
+                 }
+                 Got::Direct(view) | Got::Other(view) => Some(view),
+                 Got::Refused(view) => {
++                    if list.legacy_barriers() && legacy_texture_descriptor(&view) {
++                        crate::host::fail(format_args!("ordinary texture staging refused; cannot substitute null"));
++                    }
+                     if read {
+                         crate::flicker::binding_event("staged_view_refused", 0);
+                     }
+@@ -13219,11 +13222,16 @@ impl State {
+                 }
+             },
+             Some(view) => {
+-                let index = match kept_as(Own::View) {
++                let fresh_texture = list.legacy_barriers() && legacy_texture_descriptor(&view);
++                let index = match kept_as(Own::View).filter(|_| !fresh_texture) {
+                     Some(index) => index,
+                     None => {
+                         let index = self.single(heap_key, host)?;
+-                        if let Some((resource, lease)) = host.make_held(index, &view) {
++                        let held=host.make_held(index, &view);
++                        if fresh_texture {
++                            legacy_descriptor_owner(&view,held.as_ref().map(|(resource,_)|resource));
++                        }
++                        if let Some((resource, lease)) = held {
+                             self.held.push(HeldResource(resource, lease));
+                         }
+                         index
+@@ -13289,7 +13297,11 @@ impl State {
+             (view, None)
+         };
+         let index = self.single(heap_key, host)?;
+-        if let Some((resource, lease)) = host.make_held(index, &view) {
++        let held=host.make_held(index, &view);
++        if list.legacy_barriers() {
++            legacy_descriptor_owner(&view,held.as_ref().map(|(resource,_)|resource));
++        }
++        if let Some((resource, lease)) = held {
+             self.held.push(HeldResource(resource, lease));
+         }
+         readable(list, kind, &view, None, writes);
+@@ -13316,6 +13328,9 @@ impl State {
+         kind: ResourceType,
+         writes: Option<bool>,
+     ) -> Option<u32> {
++        if list.legacy_barriers() && (legacy_texture_descriptor(view)||legacy_texture_descriptor(twin)) {
++            crate::host::fail(format_args!("ordinary texture half-twin descriptor is unproved"));
++        }
+         let index = self.single(heap_key, host)?;
+         if let Some((resource, lease)) = host.make_held(index, twin) {
+             self.held.push(HeldResource(resource, lease));
+@@ -16312,6 +16327,32 @@ fn legacy_adapter_descriptor_scope_is_owned_and_discarded() {
+     assert!(LegacyTextureScope::begin(30).is_ok());
+ }
+ 
++/// A real title texture is not a typed null and cannot be treated as
++/// a buffer or as an unknown placed resource by ordinary binding.
++fn legacy_texture_descriptor(view: &View) -> bool {
++    match view {
++        View::Shader(r, _) | View::Unordered(r, ..) =>
++            *r != 0 && crate::resource::buffer_bytes(*r as This).is_none(),
++        View::Placed(_, r, _) => r[0] != 1,
++        _ => false,
++    }
++}
++
++/// Validate the identity of the actual descriptor resource, not merely
++/// the texture metadata recovered from the title's record.
++fn legacy_descriptor_owner(view: &View, actual: Option<&ID3D12Resource>) {
++    if !legacy_texture_descriptor(view) { return; }
++    let resource = match view {
++        View::Shader(r, _) | View::Unordered(r, ..) => *r,
++        _ => crate::host::fail(format_args!("ordinary descriptor has unsupported placed owner")),
++    };
++    let copy = crate::resource::host_copy_made(resource as This)
++        .unwrap_or_else(||crate::host::fail(format_args!("ordinary descriptor has no live native owner")));
++    if !actual.is_some_and(|a| a.as_raw() == copy.texture.as_raw()) {
++        crate::host::fail(format_args!("ordinary descriptor actual native owner mismatch or null fallback"));
++    }
++}
++
+ /// Ordinary object textures must use the positively resolved descriptor
+ /// that the actual bind found, not a guessed or reconstructed range.
+ fn note_legacy_texture_view(list:&HostList,resource:usize,view:&View,side:&crate::descriptor::host::TextureSide,placed:bool) {
+@@ -16369,6 +16410,15 @@ fn readable(
+         return Some(Steady::Any);
+     }
+     let mut steady = None;
++    if list.legacy_barriers() && legacy_texture_descriptor(view) {
++        if !matches!((view,kind),(View::Shader(..),ResourceType::Srv)
++            |(View::Unordered(..),ResourceType::Uav)) {
++            crate::host::fail(format_args!("ordinary descriptor kind or placed view is unproved"));
++        }
++        if let Some(taken)=staged {
++            legacy_descriptor_owner(view,taken.actual_resource());
++        }
++    }
+     // A texture view's resolution, kept by its staged view.
+     let kept = staged.and_then(crate::descriptor::stage::Taken::texture);
+     #[cfg(feature = "diagnostics")]
