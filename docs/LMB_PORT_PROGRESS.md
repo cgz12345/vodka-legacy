@@ -414,3 +414,11 @@ Lower read-only MUBUF dword vector accesses whose descriptor index is the proved
 Actual CPU shader fixture uses four live DWORDs for fixed and root-derived descriptor addresses, both offset and structured-index variants, proves private ABI without SLOT_STRIDES/SLOT_SHIFTS and rejects unsupported accesses. The first fixture exposed an incorrect floating compare predicate; corrected to unsigned integer and reran full CPU suite 789 passed / 9 ignored. Extracted actual native vector eligibility policy 1/1 passed; final scoped Windows normal 40.37s and diagnostics 33.11s typechecks passed. Native execution and actual game behavior not yet verified; ordinary game selector stays closed.
 
 Base c2faa3513f134388dcc9e2e5e6420f66eaa3b645, output a24bfea1b9e10a92ef5a36da9b988785f5c397db.
+
+### Stage 36: native ordinary vector buffer fixture
+
+Extend only the Windows shader test harness: the actual translated direct ResourceHeap MUBUF dwordx2 shader consumes the host-provided private descriptor, shift and stride with both loaded DWORDs contributing to the result. A real UPLOAD buffer has a sentinel prefix and two title words; its native RAW SRV spans exactly those three DWORDs. Poison the old mutable title stride metadata deliberately. The test runs byte-offset and actual structured stride-8 cases and requires the exact XOR of both words for the valid record, zero for out-of-range indices including an offset multiplication that would wrap without the new guard. No production behavior changed from Stage 35.
+
+Local scoped Windows normal 29.07s and diagnostics 20.87s passed. Native GPU execution is pending GitHub CI; the previous CPU suite is unchanged (789 passed, 9 ignored). This is a test fixture, not evidence yet of actual WARP success or playable GPU support.
+
+Base a24bfea1b9e10a92ef5a36da9b988785f5c397db, output 3d0d30f04ceb1c8856a7b5a3653275d41407962b.

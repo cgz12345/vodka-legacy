@@ -1,0 +1,91 @@
+diff --git a/crates/larp-shader/src/emit/buffer_tests.rs b/crates/larp-shader/src/emit/buffer_tests.rs
+index 3df2105..8945d97 100644
+--- a/crates/larp-shader/src/emit/buffer_tests.rs
++++ b/crates/larp-shader/src/emit/buffer_tests.rs
+@@ -1333,7 +1333,9 @@ mod gpu {
+             std::ptr::write_bytes(p.cast::<u8>(), 0, 1 << 16);
+             let mut _source = None;
+             if let Some(t) = typed {
+-                p.cast::<u32>().add(t.slot as usize).write(t.stride);
++                let private_raw=t.format==DXGI_FORMAT_R32_TYPELESS && t.read.is_some();
++                // The private vector shader must not read mutable title stride metadata.
++                p.cast::<u32>().add(t.slot as usize).write(if private_raw {0x1234}else{t.stride});
+                 let at = D3D12_CPU_DESCRIPTOR_HANDLE { ptr: cpu.ptr + t.slot as usize * step };
+                 match t.read {
+                     None => {
+@@ -1351,14 +1353,24 @@ mod gpu {
+                         let mut q = std::ptr::null_mut();
+                         b.Map(0, None, Some(&mut q)).map_err(|e| e.to_string())?;
+                         std::ptr::write_bytes(q.cast::<u8>(), 0, 256);
+-                        std::ptr::copy_nonoverlapping(words.as_ptr(), q.cast::<u32>(), 2);
++                        if private_raw {
++                            // Exact native 16-byte-aligned RAW view: one
++                            // prefix DWORD followed by the title's two words.
++                            q.cast::<u32>().write(0xdead_beef);
++                            std::ptr::copy_nonoverlapping(words.as_ptr(), q.cast::<u32>().add(1), 2);
++                        } else {
++                            std::ptr::copy_nonoverlapping(words.as_ptr(), q.cast::<u32>(), 2);
++                        }
+                         b.Unmap(0, None);
+                         let view = D3D12_SHADER_RESOURCE_VIEW_DESC {
+                             Format: t.format,
+                             ViewDimension: D3D12_SRV_DIMENSION_BUFFER,
+                             Shader4ComponentMapping: D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
+                             Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 {
+-                                Buffer: D3D12_BUFFER_SRV { FirstElement: 0, NumElements: 4, ..Default::default() },
++                                Buffer: D3D12_BUFFER_SRV { FirstElement: 0,
++                                    NumElements: if private_raw {3}else{4},
++                                    Flags:if private_raw {D3D12_BUFFER_SRV_FLAG_RAW}else{D3D12_BUFFER_SRV_FLAG_NONE},
++                                    ..Default::default() },
+                             },
+                         };
+                         device.CreateShaderResourceView(&b, Some(&view), at);
+@@ -1405,6 +1417,15 @@ mod gpu {
+                     ud[u.index as usize] = match (u.root, u.slot) {
+                         (RootType::Constants, 0) => case[u.dword as usize],
+                         (RootType::Table, 1) | (RootType::ResourceHeap, 2) => 0,
++                        (RootType::Other(k),0) if super::super::ordinary_vector_buffer_word(k).is_some() => {
++                            let (root,field,indexed)=super::super::ordinary_vector_buffer_word(k).unwrap();
++                            let t=typed.filter(|t|t.format==DXGI_FORMAT_R32_TYPELESS && t.read.is_some())
++                                .ok_or("private vector fixture requires an actual RAW SRV")?;
++                            if root || u.dword!=0 || (indexed && t.stride<=1) {
++                                return Err("private vector fixture binding mismatch".into());
++                            }
++                            [t.slot,t.stride,4][field as usize]
++                        },
+                         other => return Err(format!("unexpected user data {other:?}")),
+                     };
+                 }
+@@ -1588,6 +1609,32 @@ mod gpu {
+         }
+     }
+ 
++    #[test]
++    fn ordinary_private_vector_upload_reads_exact_shift_stride_and_oob() {
++        let values=[0x1234_5678,0x89ab_cdef];
++        let cases=[[0,0,0,0],[1,0,0,0],[0x2000_0000,0,0,0],[u32::MAX,0,0,0]];
++        for indexed in [false,true] {
++            let mut body=vec![s_mov_b32(7,0x80)];
++            body.extend(s_load_dwordx4(12,6));
++            // buffer_load_dwordx2 v[6:7] through the fixed direct heap descriptor.
++            body.extend(mubuf(0x0d,6,1,12,indexed,0));
++            // v_xor_b32 v0,v6,v7: both real DWORDs affect the result.
++            body.push(0x1d<<25|7<<9|u32::from(vgpr(6)));
++            let shader=super::super::with_test_ordinary_bindings(true,||build_cs(&body,true));
++            assert!(shader.user_data.iter().any(|u|matches!(u.root,RootType::Other(k)
++                if super::super::ordinary_vector_buffer_word(k).is_some())));
++            assert!(!shader.root_srvs.contains(&super::super::SLOT_STRIDES));
++            assert!(!shader.root_srvs.contains(&super::super::SLOT_SHIFTS));
++            // Native raw SRV is slot 2, with one DWORD prefix. Real title
++            // structure stride is 8; a huge index must not wrap to zero.
++            let view=Typed{slot:2,format:DXGI_FORMAT_R32_TYPELESS,stride:if indexed{8}else{1},read:Some(values)};
++            run_cases_with(&shader,&cases,Some(view),|backend,case,got|{
++                let expected=if !indexed||case[0]==0 {values[0]^values[1]}else{0};
++                assert_eq!(got,expected,"{backend}: indexed={indexed} element={:#x}",case[0]);
++            });
++        }
++    }
++
+     /// d16 data through a typed view the program picks from the view heap,
+     /// as the face network keeps its tensors (`R16G16B16A16_UINT`): stored
+     /// (`buffer_store_format_d16_xyzw` at element 0 of the unordered view at
