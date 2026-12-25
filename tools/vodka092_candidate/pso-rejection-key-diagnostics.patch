@@ -1,0 +1,59 @@
+diff --git a/crates/larp-gpu/src/pipeline/host.rs b/crates/larp-gpu/src/pipeline/host.rs
+index accb7fd..e9f6abd 100644
+--- a/crates/larp-gpu/src/pipeline/host.rs
++++ b/crates/larp-gpu/src/pipeline/host.rs
+@@ -3245,19 +3245,23 @@ impl HostPipeline {
+         };
+         // The driver may reject the layout only when it sees the shader.
+         // Keep the same retry order for compute, mesh and graphics PSOs.
+-        let rejected = |kind: &str, error: windows::core::Error| {
++        // The title shader tuple alone is not a PSO identity: many fixed
++        // states and promotion plans can share that tuple. Keep the actual
++        // cache key and final plan on each existing rejection line, with
++        // no extra work on successful calls.
++        let rejected = |kind: &str, blob: &str, error: windows::core::Error| {
+             if super::blobs::passed_over() {
+                 return None;
+             }
+             host.log_messages();
+             if can_fallback {
+-                tracing::warn!(%error, ?shaders, kind, "host pipeline: retrying without shader replacements");
++                tracing::warn!(%error, ?shaders, kind, blob, root_dwords, quad, ?lean, fallback, "host pipeline: retrying without shader replacements");
+                 Self::build(shaders, g, quad, true, LeanStages::None)
+             } else if retry_lean(can_reduce, &error) {
+-                tracing::warn!(%error, ?shaders, kind, root_dwords, quad, "host pipeline: retrying without promotions");
++                tracing::warn!(%error, ?shaders, kind, blob, root_dwords, quad, ?lean, fallback, "host pipeline: retrying without promotions");
+                 Self::build(shaders, g, quad, fallback, LeanStages::All)
+             } else {
+-                tracing::warn!(%error, ?shaders, kind, "host pipeline: refused");
++                tracing::warn!(%error, ?shaders, kind, blob, root_dwords, quad, ?lean, fallback, "host pipeline: refused");
+                 None
+             }
+         };
+@@ -3302,7 +3306,7 @@ impl HostPipeline {
+             );
+             let pso = match made {
+                 Ok(pso) => pso,
+-                Err(e) => return rejected("compute", e),
++                Err(e) => return rejected("compute", &name, e),
+             };
+             tracing::trace!(?shaders, "host pipeline: made");
+             crate::host::name(&pso, || format!("{shaders:?}"));
+@@ -3378,7 +3382,7 @@ impl HostPipeline {
+             tracing::trace!(?shaders, "host pipeline: creating");
+             let pso = match mesh_pipeline(&host.device, &root, code(0), code(1), g, &compatible, sample_mask, depth_bounds, &name) {
+                 Ok(pso) => pso,
+-                Err(e) => return rejected("mesh", e),
++                Err(e) => return rejected("mesh", &name, e),
+             };
+             tracing::trace!(?shaders, "host mesh pipeline: made");
+             crate::host::name(&pso, || format!("{shaders:?}"));
+@@ -3520,7 +3524,7 @@ impl HostPipeline {
+         }
+         let pso = match made {
+             Ok(pso) => pso,
+-            Err(e) => return rejected("graphics", e),
++            Err(e) => return rejected("graphics", &blob, e),
+         };
+         tracing::trace!(?shaders, "host pipeline: made");
+         crate::host::name(&pso, || format!("{shaders:?}"));

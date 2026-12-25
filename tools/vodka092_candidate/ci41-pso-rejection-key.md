@@ -1,0 +1,5 @@
+# CI41: distinguish actual rejected PSO identities from shader tuples
+
+In the three #296 Arc A770 logs, final `host pipeline: refused` E_INVALIDARG (0x80070057) records number 3272 / 2146 / 3219; each contains the same 724 distinct shader tuple labels: 693 mesh, 28 graphics, and three compute (edc43d3e658a4b9d, b6df66af105d8b2d, 5dc3b25986622949). These are tuple labels, not distinct native PSO states. The last compute tuple is CS_TV_Tiled in the source. This does not prove a particular PSO or shader caused the device removal.
+
+Existing final rejection and retry warnings now include the actual cache blob key, root DWORD count, quad variant, lean and replacement fallback flags. The exact key is passed from actual compute, mesh and graphics calls, including after rectangle GS fallback. No additional logging lines or work on successful calls, no changed retry policy, no cache removal, no skipped shaders. Use only the logs produced by the new build to count exact failed PSO states. Physical hardware still untested.
