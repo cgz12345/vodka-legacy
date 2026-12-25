@@ -1,0 +1,197 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 06d8bd0..c547350 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -8069,9 +8069,9 @@ impl State {
+     }
+ 
+     pub(crate) fn set_pipeline(&mut self, pipeline: This) {
+-        // Explicit zero-handle slots derive their typed null from the
+-        // current graphics PSO. Rebuild even if the title kept its OM set.
+-        if self.pipeline!=pipeline as usize&&self.targets_set&&self.target_handles.contains(&0) {
++        // Both explicitly empty handles and positively recorded null
++        // objects derive their typed null from the current graphics PSO.
++        if self.pipeline!=pipeline as usize&&self.targets_set&&self.target_views.iter().any(|r|r.resource.is_null()) {
+             self.pending_replay=true;
+             self.targets_noted=None;
+         }
+@@ -8394,11 +8394,10 @@ impl State {
+             return;
+         }
+         let next_depth = crate::descriptor::dsv_record(depth);
+-        let same = self.targets_set
+-            && next_depth == self.depth_view
+-            && self.targets.len() == self.target_views.len()
+-            && (self.depth_view.is_none() || self.depth != 0)
+-            && same_target_views(self.target_handles.len(), &self.target_views, handles, crate::descriptor::rtv_record);
++        let same = self.targets_set && self.om_ready()
++            && depth==self.depth_handle && next_depth==self.depth_view
++            && same_target_views(self.target_handles.len(), &self.target_views, handles, |h|
++                if h==0 {Some(crate::descriptor::RtvRecord::unbound())} else {crate::descriptor::rtv_record(h)});
+         self.target_handles.clear();
+         self.target_handles.extend_from_slice(handles);
+         self.depth_handle = depth;
+@@ -8448,44 +8447,32 @@ impl State {
+         let collect_rr = crate::rr::gbuffer::active(self.target_handles.len(), self.depth_view.is_some());
+         let mut gb_slots = smallvec::SmallVec::<[(usize, u32); 8]>::new();
+         let mut valid=self.target_views.len()==self.target_handles.len()
++            && self.target_handles.len()<=D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT as usize
+             && (self.depth_handle==0||self.depth_view.is_some());
+         for (slot,record) in self.target_views.iter().enumerate() {
+-            // An explicit empty handle is not a missing unknown nonzero
+-            // record. Preserve this slot using the real title PSO format.
+-            if self.target_views.len()==self.target_handles.len()
+-                && self.target_handles.get(slot)==Some(&0) && record.resource.is_null() {
++            // An incomplete record vector may already be shifted. Do not
++            // even create native views at the wrong output positions.
++            if !valid {break;}
++            if record.resource.is_null() {
+                 if collect_rr {gb_slots.push((0,0));}
+-                if let Some(desc)=crate::pipeline::host::null_rtv_hint(self.pipeline as This,slot) {
+-                    rtvs.push(host.rtv(rtvs.len() as u32,None,Some(&desc)));
+-                } else {
+-                    valid=false;
+-                }
++                let declared=record.desc();
++                if let Some(desc)=crate::pipeline::host::null_rtv_hint(&host.device,self.pipeline as This,slot,declared.as_ref()) {
++                    rtvs.push(host.rtv(slot as u32,None,Some(&desc)));
++                } else {valid=false;}
+                 continue;
+             }
+             let Some(texture) = crate::resource::host_resource(record.resource) else {
+-                if collect_rr {
+-                    gb_slots.push((0, 0));
+-                }
+-                // A typed null view (or a target without a host copy) still
+-                // takes its slot: left out, the next live target would move
+-                // into it and the pixel shader's outputs reach the wrong
+-                // targets.
+-                // shortcut: a view without a description or a format has no
+-                // null view to stand for it and is left out, as before.
+-                let null = record
+-                    .desc()
+-                    .filter(|d| d.Format.0 != 0 && d.ViewDimension.0 != 0);
+-                if let Some(desc) = null {
+-                    rtvs.push(host.rtv(rtvs.len() as u32, None, Some(&desc)));
+-                }
+-                continue;
++                // A live title target whose native allocation is missing
++                // is NOT a positively null RTV. Never silently discard the
++                // pixel shader output that should write it.
++                valid=false;
++                break;
+             };
+             let desc = record.desc();
+             if !crate::resource::host_copy_made(record.resource).is_some_and(|copy|
+                 crate::host::native_rtv_view_valid(&copy,desc.as_ref())) {
+                 valid=false;
+-                if collect_rr {gb_slots.push((0,0));}
+-                continue;
++                break;
+             }
+             if collect_rr {
+                 let fmt = desc.as_ref().map_or(0, |d| d.Format.0 as u32);
+@@ -8494,14 +8481,14 @@ impl State {
+             self.targets.push(record.resource as usize);
+             #[cfg(feature = "diagnostics")]
+             crate::capture::note_target(record.resource);
+-            rtvs.push(host.rtv(rtvs.len() as u32, Some(texture), desc.as_ref()));
++            rtvs.push(host.rtv(slot as u32, Some(texture), desc.as_ref()));
+         }
+         self.depth = 0;
+         self.depth_state = DEPTH_WRITE;
+         self.depth_shadow_meta = (0, 0, 0);
+         let mut gb_depth_fmt = 0u32;
+-        let dsv = self.depth_view.and_then(|record| {
+-            let texture = crate::resource::host_resource(record.resource)?;
++        let dsv = self.depth_view.filter(|r|valid&&!r.resource.is_null()).and_then(|record| {
++            let Some(texture)=crate::resource::host_resource(record.resource) else {valid=false;return None;};
+             let dd = record.depth_desc();
+             if !crate::resource::host_copy_made(record.resource).is_some_and(|copy|
+                 crate::host::native_dsv_view_valid(&copy,dd.as_ref())) {
+diff --git a/crates/larp-gpu/src/pipeline/host.rs b/crates/larp-gpu/src/pipeline/host.rs
+index 41ac2d5..e347270 100644
+--- a/crates/larp-gpu/src/pipeline/host.rs
++++ b/crates/larp-gpu/src/pipeline/host.rs
+@@ -37,13 +37,53 @@ fn null_output_view(format:u32,samples:u32)->Option<D3D12_RENDER_TARGET_VIEW_DES
+     })
+ }
+ 
++/// A positively null output has no geometry to preserve. Its declared
++/// type, when specified, must still agree with the actual current PSO.
++/// An omitted type can be filled from the PSO; never do this for a missing
++/// nonzero record or a resource whose host copy was unavailable.
++fn compatible_null_output(
++    hint:D3D12_RENDER_TARGET_VIEW_DESC,declared:Option<&D3D12_RENDER_TARGET_VIEW_DESC>,
++)->Option<D3D12_RENDER_TARGET_VIEW_DESC> {
++    if let Some(d)=declared {
++        if d.Format!=DXGI_FORMAT_UNKNOWN && d.Format!=hint.Format{return None;}
++        let multisampled=match d.ViewDimension {
++            D3D12_RTV_DIMENSION_UNKNOWN=>None,
++            D3D12_RTV_DIMENSION_TEXTURE2DMS|D3D12_RTV_DIMENSION_TEXTURE2DMSARRAY=>Some(true),
++            D3D12_RTV_DIMENSION_BUFFER|D3D12_RTV_DIMENSION_TEXTURE1D|D3D12_RTV_DIMENSION_TEXTURE1DARRAY
++                |D3D12_RTV_DIMENSION_TEXTURE2D|D3D12_RTV_DIMENSION_TEXTURE2DARRAY|D3D12_RTV_DIMENSION_TEXTURE3D=>Some(false),
++            _=>return None,
++        };
++        if multisampled.is_some_and(|ms|ms!=(hint.ViewDimension==D3D12_RTV_DIMENSION_TEXTURE2DMS)){return None;}
++    }
++    Some(hint)
++}
++
++/// One immutable native host device is selected for the process. Cache
++/// its actual rendering-format support, not merely the format number.
++fn null_rtv_supported(device:&ID3D12Device,format:DXGI_FORMAT,msaa:bool)->bool {
++    static SUPPORT:OnceLock<Mutex<HashMap<i32,u32>>>=OnceLock::new();
++    let mut m=SUPPORT.get_or_init(Default::default).lock().unwrap_or_else(|e|e.into_inner());
++    let bits=*m.entry(format.0).or_insert_with(||{
++        let mut s=D3D12_FEATURE_DATA_FORMAT_SUPPORT{Format:format,..Default::default()};
++        if unsafe{device.CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT,(&raw mut s).cast(),size_of_val(&s) as u32)}.is_ok() {
++            s.Support1.0 as u32
++        } else {0}
++    });
++    let wanted=(D3D12_FORMAT_SUPPORT1_RENDER_TARGET.0 |
++        if msaa {D3D12_FORMAT_SUPPORT1_MULTISAMPLE_RENDERTARGET.0} else {0}) as u32;
++    bits&wanted==wanted
++}
++
+ /// Uses the already recorded title graphics PSO description; never starts
+ /// a pipeline compile for a null target.
+-pub(crate) fn null_rtv_hint(this:crate::object::This,slot:usize)->Option<D3D12_RENDER_TARGET_VIEW_DESC> {
++pub(crate) fn null_rtv_hint(device:&ID3D12Device,this:crate::object::This,slot:usize,
++    declared:Option<&D3D12_RENDER_TARGET_VIEW_DESC>)->Option<D3D12_RENDER_TARGET_VIEW_DESC> {
+     if this.is_null(){return None;}
+     let g=super::pipeline(this).host.graphics.as_ref()?;
+     if slot>=g.targets.NumRenderTargets as usize{return None;}
+-    null_output_view(g.targets.RTFormats.get(slot)?.0 as u32,g.samples.Count)
++    let hint=null_output_view(g.targets.RTFormats.get(slot)?.0 as u32,g.samples.Count)?;
++    if !null_rtv_supported(device,hint.Format,g.samples.Count>1){return None;}
++    compatible_null_output(hint,declared)
+ }
+ 
+ #[test]
+@@ -59,6 +99,25 @@ fn compat_null_output_view_uses_pipeline_format_and_sample_type() {
+     assert!(null_output_view(40,1).is_none());
+ }
+ 
++#[test]
++fn compat_recorded_null_output_cannot_disagree_with_title_pipeline() {
++    let one=null_output_view(28,1).unwrap();
++    let four=null_output_view(28,4).unwrap();
++    assert!(compatible_null_output(one,None).is_some());
++    assert!(compatible_null_output(four,None).is_some());
++    assert!(compatible_null_output(one,Some(&one)).is_some());
++    assert!(compatible_null_output(four,Some(&one)).is_none());
++    assert!(compatible_null_output(one,Some(&four)).is_none());
++    let bad=D3D12_RENDER_TARGET_VIEW_DESC{Format:DXGI_FORMAT_R16G16B16A16_FLOAT,..one};
++    assert!(compatible_null_output(one,Some(&bad)).is_none());
++    let omitted=D3D12_RENDER_TARGET_VIEW_DESC{Format:DXGI_FORMAT_UNKNOWN,ViewDimension:D3D12_RTV_DIMENSION_UNKNOWN,..Default::default()};
++    assert!(compatible_null_output(four,Some(&omitted)).is_some());
++    let array=D3D12_RENDER_TARGET_VIEW_DESC{ViewDimension:D3D12_RTV_DIMENSION_TEXTURE2DMSARRAY,..four};
++    assert!(compatible_null_output(four,Some(&array)).is_some());
++    let invalid=D3D12_RENDER_TARGET_VIEW_DESC{ViewDimension:D3D12_RTV_DIMENSION(99),..one};
++    assert!(compatible_null_output(one,Some(&invalid)).is_none());
++}
++
+ /// A stream's graphics state, owned (the title's stream lives only for the
+ /// creation call). Subobjects the stream leaves out keep D3D12's defaults.
+ pub(crate) struct GraphicsState {

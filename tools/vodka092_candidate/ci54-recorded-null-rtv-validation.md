@@ -1,0 +1,6 @@
+# CI54: positively recorded null outputs
+
+- A positively recorded null RTV object (including a nonzero descriptor handle with null resource) can receive a canonical typed null from the current title PSO, including an omitted view description. Any declared format or sample class must agree. The actual D3D12 device must support that render-target format; support is memoized per immutable host device.
+- Unknown nonzero records, impossible counts and live title textures without actual host copies are not null outputs. Refuse incomplete bindings before making incorrectly indexed native descriptors; never silently discard a live target's output. Null DSV still means no depth. Rebuild null RTVs on title PSO changes and use the actual bound slot count for repeated-binding comparison.
+- Added native-target compatibility fixture for known versus omitted format, array versus MSAA and incompatible sample class. The full native Windows runtime fixture is pending CI. Local offline Windows runtime/HLE tests typechecked normal (31.45 s) and diagnostics (35.51 s); crosscheck uses the verified SDK and DXC but is not native GPU execution.
+- No hardware stability, FPS or issue closure claim. Base source tree 8821d3c9f8dd9bd3b7f50c4a4864068f93eeaeaa, resulting source tree 9fdabc2046b421104cd87237f941b8348d04d327.
