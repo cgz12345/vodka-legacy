@@ -102,3 +102,36 @@ The source-level unit tests cover frame advancement during capture, full
 restoration and legacy/new thin stream layout. A local isolated Rust
 receipt test passed on 1.98.1; the full Windows typecheck and game run
 remain separate gates.
+
+### Intermittent image breakup, continued session
+
+Astinix's [15:31 UTC continued log](https://github.com/cgz12345/vodka-legacy/issues/18#issuecomment-8069963977)
+and [15:35 description](https://github.com/cgz12345/vodka-legacy/issues/18#issuecomment-8070036289)
+separate the intermittent pixel breakup from the earlier rain/daylight
+complaint. The 16,953,127-byte log begins with the exact SHA256-verified
+7,997,191-byte earlier log. Only the new suffix, 14:45:16.903 to
+15:30:45.582 UTC (45m29s), is counted here; no duplicate samples.
+
+- 334 logged dense-scene FPS samples: median 11.6, range 5.6–30.0.
+  14,787 logged dense hitches: median 89.9 ms, p95 133.0 ms; median
+  thin-list wait 72.9 ms, p95 108.8 ms. Thin wait is the largest of the
+  selected timing fields in 14,511/14,787. No logged error/device loss.
+- 542 periodic XeSS FG meter windows: 347 reported some displayed output
+  uplift (median 11.9 real presents/s, 23.2 shown/s). In those 347
+  windows, 39 report missing inputs and 22 report a pause; there are
+  4,207 present intervals over 100 ms. No SDK interpolation-failure
+  warning is logged. These are selected meter windows, not a frame-accurate
+  measure of the video artifact, and non-generating windows can include
+  menus or idle scenes.
+- The symptoms may involve interpolation at uneven/low real frame rates,
+  input discontinuities, temporal upscaling, or rendering/texture detail.
+  None is proven from the text or meter alone. XeSS input history is
+  already reset on missing inputs and signature changes; the log does
+  not expose the exact reason for each gap. Preserve the thin-list
+  worker path rather than applying PR #202's global deferral disable.
+  Developer-only matched FG-off/FG-on captures and per-reason input
+  telemetry can distinguish the source; do not burden this player with
+  repeated tests.
+
+Reproduce only the new portion using `python analyze_continuation.py
+launcher.0.9.2a.2.log`. See `continuation-aggregate.json`.
