@@ -1,0 +1,197 @@
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 91103c6..4e100c8 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -148,6 +148,102 @@ fn dsv_desc_key(d: &D3D12_DEPTH_STENCIL_VIEW_DESC) -> Option<[u32; 6]> {
+     }
+ }
+ 
++/// Pure native clear-view geometry validation. Remaining-slices sentinel
++/// is preserved where the existing title descriptor convention admits it.
++fn clear_target_span(first:u32,count:u32,total:u32)->bool {
++    first<total && (count==u32::MAX || (count>0&&count<=total-first))
++}
++
++fn clear_target_format(native:u32,view:u32,casts:&[u32])->bool {
++    let v=if view==0 {native}else{view};
++    let typeless=crate::resource::family(v)==v&&crate::resource::family(v.saturating_add(1))==v;
++    v!=0&&!typeless&&(crate::resource::family(v)==crate::resource::family(native)||casts.contains(&v))
++}
++
++fn rtv_clear_geometry(g:crate::resource::NativeCopyGeometry,shape:[u32;3],key:[u32;6])->bool {
++    let [_,dim,mip,first,count,plane]=key;
++    let [mips,slices,planes]=shape;
++    match dim {
++        2=>g.dimension==2&&g.samples==1&&slices==1&&mip<mips,
++        3=>g.dimension==2&&g.samples==1&&mip<mips&&clear_target_span(first,count,slices),
++        4=>g.dimension==3&&g.samples==1&&slices==1&&mip<mips&&first<planes,
++        5=>g.dimension==3&&g.samples==1&&mip<mips&&plane<planes&&clear_target_span(first,count,slices),
++        6=>g.dimension==3&&g.samples>1&&slices==1,
++        7=>g.dimension==3&&g.samples>1&&clear_target_span(mip,first,slices),
++        8=>g.dimension==4&&g.samples==1&&mip<mips&&clear_target_span(first,count,g.depth_or_array.checked_shr(mip).unwrap_or(0).max(1)),
++        _=>false,
++    }
++}
++
++fn dsv_clear_geometry(g:crate::resource::NativeCopyGeometry,shape:[u32;3],key:[u32;6])->bool {
++    let [_,dim,_,mip,first,count]=key;
++    let [mips,slices,_]=shape;
++    match dim {
++        1=>g.dimension==2&&g.samples==1&&slices==1&&mip<mips,
++        2=>g.dimension==2&&g.samples==1&&mip<mips&&clear_target_span(first,count,slices),
++        3=>g.dimension==3&&g.samples==1&&slices==1&&mip<mips,
++        4=>g.dimension==3&&g.samples==1&&mip<mips&&clear_target_span(first,count,slices),
++        5=>g.dimension==3&&g.samples>1&&slices==1,
++        6=>g.dimension==3&&g.samples>1&&clear_target_span(mip,first,slices),
++        _=>false,
++    }
++}
++
++fn clear_dsv_components(native:u32,view:u32,read_only:u32,flags:u32,depth:f32)->bool {
++    let clear=flags&3;
++    let format=if view==0 {native}else{view};
++    clear!=0 && clear&read_only==0 &&
++        (clear&1==0||(depth.is_finite()&&(0.0..=1.0).contains(&depth))) &&
++        (clear&2==0||matches!(format,20|45))
++}
++
++pub(crate) fn native_rtv_clear_valid(copy:&crate::resource::HostTexture,desc:Option<&D3D12_RENDER_TARGET_VIEW_DESC>)->bool {
++    let g=copy.copy_geometry();
++    if copy.flags()&D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET.0 as u32==0 {return false;}
++    match desc {
++        None=>clear_target_format(g.format,0,copy.casts()),
++        Some(d)=>rtv_desc_key(d).is_some_and(|key|
++            clear_target_format(g.format,key[0],copy.casts())&&rtv_clear_geometry(g,copy.shape(),key)),
++    }
++}
++
++pub(crate) fn native_dsv_clear_valid(copy:&crate::resource::HostTexture,desc:Option<&D3D12_DEPTH_STENCIL_VIEW_DESC>,flags:u32,depth:f32)->bool {
++    let g=copy.copy_geometry();
++    if copy.flags()&D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL.0 as u32==0 {return false;}
++    match desc {
++        None=>clear_target_format(g.format,0,copy.casts())&&clear_dsv_components(g.format,0,0,flags,depth),
++        Some(d)=>dsv_desc_key(d).is_some_and(|key|
++            clear_target_format(g.format,key[0],copy.casts())&&dsv_clear_geometry(g,copy.shape(),key)&&
++            clear_dsv_components(g.format,key[0],key[2],flags,depth)),
++    }
++}
++
++#[test]
++fn compat_native_clear_view_ranges_and_depth_flags() {
++    use crate::resource::NativeCopyGeometry as G;
++    let g=G{width:32,height:16,depth_or_array:4,dimension:3,format:39,samples:1,sample_quality:0};
++    assert!(rtv_clear_geometry(g,[3,4,1],[28,5,1,1,3,0]));
++    assert!(!rtv_clear_geometry(g,[3,4,1],[28,5,3,1,3,0]));
++    assert!(!rtv_clear_geometry(g,[3,4,1],[28,5,1,3,2,0]));
++    assert!(!rtv_clear_geometry(g,[3,4,1],[28,5,1,0,4,1]));
++    assert!(rtv_clear_geometry(G{samples:4,..g},[1,4,1],[28,7,1,3,0,0]));
++    assert!(dsv_clear_geometry(g,[3,4,1],[40,4,0,1,1,3]));
++    assert!(!dsv_clear_geometry(g,[3,4,1],[40,4,0,1,3,2]));
++    assert!(dsv_clear_geometry(G{samples:4,..g},[1,4,1],[40,6,0,1,3,0]));
++    assert!(!dsv_clear_geometry(G{samples:4,..g},[1,4,1],[40,4,0,0,0,4]));
++    assert!(clear_target_format(39,40,&[]));
++    assert!(!clear_target_format(39,39,&[]));
++    assert!(!clear_target_format(39,28,&[]));
++    assert!(clear_target_format(39,28,&[28]));
++    assert!(clear_dsv_components(44,45,0,3,1.0));
++    assert!(!clear_dsv_components(44,45,1,3,1.0));
++    assert!(!clear_dsv_components(44,45,2,2,1.0));
++    assert!(!clear_dsv_components(39,40,0,2,1.0));
++    assert!(!clear_dsv_components(39,40,0,1,f32::NAN));
++    assert!(!clear_dsv_components(39,40,0,1,1.01));
++    assert!(clear_dsv_components(44,45,0,2,f32::NAN));
++}
++
+ /// Fixed-capacity CLOCK-pinned descriptor-slot cache.
+ ///
+ /// Stores only plain-data keys (never `ID3D12Resource` COM references, so zero
+diff --git a/crates/larp-gpu/src/list.rs b/crates/larp-gpu/src/list.rs
+index a268331..ca95409 100644
+--- a/crates/larp-gpu/src/list.rs
++++ b/crates/larp-gpu/src/list.rs
+@@ -2789,17 +2789,19 @@ extern "system" fn clear_rtv(
+     else {
+         return;
+     };
+-    let (Some(texture), Some(host)) = (
+-        crate::resource::host_resource(record.resource),
++    let (Some((copy,_)), Some(host)) = (
++        crate::resource::host_side(record.resource),
+         crate::host::host(),
+     ) else {
+         return;
+     };
++    let texture=&copy.texture;
+     // SAFETY: the title passes four floats (null is tolerated).
+     let Some(color) = (unsafe { color.as_ref() }) else {
+         return;
+     };
+-    let rects = (count > 0 && !rects.is_null()).then(|| {
++    if count>0&&rects.is_null(){return;}
++    let rects = (count > 0).then(|| {
+         // SAFETY: the title passes `count` rectangles, laid out as the host's.
+         unsafe { std::slice::from_raw_parts(rects.cast(), count as usize) }
+     });
+@@ -2815,12 +2817,20 @@ extern "system" fn clear_rtv(
+     #[cfg(feature = "diagnostics")]
+     crate::passrec::clear(list, record.resource as usize, || format!("colour to {color:?}, {count} rectangles"));
+     const RENDER_TARGET: u32 = 0x4;
+-    let rtv = host.rtv(0, Some(texture), record.desc().as_ref());
++    let view=record.desc();
++    if !crate::host::native_rtv_clear_valid(&copy,view.as_ref()) {
++        static WARNED:std::sync::atomic::AtomicU32=std::sync::atomic::AtomicU32::new(0);
++        if WARNED.fetch_add(1,std::sync::atomic::Ordering::Relaxed)<8 {
++            tracing::warn!(resource=?record.resource,"clear RTV: incompatible actual native view");
++        }
++        return;
++    }
++    let rtv = host.rtv(0, Some(texture), view.as_ref());
+     list.note_gpu_work();
+     list.bump_indirect_epoch();
+     // SAFETY: an open list, a fresh view of a live texture.
+     unsafe {
+-        uses(list, record.resource, RENDER_TARGET);
++        list.uses(record.resource,&copy,RENDER_TARGET);
+         list.list.ClearRenderTargetView(rtv, color, rects);
+     }
+ }
+@@ -2842,13 +2852,15 @@ extern "system" fn clear_dsv(
+     else {
+         return;
+     };
+-    let (Some(texture), Some(host)) = (
+-        crate::resource::host_resource(record.resource),
++    let (Some((copy,_)), Some(host)) = (
++        crate::resource::host_side(record.resource),
+         crate::host::host(),
+     ) else {
+         return;
+     };
+-    let rects = (count > 0 && !rects.is_null()).then(|| {
++    let texture=&copy.texture;
++    if count>0&&rects.is_null(){return;}
++    let rects = (count > 0).then(|| {
+         // SAFETY: the title passes `count` rectangles, laid out as the host's.
+         unsafe { std::slice::from_raw_parts(rects.cast(), count as usize) }
+     });
+@@ -2866,11 +2878,18 @@ extern "system" fn clear_dsv(
+         format!("depth flags {flags:#x} to {depth} stencil {stencil}, {count} rectangles")
+     });
+     const DEPTH_WRITE: u32 = 0x10;
+-    uses(list, record.resource, DEPTH_WRITE);
++    let view=record.depth_desc();
++    if !crate::host::native_dsv_clear_valid(&copy,view.as_ref(),flags,depth) {
++        static WARNED:std::sync::atomic::AtomicU32=std::sync::atomic::AtomicU32::new(0);
++        if WARNED.fetch_add(1,std::sync::atomic::Ordering::Relaxed)<8 {
++            tracing::warn!(resource=?record.resource,flags,depth,"clear DSV: incompatible actual native view or components");
++        }
++        return;
++    }
++    list.uses(record.resource,&copy,DEPTH_WRITE);
+     if crate::resource::depth_and_unordered(record.resource) {
+         crate::resource::DEPTH_UNORDERED[2].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+     }
+-    let view = record.depth_desc();
+     let private = list.local_shadow.clear(
+         list, record.resource as usize, texture, view,
+         flags == 1 && depth == 1.0 && count == 0 && stencil == 0,
