@@ -1,0 +1,87 @@
+name: Mesh HWM CPU-cost diagnostics research
+on:
+  workflow_dispatch:
+  push:
+    branches: [vodka-dev]
+    paths:
+      - 'research/polaris-performance/hwm-cpu-trace.patch'
+      - '.github/workflows/mesh-hwm-cpu-trace.yml'
+permissions:
+  contents: read
+jobs:
+  windows-trace:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reconstruct exact source and verify research patch
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+          git init vodka-base
+          git -C vodka-base fetch --depth=1 https://git.gtahub.st/github/git.vodka.build--skuza--vodka.git refs/tags/v0.9.2:refs/tags/v0.9.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git -C vodka-base fetch --depth=1 https://git.gtahub.st/github/git.vodka.build--skuza--vodka.git refs/tags/v0.8.1:refs/tags/v0.8.1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git fetch --depth=1 origin 72fb6f46659201501929ec3da67f8ab2fed0f60b
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((git rev-parse FETCH_HEAD) -ne '72fb6f46659201501929ec3da67f8ab2fed0f60b') { throw 'wrong pinned wrapper' }
+          New-Item -ItemType Directory fixed092 | Out-Null
+          git archive --format=tar --output=fixed092.tar FETCH_HEAD tools larp/shaders/replace
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          tar -xf fixed092.tar -C fixed092
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python fixed092/tools/prepare-vodka092.py --vodka vodka-base --out vodka-candidate --ledger ledger092.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-Content ledger092.json -Raw | ConvertFrom-Json).source_tree -ne 'f5e7036d9f7408aa820262cb3779b3109368f17c') { throw 'wrong source tree' }
+          # Use Git's exact committed bytes irrespective of checkout CRLF.
+          git archive --format=tar --output=probe.tar HEAD research/polaris-performance/hwm-cpu-trace.patch
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory probe | Out-Null
+          tar -xf probe.tar -C probe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $patch=(Resolve-Path 'probe/research/polaris-performance/hwm-cpu-trace.patch').Path
+          if ((Get-FileHash $patch -Algorithm SHA256).Hash.ToLowerInvariant() -ne '1f3af387cdd3c461a43a92b3c14d902eddfeae400540e88ce9b7d9eb16f22a11') { throw 'wrong patch bytes' }
+          git -C vodka-candidate apply --index --whitespace=error-all $patch
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((git -C vodka-candidate write-tree) -ne 'd843edbad675a593b4e5119293320a7198e02062') { throw 'wrong patched tree' }
+      - uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: vodka092-cargo-sources-${{ runner.os }}-${{ hashFiles('vodka-candidate/Cargo.lock', 'vodka-candidate/launcher/src-tauri/Cargo.lock', 'vodka-candidate/rust-toolchain.toml') }}
+      - uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: vodka-candidate/target/ffx-fg-v2.4.0/stock
+          key: vodka092-ffx-${{ runner.os }}-${{ hashFiles('vodka-candidate/crates/larp-gpu/build.rs') }}
+      - name: Fetch verified SDK
+        working-directory: vodka-candidate
+        shell: powershell
+        run: ./tools/fetch-ffx.ps1
+      - name: Typecheck normal and diagnostic runtime
+        working-directory: vodka-candidate
+        run: |
+          cargo check --locked -p larp -p larp-gpu -p larp-hle -p larp-game --tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo check --locked -p larp -p larp-gpu -p larp-hle -p larp-game --tests --features larp/diagnostics,larp/replay
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Exact trace, ownership and cache identity regressions
+        working-directory: vodka-candidate
+        run: |
+          cargo test --locked -p larp-gpu --lib hwm_cpu_trace_independent_claims_and_completed_scan_words -- --nocapture 2>&1 | Tee-Object hwm-trace.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path hwm-trace.log -SimpleMatch '1 passed; 0 failed; 0 ignored')) { throw 'trace gate test did not execute' }
+          cargo test --locked -p larp-gpu --lib runtime_switches_preserve_blob_and_manifest_identity -- --nocapture 2>&1 | Tee-Object hwm-manifest.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path hwm-manifest.log -SimpleMatch '1 passed; 0 failed; 0 ignored')) { throw 'cache identity test did not execute' }
+          cargo test --locked -p larp-gpu --lib warp_hwm_readback_waits_for_each_native_queue_and_recording -- --nocapture 2>&1 | Tee-Object hwm-ownership.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path hwm-ownership.log -SimpleMatch '1 passed; 0 failed; 0 ignored')) { throw 'native ownership test did not execute' }
