@@ -1,0 +1,524 @@
+diff --git a/crates/larp-gpu/src/list.rs b/crates/larp-gpu/src/list.rs
+index 28b236fe66f8867c61c3e226d4c8ebe2aaf6b765..f879dd1ffa17bdfb74477b824d5b34836e49df12 100644
+--- a/crates/larp-gpu/src/list.rs
++++ b/crates/larp-gpu/src/list.rs
+@@ -2740,7 +2740,7 @@ extern "system" fn resolve_queries(
+         if offset + at.len() as u64 * 8 > size {
+             return;
+         }
+-        if let Some(list) = recording_host(this) {
++        if let Some(list) = recording_host_no_flush(this) {
+             list.queries().hold(answers);
+         }
+         for (i, &from) in at.iter().enumerate() {
+@@ -3605,7 +3605,7 @@ extern "system" fn write64(this: This, address: u64, value: u64, _flush: u32, fl
+ /// submissions are sent ahead (`crate::host::late`): a submission that
+ /// runs at once has nothing in the air for a queue to wait behind.
+ fn write_value(this: This, address: u64, what: Written, bytes: usize) {
+-    if address != 0 && crate::host::late() && recording_host(this).is_some() && waited(address, bytes) {
++    if address != 0 && crate::host::late() && recording_host_no_flush(this).is_some() && waited(address, bytes) {
+         crate::queues::write(crate::queues::WRITE_WAITED);
+         end_at_write(this, address, what, bytes);
+         return;
+@@ -3634,7 +3634,7 @@ fn defer_write(this: This, address: u64, what: Written, bytes: usize) {
+     if address == 0 {
+         return;
+     }
+-    if let Some(list) = recording_host(this) {
++    if let Some(list) = recording_host_no_flush(this) {
+         defer_write_on(list, address, what, bytes);
+         return;
+     }
+@@ -3842,6 +3842,55 @@ mod copy_bracket_tests {
+     }
+ }
+ 
++#[cfg(test)]
++mod host_flush_path_tests {
++    fn slice_between<'a>(source: &'a str, start: &str, end: &str) -> &'a str {
++        let (_, rest) = source.split_once(start).unwrap_or_else(|| panic!("missing {start}"));
++        rest.split_once(end).map_or(rest, |(inside, _)| inside)
++    }
++
++    #[test]
++    fn cpu_only_bookkeeping_uses_the_no_flush_host_accessor() {
++        let source = include_str!("list.rs");
++        let no_flush = slice_between(source, "fn recording_host_no_flush", "/// GPU commands must first flush");
++        assert!(no_flush.contains("thin::for_external(this)"));
++        assert!(!no_flush.contains("flush_mesh_emu"));
++        let flushed = slice_between(source, "fn recording_host<'a>(this: This)", "/// Queue diagnostics can overlap");
++        assert!(flushed.contains("recording_host_no_flush(this)?"));
++        assert!(flushed.contains("host.flush_mesh_emu();"));
++
++        let begin = slice_between(source, "extern \"system\" fn begin_query(", "/// `EndQuery");
++        assert!(begin.contains("if kind == crate::query::OCCLUSION"));
++        assert!(begin.contains("recording_host(this)"));
++        assert!(begin.contains("recording_host_no_flush(this)"));
++        let end = slice_between(source, "extern \"system\" fn end_query(", "/// `ResolveQueryData");
++        assert!(end.contains("if kind == crate::query::OCCLUSION"));
++        assert!(end.contains("recording_host(this)"));
++        assert!(end.contains("recording_host_no_flush(this)"));
++        let resolve = slice_between(source, "extern \"system\" fn resolve_queries(", "/// IUnknown 3, object 4");
++        assert!(resolve.contains("recording_host_no_flush(this)"));
++        assert!(!resolve.contains("recording_host(this)"));
++
++        let write = slice_between(source, "fn write_value(", "/// The title wrote a value");
++        assert!(write.contains("recording_host_no_flush(this).is_some()"));
++        assert!(write.contains("end_at_write(this"));
++        assert!(write.contains("defer_write(this"));
++        let defer = slice_between(source, "fn defer_write(this:", "/// [`defer_write`] into host list");
++        assert!(defer.contains("recording_host_no_flush(this)"));
++        assert!(!defer.contains("recording_host(this)"));
++
++        // Ordering-critical paths still flush.
++        let cut = slice_between(source, "fn cut(this: This, wait: ValueWait)", "if current.untouched()");
++        assert!(cut.contains("current.flush_mesh_emu();"));
++        let end_at_write = slice_between(source, "fn end_at_write(this: This, address: u64", "if list.gate.is_empty()");
++        assert!(end_at_write.contains("current.flush_mesh_emu();"));
++        let with_state = slice_between(source, "pub(crate) fn with_state(", "with_back_state(back, f);");
++        assert!(with_state.contains("list.flush_mesh_emu();"));
++        let barrier = slice_between(source, "extern \"system\" fn barrier(", "LEGACY.with_borrow_mut");
++        assert!(barrier.contains("recording_host(this)"));
++    }
++}
++
+ 
+ /// Configured Windows priority of the list translators, without starting them.
+ pub fn translator_priority() -> i32 {
+diff --git a/crates/larp-shader/src/emit/bitcode/opt.rs b/crates/larp-shader/src/emit/bitcode/opt.rs
+index 88559d9b3aa6b928bca61b7534c2905c0094d1b7..70331c0d2e01c89679bc9a1776c3a4256bfc99f3 100644
+--- a/crates/larp-shader/src/emit/bitcode/opt.rs
++++ b/crates/larp-shader/src/emit/bitcode/opt.rs
+@@ -5099,6 +5099,24 @@ impl Module {
+                     };
+                     return Some(self.k(ty, bits, r));
+                 }
++                // `x & 31` is `x` when the value is already proved to fit in
++                // 0..31: this peels the mask `Shader::op` puts before a
++                // logical Wave32 `waveReadLaneAt` on a Wave64 host (and any
++                // other bounded 32-bit value), in either operand order.
++                if op == Bin::And && bits == 32 {
++                    let inner = if self.int_k(b) == Some((32, 31)) {
++                        Some(a)
++                    } else if self.int_k(a) == Some((32, 31)) {
++                        Some(b)
++                    } else {
++                        None
++                    };
++                    if let Some(inner) = inner
++                        && self.u32_upper_bound(inner, 8) <= 31
++                    {
++                        return Some(inner);
++                    }
++                }
+                 match (op, ka, kb) {
+                     (
+                         Bin::Add | Bin::Sub | Bin::Or | Bin::Xor | Bin::Shl | Bin::LShr | Bin::AShr,
+@@ -13771,6 +13789,26 @@ impl Module {
+     }
+ }
+ 
++#[cfg(test)]
++impl Module {
++    /// Test helper: `(function name, output id)` for each `dx.op.storeOutput*`
++    /// in `block` (the id is `None` if its operand is not a constant).
++    pub(crate) fn store_output_calls_in_block(&self, block: usize) -> Vec<(&str, Option<u64>)> {
++        let mut out = Vec::new();
++        for &inst in &self.blocks[block].body {
++            let Op::Call(f, args) = &self.insts[inst as usize].op else {
++                continue;
++            };
++            let name = self.funcs[*f as usize].name.as_str();
++            if !name.starts_with("dx.op.storeOutput") {
++                continue;
++            }
++            out.push((name, args.get(1).and_then(|&v| self.int_k(v)).map(|(_, k)| k)));
++        }
++        out
++    }
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+@@ -18480,6 +18518,55 @@ mod pr3145_tests {
+         result.unwrap();
+     }
+ 
++    #[test]
++    fn logical_single_wave32_folds_and_31_masks_in_both_operand_orders() {
++        struct Restore(Option<bool>);
++        impl Drop for Restore {
++            fn drop(&mut self) {
++                crate::emit::lower::TEST_HOST_WAVE32.set(self.0);
++            }
++        }
++        let _restore = Restore(crate::emit::lower::TEST_HOST_WAVE32.replace(Some(false)));
++        assert_eq!(crate::emit::lower::host_max_wave(), 64);
++
++        let probe = |wave32: bool, reversed: bool| -> (u32, usize) {
++            let _restore = Restore(crate::emit::lower::TEST_HOST_WAVE32.replace(Some(wave32)));
++            assert_eq!(
++                crate::emit::lower::host_max_wave(),
++                if wave32 { 32 } else { 64 }
++            );
++            let Kit {
++                mut m,
++                b: entry,
++                writes,
++                ..
++            } = kit();
++            let i32t = m.int(32);
++            let lane = m.emit_dx_op(entry, "waveGetLaneIndex", Attr::ReadNone, i32t, 111, &[]);
++            let bound = m.u32_upper_bound(lane, 8);
++            let mask = m.i32(31);
++            let masked = if reversed {
++                m.bin(entry, Bin::And, mask, lane)
++            } else {
++                m.bin(entry, Bin::And, lane, mask)
++            };
++            let _ = m.call(entry, writes, vec![masked, masked]);
++            m.terminate(entry, Term::Ret);
++            m.optimise(ALL);
++            let ands = m.blocks[entry]
++                .body
++                .iter()
++                .filter(|&&id| matches!(m.insts[id as usize].op, Op::Bin(Bin::And, _, _)))
++                .count();
++            (bound, ands)
++        };
++
++        assert_eq!(probe(false, false), (63, 1));
++        assert_eq!(probe(false, true), (63, 1));
++        assert_eq!(probe(true, false), (31, 0));
++        assert_eq!(probe(true, true), (31, 0));
++    }
++
+     #[test]
+     fn wave_uniform_tracks_srv_loads_and_uniform_phis_and_rejects_divergent_phis() {
+         let Kit {
+diff --git a/crates/larp-shader/src/emit/mesh_emu.rs b/crates/larp-shader/src/emit/mesh_emu.rs
+index 99ddfec47519b522ce3bf472ad6fe4290468c560..6c507370f58fe8c7d2efa359d7a7f28d832b1eef 100644
+--- a/crates/larp-shader/src/emit/mesh_emu.rs
++++ b/crates/larp-shader/src/emit/mesh_emu.rs
+@@ -200,6 +200,16 @@ fn packed_invalid_mask(max_vertices: u32) -> Option<u32> {
+ }
+ 
+ fn unpack_vertex_shader_mode(emu: &MeshEmu, ps_dxil: Option<&[u8]>, indexed: bool) -> Result<Vec<u8>, ShaderError> {
++    Ok(unpack_vertex_shader_build(emu, ps_dxil, indexed)?.0.finish())
++}
++
++/// Builds the unpack VS before final wrapping; returns the shader, its cull
++/// block and the output plan so tests can inspect the generated cull path.
++fn unpack_vertex_shader_build(
++    emu: &MeshEmu,
++    ps_dxil: Option<&[u8]>,
++    indexed: bool,
++) -> Result<(Shader, usize, Vec<UnpackOutput>), ShaderError> {
+     if emu.max_vertices == 0 || emu.max_primitives == 0 {
+         return Err(ShaderError::Unsupported {
+             offset: 0,
+@@ -361,6 +371,13 @@ fn unpack_vertex_shader_mode(emu: &MeshEmu, ps_dxil: Option<&[u8]>, indexed: boo
+     let one_f = s.m.f32(1.0f32.to_bits());
+     let zero_f_cull = s.m.f32(0);
+     for (id, out) in plan.iter().enumerate() {
++        // Every corner of a non-indexed culled triangle is assigned the
++        // same off-screen position after the shared primitive/position test.
++        // Keep the indexed sentinel's original attributes: its per-vertex
++        // cull predicate is not by itself proof about all three corners.
++        if !indexed && out.sig.kind == 0 {
++            continue;
++        }
+         for c in 0..out.sig.cols {
+             let (suffix, val) = if out.sig.kind == 3 {
+                 (".f32", if c == 3 { one_f } else { neg_two_f })
+@@ -498,7 +515,7 @@ fn unpack_vertex_shader_mode(emu: &MeshEmu, ps_dxil: Option<&[u8]>, indexed: boo
+         }
+     }
+     s.m.terminate(draw_bb, Term::Ret);
+-    Ok(s.finish())
++    Ok((s, cull_bb, plan))
+ }
+ 
+ fn indexed_unpack_plan(plan: &[UnpackOutput]) -> bool {
+@@ -1181,6 +1198,117 @@ mod tests {
+         assert!(osg.iter().any(|e| e.kind == 3 && e.cols == 4));
+     }
+ 
++    #[test]
++    fn cull_branch_skips_generic_attributes_but_keeps_system_outputs() {
++        use crate::emit::shader::Shader;
++
++        let mut emu = sample_emu();
++        let mut tex = emu.vertex_outputs[0].clone();
++        tex.name = "TEXCOORD".into();
++        tex.kind = 0;
++        tex.comp = 9;
++        tex.interp = 2;
++        tex.row = Some(1);
++        tex.col = 0;
++        tex.dword_offset = 4;
++        emu.vertex_outputs.insert(0, tex);
++        emu.vertex_dwords = 8;
++
++        // A minimal pixel shader reading both SV_Position and TEXCOORD makes
++        // the unpack plan include the kind-0 interpolant beside SV_Position.
++        let element = |name: &str, kind: u8, interp: u8, row: u32, cols: u8| SigElement {
++            name: name.into(),
++            index: 0,
++            kind,
++            comp: 9,
++            interp,
++            row: Some(row),
++            col: 0,
++            cols,
++            usage: (1u8 << cols) - 1,
++            half: false,
++        };
++        let mut ps = Shader::new(true);
++        ps.outputs = vec![SigElement {
++            interp: 0,
++            ..element("SV_Target", 16, 0, 0, 4)
++        }];
++        let count = 2usize;
++        ps.inputs = vec![
++            element("SV_Position", 3, 4, 0, 4),
++            element("TEXCOORD", 0, 2, 1, 4),
++        ];
++        let b = ps.entry;
++        let mut sum = ps.m.f32(0);
++        for id in 0..count {
++            let args = [
++                ps.m.i32(id as u32),
++                ps.m.i32(0),
++                ps.m.i8(0),
++                ps.m.undef(ps.t.i32),
++            ];
++            let v = ps.op(b, "loadInput.f32", Attr::ReadNone, ps.t.f32, 4, &args);
++            sum = ps.m.bin(b, Bin::Add, sum, v);
++        }
++        for c in 0..4u8 {
++            let args = [ps.m.i32(0), ps.m.i32(0), ps.m.i8(c), sum];
++            ps.op(b, "storeOutput.f32", Attr::NoUnwind, ps.t.void, 5, &args);
++        }
++        ps.m.terminate(b, Term::Ret);
++        let ps_dxil = ps.finish();
++
++        let (shader, cull_bb, plan) =
++            unpack_vertex_shader_build(&emu, Some(&ps_dxil), false).expect("unpack build");
++        let module = shader.finish_module();
++        let calls = module.store_output_calls_in_block(cull_bb);
++        assert!(!calls.is_empty(), "cull block must still write system outputs");
++        let system_ids: Vec<u64> = plan
++            .iter()
++            .enumerate()
++            .filter(|(_, o)| o.sig.kind != 0)
++            .map(|(id, _)| id as u64)
++            .collect();
++        let attribute_ids: Vec<u64> = plan
++            .iter()
++            .enumerate()
++            .filter(|(_, o)| o.sig.kind == 0)
++            .map(|(id, _)| id as u64)
++            .collect();
++        assert!(!system_ids.is_empty());
++        assert!(!attribute_ids.is_empty());
++        for (name, output) in &calls {
++            assert!(name.starts_with("dx.op.storeOutput"), "{name}");
++            let Some(output) = *output else {
++                panic!("cull branch output id is not constant");
++            };
++            assert!(system_ids.contains(&output), "cull block stored generic output {output}");
++            assert!(!attribute_ids.contains(&output));
++        }
++
++        let (indexed_shader, indexed_cull, indexed_plan) =
++            unpack_vertex_shader_build(&emu, Some(&ps_dxil), true).expect("indexed unpack build");
++        let indexed_module = indexed_shader.finish_module();
++        let indexed_calls = indexed_module.store_output_calls_in_block(indexed_cull);
++        assert!(indexed_calls.iter().any(|(_, id)| id.is_some_and(|id|
++            indexed_plan[id as usize].sig.kind == 0)), "indexed sentinel retains its defined attributes");
++
++        #[allow(unused_mut)]
++        let mut dxil = unpack_vertex_shader(&emu, Some(&ps_dxil)).expect("unpack vs");
++        if let Some(dir) = std::env::var_os("VODKA_TEST_DXIL_OUT") {
++            std::fs::write(std::path::Path::new(&dir).join("pr315-nonindexed-cull.vs.dxil"), &dxil).unwrap();
++        }
++        #[cfg(windows)]
++        {
++            let path = super::super::validator::Validator::default_path();
++            let required = std::env::var_os("LARP_DXIL").is_some();
++            match super::super::validator::Validator::load(path.as_deref()) {
++                Ok(mut validator) => validator.validate(&mut dxil).expect("unpack VS DXIL"),
++                Err(e) if required => panic!("LARP_DXIL validator unavailable: {e}"),
++                Err(_) => {}
++            }
++        }
++    }
++
+     #[test]
+     fn psv_input_interpolation_round_trip() {
+         use super::super::container::{Psv, psv};
+diff --git a/crates/larp-shader/src/emit/shader.rs b/crates/larp-shader/src/emit/shader.rs
+index 28964c2aba2dd6cbbe8a53e2febe9a7437b8a428..0902bbd5218ea409f0dd4a1c2ddb22cd3be67db5 100644
+--- a/crates/larp-shader/src/emit/shader.rs
++++ b/crates/larp-shader/src/emit/shader.rs
+@@ -1320,7 +1320,18 @@ impl Shader {
+     }
+ 
+     /// The finished container.
+-    pub fn finish(mut self) -> Vec<u8> {
++    pub fn finish(self) -> Vec<u8> {
++        self.finish_parts().0
++    }
++
++    /// The finished module before container wrapping, for tests that check
++    /// what the optimiser left.
++    #[cfg(test)]
++    pub(crate) fn finish_module(self) -> super::bitcode::Module {
++        self.finish_parts().1
++    }
++
++    fn finish_parts(mut self) -> (Vec<u8>, super::bitcode::Module) {
+         let ud_size = (self.user_data * 4).next_multiple_of(16);
+         self.fix_user_data_size(ud_size);
+         // The clean-up, before anything is declared about the code: a
+@@ -2010,7 +2021,7 @@ impl Shader {
+             parts.push((b"PSG1", &psg1));
+         }
+         parts.extend([(b"PSV0", &psv0[..]), (b"HASH", &hash), (b"DXIL", &dxil)]);
+-        container::build(&parts)
++        (container::build(&parts), self.m)
+     }
+ 
+     /// The user-data buffer's annotation carries its size, known only now.
+diff --git a/crates/larp-shader/tests/key.rs b/crates/larp-shader/tests/key.rs
+index 866aa51454834530128a5c17d3ba06a7c714e804..64d6418aa121bcbc321f14a354f48429844f15f0 100644
+--- a/crates/larp-shader/tests/key.rs
++++ b/crates/larp-shader/tests/key.rs
+@@ -697,10 +697,19 @@ const GLOBALS: &[(&str, &str, &str, Class)] = &[
+         EnvCache("LARP_ROOT_BUDGET_GUARD"),
+     ),
+     ("emit/lower.rs", "tls", "MESH_INPUTS", ThreadScope),
++    ("emit/lower.rs", "tls", "MESH_VS", ThreadScope),
++    ("emit/lower.rs", "tls", "MESH_INDEX_ONLY", ThreadScope),
++    ("emit/lower.rs", "tls", "MESH_VS_INDEXED", ThreadScope),
++    ("emit/lower.rs", "tls", "MESH_FUSED_INDEX", ThreadScope),
++    ("emit/lower.rs", "tls", "MESH_DEPTH_PACK", ThreadScope),
++    ("emit/lower.rs", "tls", "MESH_OUTPUT_MASK", ThreadScope),
+     ("emit/lower.rs", "tls", "LINK_PIXEL", ThreadScope),
+     ("emit/lower.rs", "tls", "SPLIT_JOINS", ThreadScope),
+     ("emit/lower.rs", "tls", "LIVE_QUADS", ThreadScope),
+     ("emit/lower.rs", "module", "HOST_MAX_WAVE", Setting("max_wave")),
++    ("emit/lower.rs", "module", "HOST_MIN_WAVE", Setting("max_wave")),
++    ("emit/lower.rs", "module", "PS_KEEP_WATERFALL_DEFAULT", Memo),
++    ("emit/lower.rs", "module", "EMULATE_BARYCENTRICS", Memo),
+     ("emit/lower.rs", "module", "HOST_NVIDIA", Setting("nvidia")),
+     ("emit/lower.rs", "module", "HOST_IS_AMD", Setting("amd")),
+     ("emit/lower.rs", "module", "HOST_RDNA2", Setting("rdna2")),
+@@ -772,6 +781,12 @@ const GLOBALS: &[(&str, &str, &str, Class)] = &[
+         "MODE",
+         EnvCache("LARP_PROMOTE_CBVS"),
+     ),
++    (
++        "emit/lower.rs",
++        "ps_color_scale",
++        "SET",
++        EnvCache("LARP_PS_COLOR_SCALE"),
++    ),
+     ("emit/lower.rs", "valu_op", "LOCAL", EnvCache("LARP_LOCAL_LANE_READS")),
+     (
+         "emit/meshexact.rs",
+@@ -785,6 +800,36 @@ const GLOBALS: &[(&str, &str, &str, Class)] = &[
+     ("emit/meshexact.rs", "module", "MISMATCHED", Diagnostics),
+     ("emit/mod.rs", "loop_limit", "LIMIT", EnvCache("LARP_SHADER_LOOP_LIMIT")),
+     ("emit/mod.rs", "loop_report", "ON", EnvCache("LARP_LOOP_REPORT")),
++    ("emit/mod.rs", "loop_exit", "ON", EnvCache("LARP_LOOP_EXIT")),
++    ("emit/mod.rs", "join_edges", "ON", EnvCache("LARP_JOIN_EDGES")),
++    ("emit/mod.rs", "module", "MESH_EMULATION", Memo),
++    ("emit/mod.rs", "module", "NO_BARYCENTRICS", Memo),
++    ("emit/mod.rs", "module", "AMD_NO_MESH", Memo),
++    ("emit/mod.rs", "on_wine", "WINE", Memo),
++    (
++        "emit/mod.rs",
++        "global_mesh_emulation",
++        "ENV",
++        EnvCache("LARP_MESH_EMULATION"),
++    ),
++    (
++        "emit/mod.rs",
++        "no_barycentrics",
++        "ENV",
++        EnvCache("LARP_NO_BARYCENTRICS"),
++    ),
++    (
++        "emit/mod.rs",
++        "shore_mul_enabled",
++        "ASKED",
++        EnvCache("LARP_SHORE_MUL"),
++    ),
++    (
++        "emit/mod.rs",
++        "no_live_quads_read",
++        "ASKED",
++        EnvCache("LARP_NO_LIVE_QUADS"),
++    ),
+     ("emit/mod.rs", "module", "RX_9000", Setting("rx9000")),
+     ("emit/mod.rs", "shader_opt", "PASSES", EnvCache("LARP_SHADER_OPT")),
+     ("emit/mod.rs", "kills_go_on_read", "ASKED", EnvCache("LARP_KILLS_GO_ON")),
+@@ -799,6 +844,7 @@ const GLOBALS: &[(&str, &str, &str, Class)] = &[
+         EnvCache("LARP_MESH_EDGE_FLAGS"),
+     ),
+     ("emit/postfx.rs", "tls", "STRIPS", ThreadScope),
++    ("emit/sites.rs", "module", "HOST_NO_RT", Memo),
+     (
+         "emit/shader/nonuniform.rs",
+         "for_index",
+@@ -855,6 +901,10 @@ fn classified(path: &str, name: &str) -> bool {
+             (path, name),
+             ("emit/host.rs", "LARP_D3D12_DEBUG" | "LARP_WARP")
+                 | ("emit/validator.rs" | "emit/buffer_tests.rs", "LARP_DXIL")
++                | (
++                    "emit/mod.rs",
++                    "LARP_MESH_EMULATION" | "LARP_NO_BARYCENTRICS" | "LARP_SHORE_MUL"
++                )
+         )
+         || (path == "emit/key.rs" && EMULATION.contains(&name))
+ }
+@@ -867,6 +917,7 @@ fn literal_switches_are_classified() {
+         ("emit/by_hash.rs", "std::fs::read_to_string(path)"),
+         ("emit/lower.rs", "std::env::var(name)"),
+         ("emit/lower.rs", "std::env::var(name)"),
++        ("emit/mod.rs", "std::env::var(name)"),
+         ("emit/key.rs", "std::env::var_os(name)"),
+         ("emit/key.rs", "std::env::var_os(name)"),
+         ("emit/key.rs", "std::env::var_os(name)"),
+@@ -884,7 +935,13 @@ fn literal_switches_are_classified() {
+                         classified(path, literal)
+                             || matches!(
+                                 (path, literal),
+-                                ("emit/key.rs", "LARP_SHADER_RELEASE" | "LARP_SHADER_SOURCES_DIGEST")
++                                (
++                                    "emit/key.rs",
++                                    "LARP_SHADER_RELEASE"
++                                        | "LARP_SHADER_SOURCES_DIGEST"
++                                        | "LARP_SHADER_CACHE_MODE"
++                                        | "LARP_SHADER_SOURCE_ONLY_BUILD"
++                                )
+                             ),
+                         "{path}: {literal}"
+                     );
+@@ -928,6 +985,13 @@ fn globals_are_registered() {
+         "set_view_heap_limit",
+         "set_view_title_limit",
+         "set_translator_facts",
++        "set_mesh_emulation",
++        "set_no_barycentrics",
++        "set_amd_no_mesh",
++        "set_host_no_rt",
++        "set_host_wave_range",
++        "set_ps_keep_waterfall_default",
++        "set_emulate_barycentrics",
+     ];
+     for (path, text) in all_sources() {
+         let path = path.strip_prefix("src/").unwrap();
