@@ -683,3 +683,20 @@ writer strides. Pure exact lane ownership/capacity fixture passed.
 Windows-target normal and diagnostic Rust typechecks passed (30.10s,
 39.08s, SDK-free disposable copy); native HLSL compilation and WARP
 readback still require Windows CI. Not a measured FPS result.
+
+### Stage 52: parallel initialization of inactive packed prefix tail
+
+The bounded packed prefix kernel formerly looped over all potential
+records even when the GPU count was zero or small. Lane zero still reads,
+sanitizes and budgets every active record in the original sequential order;
+it publishes exactly the same prefix total and map dispatch header. A
+32-lane group initializes only the inactive tail in disjoint strides after
+a shared group barrier. No title source reads for inactive records, no
+change to the active budget policy or geometry. The existing native WARP
+fixture now has 40 actual source records (including valid zero-X records)
+instead of six and distinct source/count/budget/map offsets; small counts
+exercise >32 inactive tail records. Both mapped and no-map paths retain
+exact prefix/packet/group/material-map and budget readback. Extracted
+ownership fixture passed; Windows-target Rust normal and diagnostics
+typechecks passed (31.32s/32.85s, SDK-free disposable copy). Native HLSL
+compilation, exact WARP tests and V100 performance remain pending.
