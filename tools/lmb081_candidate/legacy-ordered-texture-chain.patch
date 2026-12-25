@@ -1,0 +1,329 @@
+diff --git a/crates/larp-gpu/src/barriers/legacy.rs b/crates/larp-gpu/src/barriers/legacy.rs
+index c6d49b9..3f6277c 100644
+--- a/crates/larp-gpu/src/barriers/legacy.rs
++++ b/crates/larp-gpu/src/barriers/legacy.rs
+@@ -10,7 +10,7 @@ use windows::Win32::Graphics::Direct3D12::*;
+ use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
+ use windows::Win32::Foundation::E_INVALIDARG;
+ 
+-use super::legacy_state::{self as state, Action, BufferState, Error, Heap, Queue, Shape, TextureRequest, TextureStates, TextureJournal, SubmittedTexture, TextureSubmission};
++use super::legacy_state::{self as state, Action, BufferState, Error, Heap, Queue, Shape, TextureRequest, TextureStates, TextureJournal, SubmittedTexture, TextureSubmission, TextureSubmissionChain};
+ 
+ fn invalid(reason: impl std::fmt::Debug) -> windows::core::Error {
+     windows::core::Error::new(E_INVALIDARG, format!("legacy resource adapter: {reason:?}"))
+@@ -191,6 +191,14 @@ struct PreparedTexture {
+     list:ID3D12GraphicsCommandList,
+ }
+ 
++/// Per-owner preflight in actual title-list submission order. Prologues
++/// are recorded before queue execution without publishing virtual states.
++struct PreparedTextureChain {
++    plan:TextureSubmissionChain,
++    queue:ID3D12CommandQueue,
++    lists:Vec<ID3D12GraphicsCommandList>,
++}
++
+ impl JournaledTexture {
+     /// Called at creation/publication, before ANY commands touch the allocation.
+     /// The caller is the single unshared creator. Do not recreate after reset.
+@@ -231,6 +239,43 @@ impl JournaledTexture {
+         Ok(())
+     }
+ 
++    fn prepare_chain(&self,submit_queue:&ID3D12CommandQueue,lists:&[&TextureRecording])->Result<PreparedTextureChain,Error> {
++        if unsafe {submit_queue.GetDesc()}.Type!=D3D12_COMMAND_LIST_TYPE_DIRECT ||
++            self.owning_queue.as_ref().is_some_and(|q|q.as_raw()!=submit_queue.as_raw()) {
++            return Err(Error::Queue);
++        }
++        let mut plan=self.submitted.chain();
++        let mut native=Vec::with_capacity(lists.len());
++        for list in lists {
++            if list.resource.as_raw()!=self.resource.as_raw() || list.shape!=self.shape || list.flags!=self.flags {
++                return Err(Error::BeforeMismatch);
++            }
++            if queue(&list.list)?!=Queue::Direct {return Err(Error::Queue);}
++            plan.append(&list.journal)?;
++            native.push(list.list.clone());
++        }
++        self.submitted.validate_chain(&plan)?;
++        Ok(PreparedTextureChain{plan,queue:submit_queue.clone(),lists:native})
++    }
++
++    fn chain_prologue(&self,prologue:&ID3D12GraphicsCommandList,prepared:&PreparedTextureChain,index:usize)->Result<(),Error> {
++        self.submitted.validate_chain(&prepared.plan)?;
++        if queue(prologue)?!=Queue::Direct || prepared.lists.iter().any(|l|l.as_raw()==prologue.as_raw()) {
++            return Err(Error::Queue);
++        }
++        for &action in prepared.plan.prologue(index)? {emit(prologue,&self.resource,action);}
++        Ok(())
++    }
++
++    fn commit_chain(&mut self,prepared:PreparedTextureChain)->Result<(),Error> {
++        if self.owning_queue.as_ref().is_some_and(|q|q.as_raw()!=prepared.queue.as_raw()) {
++            return Err(Error::Queue);
++        }
++        self.submitted.commit_chain(prepared.plan)?;
++        self.owning_queue=Some(prepared.queue);
++        Ok(())
++    }
++
+     fn committed(&mut self,prepared:PreparedTexture)->Result<(),Error> {
+         self.submitted.commit(prepared.plan)?;
+         self.owning_queue=Some(prepared.queue);
+@@ -554,6 +599,8 @@ struct CopyLeg {
+ }
+ 
+ impl TitleBuffers {
++    pub(crate) fn is_empty(&self)->bool { self.buffers.is_empty() }
++
+     fn attach(&mut self, resource: &ID3D12Resource, scratch: bool) -> windows::core::Result<usize> {
+         let key = resource.as_raw() as usize;
+         if self.buffers.contains_key(&key) { return Ok(key); }
+@@ -817,6 +864,7 @@ mod tests {
+             let fresh_scratch=make_buffer(D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+             let tracked_back=make_buffer(D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_NONE);
+             let mut title_states=TitleBuffers::default();
++            assert!(title_states.is_empty());
+             assert!(title_states.copy(&list,upload.resource(),0,placed_buf.resource(),0,64,None).is_err());
+             assert!(title_states.copy(&list,upload.resource(),0,fresh_scratch.resource(),0,64,None).is_err());
+             assert!(title_states.copy(&list,upload.resource(),u64::MAX,&title_a,0,64,None).is_err());
+@@ -829,6 +877,7 @@ mod tests {
+             title_states.copy(&list,&title_b,0,&title_b,PITCH as u64,((ROWS-1)*PITCH) as u64,Some(fresh_scratch.resource())).unwrap();
+             title_states.copy(&list,&title_b,0,tracked_back.resource(),0,(ROWS*PITCH) as u64,None).unwrap();
+             title_states.finish(&list).unwrap();
++            assert!(!title_states.is_empty());
+             let d=desc();
+             let default_heap=heapprops(D3D12_HEAP_TYPE_DEFAULT);
+             // The production allocator also uses this route for Device10.
+@@ -987,26 +1036,33 @@ mod tests {
+             earlier.CopyTextureRegion(&rows(aux_back.resource()),0,0,0,&sub(&aux),None);
+             earlier.Close().unwrap();
+             let stale=ordered_state.prepare(&queue,&late).unwrap();
+-            let early_plan=ordered_state.prepare(&queue,&early.recordings[&(ordered.as_raw() as usize)]).unwrap();
+-            let aux_plan=aux_state.prepare(&queue,&early.recordings[&(aux.as_raw() as usize)]).unwrap();
+-            assert!(early_plan.plan.prologue.is_empty() && aux_plan.plan.prologue.is_empty());
++            let early_ordered=&early.recordings[&(ordered.as_raw() as usize)];
++            let early_aux=&early.recordings[&(aux.as_raw() as usize)];
++            // Plan every owner against list order before any commands are
++            // submitted; a foreign texture cannot enter another chain.
++            assert!(matches!(ordered_state.prepare_chain(&queue,&[early_ordered,early_aux]),Err(Error::BeforeMismatch)));
++            let chain=ordered_state.prepare_chain(&queue,&[early_ordered,&late]).unwrap();
++            let aux_chain=aux_state.prepare_chain(&queue,&[early_aux]).unwrap();
++            assert!(chain.plan.prologue(0).unwrap().is_empty() && aux_chain.plan.prologue(0).unwrap().is_empty());
++            assert_eq!(chain.plan.prologue(1).unwrap(),&[Action::Transition{sub:u32::MAX,from:state::COPY_SOURCE,to:state::COMMON}]);
++            assert!(ordered_state.prepare(&queue,&late).unwrap().plan.prologue.is_empty());
+             let other_queue:ID3D12CommandQueue=device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC{Type:kind,..Default::default()}).unwrap();
++            let prologue_alloc:ID3D12CommandAllocator=device.CreateCommandAllocator(kind).unwrap();
++            let prologue:ID3D12GraphicsCommandList=device.CreateCommandList(0,kind,&prologue_alloc,None).unwrap();
++            assert_eq!(ordered_state.chain_prologue(&earlier,&chain,1),Err(Error::Queue));
++            assert_eq!(ordered_state.chain_prologue(&prologue,&chain,2),Err(Error::Range));
++            ordered_state.chain_prologue(&prologue,&chain,1).unwrap();
++            prologue.Close().unwrap();
+             let cmd:ID3D12CommandList=list.cast().unwrap();
+             let tail_cmd:ID3D12CommandList=tail.cast().unwrap();
+             queue.ExecuteCommandLists(&[Some(cmd),Some(tail_cmd)]);
+-            queue.ExecuteCommandLists(&[Some(earlier.cast().unwrap())]);
+-            ordered_state.committed(early_plan).unwrap();
+-            aux_state.committed(aux_plan).unwrap();
+-            assert!(matches!(ordered_state.prepare(&other_queue,&late),Err(Error::Queue)));
+-            let prologue_alloc:ID3D12CommandAllocator=device.CreateCommandAllocator(kind).unwrap();
+-            let prologue:ID3D12GraphicsCommandList=device.CreateCommandList(0,kind,&prologue_alloc,None).unwrap();
++            // Native order must match the provisional order, with the
++            // pre-recorded prologue immediately before its title list.
++            queue.ExecuteCommandLists(&[Some(earlier.cast().unwrap()),Some(prologue.cast().unwrap()),Some(later.cast().unwrap())]);
++            ordered_state.commit_chain(chain).unwrap();
++            aux_state.commit_chain(aux_chain).unwrap();
+             assert_eq!(ordered_state.prologue(&prologue,&stale),Err(Error::BeforeMismatch));
+-            let late_plan=ordered_state.prepare(&queue,&late).unwrap();
+-            assert_eq!(late_plan.plan.prologue,vec![Action::Transition{sub:u32::MAX,from:state::COPY_SOURCE,to:state::COMMON}]);
+-            ordered_state.prologue(&prologue,&late_plan).unwrap();
+-            prologue.Close().unwrap();
+-            queue.ExecuteCommandLists(&[Some(prologue.cast().unwrap()),Some(later.cast().unwrap())]);
+-            ordered_state.committed(late_plan).unwrap();
++            assert!(matches!(ordered_state.prepare_chain(&other_queue,&[&late]),Err(Error::Queue)));
+             let fence:ID3D12Fence=device.CreateFence(0,D3D12_FENCE_FLAG_NONE).unwrap();
+             queue.Signal(&fence,1).unwrap();
+             let deadline=std::time::Instant::now()+std::time::Duration::from_secs(20);
+diff --git a/crates/larp-gpu/src/barriers/legacy_state.rs b/crates/larp-gpu/src/barriers/legacy_state.rs
+index 72622fe..7f5db40 100644
+--- a/crates/larp-gpu/src/barriers/legacy_state.rs
++++ b/crates/larp-gpu/src/barriers/legacy_state.rs
+@@ -328,28 +328,33 @@ impl SubmittedTexture {
+     }
+ 
+     pub(super) fn prepare(&self, list: &TextureJournal) -> Result<TextureSubmission, Error> {
+-        if self.state.shape!=list.shape || self.state.flags!=list.flags { return Err(Error::Flags); }
+-        self.sequence.checked_add(1).ok_or(Error::Range)?;
+-        let mut next=self.state.clone();
+-        let mut prologue=Vec::new();
+-        for (i, required) in list.first.iter().enumerate() {
+-            let Some(required)=required else { continue; };
+-            let from=self.state.states[i];
+-            if from!=required.state {
+-                if !required.unconstrained { return Err(Error::BeforeMismatch); }
+-                prologue.push(Action::Transition{sub:i as u32,from,to:required.state});
+-            }
+-            next.states[i]=list.last[i].ok_or(Error::BeforeMismatch)?;
+-        }
+-        // Compress only a genuinely uniform all-subresource transition.
+-        if prologue.len()==self.state.states.len() {
+-            if let Some(Action::Transition{from,to,..})=prologue.first().copied() {
+-                if prologue.iter().all(|a| matches!(a,Action::Transition{from:f,to:t,..} if *f==from && *t==to)) {
+-                    prologue=vec![Action::Transition{sub:ALL,from,to}];
+-                }
+-            }
++        plan_submission(&self.state,self.sequence,self.id,list)
++    }
++
++    /// Snapshot only the virtual tail. The live owner is never cloned or
++    /// advanced while native lists are still being prepared.
++    pub(super) fn chain(&self) -> TextureSubmissionChain {
++        TextureSubmissionChain { tail:self.state.clone(), base:self.sequence,
++            next:self.sequence, id:self.id, prologues:Vec::new() }
++    }
++
++    pub(super) fn validate_chain(&self, chain:&TextureSubmissionChain)->Result<(),Error> {
++        if chain.id!=self.id || chain.base!=self.sequence ||
++            chain.tail.shape!=self.state.shape || chain.tail.flags!=self.state.flags ||
++            chain.prologues.is_empty() ||
++            chain.base.checked_add(chain.prologues.len() as u64)!=Some(chain.next) {
++            return Err(Error::BeforeMismatch);
+         }
+-        Ok(TextureSubmission{prologue,next,sequence:self.sequence,id:self.id})
++        Ok(())
++    }
++
++    /// Only after all actual lists and prologues are enqueued, under the
++    /// same submit owner. A stale or foreign chain cannot publish any state.
++    pub(super) fn commit_chain(&mut self, chain:TextureSubmissionChain)->Result<(),Error> {
++        self.validate_chain(&chain)?;
++        self.state=chain.tail;
++        self.sequence=chain.next;
++        Ok(())
+     }
+ 
+     pub(super) fn validate(&self, plan: &TextureSubmission) -> Result<(), Error> {
+@@ -368,6 +373,60 @@ impl SubmittedTexture {
+     }
+ }
+ 
++/// A private provisional sequence for one owner spanning the ordered
++/// command lists of a real queue submission. Each append plans against
++/// the earlier lists' virtual state, not the still unchanged live state.
++#[derive(Debug)]
++pub(super) struct TextureSubmissionChain {
++    tail:TextureStates,
++    base:u64,
++    next:u64,
++    id:u64,
++    prologues:Vec<Vec<Action>>,
++}
++
++impl TextureSubmissionChain {
++    pub(super) fn append(&mut self,list:&TextureJournal)->Result<usize,Error> {
++        let plan=plan_submission(&self.tail,self.next,self.id,list)?;
++        let next=self.next.checked_add(1).ok_or(Error::Range)?;
++        let index=self.prologues.len();
++        self.prologues.push(plan.prologue);
++        self.tail=plan.next;
++        self.next=next;
++        Ok(index)
++    }
++
++    pub(super) fn prologue(&self,index:usize)->Result<&[Action],Error> {
++        self.prologues.get(index).map(Vec::as_slice).ok_or(Error::Range)
++    }
++}
++
++fn plan_submission(state: &TextureStates, sequence: u64, id: u64, list: &TextureJournal) -> Result<TextureSubmission, Error> {
++    if state.shape!=list.shape || state.flags!=list.flags { return Err(Error::Flags); }
++    sequence.checked_add(1).ok_or(Error::Range)?;
++    let mut next=state.clone();
++    let mut prologue=Vec::new();
++    for (i, required) in list.first.iter().enumerate() {
++        let Some(required)=required else { continue; };
++        let from=state.states[i];
++        if from!=required.state {
++            if !required.unconstrained { return Err(Error::BeforeMismatch); }
++            prologue.push(Action::Transition{sub:i as u32,from,to:required.state});
++        }
++        next.states[i]=list.last[i].ok_or(Error::BeforeMismatch)?;
++    }
++    // Compress only a genuinely uniform all-subresource transition.
++    if prologue.len()==state.states.len() {
++        if let Some(Action::Transition{from,to,..})=prologue.first().copied() {
++            if prologue.iter().all(|a| matches!(a,Action::Transition{from:f,to:t,..} if *f==from && *t==to)) {
++                prologue=vec![Action::Transition{sub:ALL,from,to}];
++            }
++        }
++    }
++    Ok(TextureSubmission{prologue,next,sequence:sequence,id:id})
++}
++
++
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub(super) enum Queue { Direct, Compute, Copy }
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+@@ -482,6 +541,43 @@ mod tests {
+         assert!(matches!(submitted.prepare(&reader),Err(Error::BeforeMismatch)));
+     }
+ 
++    #[test]
++    fn legacy_adapter_texture_chain_preflights_all_lists_without_live_mutation() {
++        let shape=Shape([2,1,1]);
++        let mut submitted=SubmittedTexture::new(shape,0,COMMON).unwrap();
++        let foreign=SubmittedTexture::new(shape,0,COMMON).unwrap();
++        let mut first=TextureJournal::new(shape,0).unwrap();
++        let mut second=TextureJournal::new(shape,0).unwrap();
++        let mut mismatch=TextureJournal::new(shape,0).unwrap();
++        let mip0=[0,0,0,0,0,0];
++        let mip1=[1,0,0,0,0,0];
++        first.record(req(0,7,[0,0x800],WHOLE)).unwrap();
++        second.record(req(UNDEFINED,8,[0,0x400],mip0)).unwrap();
++        mismatch.record(req(0,8,[0,0x400],mip1)).unwrap();
++        let mut chain=submitted.chain();
++        assert_eq!(submitted.validate_chain(&chain),Err(Error::BeforeMismatch));
++        assert_eq!(chain.append(&first),Ok(0));
++        assert_eq!(chain.append(&mismatch),Err(Error::BeforeMismatch));
++        assert_eq!(chain.append(&second),Ok(1));
++        assert_eq!(chain.prologue(0),Ok(&[][..]));
++        assert_eq!(chain.prologue(1),Ok(&[Action::Transition{sub:0,from:COPY_SOURCE,to:COMMON}][..]));
++        assert_eq!(chain.prologue(2),Err(Error::Range));
++        assert_eq!(foreign.validate_chain(&chain),Err(Error::BeforeMismatch));
++        // Live state has not changed while preflight progressed.
++        assert!(submitted.prepare(&mismatch).is_ok());
++        let mut stale=submitted.chain();
++        stale.append(&first).unwrap();
++        submitted.commit_chain(chain).unwrap();
++        assert_eq!(submitted.sequence,2);
++        assert_eq!(submitted.state.states,vec![COPY_DEST,COPY_SOURCE]);
++        assert_eq!(submitted.commit_chain(stale),Err(Error::BeforeMismatch));
++        assert_eq!(submitted.sequence,2);
++        assert_eq!(submitted.state.states,vec![COPY_DEST,COPY_SOURCE]);
++        submitted.sequence=u64::MAX;
++        let mut full=submitted.chain();
++        assert_eq!(full.append(&second),Err(Error::Range));
++    }
++
+     #[test]
+     fn legacy_adapter_texture_journal_rejects_partial_invalid_and_discard() {
+         let shape=Shape([2,1,1]);
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 809f7b4..0dc18d2 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -18677,6 +18677,14 @@ impl HostList {
+             return false;
+         }
+         let rec = self.rec_ref(false);
++        // Ordinary list journals own actual transitions and first/last
++        // state contracts even when no enhanced named texture was added.
++        // They cannot be discarded by the late untouched-list elision.
++        if self.legacy_barriers()
++            && (!rec.legacy_title_textures.is_empty() || !rec.legacy_title_buffers.is_empty())
++        {
++            return false;
++        }
+         let deferred = &rec.deferred;
+         deferred.copies.is_empty()
+             && deferred.uploads.is_empty()
