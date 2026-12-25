@@ -1,0 +1,141 @@
+diff --git a/crates/larp-gpu/src/pipeline/host.rs b/crates/larp-gpu/src/pipeline/host.rs
+index 2595959..c496aed 100644
+--- a/crates/larp-gpu/src/pipeline/host.rs
++++ b/crates/larp-gpu/src/pipeline/host.rs
+@@ -1632,6 +1632,52 @@ pub(crate) fn hash_root_blob(bytes: &[u8]) -> [u64; 2] {
+     ]
+ }
+ 
++/// The actual translated DXIL feature word, not a title shader name or
++/// a guess based on the driver's generic E_INVALIDARG.
++fn ordinary_requires_barycentrics(dxil: &[u8]) -> bool {
++    use larp_shader::{Container, FourCC};
++    let Ok(c) = Container::parse(dxil) else { return false; };
++    let Some(flags) = c.part(FourCC::SFI0).and_then(|p| p.data.get(..8)) else { return false; };
++    let Some(version) = c.part(FourCC::DXIL).and_then(|p| p.data.get(..4)) else { return false; };
++    let word = u32::from_le_bytes(version.try_into().expect("four bytes"));
++    // DXIL shader kind 0 = pixel.
++    word >> 16 == 0 && u64::from_le_bytes(flags.try_into().expect("eight bytes")) & 0x2_0000 != 0
++}
++
++fn ordinary_bary_retry_shaders(shaders: &[Arc<Shader>]) -> bool {
++    if shaders.len() != 2 { return false; }
++    let Some(vs) = shaders.iter().find(|s| s.stage == "vertex") else { return false; };
++    let Some(ps) = shaders.iter().find(|s| s.stage == "pixel") else { return false; };
++    if vs.translated().is_none_or(|t| t.replaced) { return false; }
++    let Some(t) = ps.translated().filter(|t| !t.replaced) else { return false; };
++    t.dxil_bytes(ps).is_some_and(|bytes| ordinary_requires_barycentrics(&bytes))
++}
++
++#[test]
++fn nomesh_ordinary_bary_requires_exact_pixel_feature_word() {
++    fn fixture(kind: u32, flags: u64) -> Vec<u8> {
++        // Two parser-valid parts; the test proves only capability inspection,
++        // not a valid compiled shader or native PSO.
++        let mut b = vec![0u8; 68];
++        b[..4].copy_from_slice(b"DXBC");
++        b[24..28].copy_from_slice(&68u32.to_le_bytes());
++        b[28..32].copy_from_slice(&2u32.to_le_bytes());
++        b[32..36].copy_from_slice(&40u32.to_le_bytes());
++        b[36..40].copy_from_slice(&52u32.to_le_bytes());
++        b[40..44].copy_from_slice(b"DXIL");
++        b[44..48].copy_from_slice(&4u32.to_le_bytes());
++        b[48..52].copy_from_slice(&(kind << 16 | 0x60).to_le_bytes());
++        b[52..56].copy_from_slice(b"SFI0");
++        b[56..60].copy_from_slice(&8u32.to_le_bytes());
++        b[60..68].copy_from_slice(&flags.to_le_bytes());
++        b
++    }
++    assert!(ordinary_requires_barycentrics(&fixture(0, 0x2_0000)));
++    assert!(!ordinary_requires_barycentrics(&fixture(1, 0x2_0000)));
++    assert!(!ordinary_requires_barycentrics(&fixture(0, 0x1_0000)));
++    assert!(!ordinary_requires_barycentrics(&fixture(0, 0x2_0000)[..61]));
++}
++
+ fn may_drop_rectangle_geometry(failed: bool, has_geometry: bool, ordinary_bary: bool) -> bool {
+     failed && has_geometry && !ordinary_bary
+ }
+@@ -1764,9 +1810,24 @@ impl HostPipeline {
+             None
+         };
+         let dynamic = g.is_some_and(|g| g.host_raster(true).1.is_some()) && host()?.dynamic_depth_bias;
+-        let made = Self::build(shaders, g, quad, dynamic, false, true, policy);
++        let mut made = Self::build(shaders, g, quad, dynamic, false, true, policy);
+         if dynamic && made.is_none() && !super::blobs::passed_over() && !super::blobs::is_cached_only() {
+-            return Self::build(shaders, g, quad, false, false, true, policy);
++            made = Self::build(shaders, g, quad, false, false, true, policy);
++        }
++        // The Stage41 V100 capture reports native barycentrics=false and
++        // ordinary vertex/pixel PSO E_INVALIDARG. Retry only a demonstrably
++        // barycentric PS on the exact ordinary triangle adapter; do not
++        // infer the reason for every other driver refusal.
++        if made.is_none() && !quad && !super::blobs::passed_over() && !super::blobs::is_cached_only()
++            && g.is_some_and(GraphicsState::ordinary_bary_state)
++            && host()?.native_barycentrics() == Some(false)
++            && ordinary_bary_retry_shaders(shaders) {
++            let recovered = Self::ordinary_bary_pair(shaders, g?);
++            if recovered.is_some() {
++                static NOTED: std::sync::Once = std::sync::Once::new();
++                NOTED.call_once(|| tracing::info!("ordinary triangle PSO recovered using explicit barycentric GS"));
++                return recovered;
++            }
+         }
+         made
+     }
+diff --git a/crates/larp-shader/src/emit/bary_gs.rs b/crates/larp-shader/src/emit/bary_gs.rs
+index 0888b38..06c7f61 100644
+--- a/crates/larp-shader/src/emit/bary_gs.rs
++++ b/crates/larp-shader/src/emit/bary_gs.rs
+@@ -173,6 +173,52 @@ mod tests {
+     fn element(name:&str,kind:u8,comp:u8,row:u32,cols:u8,interp:u8)->SigElement {
+         SigElement{name:name.into(),index:0,kind,comp,interp,row:Some(row),col:0,cols,usage:0,half:false}
+     }
++    #[test]
++    fn ordinary_triangle_adapter_emits_and_validates_exact_geometry_stage() {
++        let mut vs=Shader::new(false);
++        vs.outputs=vec![element("SV_Position",3,9,0,4,4), element("ATTR",0,9,1,1,2)];
++        for e in &mut vs.outputs { e.usage=(1<<e.cols)-1; }
++        let b=vs.entry;
++        let z=vs.m.i32(0);
++        for (id,cols) in [(0u32,4u8),(1,1)] {
++            for col in 0..cols {
++                let i=vs.m.i32(id);let c=vs.m.i8(col);
++                let v=vs.m.f32(if id==0 && col==3 {1.0f32.to_bits()} else {0});
++                vs.op(b,"storeOutput.f32",Attr::NoUnwind,vs.t.void,5,&[i,z,c,v]);
++            }
++        }
++        vs.m.terminate(b,Term::Ret);
++        let vs=vs.finish();
++        let mut ps=Shader::new(true);
++        ps.inputs=vec![element("ATTR",0,9,0,1,2),element("LARPBARY",0,9,1,3,2)];
++        ps.outputs=vec![element("SV_Target",16,9,0,4,0)];
++        for e in ps.inputs.iter_mut().chain(ps.outputs.iter_mut()) { e.usage=(1<<e.cols)-1; }
++        let b=ps.entry;let z=ps.m.i32(0);let undef=ps.m.undef(ps.t.i32);
++        for (out,id,col) in [(0u8,0u32,0u8),(1,1,0),(2,1,1),(3,1,2)] {
++            let i=ps.m.i32(id);let c=ps.m.i8(col);let o=ps.m.i8(out);
++            let v=ps.op(b,"loadInput.f32",Attr::ReadNone,ps.t.f32,4,&[i,z,c,undef]);
++            ps.op(b,"storeOutput.f32",Attr::NoUnwind,ps.t.void,5,&[z,z,o,v]);
++        }
++        ps.m.terminate(b,Term::Ret);
++        let ps=ps.finish();
++        let gs=triangle_barycentric_gs(&vs,&ps).expect("exact triangle GS linkage");
++        let c=Container::parse(&gs).unwrap();
++        let outputs=super::super::host_signature(c.part(FourCC::OSG1).unwrap().data).unwrap();
++        assert!(outputs.iter().any(|e| e.name=="LARPBARY" && e.cols==3));
++        assert!(outputs.iter().any(|e| e.kind==3 && e.cols==4));
++        #[cfg(windows)]
++        {
++            use super::super::validator::Validator;
++            match Validator::load(Validator::default_path().as_deref()) {
++                Ok(mut v) => { for bytes in [&vs,&ps,&gs] {
++                    v.validate(&mut bytes.to_vec()).expect("ordinary barycentric pair failed native DXIL validation");
++                } },
++                Err(error) if std::env::var_os("LMB_REQUIRE_DXIL_VALIDATOR").is_some() => panic!("{error}"),
++                Err(_) => {}
++            }
++        }
++    }
++
+     #[test]
+     fn triangle_plan_rejects_missing_values_or_ambiguous_system_and_corner_contracts() {
+         let input=vec![element("SV_Position",3,9,0,4,4),element("ATTR",0,5,1,2,1),

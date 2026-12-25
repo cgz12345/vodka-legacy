@@ -594,3 +594,23 @@ matched. Native validation's old fixed eleven-test assertion would reject a
 successful run merely for adding tests. Require at least fourteen passing,
 zero failed/ignored, and explicitly name the three new Stage 44–46 fixtures
 as well as retaining both mandatory exact WARP readback checks.
+
+### Stage 47: exact ordinary triangle barycentric PSO recovery
+
+Stage 41's V100 log has 1,258 E_INVALIDARG failures, all vertex/pixel pairs,
+and explicitly reports native barycentrics=false. The exact ordinary
+triangle GS producer existed but was not selected by normal graphics
+pipeline creation. After the native PSO fails, try that adapter only on
+an exact triangle graphics state with native barycentrics explicitly false,
+two actual nonreplacement original stages, and a translated pixel
+DXIL SFI0 0x20000 requirement. Keep the existing conservative triangle-list
+and whole-quad direct checks, unsupported linkage rejection, and indirect
+refusal; no blanket retry, capability spoof, or replacement bypass.
+
+The parser fixture checks stage and exact feature word. A synthetic actual
+VS/PS pair now emits the exact GS weight/position signature and performs
+mandatory DXIL validation on Windows CI. Linux full shader library: 795
+passed, 0 failed, 9 ignored; normal and diagnostic Windows-target Rust
+typechecks passed (56.96s/37.84s, SDK-free disposable copy). No claim that
+all 1,258 PSOs or real gameplay are fixed; actual native CI and hardware
+retest still required.
