@@ -1,0 +1,480 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index f4c80e8..d7f2606 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -6188,6 +6188,11 @@ impl State {
+         p: &'p HostPipeline,
+         indexed: bool,
+     ) -> Option<&'p HostPipeline> {
++        if p.ordinary_bary_gs && (!self.topology_set || self.topology != 4
++            || !matches!(self.quad_class(p), Quad::Whole)) {
++            once!("ordinary barycentric pair refuses non-triangle-list or partial quad draws");
++            return None;
++        }
+         if p.rects != RectMode::None && self.topology != RECTANGLES {
+             // A zero-GS rectangle pipeline must never run on non-rectangle topology draws.
+             once!("rectangle pipeline: drawn with another topology");
+@@ -14326,6 +14331,10 @@ impl State {
+             crate::pipeline::note_drop(self.pipeline as This);
+             return dropped(reason);
+         };
++        if p.ordinary_bary_gs {
++            why("ordinary barycentric pair does not support indirect execution");
++            return dropped(Reason::PipelineMismatch);
++        }
+         if p.nomesh_direct.is_some() {
+             if kind != MESH { return dropped(Reason::PipelineMismatch); }
+             match self.dispatch_nomesh_indirect(list, p, stride, max, arguments, count) {
+diff --git a/crates/larp-gpu/src/pipeline.rs b/crates/larp-gpu/src/pipeline.rs
+index 77a6424..24211e3 100644
+--- a/crates/larp-gpu/src/pipeline.rs
++++ b/crates/larp-gpu/src/pipeline.rs
+@@ -1167,6 +1167,40 @@ pub(super) fn nomesh_raster_shaders(source: &Shader, pixel: Option<&Shader>, lay
+     Ok(out)
+ }
+ 
++/// Prepare an exact private VS/PS pair for the ordinary triangle GS adapter.
++/// This is not a title registry or persistent shader cache selection.
++pub(super) fn ordinary_barycentric_shaders(shaders: &[Arc<Shader>], lean: bool)
++    -> Result<Vec<Arc<Shader>>, String> {
++    use larp_shader::{Container, FourCC, HwStage, emit};
++    if shaders.len() != 2 { return Err("ordinary barycentric pair requires exactly two stages".into()); }
++    crate::descriptor::host::probe_view_limit();
++    let mut pair = Vec::with_capacity(2);
++    for (stage, hw) in [("vertex", HwStage::Vs), ("pixel", HwStage::Ps)] {
++        let source = shaders.iter().find(|s| s.stage == stage).ok_or("missing ordinary stage")?;
++        let c = Container::parse(&source.container).map_err(|e| e.to_string())?;
++        let programs = larp_shader::native_programs(c.part(FourCC::DXIL).ok_or("missing ordinary DXIL")?.data)
++            .map_err(|e| e.to_string())?;
++        if programs.len() != 1 || programs[0].stage != hw {
++            return Err("ordinary barycentric pair requires one exact title program per stage".into());
++        }
++        let work = || if hw == HwStage::Ps {
++            emit::with_emulated_mesh_barycentrics(|| emit::translate(&source.container))
++        } else { emit::translate(&source.container) };
++        let translated = if lean {
++            emit::with_flat_table_uldc(false, || emit::with_promo_cbv_uldc(false, work))
++        } else { work() }.map_err(|e| e.to_string())?;
++        if translated.stage != hw { return Err("wrong translated ordinary stage".into()); }
++        pair.push(nomesh_private_shader(source, stage, native_half(translated, programs)));
++    }
++    // The private stages seal their bytecode into the resident lease. Check the
++    // exact sealed bytes, not the now-empty HostShader.dxil buffer.
++    let bytes = |s: &Shader| s.translated().and_then(|t| t.dxil_bytes(s));
++    let vs = bytes(&pair[0]).ok_or("missing private VS")?;
++    let ps = bytes(&pair[1]).ok_or("missing private PS")?;
++    emit::triangle_barycentric_gs(&vs, &ps).map_err(|e|e.to_string())?;
++    Ok(pair)
++}
++
+ /// For a program that does not translate, what its replacement binds when
+ /// the folder has one with an interface (`shader_replace::without_translation`),
+ /// and the console resources its code reads, as [`translate`] gives them.
+@@ -1828,6 +1862,7 @@ pub(crate) extern "system" fn create_stream(
+                 at,
+                 "pipeline subobject: of unknown size, the rest of the description is ignored"
+             );
++            graphics.mark_incomplete();
+             break;
+         };
+         let data_size = subobject_data_size(kind, size);
+@@ -1855,6 +1890,7 @@ pub(crate) extern "system" fn create_stream(
+         }
+         at = end;
+     }
++    if at != desc.size { graphics.mark_incomplete(); }
+     hand_out(shaders, Some(Arc::new(graphics)), record, iid, out)
+ }
+ 
+diff --git a/crates/larp-gpu/src/pipeline/host.rs b/crates/larp-gpu/src/pipeline/host.rs
+index de4f69e..69bc0f0 100644
+--- a/crates/larp-gpu/src/pipeline/host.rs
++++ b/crates/larp-gpu/src/pipeline/host.rs
+@@ -32,6 +32,8 @@ pub(crate) struct GraphicsState {
+     inputs: Vec<D3D12_INPUT_ELEMENT_DESC>,
+     names: Vec<CString>,
+     strip_cut: D3D12_INDEX_BUFFER_STRIP_CUT_VALUE,
++    stream_output_seen: bool,
++    incomplete_stream: bool,
+     pub(crate) topology: D3D12_PRIMITIVE_TOPOLOGY_TYPE,
+     pub(crate) targets: D3D12_RT_FORMAT_ARRAY,
+     depth_format: DXGI_FORMAT,
+@@ -92,6 +94,8 @@ impl Default for GraphicsState {
+             inputs: Vec::new(),
+             names: Vec::new(),
+             strip_cut: D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_DISABLED,
++            stream_output_seen: false,
++            incomplete_stream: false,
+             topology: D3D12_PRIMITIVE_TOPOLOGY_TYPE_UNDEFINED,
+             targets: D3D12_RT_FORMAT_ARRAY::default(),
+             depth_format: DXGI_FORMAT_UNKNOWN,
+@@ -213,6 +217,7 @@ impl GraphicsState {
+         unsafe {
+             let data = at.add(4);
+             match kind {
++                7 => { self.stream_output_seen = true; return false; }
+                 8 => self.blend = data.cast::<D3D12_BLEND_DESC>().read_unaligned(),
+                 9 => self.sample_mask = data.cast::<u32>().read_unaligned(),
+                 10 => {
+@@ -292,6 +297,14 @@ impl GraphicsState {
+         true
+     }
+ 
++    pub(super) fn mark_incomplete(&mut self) { self.incomplete_stream = true; }
++
++    fn ordinary_bary_state(&self) -> bool {
++        !self.stream_output_seen && !self.incomplete_stream
++            && self.topology == D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE
++            && self.strip_cut == D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_DISABLED
++    }
++
+     /// Collapses depth-biased shadow PSOs in verified depth formats to a single
+     /// shared dynamic-depth-bias host PSO; zero-bias pipelines keep their existing cache entry.
+     fn host_raster(&self, dynamic_bias: bool) -> (D3D12_RASTERIZER_DESC, Option<[f32; 3]>) {
+@@ -1106,6 +1119,8 @@ fn packed_nomesh_experiment() -> bool {
+ 
+ pub(crate) struct HostPipeline {
+     pub(crate) nomesh_direct: Option<Box<NoMeshDirect>>,
++    /// Private ordinary triangle pair requires the exact generated GS.
++    pub(crate) ordinary_bary_gs: bool,
+     pub(crate) depth_bias: Option<[f32; 3]>,
+     _shared_shadow: Option<Arc<ShadowSlot>>,
+     /// A compute pipeline (else graphics).
+@@ -1505,6 +1520,10 @@ pub(crate) fn hash_root_blob(bytes: &[u8]) -> [u64; 2] {
+     ]
+ }
+ 
++fn may_drop_rectangle_geometry(failed: bool, has_geometry: bool, ordinary_bary: bool) -> bool {
++    failed && has_geometry && !ordinary_bary
++}
++
+ impl HostPipeline {
+     #[inline]
+     pub(crate) fn bound_pso(&self, token: crate::rrraw::state::Token) -> &ID3D12PipelineState {
+@@ -1633,7 +1652,7 @@ impl HostPipeline {
+         try_gfx_canon: bool,
+         rect_policy: Option<ZeroGsRectPolicy>,
+     ) -> Option<HostPipeline> {
+-        Self::build_target(shaders, g, quad, dynamic, fallback, try_gfx_canon, rect_policy, ScratchRoot::None)
++        Self::build_target(shaders, g, quad, dynamic, fallback, try_gfx_canon, rect_policy, ScratchRoot::None, false)
+     }
+ 
+     /// Construct the actual paired compute/graphics PSOs on the selected
+@@ -1688,21 +1707,45 @@ impl HostPipeline {
+             let scratch_root = if layout.mapped_group_id { ScratchRoot::ComputeMapped }
+                 else { ScratchRoot::Compute { group_id: layout.reads_group_id } };
+             let Some(compute) = Self::build_target(&[mesh], None, false, false, false, false, None,
+-                scratch_root) else { continue; };
++                scratch_root, false) else { continue; };
+             let dynamic = g.host_raster(true).1.is_some() && host()?.dynamic_depth_bias;
+-            let raster = Self::build_target(&raster_shaders, Some(g), false, dynamic, false, false, None, ScratchRoot::Raster)
+-                .or_else(|| dynamic.then(|| Self::build_target(&raster_shaders, Some(g), false, false, false, false, None, ScratchRoot::Raster)).flatten());
++            let raster = Self::build_target(&raster_shaders, Some(g), false, dynamic, false, false, None, ScratchRoot::Raster, false)
++                .or_else(|| dynamic.then(|| Self::build_target(&raster_shaders, Some(g), false, false, false, false, None, ScratchRoot::Raster, false)).flatten());
+             let Some(raster) = raster else { continue; };
+             return Some(NoMeshPipelines { layout, compute, raster });
+         }
+         None
+     }
+ 
++    /// Private pair creation only; the title selector deliberately does not
++    /// call this until real draw coverage and capability policy are available.
++    #[allow(dead_code)]
++    pub(crate) fn ordinary_bary_pair(shaders: &[Arc<Shader>], g: &GraphicsState) -> Option<HostPipeline> {
++        if !g.ordinary_bary_state() { return None; }
++        for lean in [false, true] {
++            let pair = match super::ordinary_barycentric_shaders(shaders, lean) {
++                Ok(pair) => pair,
++                Err(error) => { tracing::debug!(%error, "ordinary barycentric pair refused"); continue; }
++            };
++            let dynamic = g.host_raster(true).1.is_some() && host()?.dynamic_depth_bias;
++            let made = Self::build_target(&pair, Some(g), false, dynamic, false, false, None, ScratchRoot::None, true)
++                .or_else(|| dynamic.then(|| Self::build_target(&pair, Some(g), false, false, false, false, None, ScratchRoot::None, true)).flatten());
++            if made.is_some() { return made; }
++        }
++        None
++    }
++
+     fn build_target(
+         shaders: &[Arc<Shader>], g: Option<&GraphicsState>, quad: bool, dynamic: bool,
+         fallback: bool, try_gfx_canon: bool, rect_policy: Option<ZeroGsRectPolicy>,
+-        scratch: ScratchRoot,
++        scratch: ScratchRoot, ordinary_bary: bool,
+     ) -> Option<HostPipeline> {
++        if ordinary_bary && (quad || fallback || try_gfx_canon || rect_policy.is_some()
++            || scratch != ScratchRoot::None || !g.is_some_and(GraphicsState::ordinary_bary_state)
++            || shaders.len() != 2 || shaders.iter().filter(|s|s.stage == "vertex").count()!=1
++            || shaders.iter().filter(|s|s.stage == "pixel").count()!=1) {
++            return refuse("ordinary barycentric pair requires exact ordinary triangle stages", shaders);
++        }
+         let _zone = larp_tracy::zone!("host pipeline", "{shaders:?}");
+         // For the report when the host device is removed: what this thread
+         // has on disk from here on.
+@@ -1812,7 +1855,7 @@ impl HostPipeline {
+                         ?shaders,
+                         "host pipeline: stage signature width mismatch with shader replacement, using translation"
+                     );
+-                    return Self::build_target(shaders, g, quad, dynamic, true, try_gfx_canon, rect_policy, scratch);
++                    return Self::build_target(shaders, g, quad, dynamic, true, try_gfx_canon, rect_policy, scratch, ordinary_bary);
+                 }
+             }
+         }
+@@ -2318,6 +2361,13 @@ impl HostPipeline {
+                     }
+                     break;
+                 }
++                if ordinary_bary {
++                    if root_signature_dwords(&params) > MAX_ROOT_SIGNATURE_DWORDS {
++                        // The pair constructor retries both stages in lean mode.
++                        return None;
++                    }
++                    break;
++                }
+                 let preserve_ps_flat = w42_ps_uldc_preserve();
+                 let dwords = root_signature_dwords(&params);
+                 let Some(retry) = RootBudgetRetry::next(&params, dwords, previous_retry, preserve_ps_flat) else {
+@@ -2345,7 +2395,7 @@ impl HostPipeline {
+                         !t.promo_cbvs.is_empty(),
+                     ) {
+                         if i == 0 && rect_target.is_some() {
+-                            return Self::build_target(shaders, g, quad, dynamic, fallback, try_gfx_canon, next_rect_fallback, scratch);
++                            return Self::build_target(shaders, g, quad, dynamic, fallback, try_gfx_canon, next_rect_fallback, scratch, ordinary_bary);
+                         }
+                         if resolved.replaced {
+                             tracing::warn!(
+@@ -2369,7 +2419,7 @@ impl HostPipeline {
+                         };
+                         let Some(translated) = translated else {
+                             if can_fallback {
+-                                return Self::build_target(shaders, g, quad, dynamic, true, try_gfx_canon, rect_policy, scratch);
++                                return Self::build_target(shaders, g, quad, dynamic, true, try_gfx_canon, rect_policy, scratch, ordinary_bary);
+                             }
+                             return None;
+                         };
+@@ -2381,7 +2431,7 @@ impl HostPipeline {
+                 let dwords = root_signature_dwords(&params);
+                 if dwords > MAX_ROOT_SIGNATURE_DWORDS {
+                     if can_fallback {
+-                        return Self::build_target(shaders, g, quad, dynamic, true, try_gfx_canon, rect_policy, scratch);
++                        return Self::build_target(shaders, g, quad, dynamic, true, try_gfx_canon, rect_policy, scratch, ordinary_bary);
+                     }
+                     tracing::warn!(?shaders, dwords, "HDR root signature exceeds the DWORD limit");
+                     return None;
+@@ -2390,7 +2440,7 @@ impl HostPipeline {
+             }
+             if rect_target.is_some() && root_signature_dwords(&params) > MAX_ROOT_SIGNATURE_DWORDS {
+                 tracing::info!(?shaders, ?rect_target, "zero-GS rect root signature exceeds 64 DWORDs; falling back");
+-                return Self::build_target(shaders, g, quad, dynamic, fallback, try_gfx_canon, next_rect_fallback, scratch);
++                return Self::build_target(shaders, g, quad, dynamic, fallback, try_gfx_canon, next_rect_fallback, scratch, ordinary_bary);
+             }
+             let has_pixel = stages.iter().any(|&(_, vis, _)| vis == D3D12_SHADER_VISIBILITY_PIXEL);
+             let is_rect_ms = rect_target == Some(larp_shader::emit::RectTransform::MeshShader);
+@@ -2405,11 +2455,11 @@ impl HostPipeline {
+                 Ok((root, root_blob)) => (root, root_blob, static_data_params, rtas_params),
+                 Err(e) if rect_target.is_some() => {
+                     tracing::warn!(error = %e, ?shaders, ?rect_target, "zero-GS rect root signature: refused, falling back");
+-                    return Self::build_target(shaders, g, quad, dynamic, fallback, try_gfx_canon, next_rect_fallback, scratch);
++                    return Self::build_target(shaders, g, quad, dynamic, fallback, try_gfx_canon, next_rect_fallback, scratch, ordinary_bary);
+                 }
+                 Err(e) if can_fallback => {
+                     tracing::warn!(error = %e, ?shaders, "host root signature: refused with a shader replacement, retrying with the translation");
+-                    return Self::build_target(shaders, g, quad, dynamic, true, try_gfx_canon, rect_policy, scratch);
++                    return Self::build_target(shaders, g, quad, dynamic, true, try_gfx_canon, rect_policy, scratch, ordinary_bary);
+                 }
+                 Err(e) => {
+                     tracing::warn!(error = %e, ?shaders, "host root signature: refused");
+@@ -2434,7 +2484,7 @@ impl HostPipeline {
+             let Some(bytes) = stage.dxil_bytes(stages[i].0).filter(|bytes| !bytes.is_empty()) else {
+                 tracing::warn!(?shaders, stage = stages[i].0.stage, "host pipeline: translated DXIL unavailable");
+                 if can_fallback {
+-                    return Self::build_target(shaders, g, quad, dynamic, true, try_gfx_canon, rect_policy, scratch);
++                    return Self::build_target(shaders, g, quad, dynamic, true, try_gfx_canon, rect_policy, scratch, ordinary_bary);
+                 }
+                 return None;
+             };
+@@ -2464,7 +2514,7 @@ impl HostPipeline {
+                 Err(e) if can_fallback => {
+                     tracing::warn!(error = %e, ?shaders, "host pipeline: refused with a shader replacement, retrying with the translation");
+                     host.log_messages();
+-                    return Self::build_target(shaders, g, quad, dynamic, true, try_gfx_canon, rect_policy, scratch);
++                    return Self::build_target(shaders, g, quad, dynamic, true, try_gfx_canon, rect_policy, scratch, ordinary_bary);
+                 }
+                 Err(e) => {
+                     tracing::warn!(error = %e, ?shaders, "host pipeline: refused");
+@@ -2526,6 +2576,7 @@ impl HostPipeline {
+                 root,
+                 scratch_binding,
+                 nomesh_direct: None,
++                ordinary_bary_gs: false,
+                 stages: bound,
+                 name: std::sync::Arc::from(format!("{shaders:?}")),
+                 slots: 0,
+@@ -2590,10 +2641,10 @@ impl HostPipeline {
+                 hdr_mode,
+             );
+             let Some(draw_param) = rect_draw_param else {
+-                return Self::build_target(shaders, Some(g), quad, dynamic, fallback, try_gfx_canon, next_rect_fallback, scratch);
++                return Self::build_target(shaders, Some(g), quad, dynamic, fallback, try_gfx_canon, next_rect_fallback, scratch, ordinary_bary);
+             };
+             let Some(sig) = create_rect_mesh_signature(&host.device, &root, draw_param) else {
+-                return Self::build_target(shaders, Some(g), quad, dynamic, fallback, try_gfx_canon, next_rect_fallback, scratch);
++                return Self::build_target(shaders, Some(g), quad, dynamic, fallback, try_gfx_canon, next_rect_fallback, scratch, ordinary_bary);
+             };
+             tracing::trace!(?shaders, "host rect mesh pipeline: creating");
+             let made = shadow_pipeline(&name, depth_bias.is_some(), || {
+@@ -2616,7 +2667,7 @@ impl HostPipeline {
+                 Err(e) => {
+                     tracing::warn!(error = %e, ?shaders, "host rect mesh pipeline: refused, falling back");
+                     host.log_messages();
+-                    return Self::build_target(shaders, Some(g), quad, dynamic, fallback, try_gfx_canon, next_rect_fallback, scratch);
++                    return Self::build_target(shaders, Some(g), quad, dynamic, fallback, try_gfx_canon, next_rect_fallback, scratch, ordinary_bary);
+                 }
+             };
+             tracing::trace!(?shaders, "host rect mesh pipeline: made");
+@@ -2648,6 +2699,7 @@ impl HostPipeline {
+                 root,
+                 scratch_binding,
+                 nomesh_direct: None,
++                ordinary_bary_gs: false,
+                 stages: bound,
+                 name: std::sync::Arc::from(format!("{shaders:?}")),
+                 slots: 0,
+@@ -2700,12 +2752,12 @@ impl HostPipeline {
+                 Ok(pso) => pso,
+                 // Its blob is on disk: not made now (`super::blobs::unless_on_disk`).
+                 Err(_) if super::blobs::passed_over() => return None,
+-                Err(_) if gfx_canon => return Self::build_target(shaders, Some(g), quad, dynamic, fallback, false, rect_policy, scratch),
++                Err(_) if gfx_canon => return Self::build_target(shaders, Some(g), quad, dynamic, fallback, false, rect_policy, scratch, ordinary_bary),
+                 Err(e) if can_fallback => {
+                     let transient = is_transient_pso_error(e.code().0);
+                     tracing::warn!(error = %e, transient, ?shaders, "host mesh pipeline: refused with a shader replacement, retrying with the translation");
+                     host.log_messages();
+-                    let retried = Self::build_target(shaders, Some(g), quad, dynamic, true, try_gfx_canon, rect_policy, scratch);
++                    let retried = Self::build_target(shaders, Some(g), quad, dynamic, true, try_gfx_canon, rect_policy, scratch, ordinary_bary);
+                     if retried.is_some()
+                         && !transient
+                         && let Some(key) = mesh_key.or_else(|| mesh_fallback_key(mesh, pixel, quad, dynamic))
+@@ -2753,6 +2805,7 @@ impl HostPipeline {
+                 root,
+                 scratch_binding,
+                 nomesh_direct: None,
++                ordinary_bary_gs: false,
+                 stages: bound,
+                 name: std::sync::Arc::from(format!("{shaders:?}")),
+                 slots: 0,
+@@ -2780,8 +2833,13 @@ impl HostPipeline {
+         // shader made. Without it (refused here or by the host) the draws
+         // fall back on what `draw` does for rectangles.
+         let zero_gs_expand = rect_target == Some(larp_shader::emit::RectTransform::ExpandTriangles);
+-        let mut rect_gs = None;
+-        if scratch == ScratchRoot::None && g.topology.0 == RECTANGLES && !zero_gs_expand {
++        let mut rect_gs = if ordinary_bary {
++            match larp_shader::emit::triangle_barycentric_gs(&bytecode[0], bytecode.get(1)?) {
++                Ok(gs) => Some(gs),
++                Err(error) => { tracing::warn!(%error, "ordinary barycentric final stage link refused"); return None; }
++            }
++        } else { None };
++        if !ordinary_bary && scratch == ScratchRoot::None && g.topology.0 == RECTANGLES && !zero_gs_expand {
+             match larp_shader::emit::rect_list_gs(&bytecode[0], bytecode.get(1).map(AsRef::as_ref)) {
+                 Ok(gs) => rect_gs = Some(gs),
+                 Err(e) => tracing::warn!(error = %e, ?shaders, "rectangle geometry stage: not made, the draws fall back"),
+@@ -2830,7 +2888,7 @@ impl HostPipeline {
+         // disk; the others keep theirs.
+         let name = |gs: Option<&Vec<u8>>| match gs {
+             Some(gs) => super::blobs::name_with_hdr_mode(
+-                "graphics rectangles",
++                if ordinary_bary { "graphics ordinary barycentric gs" } else { "graphics rectangles" },
+                 &root_blob,
+                 &[code_bytes(&code(0)), code_bytes(&code(1)), &gs[..]],
+                 &state,
+@@ -2878,7 +2936,7 @@ impl HostPipeline {
+             // Its blob is on disk: not made now (`super::blobs::unless_on_disk`).
+             return None;
+         }
+-        if made.is_err() && rect_gs.is_some() {
++        if may_drop_rectangle_geometry(made.is_err(), rect_gs.is_some(), ordinary_bary) {
+             // The host refused the geometry stage: once more without it.
+             tracing::warn!(?shaders, "host pipeline: refused with the rectangle geometry stage, made again without it");
+             host.log_messages();
+@@ -2891,13 +2949,13 @@ impl HostPipeline {
+             Err(e) if zero_gs_expand => {
+                 tracing::warn!(error = %e, ?shaders, "host zero-GS expand rect pipeline: refused, falling back to GS");
+                 host.log_messages();
+-                return Self::build_target(shaders, Some(g), quad, dynamic, fallback, try_gfx_canon, None, scratch);
++                return Self::build_target(shaders, Some(g), quad, dynamic, fallback, try_gfx_canon, None, scratch, ordinary_bary);
+             }
+-            Err(_) if gfx_canon => return Self::build_target(shaders, Some(g), quad, dynamic, fallback, false, rect_policy, scratch),
++            Err(_) if gfx_canon => return Self::build_target(shaders, Some(g), quad, dynamic, fallback, false, rect_policy, scratch, ordinary_bary),
+             Err(e) if can_fallback => {
+                 tracing::warn!(error = %e, ?shaders, "host pipeline: refused with a shader replacement, retrying with the translation");
+                 host.log_messages();
+-                return Self::build_target(shaders, Some(g), quad, dynamic, true, try_gfx_canon, rect_policy, scratch);
++                return Self::build_target(shaders, Some(g), quad, dynamic, true, try_gfx_canon, rect_policy, scratch, ordinary_bary);
+             }
+             Err(e) => {
+                 tracing::warn!(error = %e, ?shaders, "host pipeline: refused");
+@@ -2931,7 +2989,7 @@ impl HostPipeline {
+                 && s.canon_unused_cbvs.is_empty()
+                 && s.plan.tables.iter().all(|tp| tp.indexed.is_empty())
+         });
+-        let uber = if scratch != ScratchRoot::None { None } else { bound.iter().enumerate().rev().find_map(|(i, stage)| {
++        let uber = if ordinary_bary || scratch != ScratchRoot::None { None } else { bound.iter().enumerate().rev().find_map(|(i, stage)| {
+             super::dual::load(stage, &bytecode[i]).and_then(|candidate| {
+                 // SAFETY: every pointer in the D3D12 description borrows
+                 // state that outlives both PSO creations.
+@@ -2959,13 +3017,14 @@ impl HostPipeline {
+             root,
+             scratch_binding,
+             nomesh_direct: None,
++            ordinary_bary_gs: ordinary_bary,
+             stages: bound,
+             name: std::sync::Arc::from(format!("{shaders:?}")),
+             slots: if zero_gs_expand || scratch == ScratchRoot::Raster { 0 } else { g.slots() },
+             inputs: if zero_gs_expand || scratch == ScratchRoot::Raster { Vec::new() } else { g.elements() },
+             rects: if zero_gs_expand {
+                 RectMode::ExpandTriangles
+-            } else if rect_gs.is_some() {
++            } else if rect_gs.is_some() && !ordinary_bary {
+                 RectMode::GeometryShader
+             } else {
+                 RectMode::None
+@@ -3673,6 +3732,31 @@ fn root_signature(
+ 
+ #[cfg(test)]
+ mod tests {
++    #[test]
++    fn nomesh_ordinary_bary_graphics_state_is_strict() {
++        let mut g = GraphicsState::default();
++        assert!(!g.ordinary_bary_state());
++        g.topology = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
++        assert!(g.ordinary_bary_state());
++        g.strip_cut = D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_0xFFFF;
++        assert!(!g.ordinary_bary_state());
++        g.strip_cut = D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_DISABLED;
++        let so = [7u64; 5];
++        assert!(!unsafe { g.read(7, so.as_ptr().cast()) });
++        assert!(!g.ordinary_bary_state());
++        g.stream_output_seen = false;
++        g.mark_incomplete();
++        assert!(!g.ordinary_bary_state());
++    }
++    #[test]
++    fn nomesh_ordinary_bary_pair_never_drops_required_geometry() {
++        for failed in [false, true] {
++            for has in [false, true] {
++                assert!(!may_drop_rectangle_geometry(failed, has, true));
++                assert_eq!(may_drop_rectangle_geometry(failed, has, false), failed && has);
++            }
++        }
++    }
+     use super::*;
+ 
+     #[test]
+@@ -4291,6 +4375,7 @@ impl HostPipeline {
+             root,
+             scratch_binding: None,
+             nomesh_direct: None,
++            ordinary_bary_gs: false,
+             stages: vec![stage],
+             name: std::sync::Arc::from(format!("test-{}", shader.hash)),
+             slots: 0,
