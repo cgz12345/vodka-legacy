@@ -1,0 +1,105 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 8e13b1d..827e175 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -13348,7 +13348,7 @@ impl State {
+             && let Some(fast) = emu.fast.as_ref()
+             && emu.fast_indirect_safe
+             && (single_fast || (emu.cs_base_param.is_some() && emu.cs_map_param.is_some()))
+-            && let Some(fast_cap) = crate::mesh_emu::indirect_fast_cap(cap, bufs.fast_group_cap(&emu.info))
++            && let Some(fast_cap) = bufs.fast_indirect_coverage_cap(&emu.info, cap, emu.emu_id, single_fast)
+         {
+             return self.execute_indirect_mesh_fast(list, p, emu, fast, bufs, args_base, args_off, fast_cap, safe_max, stride, count_base, count_off, has_count, false);
+         }
+diff --git a/crates/larp-gpu/src/mesh_emu.rs b/crates/larp-gpu/src/mesh_emu.rs
+index 8b9024c..3611c8c 100644
+--- a/crates/larp-gpu/src/mesh_emu.rs
++++ b/crates/larp-gpu/src/mesh_emu.rs
+@@ -30,6 +30,7 @@ pub(crate) static STAT_FAST_DIRECT: AtomicU64 = AtomicU64::new(0);
+ pub(crate) static STAT_FAST_INDIRECT: AtomicU64 = AtomicU64::new(0);
+ pub(crate) static STAT_FAST_WIDE: AtomicU64 = AtomicU64::new(0);
+ pub(crate) static STAT_FAST_WIDE_CAP_MISS: AtomicU64 = AtomicU64::new(0);
++static STAT_FAST_HWM_FALLBACK: AtomicU64 = AtomicU64::new(0);
+ static STAT_INDEXED_UNPACK: AtomicU64 = AtomicU64::new(0);
+ static STAT_PREP_SKIPPED: AtomicU64 = AtomicU64::new(0);
+ static STAT_SCOPED_BARRIERS: AtomicU64 = AtomicU64::new(0);
+@@ -77,6 +78,7 @@ pub(crate) fn report(frames: f64) {
+     let new_maxima=STAT_HWM_NEW_MAXIMA.swap(0,Ordering::Relaxed);
+     let peak_over_cap=STAT_HWM_PEAK_OVER_CAP.swap(0,Ordering::Relaxed);
+     let peak_gap=STAT_HWM_PEAK_GAP.swap(0,Ordering::Relaxed);
++    let fast_hwm_fallback=STAT_FAST_HWM_FALLBACK.swap(0,Ordering::Relaxed);
+     if db + di + ib + ii + sk + fl + samples + peak_over_cap == 0 {
+         return;
+     }
+@@ -126,8 +128,8 @@ pub(crate) fn report(frames: f64) {
+     );
+     // A historical peak over today's budget is evidence of a capacity
+     // concern, not proof that this frame actually clipped geometry.
+-    tracing::info!("mesh HWM/frame: feedback_samples={:.2}, feedback_new_maxima={:.0}, budget_peak_over_cap={:.2}, peak_gap_groups={}",
+-        samples as f64/frames,new_maxima as f64/frames,peak_over_cap as f64/frames,peak_gap);
++    tracing::info!("mesh HWM/frame: feedback_samples={:.2}, feedback_new_maxima={:.0}, budget_peak_over_cap={:.2}, peak_gap_groups={}, fast_hwm_fallback={:.2}",
++        samples as f64/frames,new_maxima as f64/frames,peak_over_cap as f64/frames,peak_gap,fast_hwm_fallback as f64/frames);
+ }
+ 
+ use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
+@@ -459,6 +461,28 @@ impl Buffers {
+         });
+     }
+ 
++    /// Fast vertex recomputation uses a narrower scratch/index capacity.
++    /// After actual single-record feedback proves that a larger range has
++    /// been needed, do not keep choosing a fast path which can emit fewer
++    /// groups than the ordinary adaptive path. Cold and counted draws keep
++    /// their previous policy; no extra GPU query or readback is introduced.
++    pub(crate) fn fast_indirect_coverage_cap(
++        &self, info: &larp_shader::emit::MeshEmu, baseline: u32, id: u32, single: bool,
++    ) -> Option<u32> {
++        let fast = indirect_fast_cap(baseline, self.fast_group_cap(info))?;
++        if single && adaptive_wide_enabled() {
++            let peak = hwm_budget_value(id, true, |i| PIPELINE_HWM[i].load(Ordering::Relaxed));
++            if peak > fast {
++                let ordinary = adaptive_indirect_budget(self.output_bytes, info.group_bytes(), peak, true).0;
++                if prefer_ordinary_for_observed_peak(peak, fast, ordinary) {
++                    STAT_FAST_HWM_FALLBACK.fetch_add(1, Ordering::Relaxed);
++                    return None;
++                }
++            }
++        }
++        Some(fast)
++    }
++
+     pub(crate) fn fast_group_cap(&self, info: &larp_shader::emit::MeshEmu) -> u32 {
+         // Keep ordinary fast-path dispatch sizing unchanged when the wide
+         // experiment has a larger backing allocation.
+@@ -1225,6 +1249,31 @@ pub(crate) fn safe_indirect_count(available: u64, stride: u32, max: u32, offset:
+         .min(1 + (last - offset) / stride) as u32
+ }
+ 
++// An observed historical peak is a lower bound on needed coverage, not
++// a measurement of the current draw. Prefer more coverage only if the
++// alternate path can actually provide it within its existing allocation.
++fn prefer_ordinary_for_observed_peak(peak: u32, fast: u32, ordinary: u32) -> bool {
++    (1..=65535).contains(&peak) && peak > fast && ordinary > fast
++}
++
++#[test]
++fn indirect_fast_coverage_retains_known_geometry() {
++    for (peak, fast, ordinary, want) in [
++        (0, 512, 2048, false), (512, 512, 2048, false),
++        (513, 512, 2048, true), (4096, 512, 2048, true),
++        (4096, 512, 512, false), (4096, 512, 511, false),
++        (65536, 512, 2048, false), (65535, 512, 2048, true),
++    ] {
++        assert_eq!(prefer_ordinary_for_observed_peak(peak, fast, ordinary), want);
++    }
++    // Actual adaptive storage math: a peak that does not fit in the
++    // fast index buffer can fit in the shared ordinary 32 MiB arena.
++    let ordinary = adaptive_indirect_budget(32 << 20, 4096, 600, true).0;
++    assert!(ordinary >= 600);
++    assert!(prefer_ordinary_for_observed_peak(600, 512, ordinary));
++    assert!(!prefer_ordinary_for_observed_peak(500, 512, ordinary));
++}
++
+ pub(crate) fn indirect_fast_cap(baseline: u32, fast: u32) -> Option<u32> {
+     (baseline != 0 && fast >= baseline).then_some(fast)
+ }
