@@ -1,0 +1,87 @@
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index f103bf5..91103c6 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -13928,6 +13928,42 @@ fn declared_writes(runs: &[&HostList], writes: &[(usize, usize)]) -> Vec<Declare
+     back
+ }
+ 
++/// Span ending at the last written byte, not at the following row's
++/// pitch. This is used for both source map and title destination bounds.
++fn pitched_readback_span(row:usize,rows:usize,pitch:usize)->Option<usize> {
++    if row==0 || rows==0 || pitch<row {return None;}
++    let n=(rows-1).checked_mul(pitch)?.checked_add(row)?;
++    (n<=isize::MAX as usize).then_some(n)
++}
++
++/// # Safety
++/// Both pointers must have the respective checked span available and must
++/// not alias. The source comes from a completed GPU readback mapping.
++unsafe fn copy_pitched_readback_rows(from:*const u8,to:*mut u8,[row,rows,pitch,source_pitch]:[usize;4]) {
++    debug_assert!(pitched_readback_span(row,rows,pitch).is_some());
++    debug_assert!(pitched_readback_span(row,rows,source_pitch).is_some());
++    for line in 0..rows {
++        // SAFETY: pitch and both buffer spans were validated when deferred.
++        unsafe {std::ptr::copy_nonoverlapping(from.add(line*source_pitch),to.add(line*pitch),row);}
++    }
++}
++
++#[test]
++fn compat_partial_pitched_readback_preserves_padding_and_unwritten_rows() {
++    let mut source=[0xeeu8;24];
++    source[..3].copy_from_slice(&[1,2,3]);
++    source[8..11].copy_from_slice(&[4,5,6]);
++    let mut destination=[0xaau8;20];
++    assert_eq!(pitched_readback_span(3,2,8),Some(11));
++    assert_eq!(pitched_readback_span(3,2,5),Some(8));
++    assert_eq!(pitched_readback_span(3,2,2),None);
++    assert_eq!(pitched_readback_span(3,usize::MAX,8),None);
++    assert_eq!(pitched_readback_span(0,1,8),None);
++    unsafe {copy_pitched_readback_rows(source.as_ptr(),destination.as_mut_ptr(),[3,2,5,8]);}
++    assert_eq!(&destination[..10],&[1,2,3,0xaa,0xaa,4,5,6,0xaa,0xaa]);
++    assert!(destination[10..].iter().all(|&v|v==0xaa));
++}
++
+ /// After `list` has run: the texels its read-backs copied into host
+ /// buffers of ours go to the title's memory (`HostList::defer_read_back`).
+ ///
+@@ -13958,9 +13994,7 @@ fn read_backs(list: &HostList) {
+         unsafe {
+             if buffer.Map(0, None, Some(&mut data)).is_ok() && !data.is_null() {
+                 let from = data.cast::<u8>().cast_const();
+-                for line in 0..*rows {
+-                    std::ptr::copy_nonoverlapping(from.add(line * source_pitch), (*at as *mut u8).add(line * pitch), *row);
+-                }
++                copy_pitched_readback_rows(from,*at as *mut u8,[*row,*rows,*pitch,*source_pitch]);
+                 buffer.Unmap(0, None);
+             }
+         }
+@@ -21687,13 +21721,27 @@ impl HostList {
+     /// to title memory at `dst`, pitched `pitch`. The buffer lives until
+     /// the list is reset.
+     pub(crate) fn defer_read_back(&self, buffer: ID3D12Resource, dst: *mut u8, [row, rows, pitch]: [usize; 3]) {
+-        self.defer_read_back_pitched(buffer,dst,[row,rows,pitch,row.next_multiple_of(256)]);
++        let Some(source_pitch)=row.checked_next_multiple_of(256) else {return;};
++        self.defer_read_back_pitched(buffer,dst,[row,rows,pitch,source_pitch]);
+     }
+ 
+     /// Partial texture readbacks preserve untouched title texels and use
+     /// the actual native footprint row stride, not the copied row's width.
+     pub(crate) fn defer_read_back_pitched(&self, buffer: ID3D12Resource, dst: *mut u8,
+         [row,rows,pitch,source_pitch]:[usize;4]) {
++        let Some(source_span)=pitched_readback_span(row,rows,source_pitch) else {return;};
++        let Some(dest_span)=pitched_readback_span(row,rows,pitch) else {return;};
++        if dst.is_null() || (dst as usize).checked_add(dest_span).is_none() {return;}
++        // SAFETY: this is the actual native readback resource which will
++        // stay alive in the deferred record until the map/copy completes.
++        let desc=unsafe {buffer.GetDesc()};
++        if desc.Dimension!=D3D12_RESOURCE_DIMENSION_BUFFER || source_span as u64>desc.Width {
++            static WARNED:AtomicU32=AtomicU32::new(0);
++            if WARNED.fetch_add(1,Ordering::Relaxed)<8 {
++                tracing::warn!(row,rows,pitch,source_pitch,"readback CPU copy would exceed the native buffer");
++            }
++            return;
++        }
+         self.deferred().backs.push((buffer,dst as usize,[row,rows,pitch,source_pitch]));
+     }
+ 
