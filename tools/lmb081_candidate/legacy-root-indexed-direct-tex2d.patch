@@ -1,0 +1,490 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index a9bfa5e..cac308b 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -39,8 +39,10 @@ enum RootConstants {
+     Inline {
+         words: [u32; INLINE_ROOT_CONSTS],
+         len: u8,
++        // Track actual D3D12 root writes independently of zero-filled gaps.
++        written:u64,
+     },
+-    Heap(Vec<u32>),
++    Heap(Vec<u32>,u64),
+ }
+ 
+ impl RootConstants {
+@@ -48,28 +50,46 @@ impl RootConstants {
+         Self::Inline {
+             words: [0; INLINE_ROOT_CONSTS],
+             len: 0,
++            written:0,
+         }
+     }
+ 
++    fn mark_written(&mut self,start:usize,end:usize)->bool {
++        let start=start.min(64);let end=end.min(64);
++        if start>=end{return false;}
++        let low=u64::MAX>>(64-(end-start));
++        let mask=low<<start;
++        let written=match self {Self::Inline{written,..}|Self::Heap(_,written)=>written};
++        let new=*written|mask;
++        let changed=new!=*written;*written=new;changed
++    }
++
++    fn written_value(&self,dword:usize)->Option<u32> {
++        let mask=1u64.checked_shl(u32::try_from(dword).ok()?)?;
++        let written=match self {Self::Inline{written,..}|Self::Heap(_,written)=>*written};
++        if written&mask==0 {return None;}
++        self.get(dword).copied()
++    }
++
+     #[inline]
+     fn as_slice(&self) -> &[u32] {
+         match self {
+-            Self::Inline { words, len } => &words[..usize::from(*len)],
+-            Self::Heap(v) => v.as_slice(),
++            Self::Inline { words, len,.. } => &words[..usize::from(*len)],
++            Self::Heap(v,_) => v.as_slice(),
+         }
+     }
+ 
+     #[inline]
+     fn as_mut_slice(&mut self) -> &mut [u32] {
+         match self {
+-            Self::Inline { words, len } => &mut words[..usize::from(*len)],
+-            Self::Heap(v) => v.as_mut_slice(),
++            Self::Inline { words, len,.. } => &mut words[..usize::from(*len)],
++            Self::Heap(v,_) => v.as_mut_slice(),
+         }
+     }
+ 
+     fn resize_zeroed(&mut self, new_len: usize) {
+         match self {
+-            Self::Inline { words, len } => {
++            Self::Inline { words, len,written } => {
+                 let old = usize::from(*len);
+                 if new_len <= INLINE_ROOT_CONSTS {
+                     if new_len > old {
+@@ -80,10 +100,10 @@ impl RootConstants {
+                     let mut v = Vec::with_capacity(new_len);
+                     v.extend_from_slice(&words[..old]);
+                     v.resize(new_len, 0);
+-                    *self = Self::Heap(v);
++                    *self = Self::Heap(v,*written);
+                 }
+             }
+-            Self::Heap(v) => v.resize(new_len, 0),
++            Self::Heap(v,_) => v.resize(new_len, 0),
+         }
+     }
+ }
+@@ -5123,6 +5143,28 @@ fn rects_scratch_len(rects: u64, factor: u64, stride: u64) -> Option<u64> {
+     rects.checked_mul(factor)?.checked_mul(stride)
+ }
+ 
++#[test]
++fn legacy_adapter_ordinary_root_texture_resolves_actual_title_bank_and_rejects_missing() {
++    let mut state=State::default();
++    let packed=larp_shader::emit::pack_ordinary_root_texture(1,64).unwrap();
++    assert_eq!(state.ordinary_root_texture_index(false,2,packed),None);
++    // Writing a later word resizes through an uninitialized gap.
++    state.set_constants(false,2,&[77],3);
++    assert_eq!(state.ordinary_root_texture_index(false,2,packed),None);
++    state.set_constants(false,2,&[0],1);
++    assert_eq!(state.ordinary_root_texture_index(false,2,packed),Some(2));
++    state.set_constants(false,2,&[7,5],0);
++    state.set_constants(true,2,&[8,19],0);
++    assert_eq!(state.ordinary_root_texture_index(false,2,packed),Some(7));
++    assert_eq!(state.ordinary_root_texture_index(true,2,packed),Some(21));
++    assert_eq!(state.ordinary_root_texture_index(false,2,2),None);
++    state.set_constants(false,2,&[10],20);
++    assert_eq!(state.ordinary_root_texture_index(false,2,packed),Some(7));
++    assert_eq!(state.ordinary_root_texture_index(false,2,4),None);
++    state.set_constants(true,2,&[u32::MAX],1);
++    assert_eq!(state.ordinary_root_texture_index(true,2,packed),None);
++}
++
+ fn set(roots: &mut Vec<Root>, slot: u32, root: Root) {
+     let slot = slot as usize;
+     if roots.len() <= slot {
+@@ -5694,6 +5736,7 @@ impl State {
+                 c[start..end].copy_from_slice(values);
+                 changed = true;
+             }
++            changed|=c.mark_written(start,end);
+         }
+         if changed {
+             self.consts_gen[ci] = self.consts_gen[ci].wrapping_add(1);
+@@ -6523,7 +6566,7 @@ impl State {
+         // until their actual descriptor identities/ranges are covered.
+         if p.stages.iter().any(|stage| {
+             use crate::pipeline::host::UserDataStep;
+-            let fixed=stage.plan.user_data_steps.iter().any(|s|matches!(s,UserDataStep::FixedHeapTex2d{..}));
++            let fixed=stage.plan.user_data_steps.iter().any(|s|matches!(s,UserDataStep::FixedHeapTex2d{..}|UserDataStep::RootHeapTex2d{..}));
+             (fixed && (!list.legacy_barriers() || stage.plan.replaced || stage.user_data.is_none()))
+                 || (list.legacy_barriers() && (stage.static_views_param.is_some() || stage.heap_structures || stage.plan.structures
+                 || stage.plan.direct_resource_heap
+@@ -7016,14 +7059,24 @@ impl State {
+                     }
+                 }
+                 for step in &plan.user_data_steps {
+-                    if let crate::pipeline::host::UserDataStep::FixedHeapTex2d{index,dword,uav,array,uint}=*step {
+-                        let Some(value)=self.ordinary_fixed_tex2d(list,dword,uav,array,uint) else {
+-                            once!("ordinary fixed direct heap texture descriptor could not be proved");
+-                            return false;
+-                        };
+-                        let Some(dst)=values.get_mut(index as usize) else {return false;};
+-                        *dst=value;
+-                    }
++                    use crate::pipeline::host::UserDataStep;
++                    let (index,title,uav,array,uint)=match *step {
++                        UserDataStep::FixedHeapTex2d{index,dword,uav,array,uint}=>(index,dword,uav,array,uint),
++                        UserDataStep::RootHeapTex2d{index,packed,slot,array,uint}=>{
++                            let Some(title)=self.ordinary_root_texture_index(title_compute,slot,packed) else {
++                                once!("ordinary root-indexed texture has missing root or overflowing address");
++                                return false;
++                            };
++                            (index,title,false,array,uint)
++                        },
++                        _=>continue,
++                    };
++                    let Some(value)=self.ordinary_fixed_tex2d(list,title,uav,array,uint) else {
++                        once!("ordinary direct heap texture descriptor could not be proved");
++                        return false;
++                    };
++                    let Some(dst)=values.get_mut(index as usize) else {return false;};
++                    *dst=value;
+                 }
+                 // SAFETY: an open list; `values` covers the parameter.
+                 unsafe { self.sent.constants(list, compute, param, values) };
+@@ -7127,7 +7180,15 @@ impl State {
+         true
+     }
+ 
+-    /// Snapshot the title's exact fixed view into a freshly allocated
++    /// Use the actual title bind point and recorded root words; a missing
++    /// root or dword must not be interpreted as title heap index zero.
++    fn ordinary_root_texture_index(&self,compute:bool,slot:u8,packed:u32)->Option<u32> {
++        let Some(Root::Constants(c))=self.roots_ref(compute).get(usize::from(slot)) else{return None;};
++        let constant=c.written_value((packed&255) as usize)?;
++        larp_shader::emit::ordinary_root_texture_index(packed,constant)
++    }
++
++    /// Snapshot the title's exact bound view into a freshly allocated
+     /// list-owned native slot. The shader reads this private index, not
+     /// the mutable mirrored title heap slot. Ordinary texture range/state
+     /// proof is committed by the same bind transaction as table reads.
+@@ -7166,7 +7227,7 @@ impl State {
+         values: &mut [u32],
+     ) {
+         for u in entries {
+-            if matches!(u.root,RootType::Other(k) if larp_shader::emit::ordinary_fixed_texture_kind(k).is_some()) {
++            if matches!(u.root,RootType::Other(k) if larp_shader::emit::ordinary_texture_word(k)) {
+                 // Resolved with list ownership, after ordinary constant filling.
+                 continue;
+             }
+@@ -7203,7 +7264,7 @@ impl State {
+         use crate::pipeline::host::UserDataStep;
+         for &step in steps {
+             match step {
+-                UserDataStep::FixedHeapTex2d{..}=>{}, // resolved with actual list ownership below
++                UserDataStep::FixedHeapTex2d{..}|UserDataStep::RootHeapTex2d{..}=>{}, // resolved with actual list ownership below
+                 UserDataStep::Constant { index, slot, dword } => {
+                     let roots = if compute { &self.compute } else { &self.graphics };
+                     values[index as usize] = match roots.get(usize::from(slot)) {
+@@ -18089,7 +18150,7 @@ mod zero_frame_alloc_root_constants_tests {
+         // Writing beyond 16 DWORDs spills to Heap while preserving prior prefix.
+         state.set_constants(false, 2, &[777; 4], 20);
+         match &state.graphics[2] {
+-            Root::Constants(c @ RootConstants::Heap(_)) => {
++            Root::Constants(c @ RootConstants::Heap(..)) => {
+                 assert_eq!(c.len(), 24);
+                 assert_eq!(&c[..4], &[10, 20, 30, 40]);
+                 assert_eq!(&c[14..16], &[99, 100]);
+diff --git a/crates/larp-gpu/src/pipeline/host.rs b/crates/larp-gpu/src/pipeline/host.rs
+index e456ff0..9b9a184 100644
+--- a/crates/larp-gpu/src/pipeline/host.rs
++++ b/crates/larp-gpu/src/pipeline/host.rs
+@@ -603,6 +603,8 @@ pub(crate) enum UserDataStep {
+     Zero { index: u32 },
+     /// Fixed direct title heap slot lowered to a fresh ordinary private SRV or UAV.
+     FixedHeapTex2d { index:u32, dword:u32, uav:bool, array:bool, uint:bool },
++    /// A title root constant and displacement evaluated at the actual bind.
++    RootHeapTex2d {index:u32,packed:u32,slot:u8,array:bool,uint:bool},
+     /// Any other `RootType::Other(kind)` (delegates to `host_word` warning + `0`).
+     UnknownHost { index: u32, kind: u32, slot: u8 },
+     /// Any remaining `RootType` (`Descriptor`, `ImmediateSampler`, `ResourceHeap`, `SamplerHeap`).
+@@ -616,7 +618,7 @@ impl UserDataStep {
+         use larp_shader::RootType;
+         use larp_shader::emit::{
+             USER_GROUP_BASE, USER_MEMORY_BASE, USER_PROMO_DELTAS, USER_PROMO_DELTAS_WIDE,
+-            USER_QUAD_MASK, USER_VIEW_ADDRESS, USER_VIEW_BIAS, USER_ZERO, ordinary_fixed_texture_kind, sites,
++            USER_QUAD_MASK, USER_VIEW_ADDRESS, USER_VIEW_BIAS, USER_ZERO, ordinary_fixed_texture_kind, ordinary_root_texture_kind, sites,
+         };
+         let index = u.index;
+         match u.root {
+@@ -633,6 +635,10 @@ impl UserDataStep {
+                     let (uav,array,uint)=ordinary_fixed_texture_kind(k).unwrap();
+                     Self::FixedHeapTex2d{index,dword:u.dword,uav,array,uint}
+                 },
++                k if ordinary_root_texture_kind(k).is_some()=>{
++                    let (array,uint)=ordinary_root_texture_kind(k).unwrap();
++                    Self::RootHeapTex2d{index,packed:u.dword,slot:u.slot,array,uint}
++                },
+                 USER_VIEW_BIAS => Self::ViewBias { index, slot: u.slot },
+                 USER_PROMO_DELTAS => Self::PromoDeltas { index },
+                 USER_PROMO_DELTAS_WIDE => Self::PromoDeltasWide { index, dword: u.dword },
+@@ -881,7 +887,7 @@ impl Plan {
+             memory: host.root_srvs.contains(&SLOT_MEMORY),
+             structures: host.root_srvs.iter().any(|&s| sites::is_rtas_slot(s)),
+             direct_resource_heap:t.used.iter().any(|u|u.root==RootType::ResourceHeap && u.kind!=larp_shader::ResourceType::Sampler)
+-                && (t.replaced || !host.user_data.iter().any(|u|matches!(u.root,larp_shader::RootType::Other(k) if larp_shader::emit::ordinary_fixed_texture_kind(k).is_some()))),
++                && (t.replaced || !host.user_data.iter().any(|u|matches!(u.root,larp_shader::RootType::Other(k) if larp_shader::emit::ordinary_texture_word(k)))),
+             stores: t.stores,
+             stores_by_address: t.stores_by_address,
+             replaced: t.replaced,
+diff --git a/crates/larp-gpu/src/shader_cache.rs b/crates/larp-gpu/src/shader_cache.rs
+index 6cc8761..f33ef67 100644
+--- a/crates/larp-gpu/src/shader_cache.rs
++++ b/crates/larp-gpu/src/shader_cache.rs
+@@ -257,7 +257,7 @@ pub fn host_profile() -> &'static [u8; 32] {
+         // An ordinary backend's list-based binding ABI must not consume
+         // an enhanced translation/certificate even with the same GPU.
+         if larp_shader::emit::host_ordinary_bindings() {
+-            hash.update(b"ordinary-list-bindings-fixed-tex2d-uint-v5");
++            hash.update(b"ordinary-list-bindings-root-tex2d-v6");
+         }
+         let bank0 = crate::pipeline::cs_canon::cs_bank0();
+         hash.update(&[
+diff --git a/crates/larp-shader/src/emit/lower.rs b/crates/larp-shader/src/emit/lower.rs
+index 437d5cc..aa59a9a 100644
+--- a/crates/larp-shader/src/emit/lower.rs
++++ b/crates/larp-shader/src/emit/lower.rs
+@@ -14730,6 +14730,26 @@ impl<'a> Lower<'a> {
+                     self.handles.insert(key,h);
+                     return Ok(h);
+                 }
++                // Only a scalar direct SRV with a proved
++                // root-constant-times-32 expression gets this private ABI.
++                // GPU/lane-dependent indices and UAV expressions remain refused.
++                let root_kind=match props {
++                    (2,0x409)=>Some(super::USER_ORDINARY_ROOT_FLOAT_TEX2D),
++                    (7,0x409)=>Some(super::USER_ORDINARY_ROOT_FLOAT_TEX2D_ARRAY),
++                    (2,0x405)=>Some(super::USER_ORDINARY_ROOT_UINT_TEX2D),
++                    (7,0x405)=>Some(super::USER_ORDINARY_ROOT_UINT_TEX2D_ARRAY),
++                    _=>None,
++                };
++                if super::host_ordinary_bindings() && !sampler && let Some(kind)=root_kind
++                    && !self.x.res.waterfall.loads.contains(load)
++                    && let Some(index)=self.x.res.direct_root_indices.iter().find(|i|i.load==*load&&i.first==*first)
++                    && let Some(packed)=super::pack_ordinary_root_texture(index.constant_dword,index.byte_offset)
++                {
++                    let word=self.host_word(RootType::Other(kind),index.constant_slot,packed);
++                    let h=self.heap_handle(self.cur,word,false,false,props,false);
++                    self.handles.insert(key,h);
++                    return Ok(h);
++                }
+                 let index = self.heap_index(*load, *first, sampler)?;
+                 let (index, bounded) = self.listed(src, index, sampler, props);
+                 // A waterfall loop's load at the first lane's offset reads
+@@ -23001,13 +23021,26 @@ pub(super) mod int_image_load_tests {
+ 
+     fn lower_image_cs_with_root(
+         load:[u32;2],body:&[u32],wave64:bool,image_kind:ResourceType,image_root:RootType,
++    )->Result<super::Lowered,crate::ShaderError> {
++        lower_image_cs_with_index(load,body,wave64,image_kind,image_root,None)
++    }
++
++    fn lower_image_cs_with_index(
++        load:[u32;2],body:&[u32],wave64:bool,image_kind:ResourceType,image_root:RootType,
++        index:Option<(u8,u8,u32)>,
+     )->Result<super::Lowered,crate::ShaderError> {
+         // s0..s3: root constants -> v1..v4 (v1,v2 = 2D coords, v3 = mip/aux, v4 = aux2)
+         // s4: UAV output table -> s[8:11]
+         // s6: SRV image table  -> s[16:23]
+         let mut words = vec![s_mov_b32(5, 0x80), s_mov_b32(7, 0x80)];
+         words.extend_from_slice(&s_load_dwordx4(8, 4));
+-        words.extend_from_slice(&s_load_dwordx8(16, 6));
++        let mut r=s_load_dwordx8(16,6);
++        if let Some((constant,shift,offset))=index {
++            // s_lshl_b32 s12, s<root dword>, shift; scalar offset s12.
++            words.push(0x8000_0000 | 0x1e<<23 | 12<<16 | u32::from(128+shift)<<8 | u32::from(constant));
++            r[1]=12<<25 | offset;
++        }
++        words.extend_from_slice(&r);
+         for i in 0..4u8 {
+             words.push(vop1(0x001, i + 1, i as u16));
+         }
+@@ -23277,6 +23310,29 @@ pub(super) mod int_image_load_tests {
+         ]);
+     }
+ 
++    #[test]
++    fn ordinary_root_indexed_direct_texture_proves_uniform_scalar_address() {
++        let load=image_load_2d(5,1,16,1);
++        let body=[vop2(0x03,0,3,256+5)];
++        let lower=|root,index|super::super::with_test_ordinary_bindings(true,||
++            lower_image_cs_with_index(load,&body,false,ResourceType::Srv,root,index));
++        let out=lower(RootType::ResourceHeap,Some((1,5,64))).unwrap();
++        let entries=out.user_data.iter().filter(|u|matches!(u.root,RootType::Other(k) if
++            super::super::ordinary_root_texture_kind(k).is_some())).map(|u|(u.root,u.slot,u.dword)).collect::<Vec<_>>();
++        assert_eq!(entries,[(RootType::Other(super::super::USER_ORDINARY_ROOT_FLOAT_TEX2D),0,513)]);
++        assert!(lower(RootType::ResourceHeap,Some((1,4,64))).is_err());
++        assert!(lower(RootType::ResourceHeap,Some((1,5,4))).is_err());
++        assert!(lower(RootType::ResourceHeap,Some((4,5,64))).is_err());
++        let integer=[vop1(0x006,0,256+5)];
++        let uint=super::super::with_test_ordinary_bindings(true,||
++            lower_image_cs_with_index(load,&integer,false,ResourceType::Srv,RootType::ResourceHeap,Some((1,5,64)))).unwrap();
++        assert!(uint.user_data.iter().any(|u|u.root==RootType::Other(super::super::USER_ORDINARY_ROOT_UINT_TEX2D)));
++        assert!(!uint.user_data.iter().any(|u|u.root==RootType::Other(super::super::USER_ORDINARY_ROOT_FLOAT_TEX2D)));
++        let enhanced=super::super::with_test_ordinary_bindings(false,||
++            lower_image_cs_with_index(load,&body,false,ResourceType::Srv,RootType::ResourceHeap,Some((1,5,64)))).unwrap();
++        assert!(!enhanced.user_data.iter().any(|u|matches!(u.root,RootType::Other(k) if super::super::ordinary_texture_word(k))));
++    }
++
+     #[test]
+     fn ordinary_fixed_direct_float4_uav_uses_distinct_private_handle() {
+         let load=image_load_2d(5,1,16,1);
+diff --git a/crates/larp-shader/src/emit/mod.rs b/crates/larp-shader/src/emit/mod.rs
+index 9a16604..6bf0e6b 100644
+--- a/crates/larp-shader/src/emit/mod.rs
++++ b/crates/larp-shader/src/emit/mod.rs
+@@ -179,7 +179,7 @@ pub use shader::{
+     FLAT_TABLE_MAX_ENTRIES, FLAT_TABLE_SPACE, MAX_FLAT_TABLES_COMPUTE, MAX_FLAT_TABLES_GRAPHICS,
+     MAX_STATIC_SRVS, MAX_STATIC_SRVS_CS, MAX_STATIC_SRVS_MAX, MAX_STATIC_SRVS_PS, MAX_STATIC_UAVS,
+     PROMO_CBV_MAX_BYTES, PROMO_CBV_SPACE, PromoCbv, STATIC_VIEW_SPACE, StaticView,
+-    TABLE_SLOT_MASK, USER_PROMO_DELTAS, USER_PROMO_DELTAS_WIDE, USER_ORDINARY_FIXED_TEX2D, USER_ORDINARY_FIXED_TEX2D_UAV, USER_ORDINARY_FIXED_TEX2D_ARRAY, USER_ORDINARY_FIXED_TEX2D_ARRAY_UAV, USER_ORDINARY_FIXED_UINT_TEX2D, USER_ORDINARY_FIXED_UINT_TEX2D_UAV, USER_ORDINARY_FIXED_UINT_TEX2D_ARRAY, USER_ORDINARY_FIXED_UINT_TEX2D_ARRAY_UAV, ordinary_fixed_texture_kind, stage_max_promo,
++    TABLE_SLOT_MASK, USER_PROMO_DELTAS, USER_PROMO_DELTAS_WIDE, USER_ORDINARY_FIXED_TEX2D, USER_ORDINARY_FIXED_TEX2D_UAV, USER_ORDINARY_FIXED_TEX2D_ARRAY, USER_ORDINARY_FIXED_TEX2D_ARRAY_UAV, USER_ORDINARY_FIXED_UINT_TEX2D, USER_ORDINARY_FIXED_UINT_TEX2D_UAV, USER_ORDINARY_FIXED_UINT_TEX2D_ARRAY, USER_ORDINARY_FIXED_UINT_TEX2D_ARRAY_UAV, ordinary_fixed_texture_kind, USER_ORDINARY_ROOT_FLOAT_TEX2D, USER_ORDINARY_ROOT_FLOAT_TEX2D_ARRAY, USER_ORDINARY_ROOT_UINT_TEX2D, USER_ORDINARY_ROOT_UINT_TEX2D_ARRAY, ordinary_root_texture_kind, ordinary_texture_word, pack_ordinary_root_texture, ordinary_root_texture_index, stage_max_promo,
+     stage_max_static_srvs,
+     BYTES_IN_HEAP, CONSTANTS_IN_HEAP, CONSTANTS_REACH, MEMORY_FAULTS, MEMORY_PAGES, ROOT_CBV_SPACE, SAMPLER_SPACE, SLOT_FAULTS, SLOT_MEMORY, SHIFT_STRUCTURE, SLOT_SHIFTS, SLOT_STRIDES,
+     SLOT_STRIDES_COUNT, SLOT_TABLES, USER_DATA_SPACE, USER_GROUP_BASE, USER_MEMORY_BASE, USER_QUAD_MASK, USER_ZERO,
+diff --git a/crates/larp-shader/src/emit/shader.rs b/crates/larp-shader/src/emit/shader.rs
+index 21bdeac..969403b 100644
+--- a/crates/larp-shader/src/emit/shader.rs
++++ b/crates/larp-shader/src/emit/shader.rs
+@@ -393,6 +393,51 @@ pub fn ordinary_fixed_texture_kind(kind:u32)->Option<(bool,bool,bool)> {
+     })
+ }
+ 
++/// A direct ordinary SRV whose title heap index is a single known root
++/// constant plus a constant entry displacement. Its user-data slot names
++/// the constant root and its dword packs the expression, not a heap index.
++pub const USER_ORDINARY_ROOT_FLOAT_TEX2D:u32=0x130;
++pub const USER_ORDINARY_ROOT_FLOAT_TEX2D_ARRAY:u32=0x131;
++pub const USER_ORDINARY_ROOT_UINT_TEX2D:u32=0x132;
++pub const USER_ORDINARY_ROOT_UINT_TEX2D_ARRAY:u32=0x133;
++
++pub fn ordinary_root_texture_kind(kind:u32)->Option<(bool,bool)> {
++    Some(match kind {
++        USER_ORDINARY_ROOT_FLOAT_TEX2D=>(false,false),
++        USER_ORDINARY_ROOT_FLOAT_TEX2D_ARRAY=>(true,false),
++        USER_ORDINARY_ROOT_UINT_TEX2D=>(false,true),
++        USER_ORDINARY_ROOT_UINT_TEX2D_ARRAY=>(true,true),
++        _=>return None,
++    })
++}
++
++pub fn ordinary_texture_word(kind:u32)->bool {
++    ordinary_fixed_texture_kind(kind).is_some() || ordinary_root_texture_kind(kind).is_some()
++}
++
++pub fn pack_ordinary_root_texture(constant_dword:u32,byte_offset:u32)->Option<u32> {
++    if constant_dword>=64 || byte_offset%32!=0 || byte_offset/32>0xff_ffff {return None;}
++    Some((byte_offset/32)<<8 | constant_dword)
++}
++
++/// Evaluate only a non-wrapping byte address; the caller also checks the
++/// actual title heap count and private-slot boundary before any bind.
++pub fn ordinary_root_texture_index(packed:u32,constant:u32)->Option<u32> {
++    let index=(packed>>8).checked_add(constant)?;
++    (index<=u32::MAX/32).then_some(index)
++}
++
++#[test]
++fn ordinary_root_texture_index_keeps_checked_expression() {
++    assert_eq!(pack_ordinary_root_texture(3,64),Some(515));
++    assert_eq!(ordinary_root_texture_index(515,24),Some(26));
++    assert_eq!(ordinary_root_texture_index(515,u32::MAX/32),None);
++    assert_eq!(ordinary_root_texture_index(515,u32::MAX),None);
++    assert_eq!(pack_ordinary_root_texture(64,64),None);
++    assert_eq!(pack_ordinary_root_texture(3,4),None);
++    assert_eq!(pack_ordinary_root_texture(0,0x2000_0000),None);
++}
++
+ /// `ShaderFlags` bits (metadata) and their `SFI0` feature bits.
+ pub(crate) mod flags {
+     pub const RAW_BUFFERS: u64 = 1 << 4;
+diff --git a/crates/larp-shader/src/resource.rs b/crates/larp-shader/src/resource.rs
+index 1eb1417..b2713cf 100644
+--- a/crates/larp-shader/src/resource.rs
++++ b/crates/larp-shader/src/resource.rs
+@@ -136,6 +136,18 @@ pub struct RootIndexedView {
+     pub shift: u8,
+ }
+ 
++/// A directly loaded heap index equal to one root constant times 32
++/// plus a nonnegative constant byte displacement. Distinct from table
++/// root-indexed picks: no table-list entry is created for this proof.
++#[derive(Debug,Clone,Copy,PartialEq,Eq)]
++pub(crate) struct DirectRootIndex {
++    pub load:Site,
++    pub first:u8,
++    pub constant_slot:u8,
++    pub constant_dword:u32,
++    pub byte_offset:u32,
++}
++
+ #[derive(Debug, Clone, Default, PartialEq, Eq)]
+ pub struct Resources {
+     /// Every scalar memory access by address (`s_load_*`, `s_store_*`), and
+@@ -145,6 +157,7 @@ pub struct Resources {
+     /// Direct descriptor sources with a draw-evaluable index.
+     pub root_indexed_views: Vec<RootIndexedView>,
+     pub(crate) root_indexed_sites: Vec<Site>,
++    pub(crate) direct_root_indices:Vec<DirectRootIndex>,
+     /// User SGPRs holding root parameters: value on entry, layout index,
+     /// dword within the parameter.
+     pub params: Vec<(Value, usize, u32)>,
+@@ -395,6 +408,9 @@ pub fn track(
+             out.root_indexed_views.push(view);
+             out.root_indexed_sites.push(d.site);
+         }
++        if let Some(view)=t.direct_root_index(d) {
++            out.direct_root_indices.push(view);
++        }
+     }
+     out.root_indexed_sites.sort_unstable();
+     Ok(out)
+@@ -630,6 +646,31 @@ impl<'a> Tracer<'a> {
+         ))
+     }
+ 
++    fn direct_root_index(&self,d:&Descriptor)->Option<DirectRootIndex> {
++        if d.role!=Role::Resource {return None;}
++        let Source::Loaded{load,first}=d.source else{return None;};
++        let inst=self.inst(load);
++        // Prove the actual scalar load operands, not a flattened sum that
++        // might conceal a per-lane first-lane selection or arithmetic carry.
++        let Fields::Smem{base,offset,soffset,..}=&inst.fields else{return None;};
++        let Operand::Scalar{code,..}=*base else{return None;};
++        let Term::Value(heap)=self.term(inst,base)? else{return None;};
++        let (p,0)=self.param_of(self.inputs[heap.0 as usize]?)? else{return None;};
++        if self.layout.get(p)?.root!=RootType::ResourceHeap
++            || self.origin(inst.read(Reg::S(code.checked_add(1)?))?)!=Term::Const(0) {
++            return None;
++        }
++        let Term::Value(dynamic)=self.term(inst,soffset)? else{return None;};
++        let (_, [Term::Value(input),Term::Const(shift)])=self.sop2(dynamic,&["s_lshl_b32"])? else{return None;};
++        if shift&31!=5 {return None;}
++        let (param,constant_dword)=self.param_of(self.inputs[input.0 as usize]?)?;
++        let constant=self.layout.get(param)?;
++        if constant.root!=RootType::Constants {return None;}
++        let byte_offset=u32::try_from(*offset).ok()?.checked_add(u32::from(first)*4)?;
++        if byte_offset%32!=0 {return None;}
++        Some(DirectRootIndex{load,first,constant_slot:constant.slot,constant_dword,byte_offset})
++    }
++
+     fn root_indexed_view(
+         &self,
+         descriptor: &Descriptor,
