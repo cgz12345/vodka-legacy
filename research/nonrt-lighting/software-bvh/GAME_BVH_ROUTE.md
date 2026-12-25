@@ -54,3 +54,34 @@ runtime marker are isolated from the stable/default path. This is a
 hypothesis-driven safety change, not a verified fix for the access
 violation; real V100 entry, frame time, and valid native scene receipts
 remain necessary. Do not interpret an unknown fallback as scene coverage.
+
+### Copy/compact producer provenance and packet reuse
+
+This follow-up does not replace the already downloadable d588c88 test
+artifact. It addresses scene coverage and safety while that exact build
+awaits a V100 gameplay check. Clone/compact of a live, disjoint opaque static
+BLAS may create a fresh destination receipt with the source's verified
+triangle-count claim, but never reuses the source's CPU bytes or root
+offsets. A copied destination has to pass its own tracked allocation,
+same-recording GPU write declaration and post-completion graph check.
+Unsupported modes, overlapping ranges, TLAS copies and unproved write
+regions stay unknown. GPU-owned native builder resources now record producer
+ranges without asking for title-memory copyback.
+
+The old overlap predicate was only an intersection test, not complete
+coverage. The new capture clips and retains the producer range union:
+the root field, each traversed pointer and referenced bounding box, and
+every referenced triangle vertex must be covered. This still denotes
+declared writes, rather than a claim each byte was actually stored.
+Malformed candidates cannot evict good snapshots. Top-level header evidence
+must have a plausible nonzero node field and a current receipt; unrelated
+outer-arena changes no longer invalidate a current exact receipt.
+Builds and copies share a small per-frame cap (max four BLAS snapshots /
+2 MiB, plus two TLAS headers), and an identical verified TLAS rebuild keeps
+the same immutable upload cache key.
+
+The extracted, unchanged pure production code (ledger, node and instance
+decoders, packet and capture budget) passed 10 Rust CPU tests, including
+overlapping/stale copies, uncovered root and vertex bytes, bounded admission,
+and reuse across identical TLAS generations. Windows build and actual
+title integration remain to be verified.

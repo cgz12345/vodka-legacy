@@ -1,0 +1,517 @@
+diff --git a/crates/larp-gpu/src/bvh.rs b/crates/larp-gpu/src/bvh.rs
+index 7742f0d..ed31620 100644
+--- a/crates/larp-gpu/src/bvh.rs
++++ b/crates/larp-gpu/src/bvh.rs
+@@ -121,10 +121,30 @@ impl NativeAllocations {
+         self.structures.insert(at,receipt);
+         Some(receipt)
+     }
++    #[cfg(test)]
+     fn publish(&mut self,receipt:NativeStructureReceipt,bytes:Vec<u8>)->bool {
++        let len=bytes.len();
++        self.publish_produced(receipt,bytes,&[(0,len)])
++    }
++    fn register_copy(&mut self,source:NativeStructureReceipt,dest:u64,len:u64,mode:u32)->Option<NativeStructureReceipt> {
++        if !matches!(mode,0|1)||source.top||source.opaque_triangles.is_none()
++            ||self.structures.get(&source.address)!=Some(&source)
++            ||!self.contains(source.address,source.len)
++            ||dest.checked_add(len).is_none_or(|e|dest<source.address.saturating_add(source.len)&&source.address<e)
++        {return None}
++        self.register(dest,len,false,source.opaque_triangles)
++    }
++    fn publish_produced(&mut self,receipt:NativeStructureReceipt,bytes:Vec<u8>,writes:&[(usize,usize)])->bool {
+         if self.structures.get(&receipt.address)!=Some(&receipt)||!self.contains(receipt.address,receipt.len)
+             ||receipt.len> NATIVE_SNAPSHOT_MAX||bytes.len()!=receipt.len as usize
+         {return false}
++        let candidate=receipt.opaque_triangles.and_then(|expected|{
++            let raw=u64::from_le_bytes(bytes.get(48..56)?.try_into().ok()?);
++            native_blas::candidate_produced_root(&bytes,receipt.address,raw,expected,writes)
++        });
++        // Invalid candidates must not displace validated geometry in the
++        // bounded snapshot store, even when their header is nonzero.
++        if receipt.opaque_triangles.is_some()&&candidate.is_none(){return false}
+         self.snapshots.remove(&receipt.address);
+         while self.snapshots.values().map(|s|s.bytes.len()).sum::<usize>()
+             .checked_add(bytes.len()).is_none_or(|total|total>NATIVE_SNAPSHOT_BUDGET)
+@@ -132,10 +152,6 @@ impl NativeAllocations {
+             let Some(old)=self.snapshots.values().min_by_key(|s|s.receipt.generation).map(|s|s.receipt.address)else{return false};
+             self.snapshots.remove(&old); // omitted geometry becomes UNKNOWN
+         }
+-        let candidate=receipt.opaque_triangles.and_then(|expected|{
+-            let raw=u64::from_le_bytes(bytes.get(48..56)?.try_into().ok()?);
+-            native_blas::candidate_root(&bytes,receipt.address,raw,expected)
+-        });
+         self.snapshots.insert(receipt.address,NativeSnapshot{receipt,bytes,candidate});
+         true
+     }
+@@ -173,6 +189,23 @@ fn native_snapshot_refuses_rebuild_free_and_overlapping_receipts() {
+     a.remove(0x1000);assert!(!a.publish(r,vec![0;512]));
+ }
+ 
++#[test]
++fn native_copy_preserves_only_proven_nonoverlapping_live_blas_input() {
++    let mut a=NativeAllocations::new();
++    a.insert(0x1000,0x2000);
++    let src=a.register(0x1000,512,false,Some(3)).unwrap();
++    assert!(a.register_copy(src,0x1100,256,1).is_none());
++    assert!(a.register_copy(src,0x1400,256,2).is_none());
++    let dst=a.register_copy(src,0x1400,256,1).unwrap();
++    assert_ne!(dst.generation,src.generation);
++    assert_eq!(dst.opaque_triangles,Some(3));
++    assert!(a.snapshots.is_empty()); // source bytes have not been copied in CPU
++    a.invalidate(0x1000,1);
++    assert!(a.register_copy(src,0x1800,256,0).is_none());
++    assert!(!a.publish_produced(dst,vec![0;256],&[(0,256)]));
++    assert!(a.snapshots.is_empty());
++}
++
+ pub(crate) fn native_full_capture_asked()->bool {
+     static ON:OnceLock<bool>=OnceLock::new();
+     native_builder_capture() && *ON.get_or_init(||std::env::var_os("LARP_TITLE_BVH_FULL_CAPTURE").is_some_and(|v|v=="1")
+@@ -188,9 +221,16 @@ pub(crate) fn register_native_structure(at:u64,top:bool,opaque_triangles:Option<
+     let len=if arena {exact}else{*ledger.live.get(&at)?};
+     ledger.register(at,len,top,opaque_triangles)
+ }
+-pub(crate) fn publish_native_structure(receipt:NativeStructureReceipt,bytes:Vec<u8>)->bool {
++fn register_native_copy(source:NativeStructureReceipt,dest:u64,mode:u32)->Option<NativeStructureReceipt> {
++    let arena=in_arena(dest);
++    let exact=if arena {handed_out(dest)}else{0};
+     let mut ledger=NATIVE_ALLOCATIONS.lock().unwrap_or_else(|e|e.into_inner());
+-    if !ledger.publish(receipt,bytes){return false}
++    let len=if arena{exact}else{*ledger.live.get(&dest)?};
++    ledger.register_copy(source,dest,len,mode)
++}
++pub(crate) fn publish_native_structure(receipt:NativeStructureReceipt,bytes:Vec<u8>,writes:&[(usize,usize)])->bool {
++    let mut ledger=NATIVE_ALLOCATIONS.lock().unwrap_or_else(|e|e.into_inner());
++    if !ledger.publish_produced(receipt,bytes,writes){return false}
+     let candidate=ledger.snapshots.get(&receipt.address).and_then(|s|s.candidate);
+     tracing::info!(bytes=receipt.len,top=receipt.top,generation=receipt.generation,
+         stored=ledger.snapshots.len(),root_candidate_validated=candidate.is_some(),
+@@ -198,6 +238,9 @@ pub(crate) fn publish_native_structure(receipt:NativeStructureReceipt,bytes:Vec<
+         "native BVH exact-size GPU snapshot retained in memory; scene completeness NOT proven");
+     true
+ }
++pub(crate) fn native_capture_covers(writes:&[(usize,usize)],offset:usize,len:usize)->bool {
++    native_blas::write_covers(writes,offset,len)
++}
+ pub(crate) fn native_snapshot_allowed(receipt:NativeStructureReceipt)->bool {
+     receipt.len<=NATIVE_SNAPSHOT_MAX
+ }
+@@ -287,7 +330,9 @@ fn packet_from_ledger(ledger:&NativeAllocations,frame:u64)->Option<NativeScenePa
+                 hash.update(&s.bytes);
+                 o
+             };
+-            hash.update(&top.receipt.generation.to_le_bytes());
++            // Current TLAS generation was checked above. It is not part of
++            // the immutable upload contents, so an identical rebuilt input
++            // must not force another several-MiB GPU upload every frame.
+             for &w in &k {hash.update(&w.to_le_bytes());}
+             hash.update(&[i.mask,i.flags]);
+             instances.push(NativeGpuInstance{inv:i.inv,lo,mask:u32::from(i.mask),
+@@ -326,6 +371,14 @@ fn native_ssgi_packet_requires_live_header_input_and_opaque_blas_receipts(){
+     assert_eq!(p.instances.len(),1);assert_eq!(p.words.len(),64);
+     assert_eq!(p.instances[0].root,13);
+     assert!(packet_from_ledger(&ledger,15).is_none());
++    let rebuilt=ledger.register(0x3000,256,true,None).unwrap();
++    ledger.top_inputs.insert(rebuilt.address,NativeTopInput{receipt:rebuilt,frame:13,instances:vec![instance],digest:[0;32],reused:false});
++    assert!(packet_from_ledger(&ledger,13).is_none());
++    ledger.header_proofs.insert(rebuilt.address,rebuilt);
++    assert_eq!(packet_from_ledger(&ledger,13).unwrap().key,p.key);
++    d[3]=3.0f32.to_bits();
++    ledger.top_inputs.get_mut(&rebuilt.address).unwrap().instances=vec![native_instances::decode_instance(d)];
++    assert_ne!(packet_from_ledger(&ledger,13).unwrap().key,p.key);
+     ledger.invalidate(0x1000,1);
+     assert!(packet_from_ledger(&ledger,12).is_none());
+ }
+@@ -473,10 +526,20 @@ pub extern "system" fn native_rehydrate(this:usize,list:usize,count:u32,descs:*c
+ pub extern "system" fn native_copy(this:usize,list:usize,dest:u64,source:u64,mode:u32) {
+     let a=NATIVE_ORIGINALS.get().expect("native builder originals installed")[3];
+     let f:extern "system" fn(usize,usize,u64,u64,u32)=unsafe{std::mem::transmute(a)};
+-    if native_full_capture_asked(){
+-        NATIVE_ALLOCATIONS.lock().unwrap_or_else(|e|e.into_inner()).invalidate(dest,1);
++    let source_receipt=if native_full_capture_asked(){
++        let mut ledger=NATIVE_ALLOCATIONS.lock().unwrap_or_else(|e|e.into_inner());
++        let from=ledger.structures.get(&source).copied();
++        ledger.invalidate(dest,1);
++        from
++    }else{None};
++    f(this,list,dest,source,mode);
++    native_builder_list(list);
++    if let Some(r)=source_receipt.and_then(|s|register_native_copy(s,dest,mode)) {
++        // Never reuse source bytes or root offsets after compaction.
++        // Read the destination with the same full validation as a build.
++        crate::rt::capture_native_copy_destination(list,r);
+     }
+-    f(this,list,dest,source,mode);native_builder_list(list);native_call_report("copy",1);
++    native_call_report("copy",1);
+ }
+ 
+ /// Whether the calls are hooked: only then are host structures built.
+diff --git a/crates/larp-gpu/src/bvh/native_blas.rs b/crates/larp-gpu/src/bvh/native_blas.rs
+index a80348e..30b1482 100644
+--- a/crates/larp-gpu/src/bvh/native_blas.rs
++++ b/crates/larp-gpu/src/bvh/native_blas.rs
+@@ -40,7 +40,17 @@ fn node_bounds(bytes:&[u8],at:usize,kind:u32,child:usize)->Option<Bounds>{
+     if (0..3).any(|i|values[i]>values[i+3]){return None}
+     Some(Bounds{lo:[values[0],values[1],values[2]],hi:[values[3],values[4],values[5]]})
+ }
++/// The ranges are already sorted and joined by HostList's recording.
++pub(crate) fn write_covers(ranges:&[(usize,usize)],at:usize,len:usize)->bool {
++    let Some(end)=at.checked_add(len).filter(|&e|e>at)else{return false};
++    let index=ranges.partition_point(|r|r.1<=at);
++    ranges.get(index).is_some_and(|r|r.0<=at&&end<=r.1)
++}
++#[cfg(test)]
+ pub(crate) fn validate_blas(bytes:&[u8],root:u32,expected:u32)->Option<ValidatedBlas>{
++    validate_produced_blas(bytes,root,expected,&[(0,bytes.len())])
++}
++fn validate_produced_blas(bytes:&[u8],root:u32,expected:u32,writes:&[(usize,usize)])->Option<ValidatedBlas>{
+     // Bound CPU traversal and reject malformed/cyclic/shared references.
+     // The walk addresses the node in 64-byte units plus the kind bits.
+     if bytes.len()>1024*1024||root==NONE||expected==0||expected>16384{return None}
+@@ -54,9 +64,12 @@ pub(crate) fn validate_blas(bytes:&[u8],root:u32,expected:u32)->Option<Validated
+         let required=if kind==5{128}else{64};
+         bytes.get(at..at.checked_add(required)?)?;
+         if kind==4||kind==5{
++            if !write_covers(writes,at,16){return None}
+             for k in 0..4{
+                 let child=u32_at(bytes,at+4*k)?;
+                 if child==NONE{continue}
++                let span=if kind==4{12}else{24};
++                if !write_covers(writes,at+16+k*span,span){return None}
+                 let b=node_bounds(bytes,at,kind,k)?;
+                 if parent.is_some_and(|p|!p.contains(b)){return None}
+                 if stack.len()>=64{return None}
+@@ -64,6 +77,7 @@ pub(crate) fn validate_blas(bytes:&[u8],root:u32,expected:u32)->Option<Validated
+             }
+         }else if kind<4{
+             let v=VERTICES[kind as usize];
++            if !v.iter().all(|&i|write_covers(writes,at+12*i,12)){return None}
+             let (a,b,c)=(xyz(bytes,at+12*v[0])?,xyz(bytes,at+12*v[1])?,xyz(bytes,at+12*v[2])?);
+             let tri=Bounds::point(a).join(Bounds::point(b)).join(Bounds::point(c));
+             if parent.is_some_and(|p|!p.contains(tri)){return None}
+@@ -78,12 +92,20 @@ pub(crate) fn validate_blas(bytes:&[u8],root:u32,expected:u32)->Option<Validated
+ /// A candidate header root produces either absolute or relative addresses.
+ /// Require an unambiguous fully validated graph and exact expected input
+ /// triangle count; **the caller must also prove the actual title root ABI**.
++#[cfg(test)]
+ pub(crate) fn candidate_root(bytes:&[u8],address:u64,raw:u64,expected:u32)->Option<ValidatedBlas>{
++    candidate_produced_root(bytes,address,raw,expected,&[(0,bytes.len())])
++}
++pub(crate) fn candidate_produced_root(bytes:&[u8],address:u64,raw:u64,expected:u32,
++    writes:&[(usize,usize)])->Option<ValidatedBlas>{
++    // Require the root field itself, plus every traversed pointer, bound
++    // and referenced vertex. Unused padding need not have a producer.
++    if !write_covers(writes,48,8){return None}
+     let absolute=(raw>>3).checked_mul(64)?.checked_sub(address)
+         .filter(|offset|offset%64==0).and_then(|offset|u32::try_from((offset>>3)|(raw&7)).ok());
+     let relative=u32::try_from(raw).ok();
+-    let a=absolute.and_then(|v|validate_blas(bytes,v,expected));
+-    let b=relative.and_then(|v|validate_blas(bytes,v,expected));
++    let a=absolute.and_then(|v|validate_produced_blas(bytes,v,expected,writes));
++    let b=relative.and_then(|v|validate_produced_blas(bytes,v,expected,writes));
+     match(a,b){(Some(x),Some(y)) if x.root!=y.root=>None,(Some(x),_)|(_,Some(x))=>Some(x),_=>None}
+ }
+ #[cfg(test)]mod tests{
+@@ -104,6 +126,21 @@ pub(crate) fn candidate_root(bytes:&[u8],address:u64,raw:u64,expected:u32)->Opti
+         assert!(validate_blas(&b,4,1).is_some());
+         assert!(candidate_root(&b,0x1000,(0x1000u64>>3)|4,1).is_some());
+     }
++    #[test]fn produced_blas_rejects_unwritten_root_nodes_and_vertices(){
++        let mut b=vec![0;256];
++        let raw=((0x1000u64+64)>>3)|5;
++        b[48..56].copy_from_slice(&raw.to_le_bytes());
++        for k in 0..4{set(&mut b,64+4*k,if k==0{24}else{NONE});}
++        for (i,x) in [0.,0.,1.,1.,1.,1.].into_iter().enumerate(){setf(&mut b,80+4*i,x)}
++        triangle(&mut b,192);
++        let enough=[(48,56),(64,104),(192,228)];
++        assert!(candidate_produced_root(&b,0x1000,raw,1,&enough).is_some());
++        assert!(candidate_produced_root(&b,0x1000,raw,1,&enough[1..]).is_none());
++        assert!(candidate_produced_root(&b,0x1000,raw,1,&[(48,56),(64,103),(192,228)]).is_none());
++        assert!(candidate_produced_root(&b,0x1000,raw,1,&[(48,56),(64,104),(192,227)]).is_none());
++        assert!(!write_covers(&enough,usize::MAX,2));
++        assert!(!write_covers(&enough,192,0));
++    }
+     #[test]fn malformed_missing_or_unbounded_blas_is_unknown(){
+         let mut b=vec![0;192];for k in 0..4{set(&mut b,4*k,NONE)}
+         set(&mut b,0,4);for i in 0..6{b[16+i*2..18+i*2].copy_from_slice(&[0,0]);}
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index e364867..1aec00e 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -21876,6 +21876,25 @@ impl HostList {
+             && touches(&self.deferred().gpu_writes, address, address.saturating_add(len))
+     }
+ 
++    /// Snapshot exactly the *declared* producer ranges of this recording,
++    /// clipped to the requested address interval, in relative byte offsets.
++    /// A declaration is not proof of a shader store: consumers must still
++    /// validate the GPU-produced bytes and the structure's own lifetime.
++    pub(crate) fn declared_gpu_write_ranges(&self, address: usize, len: usize) -> Vec<(usize, usize)> {
++        if !self.has_dirty(DIRTY_GPU_WRITES) || len == 0 { return Vec::new(); }
++        let Some(end) = address.checked_add(len) else { return Vec::new() };
++        let deferred = self.deferred();
++        let first = deferred.gpu_writes.partition_point(|r| r.1 <= address);
++        deferred.gpu_writes[first..].iter()
++            .take_while(|r| r.0 < end)
++            .map(|r| (r.0.max(address)-address, r.1.min(end)-address))
++            .collect()
++    }
++
++    pub(crate) fn is_native_builder_recording(&self) -> bool {
++        self.native_builder_write.load(Ordering::Relaxed)
++    }
++
+     /// A read back: once the list has run, `rows` rows of `row` bytes go
+     /// from `buffer` (rows 256-byte pitched, see `PlacedFootprint::host_rows`)
+     /// to title memory at `dst`, pitched `pitch`. The buffer lives until
+@@ -29895,10 +29914,14 @@ mod removal_report_tests {
+         assert!(list.defers_gpu_write(base + 31, 2));
+         assert!(!list.defers_gpu_write(base, 16));
+         assert!(!list.defers_gpu_write(base + 32, 16));
++        assert_eq!(list.declared_gpu_write_ranges(base,64),vec![(16,32)]);
++        assert_eq!(list.declared_gpu_write_ranges(base+20,20),vec![(0,12)]);
++        assert!(list.declared_gpu_write_ranges(base+32,16).is_empty());
+         list.close();
+         list.reset();
+         assert!(!list.has_dirty(DIRTY_GPU_WRITES));
+         assert!(!list.defers_gpu_write(base, 64));
++        assert!(list.declared_gpu_write_ranges(base,64).is_empty());
+         list.defer_gpu_write(&shadow, base + 48, 8);
+         assert!(!list.defers_gpu_write(base + 16, 16));
+         assert!(list.defers_gpu_write(base + 48, 8));
+diff --git a/crates/larp-gpu/src/rt.rs b/crates/larp-gpu/src/rt.rs
+index 393c5c5..5e97b9f 100644
+--- a/crates/larp-gpu/src/rt.rs
++++ b/crates/larp-gpu/src/rt.rs
+@@ -5369,6 +5369,7 @@ fn native_header_candidate_distinguishes_abandoned_and_zeroed_readback() {
+ 
+ struct NativeHeaderSnapshot {
+     bytes:Vec<u8>,
++    writes:Vec<(usize,usize)>,
+     address:u64,
+     epoch:u64,
+     receipt:Option<crate::bvh::NativeStructureReceipt>,
+@@ -5378,7 +5379,7 @@ impl Drop for NativeHeaderSnapshot {
+     fn drop(&mut self) {
+         let Ok(header)=<&[u8;NATIVE_HEADER_BYTES]>::try_from(&self.bytes[..NATIVE_HEADER_BYTES]) else{return};
+         let Some((nonzero_words,candidate))=native_header_candidate(header) else{return};
+-        if self.receipt.is_none() && crate::bvh::native_span_epoch(self.address,NATIVE_HEADER_BYTES as u64)!=Some(self.epoch) {
++        if self.registered.is_none() && crate::bvh::native_span_epoch(self.address,NATIVE_HEADER_BYTES as u64)!=Some(self.epoch) {
+             tracing::info!("native BVH header readback rejected: allocation generation changed");
+             return
+         }
+@@ -5389,10 +5390,17 @@ impl Drop for NativeHeaderSnapshot {
+             .is_some_and(|a|crate::bvh::native_owns_span(a,64));
+         tracing::info!(nonzero_words,root_kind=candidate&7,possible_absolute,
+             "native BVH bounded GPU header readback; complete scene coverage NOT proven");
+-        if let Some(r)=self.registered{crate::bvh::note_native_header_readback(r,nonzero_words);}
++        if let Some(r)=self.registered {
++            // A nonzero header alone might be old or unrelated. The root
++            // field itself must be a declared producer and plausible
++            // top-level node kind; current receipt is checked again.
++            if r.top&&candidate!=0&&matches!(candidate&7,4|5|6) {
++                crate::bvh::note_native_header_readback(r,nonzero_words);
++            }
++        }
+         if let Some(receipt)=self.receipt {
+-            if !crate::bvh::publish_native_structure(receipt,std::mem::take(&mut self.bytes)){
+-                tracing::info!("native BVH exact-size snapshot rejected: stale receipt or memory cap");
++            if !crate::bvh::publish_native_structure(receipt,std::mem::take(&mut self.bytes),&self.writes){
++                tracing::info!("native BVH snapshot rejected: stale receipt, uncovered/malformed node or memory cap");
+             }
+         }
+     }
+@@ -5460,78 +5468,117 @@ fn capture_native_top_input(l:&HostList,receipt:crate::bvh::NativeStructureRecei
+     l.hold(Box::new(NativeTopInputCapture{receipt,frame,instances,checked,bad,digest}));
+ }
+ 
+-pub(crate) fn capture_native_builder_headers(list:usize,count:u64,descs:u64,record_bytes:u64) {
+-    static ON:OnceLock<bool>=OnceLock::new();
++#[derive(Clone,Copy)]
++struct NativeCaptureBudget { frame:u64,count:u32,bytes:u64 }
++impl NativeCaptureBudget {
++    const fn new()->Self {Self{frame:u64::MAX,count:0,bytes:0}}
++    fn could_admit(&self,frame:u64,size:u64,top:bool)->bool {
++        if self.frame!=u64::MAX&&frame<self.frame{return false}
++        // Up to four BLAS records, at most 2 MiB total per frame. TLAS
++        // header and input assertions have their own small count budget.
++        let (count_cap,byte_cap)=if top{(2,256)}else{(4,2*1024*1024)};
++        let (count,bytes)=if self.frame==frame{(self.count,self.bytes)}else{(0,0)};
++        size!=0&&count<count_cap&&bytes.checked_add(size).is_some_and(|n|n<=byte_cap)
++    }
++    fn admit(&mut self,frame:u64,size:u64,top:bool)->bool {
++        if !self.could_admit(frame,size,top){return false}
++        if self.frame!=frame { *self=Self{frame,count:0,bytes:0}; }
++        self.count+=1;self.bytes+=size;true
++    }
++}
++
++#[test]
++fn native_copy_and_build_share_a_bounded_capture_budget() {
++    let mut b=NativeCaptureBudget::new();
++    assert!(b.admit(1,1024*1024,false));
++    assert!(b.admit(1,1024*1024,false));
++    assert!(!b.admit(1,128,false));
++    assert!(b.admit(2,128,false));
++    assert!(b.admit(2,128,false));
++    assert!(b.admit(2,128,false));
++    assert!(b.admit(2,128,false));
++    assert!(!b.admit(2,128,false));
++    assert!(!b.admit(1,128,false)); // late recording cannot reopen an old budget
++    let mut top=NativeCaptureBudget::new();
++    assert!(top.admit(2,128,true));assert!(top.admit(2,128,true));
++    assert!(!top.admit(2,128,true));
++}
++
++fn capture_native_recorded_snapshot(list:usize,at:u64,registered:Option<crate::bvh::NativeStructureReceipt>,
++    h:Option<&Header>,full:bool) {
+     static TOP_CAPTURED:AtomicU64=AtomicU64::new(0);
+     static BOTTOM_CAPTURED:AtomicU64=AtomicU64::new(0);
+-    static TOP_BUDGET:Mutex<(u64,u32)>=Mutex::new((u64::MAX,0));
+-    static BOTTOM_BUDGET:Mutex<(u64,u32)>=Mutex::new((u64::MAX,0));
++    static TOP_BUDGET:Mutex<NativeCaptureBudget>=Mutex::new(NativeCaptureBudget::new());
++    static BOTTOM_BUDGET:Mutex<NativeCaptureBudget>=Mutex::new(NativeCaptureBudget::new());
++    let receipt=registered.filter(|r|!r.top&&crate::bvh::native_snapshot_allowed(*r)&&r.opaque_triangles.is_some());
++    let top=registered.map_or_else(||h.is_some_and(|h|h.top),|r|r.top);
++    let (captured,limit)=if top{(&TOP_CAPTURED,4)}else{(&BOTTOM_CAPTURED,12)};
++    if !full&&captured.load(Ordering::Relaxed)>=limit {return}
++    if full&&(registered.is_none()||(!top&&receipt.is_none())){return}
++    let size=receipt.map_or(NATIVE_HEADER_BYTES as u64,|r|r.len);
++    let frame=crate::frame::current();
++    let budget=if top{&TOP_BUDGET}else{&BOTTOM_BUDGET};
++    if full&&!budget.lock().unwrap_or_else(|e|e.into_inner()).could_admit(frame,size,top){return}
++    let Some(epoch)=crate::bvh::native_span_epoch(at,size) else{return};
++    let Some(host)=host() else{return};
++    let Some(shadow)=crate::shadow::find(at,size) else{return};
++    let Some(offset)=shadow.offset_in(at) else{return};
++    if shadow.left(at)<size {return}
++    let desc=unsafe{shadow.buffer.GetDesc()};
++    if desc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER
++        || !desc.Flags.contains(D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS)
++        || offset.checked_add(size).is_none_or(|end|end>desc.Width)
++    {return}
++    let _=crate::list::with_recording(list as crate::object::This,|l,_|{
++        // An intersecting UAV view is not a complete producer receipt.
++        // Require the header field itself and later every reachable node
++        // byte. The shader's writes may still be a conservative declaration.
++        let writes=l.declared_gpu_write_ranges(at as usize,size as usize);
++        if !crate::bvh::native_capture_covers(&writes,48,8){return}
++        if full {
++            if !budget.lock().unwrap_or_else(|e|e.into_inner()).admit(frame,size,top){return}
++        }else if captured.fetch_update(Ordering::Relaxed,Ordering::Relaxed,|n|(n<limit).then_some(n+1)).is_err(){return}
++        if let (Some(r),Some(h))=(registered,h) {
++            if h.top{capture_native_top_input(l,r,h);}
++        }
++        let Some(back)=crate::heaps::buffer(&host.device,crate::heaps::Kind::ReadBack,
++            crate::hostmem::Pool::RayTracing,size.next_multiple_of(256),D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_NONE) else{return};
++        let mut snapshot=Box::new(NativeHeaderSnapshot {bytes:vec![NATIVE_HEADER_SENTINEL;size as usize],writes,address:at,epoch,receipt,registered});
++        crate::barriers::flush(l);
++        use crate::barriers::Wait;
++        if crate::barriers::legacy::enabled() {
++            l.legacy_buffer_use(&shadow.buffer,crate::askwhy::Who::CopySource);
++        }else{crate::barriers::wait_for_copy(l,Wait::CopyBefore,&shadow.buffer,None);}
++        unsafe{l.list.CopyBufferRegion(&back,0,&shadow.buffer,offset,size);}
++        if crate::barriers::legacy::enabled() {
++            l.legacy_buffer_use(&shadow.buffer,crate::askwhy::Who::RootUav);
++        }else{crate::barriers::wait_for_copy(l,Wait::CopyAfter,&shadow.buffer,None);}
++        l.hold_copy(&shadow);
++        l.defer_read_back(back,snapshot.bytes.as_mut_ptr(),[size as usize,1,size as usize]);
++        l.hold(snapshot);
++        l.mark_work();
++    });
++}
++
++pub(crate) fn capture_native_copy_destination(list:usize,receipt:crate::bvh::NativeStructureReceipt) {
++    if !receipt.top&&crate::bvh::native_full_capture_asked() {
++        capture_native_recorded_snapshot(list,receipt.address,Some(receipt),None,true);
++    }
++}
++pub(crate) fn capture_native_builder_headers(list:usize,count:u64,descs:u64,record_bytes:u64) {
++    static ON:OnceLock<bool>=OnceLock::new();
+     let full=crate::bvh::native_full_capture_asked();
+     if (!*ON.get_or_init(||std::env::var_os("LARP_TITLE_BVH_HEADER_PROBE").is_some_and(|v|v=="1"))&&!full)
+         || descs==0 || !crate::bvh::native_builder_capture()
+     {return}
+-    let Some(host)=host() else{return};
+     for i in 0..count.min(if full{64}else{8}) {
+         let Some(d)=descs.checked_add(i*record_bytes).filter(|d|d.checked_add(32).is_some()) else{continue};
+         let Some(at)=read::<u64>(d).filter(|&at|at!=0) else{continue};
+-        // Full snapshot requires exact size from the original title arena
+-        // (or a known outer allocation). Larger or unavailable structures
+-        // can still provide a bounded header, never a complete BLAS.
+         let h=header(d+8).ok();
+         let registered=if full {
+             h.as_ref().and_then(|h|crate::bvh::register_native_structure(at,h.top,native_opaque_triangle_claim(h)))
+         }else{None};
+-        // The supplemental path uses original TLAS instance inputs;
+-        // only BLAS structures need full raw node snapshots.
+-        let receipt=registered.filter(|r|!r.top&&crate::bvh::native_snapshot_allowed(*r)&&r.opaque_triangles.is_some());
+-        let top=h.as_ref().is_some_and(|h|h.top);
+-        let (captured,limit)=if top{(&TOP_CAPTURED,4)}else{(&BOTTOM_CAPTURED,12)};
+-        if !full&&captured.load(Ordering::Relaxed)>=limit {continue}
+-        if full&&!top&&receipt.is_none(){continue}
+-        let size=receipt.map_or(NATIVE_HEADER_BYTES as u64,|r|r.len);
+-        let Some(epoch)=crate::bvh::native_span_epoch(at,size) else{continue};
+-        let Some(shadow)=crate::shadow::find(at,size) else{continue};
+-        let Some(offset)=shadow.offset_in(at) else{continue};
+-        if shadow.left(at)<size {continue}
+-        let desc=unsafe{shadow.buffer.GetDesc()};
+-        if desc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER
+-            || !desc.Flags.contains(D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS)
+-            || offset.checked_add(size).is_none_or(|end|end>desc.Width)
+-        {continue}
+-        crate::list::with_recording(list as crate::object::This,|l,_|{
+-            // A declared GPU producer on this exact recorded list is
+-            // necessary. Do not refresh the buffer from CPU or guess a
+-            // packed/native allocation's contents.
+-            if !l.defers_gpu_write(at as usize,size as usize){return}
+-            if full {
+-                let frame=crate::frame::current();
+-                let (budget_key,guard)=if top{(frame,&TOP_BUDGET)}else{(frame/8,&BOTTOM_BUDGET)};
+-                let mut budget=guard.lock().unwrap_or_else(|e|e.into_inner());
+-                if budget.0!=budget_key{*budget=(budget_key,0);}
+-                if budget.1>=2{return}
+-                budget.1+=1;
+-            }else if captured.fetch_update(Ordering::Relaxed,Ordering::Relaxed,|n|(n<limit).then_some(n+1)).is_err(){return}
+-            if let (Some(r),Some(h))=(registered,h.as_ref()) {
+-                if h.top{capture_native_top_input(l,r,h);}
+-            }
+-            let Some(back)=crate::heaps::buffer(&host.device,crate::heaps::Kind::ReadBack,
+-                crate::hostmem::Pool::RayTracing,size.next_multiple_of(256),D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_NONE) else{return};
+-            let mut snapshot=Box::new(NativeHeaderSnapshot {bytes:vec![NATIVE_HEADER_SENTINEL;size as usize],address:at,epoch,receipt,registered});
+-            crate::barriers::flush(l);
+-            use crate::barriers::Wait;
+-            if crate::barriers::legacy::enabled() {
+-                l.legacy_buffer_use(&shadow.buffer,crate::askwhy::Who::CopySource);
+-            }else{crate::barriers::wait_for_copy(l,Wait::CopyBefore,&shadow.buffer,None);}
+-            // Exact source extent and native readback width checked above.
+-            unsafe{l.list.CopyBufferRegion(&back,0,&shadow.buffer,offset,size);}
+-            if crate::barriers::legacy::enabled() {
+-                l.legacy_buffer_use(&shadow.buffer,crate::askwhy::Who::RootUav);
+-            }else{crate::barriers::wait_for_copy(l,Wait::CopyAfter,&shadow.buffer,None);}
+-            l.hold_copy(&shadow);
+-            l.defer_read_back(back,snapshot.bytes.as_mut_ptr(),[size as usize,1,size as usize]);
+-            l.hold(snapshot);
+-            l.mark_work();
+-        });
++        capture_native_recorded_snapshot(list,at,registered,h.as_ref(),full);
+     }
+ }
+ 
+diff --git a/crates/larp-gpu/src/shadow.rs b/crates/larp-gpu/src/shadow.rs
+index 549555e..07999f0 100644
+--- a/crates/larp-gpu/src/shadow.rs
++++ b/crates/larp-gpu/src/shadow.rs
+@@ -3208,6 +3208,11 @@ impl Shadow {
+         // Memory the GPU owns: what shaders write stays in the copy; of a
+         // readback object it is copied back behind the submission.
+         if self.owned {
++            // Native builder snapshots need producer declarations even for
++            // GPU-owned allocations, without copying them back to title RAM.
++            if list.is_native_builder_recording() {
++                list.note_gpu_write(address as usize, len as usize);
++            }
+             if self.pieces {
+                 crate::pieces::gpu_written(address, len);
+             }
