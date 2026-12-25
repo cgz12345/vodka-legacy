@@ -1,0 +1,150 @@
+diff --git a/crates/larp-gpu/src/pipeline.rs b/crates/larp-gpu/src/pipeline.rs
+index 6e9726643e6347d108accf7c9dfd1f94fe7cff48..0e442ec06b48bab71453d5fb13f04e60ee567474 100644
+--- a/crates/larp-gpu/src/pipeline.rs
++++ b/crates/larp-gpu/src/pipeline.rs
+@@ -3237,8 +3237,10 @@ pub(crate) fn prepare_host() {
+ /// (`blobs::end`), and the title's creations the lists on disk lack
+ /// (`created::save`).
+ pub fn save_pipeline_cache() {
++    let began=std::time::Instant::now();
+     blobs::end();
+-    blobs::save_created();
++    blobs::save_created_on_exit();
++    tracing::info!(elapsed_ms=began.elapsed().as_millis() as u64,"pipeline cache exit: finished");
+ }
+ 
+ /// The diagnostics report's line of the pipeline blobs (`blobs::report`).
+diff --git a/crates/larp-gpu/src/pipeline/blobs.rs b/crates/larp-gpu/src/pipeline/blobs.rs
+index b6e2f906a460dcd544bb79cf4d3dcd1205f746a8..d3813fd8f16bd22d0c5c9545a9eb33f25a7bd6e1 100644
+--- a/crates/larp-gpu/src/pipeline/blobs.rs
++++ b/crates/larp-gpu/src/pipeline/blobs.rs
+@@ -152,8 +152,23 @@ fn vkd3d_host() -> Option<&'static str> {
+ /// Appends the title's creations the list on disk lacks
+ /// (`super::created::save`), and says so.
+ pub(crate) fn save_created() {
++    save_created_impl(false);
++}
++
++/// The exit path exposes lock wait and the two metadata I/O stages without
++/// changing the background periodic save or its ownership/atomicity.
++pub(super) fn save_created_on_exit() {
++    save_created_impl(true);
++}
++
++fn save_created_impl(exiting:bool) {
+     static CREATED_SAVE_LOCK: Mutex<()> = Mutex::new(());
++    let wait=Instant::now();
++    if exiting {tracing::info!("pipeline cache exit: waiting for metadata save lock");}
+     let _guard = CREATED_SAVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
++    if exiting {tracing::info!(wait_ms=wait.elapsed().as_millis() as u64,"pipeline cache exit: metadata lock acquired");}
++    let created=Instant::now();
++    if exiting {tracing::info!("pipeline cache exit: saving creation list");}
+     match super::created::save() {
+         Some(Ok((new, listed))) if new > 0 => {
+             tracing::debug!(new, listed, "pipeline creations: listed for the next start")
+@@ -161,11 +176,15 @@ pub(crate) fn save_created() {
+         Some(Err(e)) => tracing::warn!(error = %e, "pipeline creations: the list for the next start is not saved"),
+         _ => {}
+     }
++    if exiting {tracing::info!(elapsed_ms=created.elapsed().as_millis() as u64,"pipeline cache exit: creation list finished");}
++    let manifest=Instant::now();
++    if exiting {tracing::info!("pipeline cache exit: saving warm manifest");}
+     match super::manifest::flush() {
+         Some(Ok(entries)) => tracing::debug!(entries, "pipeline warm manifest: saved for the next start"),
+         Some(Err(e)) => tracing::warn!(error = %e, "pipeline warm manifest: not saved"),
+         None => {}
+     }
++    if exiting {tracing::info!(elapsed_ms=manifest.elapsed().as_millis() as u64,"pipeline cache exit: warm manifest finished");}
+ }
+ 
+ /// The option of vkd3d-proton's `VKD3D_CONFIG` that has it keep compiled
+@@ -1550,7 +1569,11 @@ fn request_save() {
+ /// At the end (`end_title`): waits up to 2 s for the
+ /// writer's queue to be written, then says the counts.
+ pub(crate) fn end() {
++    let began=Instant::now();
++    tracing::info!(pending=COUNTS.queue.load(Acquire),"pipeline cache exit: writer drain started");
+     flush(Duration::from_secs(2));
++    tracing::info!(pending=COUNTS.queue.load(Acquire),elapsed_ms=began.elapsed().as_millis() as u64,
++        "pipeline cache exit: writer drain returned");
+     say("the end");
+ }
+ 
+diff --git a/crates/larp-hle/src/modules/kernel.rs b/crates/larp-hle/src/modules/kernel.rs
+index 76a742d4c15a61be6b21ba0f2af659b965a1611c..c7eb06e26d4442f9006bb9f2b0f28c1b9a503c85 100644
+--- a/crates/larp-hle/src/modules/kernel.rs
++++ b/crates/larp-hle/src/modules/kernel.rs
+@@ -246,9 +246,10 @@ pub extern "system" fn OutputDebugStringW(text: *const u16) {
+ pub extern "C" fn exit(code: i32) -> ! {
+     tracing::info!(code, from = %host::callers(), "title: exits");
+     super::lifecycle::drain_saves();
+-    super::gameinput::shutdown();
+-    larp_gpu::pipeline::save_pipeline_cache();
+-    larp_gpu::dlss::nr::clean_exit(code as u32);
++    super::lifecycle::shutdown_step("game input",super::gameinput::shutdown);
++    super::lifecycle::shutdown_step("pipeline cache",larp_gpu::pipeline::save_pipeline_cache);
++    super::lifecycle::shutdown_step("DLSS cleanup",||larp_gpu::dlss::nr::clean_exit(code as u32));
++    tracing::info!(code,"title shutdown: entering CRT host exit");
+     host::exit(code)
+ }
+ 
+diff --git a/crates/larp-hle/src/modules/lifecycle.rs b/crates/larp-hle/src/modules/lifecycle.rs
+index be7f1bcd551f0efb027957d0aef70683e1815d88..a3f11c0f240693ce3772bbc5d2c9114bc129fda4 100644
+--- a/crates/larp-hle/src/modules/lifecycle.rs
++++ b/crates/larp-hle/src/modules/lifecycle.rs
+@@ -226,12 +226,31 @@ pub(crate) fn window_gone() {
+     end_title("window gone", Box::new(|| {}));
+ }
+ 
++/// A diagnostic boundary only: preserve the original synchronous order
++/// and return value, with a begin marker even if the operation stalls.
++pub(super) fn shutdown_step<T>(phase:&'static str,work:impl FnOnce()->T)->T {
++    let began=std::time::Instant::now();
++    tracing::info!(phase,"title shutdown: begin");
++    let result=work();
++    tracing::info!(phase,elapsed_ms=began.elapsed().as_millis() as u64,"title shutdown: end");
++    result
++}
++
+ /// Stop accepting async saves and drain pending commits while the save
+ /// workers are still running. Flush window placement after the game saves.
+ /// Call only when the title is ending.
+ pub fn drain_saves() {
+-    super::xgamesave::shutdown();
+-    larp_gpu::windowplace::flush();
++    shutdown_step("game saves",super::xgamesave::shutdown);
++    shutdown_step("window placement",larp_gpu::windowplace::flush);
++}
++
++#[test]
++fn shutdown_trace_preserves_order_single_call_and_result() {
++    let calls=std::cell::Cell::new(0);
++    let result=shutdown_step("one",||{calls.set(calls.get()+1);7});
++    assert_eq!(result,7);assert_eq!(calls.get(),1);
++    shutdown_step("two",||{assert_eq!(calls.get(),1);calls.set(2)});
++    assert_eq!(calls.get(),2);
+ }
+ 
+ /// Suspends the title as the console does when it ends it, runs `then`
+@@ -332,17 +351,17 @@ pub fn wait_for_previous() {
+ 
+ fn end() {
+     // Release stiff DualSense triggers and stop pad rumble before ending.
+-    super::gameinput::shutdown();
++    shutdown_step("game input",super::gameinput::shutdown);
+     // Compiled host pipelines kept for the next run.
+-    larp_gpu::pipeline::save_pipeline_cache();
+-    larp_gpu::dlss::nr::clean_exit(0);
++    shutdown_step("pipeline cache",larp_gpu::pipeline::save_pipeline_cache);
++    shutdown_step("DLSS cleanup",||larp_gpu::dlss::nr::clean_exit(0));
+     let switch = std::env::var_os("LARP_CLEAN_EXIT");
+     let wine = larp_gpu::runs_under_wine();
+     // Even without generated frames, Streamline may own the swap chain.
+     let streamline = larp_gpu::streamline::active();
+     let frame_generation = larp_gpu::dlssfg::running().is_some() || larp_gpu::dlssfg::xess_presents();
+     let clean = clean_exit(switch.as_deref(), wine, streamline || frame_generation)
+-        && prepare_clean_exit();
++        && shutdown_step("clean exit preparation",prepare_clean_exit);
+     tracing::info!(
+         wine, streamline, frame_generation, switch = ?switch,
+         "title: calling {}",
