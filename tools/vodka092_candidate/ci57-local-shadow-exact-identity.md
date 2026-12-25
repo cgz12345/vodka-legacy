@@ -1,0 +1,6 @@
+# CI57: opt-in local shadow isolation exact DSV identity
+
+- The isolated depth target is an existing opt-in path (LARP_LOCAL_SHADOW_ISOLATION=1, still off by default). Previous private-phase clear/draw selection matched just a title object address; the qualification history also did not include the exact DSV descriptor. Use the actual title object, native resource and explicit native DSV format/dimension/flags/mip/slice key for both the paired main-view observation and subsequent private diversion.
+- Refuse a different actual texture or DSV, preserving the original binding and clear for a mismatch. Keep the native identity in the private phase; no extra query/descriptor construction on the normal OFF route. Existing scratch-retirement behavior unchanged. Matching both addresses and the view is not a complete generation/ABA guarantee.
+- Extracted actual history fixture 3/3 passed, including different native object and subresource/format/flags. Fresh scoped Windows normal runtime/HLE tests typechecked in 1m02s (normal) and 1m28s (diagnostics); native GPU verification pending. No claim this optional path fixes black ground, flashing or hangs.
+- Base 638ae1bde77254af482f23c5851e6d8db553709d, output b25b489f416352f223c37af9811f81161bd66164.
