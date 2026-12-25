@@ -1,0 +1,265 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index b44b370..dc382a6 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -7372,6 +7372,19 @@ fn set(roots: &mut Vec<Root>, slot: u32, root: Root) {
+     roots[slot] = root;
+ }
+ 
++fn om_slots_complete(set:bool,requested:usize,actual:usize,depth_required:bool,bound_depth:usize)->bool {
++    !set || (requested==actual && (!depth_required||bound_depth!=0))
++}
++
++#[test]
++fn compat_om_binding_rejects_compacted_or_missing_targets() {
++    assert!(om_slots_complete(false,0,0,false,0));
++    assert!(om_slots_complete(true,2,2,false,0));
++    assert!(om_slots_complete(true,0,0,true,4));
++    assert!(!om_slots_complete(true,3,2,false,0));
++    assert!(!om_slots_complete(true,0,0,true,0));
++}
++
+ // A missing record compacts target_views. A later, shorter binding can
+ // match all surviving views but must still publish the complete set to RR.
+ fn same_target_views<T: PartialEq>(
+@@ -8424,6 +8437,8 @@ impl State {
+         rtvs.clear();
+         let collect_rr = crate::rr::gbuffer::active(self.target_handles.len(), self.depth_view.is_some());
+         let mut gb_slots = smallvec::SmallVec::<[(usize, u32); 8]>::new();
++        let mut valid=self.target_views.len()==self.target_handles.len()
++            && (self.depth_handle==0||self.depth_view.is_some());
+         for record in &self.target_views {
+             let Some(texture) = crate::resource::host_resource(record.resource) else {
+                 if collect_rr {
+@@ -8444,6 +8459,12 @@ impl State {
+                 continue;
+             };
+             let desc = record.desc();
++            if !crate::resource::host_copy_made(record.resource).is_some_and(|copy|
++                crate::host::native_rtv_view_valid(&copy,desc.as_ref())) {
++                valid=false;
++                if collect_rr {gb_slots.push((0,0));}
++                continue;
++            }
+             if collect_rr {
+                 let fmt = desc.as_ref().map_or(0, |d| d.Format.0 as u32);
+                 gb_slots.push((record.resource as usize, fmt));
+@@ -8459,8 +8480,13 @@ impl State {
+         let mut gb_depth_fmt = 0u32;
+         let dsv = self.depth_view.and_then(|record| {
+             let texture = crate::resource::host_resource(record.resource)?;
+-            self.depth = record.resource as usize;
+             let dd = record.depth_desc();
++            if !crate::resource::host_copy_made(record.resource).is_some_and(|copy|
++                crate::host::native_dsv_view_valid(&copy,dd.as_ref())) {
++                valid=false;
++                return None;
++            }
++            self.depth = record.resource as usize;
+             gb_depth_fmt = dd.as_ref().map_or(0, |d| d.Format.0 as u32);
+             self.depth_state = depth_state(texture, dd.as_ref());
+             if self.targets.is_empty() {
+@@ -8479,11 +8505,19 @@ impl State {
+             crate::capture::note_target(record.resource);
+             Some(host.dsv(texture, dd.as_ref()))
+         });
++        valid &= om_slots_complete(true,self.target_handles.len(),rtvs.len(),self.depth_required(),self.depth);
++        if !valid {
++            // Never emit a compacted OM table: a later live RTV would take
++            // the missing earlier slot. Unbind rather than render into it.
++            once!("invalid or incomplete native OM target binding omitted");
++            rtvs.clear();
++            self.targets.clear();
++            self.depth=0;
++            self.depth_shadow_meta=(0,0,0);
++        }
+         if collect_rr {
+-            // Missing records and unrepresentable null views shift the host slots.
+-            // Still show the binding to a probe, but never use it as a mapped pass.
+-            let complete = rtvs.len() == self.target_handles.len();
+-            crate::rr::gbuffer::bound(&gb_slots, self.depth, gb_depth_fmt, complete);
++            // Incomplete native targets must not become an RR mapped pass.
++            crate::rr::gbuffer::bound(&gb_slots, self.depth, gb_depth_fmt, valid);
+         }
+         self.targets_key = self.targets.iter().fold(self.depth as u64, |key, &t| key.rotate_left(17) ^ t as u64) << 2 | 2;
+         // SAFETY: an open list; the views were just made.
+@@ -8492,7 +8526,7 @@ impl State {
+                 rtvs.len() as u32,
+                 (!rtvs.is_empty()).then_some(rtvs.as_ptr()),
+                 false,
+-                dsv.as_ref().map(std::ptr::from_ref),
++                valid.then(|| dsv.as_ref().map(std::ptr::from_ref)).flatten(),
+             )
+         };
+         self.scratch.rtvs = rtvs;
+@@ -8966,7 +9000,7 @@ impl State {
+             my_counter_shard().failed(path, PrepFailure::Geometry);
+             return false;
+         }
+-        self.targets_used(list, p);
++        if !self.targets_used(list,p){return false;}
+         #[cfg(feature = "diagnostics")]
+         {
+             use std::hash::{Hash, Hasher};
+@@ -9083,11 +9117,24 @@ impl State {
+         true
+     }
+ 
++    /// The native OM bind must preserve each original slot and any
++    /// requested depth target before the draw is admitted.
++    fn depth_required(&self)->bool {
++        // A positively recorded null DSV explicitly means no depth. A
++        // nonzero handle without a record is unproved instead.
++        self.depth_view.as_ref().map_or(self.depth_handle!=0,|r|!r.resource.is_null())
++    }
++
++    fn om_ready(&self)->bool {
++        om_slots_complete(self.targets_set,self.target_handles.len(),self.scratch.rtvs.len(),self.depth_required(),self.depth)
++    }
++
+     /// The render targets and the depth texture noted as the draw uses
+     /// them (`HostList::uses`: the title's barriers have them in the
+     /// layouts it needs), unless the list's last uses are as the last note
+     /// of these targets left them.
+-    fn targets_used(&mut self, list: &HostList, p: &HostPipeline) {
++    fn targets_used(&mut self, list: &HostList, p: &HostPipeline) -> bool {
++        if !self.om_ready(){return false;}
+         // Observe native and emulated mesh draws even when the target-state
+         // tracker has already seen this depth buffer on the current list.
+         if self.depth != 0 && self.depth_state != DEPTH_READ && self.targets.is_empty() {
+@@ -9103,7 +9150,7 @@ impl State {
+                 drawstat::add(drawstat::TARGETS_SKIPPED, 1);
+                 self.check_targets(list, RENDER_TARGET, depth_state);
+             }
+-            return;
++            return true;
+         }
+         for &t in &self.targets {
+             crate::list::uses(list, t as This, RENDER_TARGET);
+@@ -9114,6 +9161,7 @@ impl State {
+         self.targets_noted = Some((list.uses_key(), depth_state));
+         #[cfg(feature = "diagnostics")]
+         drawstat::add(drawstat::TARGETS_NOTED, 1);
++        true
+     }
+ 
+     /// Diagnostics builds, at skipped notes: each target and the
+@@ -12569,7 +12617,7 @@ impl State {
+         if !self.bind_inner(list, p, &p.pso, &p.root, &p.stages, false, false) {
+             return false;
+         }
+-        self.targets_used(list, p);
++        if !self.targets_used(list,p){return false;}
+         // SAFETY: an open list with `p.root` bound.
+         unsafe {
+             self.sent.set(list, false, emu.gfx_srv_param, Arg::Srv, output_va);
+@@ -12624,7 +12672,7 @@ impl State {
+                 };
+                 gfx_bindings.push(resolved);
+             }
+-            self.targets_used(list, p);
++            if !self.targets_used(list,p){return false;}
+             let kept_key = (list.id(), self.pipeline);
+             if self.mesh_emu_kept != kept_key {
+                 self.mesh_emu_kept = kept_key;
+@@ -12868,7 +12916,7 @@ impl State {
+             if !self.bind_inner(list, p, &fast.gfx_pso, &fast.gfx_root, &fast.gfx_stages, false, false) {
+                 return false;
+             }
+-            self.targets_used(list, p);
++            if !self.targets_used(list,p){return false;}
+             let vertices = count * emu.info.max_primitives * 3;
+             unsafe {
+                 self.sent.set(list, false, fast.gfx_srv_param, Arg::Srv, arena.output_va);
+@@ -13009,7 +13057,7 @@ impl State {
+         if !self.bind_inner(list, p, &fast.gfx_pso, &fast.gfx_root, &fast.gfx_stages, false, false) {
+             return false;
+         }
+-        self.targets_used(list, p);
++        if !self.targets_used(list,p){return false;}
+         unsafe {
+             self.sent.set(list, false, fast.gfx_srv_param, Arg::Srv, arena.output_va);
+             l.SetGraphicsRoot32BitConstant(fast.gfx_base_param, base, 0);
+@@ -13179,7 +13227,7 @@ impl State {
+                 };
+                 gfx_bindings.push(resolved);
+             }
+-            self.targets_used(list, p);
++            if !self.targets_used(list,p){return false;}
+             let kept_key = (list.id(), self.pipeline);
+             if self.mesh_emu_kept != kept_key {
+                 self.mesh_emu_kept = kept_key;
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 4e100c8..7c6cdb0 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -197,27 +197,38 @@ fn clear_dsv_components(native:u32,view:u32,read_only:u32,flags:u32,depth:f32)->
+         (clear&2==0||matches!(format,20|45))
+ }
+ 
+-pub(crate) fn native_rtv_clear_valid(copy:&crate::resource::HostTexture,desc:Option<&D3D12_RENDER_TARGET_VIEW_DESC>)->bool {
++fn depth_target_format(native:u32,view:u32)->bool {
++    matches!(if view==0{native}else{view},20|40|45|55)
++}
++
++pub(crate) fn native_rtv_view_valid(copy:&crate::resource::HostTexture,desc:Option<&D3D12_RENDER_TARGET_VIEW_DESC>)->bool {
+     let g=copy.copy_geometry();
+     if copy.flags()&D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET.0 as u32==0 {return false;}
+     match desc {
+-        None=>clear_target_format(g.format,0,copy.casts()),
++        None=>!depth_target_format(g.format,0)&&clear_target_format(g.format,0,copy.casts()),
+         Some(d)=>rtv_desc_key(d).is_some_and(|key|
+-            clear_target_format(g.format,key[0],copy.casts())&&rtv_clear_geometry(g,copy.shape(),key)),
++            !depth_target_format(g.format,key[0])&&clear_target_format(g.format,key[0],copy.casts())&&rtv_clear_geometry(g,copy.shape(),key)),
+     }
+ }
+ 
+-pub(crate) fn native_dsv_clear_valid(copy:&crate::resource::HostTexture,desc:Option<&D3D12_DEPTH_STENCIL_VIEW_DESC>,flags:u32,depth:f32)->bool {
++pub(crate) fn native_dsv_view_valid(copy:&crate::resource::HostTexture,desc:Option<&D3D12_DEPTH_STENCIL_VIEW_DESC>)->bool {
+     let g=copy.copy_geometry();
+     if copy.flags()&D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL.0 as u32==0 {return false;}
+     match desc {
+-        None=>clear_target_format(g.format,0,copy.casts())&&clear_dsv_components(g.format,0,0,flags,depth),
++        None=>depth_target_format(g.format,0)&&clear_target_format(g.format,0,copy.casts()),
+         Some(d)=>dsv_desc_key(d).is_some_and(|key|
+-            clear_target_format(g.format,key[0],copy.casts())&&dsv_clear_geometry(g,copy.shape(),key)&&
+-            clear_dsv_components(g.format,key[0],key[2],flags,depth)),
++            depth_target_format(g.format,key[0])&&clear_target_format(g.format,key[0],copy.casts())&&
++            dsv_clear_geometry(g,copy.shape(),key)),
+     }
+ }
+ 
++pub(crate) fn native_dsv_clear_valid(copy:&crate::resource::HostTexture,desc:Option<&D3D12_DEPTH_STENCIL_VIEW_DESC>,flags:u32,depth:f32)->bool {
++    if !native_dsv_view_valid(copy,desc){return false;}
++    let format=copy.copy_geometry().format;
++    let (view,read_only)=desc.map_or((0,0),|d|(d.Format.0 as u32,d.Flags.0 as u32));
++    clear_dsv_components(format,view,read_only,flags,depth)
++}
++
+ #[test]
+ fn compat_native_clear_view_ranges_and_depth_flags() {
+     use crate::resource::NativeCopyGeometry as G;
+@@ -231,6 +242,10 @@ fn compat_native_clear_view_ranges_and_depth_flags() {
+     assert!(!dsv_clear_geometry(g,[3,4,1],[40,4,0,1,3,2]));
+     assert!(dsv_clear_geometry(G{samples:4,..g},[1,4,1],[40,6,0,1,3,0]));
+     assert!(!dsv_clear_geometry(G{samples:4,..g},[1,4,1],[40,4,0,0,0,4]));
++    assert!(depth_target_format(39,40));
++    assert!(!depth_target_format(39,41));
++    assert!(depth_target_format(45,0));
++    assert!(!depth_target_format(39,0));
+     assert!(clear_target_format(39,40,&[]));
+     assert!(!clear_target_format(39,39,&[]));
+     assert!(!clear_target_format(39,28,&[]));
+diff --git a/crates/larp-gpu/src/list.rs b/crates/larp-gpu/src/list.rs
+index ca95409..5ceb464 100644
+--- a/crates/larp-gpu/src/list.rs
++++ b/crates/larp-gpu/src/list.rs
+@@ -2818,7 +2818,7 @@ extern "system" fn clear_rtv(
+     crate::passrec::clear(list, record.resource as usize, || format!("colour to {color:?}, {count} rectangles"));
+     const RENDER_TARGET: u32 = 0x4;
+     let view=record.desc();
+-    if !crate::host::native_rtv_clear_valid(&copy,view.as_ref()) {
++    if !crate::host::native_rtv_view_valid(&copy,view.as_ref()) {
+         static WARNED:std::sync::atomic::AtomicU32=std::sync::atomic::AtomicU32::new(0);
+         if WARNED.fetch_add(1,std::sync::atomic::Ordering::Relaxed)<8 {
+             tracing::warn!(resource=?record.resource,"clear RTV: incompatible actual native view");
