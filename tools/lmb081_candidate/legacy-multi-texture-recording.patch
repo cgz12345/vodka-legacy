@@ -1,0 +1,360 @@
+diff --git a/crates/larp-gpu/src/barriers.rs b/crates/larp-gpu/src/barriers.rs
+index 9e77643..b53e858 100644
+--- a/crates/larp-gpu/src/barriers.rs
++++ b/crates/larp-gpu/src/barriers.rs
+@@ -102,7 +102,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
+ mod legacy_state;
+ #[allow(dead_code)]
+ mod legacy;
+-pub(crate) use legacy::{ResourceDevice, JournaledTexture as LegacyJournaledTexture, TitleBuffers as LegacyTitleBuffers, desc1 as texture_desc1};
++pub(crate) use legacy::{ResourceDevice, JournaledTexture as LegacyJournaledTexture, TitleBuffers as LegacyTitleBuffers, TitleTextures as LegacyTitleTextures, TitleTextureRequest as LegacyTitleTextureRequest, desc1 as texture_desc1};
+ 
+ use crate::host::HostList;
+ 
+@@ -3101,7 +3101,87 @@ fn capture_prior_before_stated(list: &HostList, read: &mut Read) {
+     }
+ }
+ 
++/// Ordinary title groups are intentionally strict: do not pass unknown
++/// groups, split barriers, discard/alias initialization, buffer/global
++/// barriers or layered texture side effects through enhanced refinement.
++fn legacy_texture_record_ok(r:&TextureRecord)->bool {
++    const KNOWN_SYNC:u32=SYNC_ALL|SYNC_DRAW|SYNC_INDEX_INPUT|SYNC_SHADING|
++        SYNC_DEPTH_STENCIL|SYNC_RENDER_TARGET|SYNC_COPY|SYNC_RESOLVE|
++        SYNC_EXECUTE_INDIRECT|SYNC_EMIT_RTAS_POSTBUILD_INFO|SYNC_CLEAR_UAV|SYNC_BUILD_RTAS|SYNC_COPY_RTAS;
++    const KNOWN_ACCESS:u32=ACCESS_RENDER_TARGET|ACCESS_UNORDERED_ACCESS|ACCESS_DEPTH_STENCIL_WRITE|
++        ACCESS_DEPTH_STENCIL_READ|ACCESS_SHADER_RESOURCE|ACCESS_COPY_DEST|ACCESS_COPY_SOURCE|
++        ACCESS_RESOLVE_DEST|ACCESS_RESOLVE_SOURCE|ACCESS_SHADING_RATE_SOURCE|ACCESS_NO_ACCESS;
++    if r.resource==0 || r.flags!=0 || r.sync.iter().any(|s|s & !KNOWN_SYNC!=0) ||
++        r.access.iter().any(|a|a & !KNOWN_ACCESS!=0) ||
++        r.layout.iter().any(|&l|l!=LAYOUT_UNDEFINED && (l>31 || l==LAYOUT_DISPLAYED)) ||
++        (r.layout[1]==LAYOUT_UNDEFINED && r.layout[0]!=LAYOUT_UNDEFINED) {
++        return false;
++    }
++    if r.layout[0]==LAYOUT_UNDEFINED && r.layout[1]!=LAYOUT_UNDEFINED &&
++        !matches!(r.access[0], ACCESS_COMMON | ACCESS_NO_ACCESS) {return false;}
++    // COMMON access is not equivalent to NO_ACCESS. Do not elide an
++    // access-only synchronization just because its ordinary layout is kept.
++    if (r.layout[0]==r.layout[1] || r.layout==[LAYOUT_UNDEFINED,LAYOUT_UNDEFINED]) &&
++        r.access.contains(&ACCESS_COMMON) {return false;}
++    pair_legal(r.sync[0],r.access[0]) && pair_legal(r.sync[1],r.access[1])
++}
++
++fn legacy_title_texture_groups(list:&HostList,count:u32,groups:*const u8)
++    ->windows::core::Result<()> {
++    use windows::Win32::Foundation::E_INVALIDARG;
++    let invalid=|why:&str|windows::core::Error::new(E_INVALIDARG,why);
++    if count==0 {return Ok(());}
++    if groups.is_null() || count>MOST_GROUPS {return Err(invalid("invalid ordinary title group count"));}
++    // First validate the entire raw input before any host texture creation.
++    // Same title ABI/lifetime as read() but no global FULL fallback.
++    let groups=unsafe {std::slice::from_raw_parts(groups.cast::<Group>(),count as usize)};
++    let mut raw=Vec::new();
++    for g in groups {
++        if g.kind!=GROUP_TEXTURE || g.records.is_null() || g.count==0 || g.count>MOST_RECORDS {
++            return Err(invalid("ordinary title group requires explicit texture-only barriers"));
++        }
++        let records=unsafe {std::slice::from_raw_parts(g.records.cast::<TextureRecord>(),g.count as usize)};
++        if !records.iter().all(legacy_texture_record_ok) {return Err(invalid("unsupported ordinary title texture barrier"));}
++        raw.extend(records);
++    }
++    let mut requests=Vec::with_capacity(raw.len());
++    for r in raw {
++        let resource=r.resource as crate::object::This;
++        let copy=crate::resource::with_host_side(resource,|copy,twin|{
++            if twin.is_some() || copy.in_alias_pool() || copy.rest().is_some() || !copy.has_legacy_journal() {
++                None
++            } else {Some(copy.clone())}
++        }).flatten().ok_or_else(||invalid("ordinary texture has no exclusive creation-state journal"))?;
++        let [before,after]=texture_sides(r.layout,r.access,r.sync,false);
++        requests.push(LegacyTitleTextureRequest{copy,layout:[before.0,after.0],access:[before.1,after.1],sub:r.sub});
++    }
++    list.legacy_title_texture_group(&requests)?;
++    for r in &requests {r.copy.clear_known_zero_at_birth();}
++    list.bump_indirect_epoch();
++    Ok(())
++}
++
++#[test]
++fn legacy_adapter_texture_group_refuses_unknown_side_effects() {
++    let mut r=TextureRecord{sync:[SYNC_NONE,SYNC_COPY],access:[ACCESS_NO_ACCESS,ACCESS_COPY_DEST],
++        layout:[LAYOUT_UNDEFINED,LAYOUT_COPY_DEST],resource:1,sub:WHOLE,flags:0,_pad:0};
++    assert!(legacy_texture_record_ok(&r));
++    r.flags=BARRIER_FLAG_DISCARD;assert!(!legacy_texture_record_ok(&r));r.flags=0;
++    r.sync[0]=SYNC_SPLIT;assert!(!legacy_texture_record_ok(&r));r.sync[0]=SYNC_NONE;
++    r.layout=[LAYOUT_COMMON,LAYOUT_UNDEFINED];assert!(!legacy_texture_record_ok(&r));
++    r.layout=[LAYOUT_UNDEFINED,LAYOUT_COPY_DEST];r.sync[1]=0x0400_0000;assert!(!legacy_texture_record_ok(&r));r.sync[1]=SYNC_COPY;
++    r.access[1]=0x0200_0000;assert!(!legacy_texture_record_ok(&r));r.access[1]=ACCESS_COPY_DEST;
++    r.layout[0]=LAYOUT_KEEP;assert!(!legacy_texture_record_ok(&r));r.layout[0]=LAYOUT_UNDEFINED;
++    r.resource=0;assert!(!legacy_texture_record_ok(&r));
++}
++
+ pub(crate) fn title_groups(list: &HostList, count: u32, groups: *const u8) -> bool {
++    if list.legacy_barriers() {
++        if let Err(error)=legacy_title_texture_groups(list,count,groups) {
++            crate::host::fail(format_args!("ordinary title texture group refused: {error}"));
++        }
++        return false;
++    }
+     if crate::t4::enabled() && count != 0 {
+         list.t4_join_before_tex_barrier();
+     }
+diff --git a/crates/larp-gpu/src/barriers/legacy.rs b/crates/larp-gpu/src/barriers/legacy.rs
+index e83bbec..c6d49b9 100644
+--- a/crates/larp-gpu/src/barriers/legacy.rs
++++ b/crates/larp-gpu/src/barriers/legacy.rs
+@@ -180,6 +180,8 @@ pub(crate) struct JournaledTexture {
+ struct TextureRecording {
+     resource:ID3D12Resource,
+     list:ID3D12GraphicsCommandList,
++    shape:Shape,
++    flags:u32,
+     journal:TextureJournal,
+ }
+ 
+@@ -209,7 +211,7 @@ impl JournaledTexture {
+     fn begin(&self,list:&ID3D12GraphicsCommandList)->Result<TextureRecording,Error> {
+         if queue(list)?!=Queue::Direct {return Err(Error::Queue);}
+         Ok(TextureRecording{resource:self.resource.clone(),list:list.clone(),
+-            journal:TextureJournal::new(self.shape,self.flags)?})
++            shape:self.shape,flags:self.flags,journal:TextureJournal::new(self.shape,self.flags)?})
+     }
+ 
+     // Called under the real submission owner, NOT during command recording.
+@@ -243,6 +245,100 @@ impl TextureRecording {
+     }
+ }
+ 
++/// One texture of a barrier group. The caller has positively identified the
++/// allocation and its unique journal owner; no transient COM pointer can
++/// confer creation-state evidence.
++struct GroupTexture<'a> {
++    resource:&'a ID3D12Resource,
++    shape:Shape,
++    flags:u32,
++    request:TextureRequest,
++}
++
++#[derive(Default)]
++struct TextureRecordingBatch {
++    recordings:HashMap<usize,TextureRecording>,
++}
++
++impl TextureRecordingBatch {
++    /// Plan every resource and range in the original group order. Only
++    /// after every request is valid do we emit any native commands. The
++    /// per-resource first/last journal does not advance on a failed group.
++    fn record_group(&mut self,list:&ID3D12GraphicsCommandList,items:&[GroupTexture<'_>])->Result<(),Error> {
++        if queue(list)?!=Queue::Direct {return Err(Error::Queue);}
++        let mut pending:HashMap<usize,TextureRecording>=HashMap::new();
++        let mut actions=Vec::new();
++        for item in items {
++            let key=item.resource.as_raw() as usize;
++            let entry=match pending.entry(key) {
++                std::collections::hash_map::Entry::Occupied(e)=>e.into_mut(),
++                std::collections::hash_map::Entry::Vacant(e)=>{
++                    let journal=if let Some(previous)=self.recordings.get(&key) {
++                        if previous.list.as_raw()!=list.as_raw() || previous.shape!=item.shape || previous.flags!=item.flags {
++                            return Err(Error::BeforeMismatch);
++                        }
++                        previous.journal.clone()
++                    } else { TextureJournal::new(item.shape,item.flags)? };
++                    e.insert(TextureRecording{resource:item.resource.clone(),list:list.clone(),
++                        shape:item.shape,flags:item.flags,journal})
++                }
++            };
++            if entry.shape!=item.shape || entry.flags!=item.flags {return Err(Error::BeforeMismatch);}
++            let planned=entry.journal.record(item.request)?;
++            actions.extend(planned.into_iter().map(|a|(key,a)));
++        }
++        // No fallible state checks or new resource lookups after this point.
++        for (key,action) in actions {emit(list,&pending[&key].resource,action);}
++        for (key,new) in pending {self.recordings.insert(key,new);}
++        Ok(())
++    }
++}
++
++/// Actual title resource and range handed in by the strict group parser.
++/// A HostTexture's actual legacy journal owner remains retained with the
++/// open list. These cannot be filled/placed/alias or layer-owned textures.
++pub(crate) struct TitleTextureRequest {
++    pub(crate) copy:std::sync::Arc<crate::resource::HostTexture>,
++    pub(crate) layout:[u32;2],
++    pub(crate) access:[u32;2],
++    pub(crate) sub:[u32;6],
++}
++
++#[derive(Default)]
++pub(crate) struct TitleTextures {
++    batch:TextureRecordingBatch,
++    owners:HashMap<usize,std::sync::Arc<crate::resource::HostTexture>>,
++}
++
++impl TitleTextures {
++    pub(crate) fn is_empty(&self)->bool {self.batch.recordings.is_empty()}
++
++    pub(crate) fn record_group(&mut self,list:&ID3D12GraphicsCommandList,requests:&[TitleTextureRequest])
++        ->windows::core::Result<()> {
++        let mut owners=HashMap::new();
++        let mut items=Vec::with_capacity(requests.len());
++        for r in requests {
++            let copy=&r.copy;
++            if !copy.has_legacy_journal() || copy.in_alias_pool() || copy.rest().is_some() {
++                return Err(invalid("title texture has no eligible ordinary creation-state owner"));
++            }
++            let key=copy.texture.as_raw() as usize;
++            // A different HostTexture for the same COM allocation must not
++            // acquire a second submitted-state identity.
++            if self.owners.get(&key).or_else(||owners.get(&key))
++                .is_some_and(|old|!std::sync::Arc::ptr_eq(old,copy)) {
++                return Err(invalid("conflicting title texture state owner"));
++            }
++            owners.entry(key).or_insert_with(||copy.clone());
++            items.push(GroupTexture{resource:&copy.texture,shape:Shape(copy.shape()),flags:copy.flags(),
++                request:TextureRequest{layout:r.layout,access:r.access,sub:r.sub,discard:false,alias_activation:false}});
++        }
++        self.batch.record_group(list,&items).map_err(invalid)?;
++        self.owners.extend(owners);
++        Ok(())
++    }
++}
++
+ // Positive evidence of a committed title allocation made by this backend,
+ // not merely a default heap or ALLOW_UNORDERED_ACCESS resource. Placed and
+ // tiled memory needs alias ownership and initialization before it can use
+@@ -869,20 +965,38 @@ mod tests {
+             late.record(request(u32::MAX,7,[0,0x800])).unwrap();
+             later.CopyTextureRegion(&rows(ordered_back.resource()),0,0,0,&sub(&ordered),None);
+             later.Close().unwrap();
+-            let mut early=ordered_state.begin(&earlier).unwrap();
+-            early.record(request(0,8,[0,0x400])).unwrap();
++            let aux=route.committed(&default_heap,D3D12_HEAP_FLAG_NONE,&d,0,None,&casts).unwrap().unwrap();
++            let mut aux_state=JournaledTexture::take_creation(&aux).unwrap().unwrap();
++            let aux_back=make_buffer(D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_NONE);
++            let mut early=TextureRecordingBatch::default();
++            fn item(resource:&ID3D12Resource,flags:u32,request:TextureRequest)->GroupTexture<'_> {
++                GroupTexture{resource,shape:Shape([1,1,1]),flags,request}
++            }
++            let flags=d.Flags.0 as u32;
++            // Use explicit local bindings rather than allowing any partial
++            // native transition if the second texture's range is invalid.
++            let valid=request(0,8,[0,0x400]);
++            let mut bad=valid;bad.sub=[1,0,0,0,0,0];
++            assert_eq!(early.record_group(&earlier,&[item(&ordered,flags,valid),item(&aux,flags,bad)]),Err(Error::Range));
++            assert!(early.recordings.is_empty());
++            early.record_group(&earlier,&[item(&ordered,flags,valid),item(&aux,flags,valid)]).unwrap();
+             earlier.CopyTextureRegion(&sub(&ordered),0,0,0,&rows(upload.resource()),None);
+-            early.record(request(8,7,[0x400,0x800])).unwrap();
++            earlier.CopyTextureRegion(&sub(&aux),0,0,0,&rows(upload.resource()),None);
++            let read=request(8,7,[0x400,0x800]);
++            early.record_group(&earlier,&[item(&ordered,flags,read),item(&aux,flags,read)]).unwrap();
++            earlier.CopyTextureRegion(&rows(aux_back.resource()),0,0,0,&sub(&aux),None);
+             earlier.Close().unwrap();
+             let stale=ordered_state.prepare(&queue,&late).unwrap();
+-            let early_plan=ordered_state.prepare(&queue,&early).unwrap();
+-            assert!(early_plan.plan.prologue.is_empty());
++            let early_plan=ordered_state.prepare(&queue,&early.recordings[&(ordered.as_raw() as usize)]).unwrap();
++            let aux_plan=aux_state.prepare(&queue,&early.recordings[&(aux.as_raw() as usize)]).unwrap();
++            assert!(early_plan.plan.prologue.is_empty() && aux_plan.plan.prologue.is_empty());
+             let other_queue:ID3D12CommandQueue=device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC{Type:kind,..Default::default()}).unwrap();
+             let cmd:ID3D12CommandList=list.cast().unwrap();
+             let tail_cmd:ID3D12CommandList=tail.cast().unwrap();
+             queue.ExecuteCommandLists(&[Some(cmd),Some(tail_cmd)]);
+             queue.ExecuteCommandLists(&[Some(earlier.cast().unwrap())]);
+             ordered_state.committed(early_plan).unwrap();
++            aux_state.committed(aux_plan).unwrap();
+             assert!(matches!(ordered_state.prepare(&other_queue,&late),Err(Error::Queue)));
+             let prologue_alloc:ID3D12CommandAllocator=device.CreateCommandAllocator(kind).unwrap();
+             let prologue:ID3D12GraphicsCommandList=device.CreateCommandList(0,kind,&prologue_alloc,None).unwrap();
+@@ -901,7 +1015,7 @@ mod tests {
+                 std::thread::yield_now();
+             }
+             device.GetDeviceRemovedReason().unwrap();
+-            for (r,n) in [(buffer_back.resource(),PITCH),(tex_back.resource(),ROW_BYTES),(ordered_back.resource(),ROW_BYTES)] {
++            for (r,n) in [(buffer_back.resource(),PITCH),(tex_back.resource(),ROW_BYTES),(ordered_back.resource(),ROW_BYTES),(aux_back.resource(),ROW_BYTES)] {
+                 p=std::ptr::null_mut();r.Map(0,None,Some(&mut p)).unwrap();
+                 for y in 0..ROWS {
+                     let row=std::slice::from_raw_parts(p.cast::<u8>().add(y*PITCH),n);
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index bce2a3d..809f7b4 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -6955,6 +6955,7 @@ struct HostRecording {
+     pending_barriers: crate::barriers::PendingBarriers,
+     /// Actual ordinary title-buffer states, only on the Legacy backend.
+     legacy_title_buffers: crate::barriers::LegacyTitleBuffers,
++    legacy_title_textures: crate::barriers::LegacyTitleTextures,
+ }
+ 
+ // SAFETY: D3D12 COM objects kept in `Deferred::kept` (pipelines, root signatures,
+@@ -15497,6 +15498,11 @@ impl Host {
+         if self.barrier_mode == BarrierMode::Legacy && queue != crate::queues::GRAPHICS {
+             fail(format_args!("ordinary title submission refused on non-owner host queue {queue}"));
+         }
++        // The ordered prologue + retirement path is the next integration
++        // step. Never execute a partially ported ordinary texture journal.
++        if self.barrier_mode == BarrierMode::Legacy && runs.iter().any(|l|l.has_legacy_texture_journal()) {
++            fail(format_args!("ordinary title texture submission needs its ordered prologue"));
++        }
+         // Diagnostics, with the fed heap's check: the lists' host queue,
+         // for its lines (`crate::heapfeed::Reads::check`).
+         #[cfg(feature = "diagnostics")]
+@@ -17228,6 +17234,17 @@ impl HostList {
+     pub(crate) fn enhanced_list(&self) -> &ID3D12GraphicsCommandList7 { self.interfaces.require_enhanced() }
+     pub(crate) fn legacy_barriers(&self) -> bool { self.interfaces.enhanced().is_none() }
+ 
++    /// The strict texture-only barrier parser records a whole group through
++    /// this fused gate. Actual submission prologue integration is still
++    /// outstanding, so a list containing the journal cannot yet be sent.
++    pub(crate) fn legacy_title_texture_group(&self,requests:&[crate::barriers::LegacyTitleTextureRequest])->windows::core::Result<()> {
++        self.rec_mut(true).legacy_title_textures.record_group(&self.list,requests)
++    }
++
++    fn has_legacy_texture_journal(&self)->bool {
++        !self.rec_ref(false).legacy_title_textures.is_empty()
++    }
++
+     pub(crate) fn legacy_title_copy(&self, src:&ID3D12Resource, src_offset:u64,
+         dst:&ID3D12Resource, dst_offset:u64, len:u64, scratch:Option<&ID3D12Resource>) -> windows::core::Result<()> {
+         if !self.legacy_barriers() {
+@@ -17622,7 +17639,7 @@ impl HostList {
+         if depth_twin_stats() {
+             *self.depth_twin_census.recording.lock().unwrap_or_else(|e| e.into_inner()) = DepthTwinRecording::default();
+         }
+-        let (mut dropped_copies, dropped_chunks, legacy_buffers) = {
++        let (mut dropped_copies, dropped_chunks, legacy_buffers, legacy_textures) = {
+             let mut rec = self.rec_mut(false);
+             let copies = std::mem::take(&mut rec.deferred.copies);
+             rec.deferred.clear();
+@@ -17638,13 +17655,15 @@ impl HostList {
+             rec.entries.clear();
+             rec.pending_barriers.clear();
+             let legacy_buffers = std::mem::take(&mut rec.legacy_title_buffers);
++            let legacy_textures = std::mem::take(&mut rec.legacy_title_textures);
+             (rec.scratch.current, rec.scratch.used) = (0, 0);
+             let chunks = std::mem::take(&mut rec.scratch.chunks);
+             rec.clear_owner();
+-            (copies, chunks, legacy_buffers)
++            (copies, chunks, legacy_buffers, legacy_textures)
+         };
+         // Drop the retained COM resources outside the fused recording gate.
+         drop(legacy_buffers);
++        drop(legacy_textures);
+         // Drop deferred steps (which may hold RT/Arc closures) and return scratch
+         // chunks to the global pool strictly outside the list recording gate.
+         dropped_copies.reuse();
+diff --git a/crates/larp-gpu/src/resource.rs b/crates/larp-gpu/src/resource.rs
+index 0f4c603..a85522c 100644
+--- a/crates/larp-gpu/src/resource.rs
++++ b/crates/larp-gpu/src/resource.rs
+@@ -2561,6 +2561,10 @@ impl HostTexture {
+         own
+     }
+ 
++    /// Positively initialized at actual ordinary committed creation. This
++    /// immutable eligibility check needs no submitted-state mutex.
++    pub(crate) fn has_legacy_journal(&self)->bool { self.legacy_journal.is_some() }
++
+     /// The state it rests in, if it is a texture of the layer's own
+     /// ([`HostTexture::rest`]).
+     pub(crate) fn rest(&self) -> Option<u32> {
