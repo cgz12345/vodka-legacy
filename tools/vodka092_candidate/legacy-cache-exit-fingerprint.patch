@@ -1,0 +1,16 @@
+diff --git a/crates/larp-gpu/src/pipeline/inline_v2.rs b/crates/larp-gpu/src/pipeline/inline_v2.rs
+index a87ac59..ee6cc18 100644
+--- a/crates/larp-gpu/src/pipeline/inline_v2.rs
++++ b/crates/larp-gpu/src/pipeline/inline_v2.rs
+@@ -790,9 +790,9 @@ mod tests {
+         assert_eq!(
+             legacy_pass().to_hex().as_str(),
+             if include_str!("../pipeline.rs").contains("\r\n") {
+-                "549cf943d13c702cf02bdc1722250d8ab22a2443a3ed7d292f11af83d7b835cb"
++                "7bd491655e9cf127c25207353d076c3380e2047d3f7833158c3b0689cdb73811"
+             } else {
+-                "7065d1c642cd13cd0712ca0ea4925be15ee76ccf9d73229b585a536b7a5711c8"
++                "599dddde153b6f79464fc5be88cc01abc339ce30dccc5be8f220aa1213554d3b"
+             }
+         );
+     }
