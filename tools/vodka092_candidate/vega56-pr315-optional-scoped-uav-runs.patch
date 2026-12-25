@@ -1,0 +1,258 @@
+diff --git a/crates/larp-gpu/src/barriers/legacy.rs b/crates/larp-gpu/src/barriers/legacy.rs
+index d9eb4caa0501999c64c6bd495da4799bccb901f9..7be7d8dfd5a1a7df9faceaef623a3be5ed468de4 100644
+--- a/crates/larp-gpu/src/barriers/legacy.rs
++++ b/crates/larp-gpu/src/barriers/legacy.rs
+@@ -67,6 +67,18 @@ fn uav() -> D3D12_RESOURCE_BARRIER {
+     }
+ }
+ 
++fn uav_for(resource: &ID3D12Resource) -> D3D12_RESOURCE_BARRIER {
++    D3D12_RESOURCE_BARRIER {
++        Type: D3D12_RESOURCE_BARRIER_TYPE_UAV,
++        Flags: D3D12_RESOURCE_BARRIER_FLAG_NONE,
++        Anonymous: D3D12_RESOURCE_BARRIER_0 {
++            UAV: ManuallyDrop::new(D3D12_RESOURCE_UAV_BARRIER {
++                pResource: unsafe { std::mem::transmute_copy(resource) },
++            }),
++        },
++    }
++}
++
+ // #167: a discard flag alone says nothing about the backing allocation.
+ // Require positive placement evidence even when the debug layer is absent.
+ fn alias(resource: &ID3D12Resource) -> Option<D3D12_RESOURCE_BARRIER> {
+@@ -103,8 +115,9 @@ fn transition(resource: &ID3D12Resource, from: D3D12_RESOURCE_STATES, to: D3D12_
+ // A ResourceBarrier array is specified to behave exactly like individual
+ // calls in the supplied order. Batch adjacent ordinary barriers only; keep
+ // each alias activation in its own call (#167). Do not change scope, states,
+-// subresources, or remove any UAV barrier. The original path remains an
+-// escape hatch for old drivers. Idea adapted from meoxjdn (#303).
++// subresources, or remove any UAV barrier in the default mode. The
++// separate opt-in scoped-UAV policy is deliberately bounded below.
++// The original path remains an escape hatch for old drivers (meoxjdn #303/#315).
+ const LEGACY_BATCH_LIMIT: usize = 128;
+ struct OrderedBatch<T> {
+     enabled: bool,
+@@ -146,6 +159,48 @@ fn batch_enabled() -> bool {
+     *ENABLED.get_or_init(|| batch_enabled_for(std::env::var("LARP_LEGACY_BARRIER_BATCH").ok().as_deref()))
+ }
+ 
++fn scoped_uav_enabled_for(value: Option<&str>) -> bool {
++    value.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1"|"true"|"on"))
++}
++fn scoped_uav_enabled() -> bool {
++    static ENABLED:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
++    *ENABLED.get_or_init(|| scoped_uav_enabled_for(std::env::var("LARP_LEGACY_UAV_SCOPED").ok().as_deref()))
++}
++
++// Only an explicit, same-layout UAV dependency in a known UAV-capable
++// resource can use a resource-scoped legacy UAV barrier. Mixed access,
++// undefined layout, split or discard remain on the old conservative path.
++fn explicit_uav_order(sync:[u32;2],access:[u32;2],flags:u32)->bool {
++    let scopes=super::SYNC_ALL|super::SYNC_DRAW|super::SYNC_VERTEX_SHADING|
++        super::SYNC_PIXEL_SHADING|super::SYNC_COMPUTE_SHADING|super::SYNC_ALL_SHADING|
++        super::SYNC_CLEAR_UAV|super::SYNC_RAYTRACING;
++    flags==0 && access==[super::ACCESS_UNORDERED_ACCESS;2] &&
++        sync.iter().all(|s| *s!=0 && *s & !scopes==0)
++}
++
++const UAV_RUN_MAX:usize=16;
++#[derive(Default)]
++struct UavRun { global:bool, seen:[usize;UAV_RUN_MAX], len:usize }
++impl UavRun {
++    fn reset(&mut self) { self.global=false; self.len=0; }
++    fn needed(&mut self, resource:Option<usize>)->bool {
++        if self.global { return false; }
++        let Some(resource)=resource else { self.global=true; return true; };
++        if self.seen[..self.len].contains(&resource) { return false; }
++        if self.len<UAV_RUN_MAX { self.seen[self.len]=resource;self.len+=1; }
++        true
++    }
++}
++fn add_uav(batch:&mut OrderedBatch<D3D12_RESOURCE_BARRIER>,run:&mut UavRun,scoped:bool,
++    resource:Option<&ID3D12Resource>,emit:&mut impl FnMut(&[D3D12_RESOURCE_BARRIER])) {
++    if !scoped { batch.add([uav()],false,emit); return; }
++    if run.needed(resource.map(|r|r.as_raw() as usize)) {
++        batch.add([resource.map_or_else(uav,uav_for)],false,emit);
++        // The optimization never crosses even an automatic batch flush.
++        if batch.pending.is_empty() { run.reset(); }
++    }
++}
++
+ // Metrics count actual emitted API calls and barrier descriptions, not
+ // estimated GPU waits; LARP_CARD_TIMES opts into the extra statistics.
+ static API_CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+@@ -165,7 +220,8 @@ pub(crate) fn report(frames: f64) {
+ pub(super) fn record(list: &ID3D12GraphicsCommandList, globals: &[Global], textures: &[Texture]) {
+     let measured = crate::cardzones::times();
+     let (mut calls, mut entries) = (0u64, 0u64);
+-    record_ordered(globals, textures, !textures.is_empty() && batch_enabled(), |barriers| {
++    let batched=!textures.is_empty() && batch_enabled();
++    record_ordered_mode(globals, textures, batched, batched && scoped_uav_enabled(), |barriers| {
+         // SAFETY: each Texture borrows its resource from the caller, which
+         // holds it throughout record(); no COM reference is cloned here.
+         unsafe { list.ResourceBarrier(barriers); }
+@@ -190,16 +246,22 @@ fn explicit_copy_write_order(sync:[u32;2],access:[u32;2],flags:u32)->bool {
+         sync.iter().all(|s|s & super::SYNC_SPLIT==0 && s & (super::SYNC_ALL|super::SYNC_COPY)!=0)
+ }
+ 
+-fn record_ordered(globals: &[Global], textures: &[Texture], enabled: bool, mut emit: impl FnMut(&[D3D12_RESOURCE_BARRIER])) {
++#[cfg(test)]
++fn record_ordered(globals: &[Global], textures: &[Texture], enabled: bool, emit: impl FnMut(&[D3D12_RESOURCE_BARRIER])) {
++    record_ordered_mode(globals,textures,enabled,false,emit)
++}
++fn record_ordered_mode(globals: &[Global], textures: &[Texture], enabled: bool, scoped:bool, mut emit: impl FnMut(&[D3D12_RESOURCE_BARRIER])) {
+     // The many global-only waits already issue exactly one barrier call.
+     // Keep that path free of the inline batch storage and per-entry work.
+     if textures.is_empty() {
+         if !globals.is_empty() { emit(&[uav()]); }
+         return;
+     }
++    let scoped=enabled && scoped;
+     let mut batch = OrderedBatch::new(enabled);
++    let mut run=UavRun::default();
+     if !globals.is_empty() {
+-        batch.add([uav()], false, &mut emit);
++        add_uav(&mut batch,&mut run,scoped,None,&mut emit);
+     }
+     for t in textures {
+         if t.memory_only() {
+@@ -208,14 +270,17 @@ fn record_ordered(globals: &[Global], textures: &[Texture], enabled: bool, mut e
+             // safely represents the pure UAV dependency. Other write
+             // scopes need the actual prior layout; never guess it.
+             if t.access==[super::ACCESS_UNORDERED_ACCESS;2] {
+-                batch.add([uav()],false,&mut emit);
+-            } else if super::memory_only_writes(t.access) {
+-                static SAID:std::sync::Once=std::sync::Once::new();
+-                SAID.call_once(||tracing::warn!("legacy barriers: non-UAV memory-only texture dependency requires tracked state; preserving layout without invented alias/transition"));
++                add_uav(&mut batch,&mut run,scoped,None,&mut emit);
++            } else {
++                run.reset();
++                if super::memory_only_writes(t.access) {
++                    static SAID:std::sync::Once=std::sync::Once::new();
++                    SAID.call_once(||tracing::warn!("legacy barriers: non-UAV memory-only texture dependency requires tracked state; preserving layout without invented alias/transition"));
++                }
+             }
+             continue;
+         }
+-        let Some(resource) = (unsafe { ID3D12Resource::from_raw_borrowed(&t.resource) }) else { continue };
++        let Some(resource) = (unsafe { ID3D12Resource::from_raw_borrowed(&t.resource) }) else { run.reset(); continue };
+         let desc = unsafe { resource.GetDesc() };
+         let from = state(t.layout[0], desc.Flags.0 as u32);
+         let to = state(t.layout[1], desc.Flags.0 as u32);
+@@ -223,9 +288,11 @@ fn record_ordered(globals: &[Global], textures: &[Texture], enabled: bool, mut e
+             && let Some(activation) = alias(resource)
+         {
+             // Drain prior work, keep activation by itself; transition follows.
++            run.reset();
+             batch.add([activation], true, &mut emit);
+         }
+         if from != to {
++            run.reset();
+             // The common all-subresources transition needs neither a shape
+             // lookup nor heap storage. Keep activation before transition (#167).
+             if t.sub[0] == u32::MAX && t.sub[1] == 0 {
+@@ -235,8 +302,11 @@ fn record_ordered(globals: &[Global], textures: &[Texture], enabled: bool, mut e
+             let indices = subresources(t.sub, crate::resource::shape_of(resource, &desc));
+             batch.add(indices.into_iter().map(|sub| transition(resource, from, to, sub)), false, &mut emit);
+         } else if from == D3D12_RESOURCE_STATE_UNORDERED_ACCESS {
+-            batch.add([uav()], false, &mut emit);
++            let eligible=scoped && t.layout[0]==t.layout[1] && explicit_uav_order(t.sync,t.access,t.flags) &&
++                desc.Flags.0 & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS.0 != 0;
++            add_uav(&mut batch,&mut run,scoped,eligible.then_some(resource),&mut emit);
+         } else if from == D3D12_RESOURCE_STATE_COPY_DEST && explicit_copy_write_order(t.sync,t.access,t.flags) {
++            run.reset();
+             // D3D12 ordinary transitions order earlier accesses. Explicitly
+             // round-trip only the subresources named by this copy-write
+             // barrier; the resource remains COPY_DEST for the next copy.
+@@ -251,7 +321,7 @@ fn record_ordered(globals: &[Global], textures: &[Texture], enabled: bool, mut e
+                 transition(resource,from,D3D12_RESOURCE_STATE_COMMON,sub),
+                 transition(resource,D3D12_RESOURCE_STATE_COMMON,to,sub)
+             ]),false,&mut emit);
+-        }
++        } else { run.reset(); }
+     }
+     batch.flush(&mut emit);
+ }
+@@ -536,6 +606,36 @@ mod tests {
+                 assert_eq!(b.len(),1);assert_eq!(b[0].Type,D3D12_RESOURCE_BARRIER_TYPE_UAV);
+                 list.ResourceBarrier(b);
+             });
++            // Actual optional scoped path: two distinct native UAVs, repeated
++            // barriers, then a real transition boundary. The old mode above
++            // retains its null UAV behavior, while the scoped mode must not
++            // deduplicate across an intervening state change.
++            let other_uav=make(&uav_desc,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
++            let named=|r:&ID3D12Resource|Texture{sync:[super::super::SYNC_COMPUTE_SHADING;2],
++                access:[super::super::ACCESS_UNORDERED_ACCESS;2],..barrier(r,3,3)};
++            let a=named(&uav_texture);let b=named(&other_uav);
++            record_ordered_mode(&[],&[a,a,b,a],true,true,|entries|{
++                assert_eq!(entries.len(),2);
++                for (entry,r) in entries.iter().zip([&uav_texture,&other_uav]) {
++                    assert_eq!(entry.Type,D3D12_RESOURCE_BARRIER_TYPE_UAV);
++                    assert_eq!(entry.Anonymous.UAV.pResource.as_ref().unwrap().as_raw(),r.as_raw());
++                }
++                list.ResourceBarrier(entries);
++            });
++            record_ordered_mode(&[],&[a,barrier(&uav_texture,3,0),barrier(&uav_texture,0,3),a],true,true,|entries|{
++                assert_eq!(entries.len(),4);
++                assert_eq!(entries.iter().map(|e|e.Type.0).collect::<Vec<_>>(),[
++                    D3D12_RESOURCE_BARRIER_TYPE_UAV.0,D3D12_RESOURCE_BARRIER_TYPE_TRANSITION.0,
++                    D3D12_RESOURCE_BARRIER_TYPE_TRANSITION.0,D3D12_RESOURCE_BARRIER_TYPE_UAV.0]);
++                list.ResourceBarrier(entries);
++            });
++            // Explicitly unknown memory-only dependency stays global; its
++            // contiguous wait covers the next named UAV without an alias.
++            record_ordered_mode(&[],&[uav_memory,a],true,true,|entries|{
++                assert_eq!(entries.len(),1);assert!(entries[0].Anonymous.UAV.pResource.is_none());
++                list.ResourceBarrier(entries);
++            });
++            record(&list,&[],&[barrier(&other_uav,3,0)]);
+             record(&list,&[],&[barrier(&uav_texture,3,0)]);
+             // All three declarations look like alias activations at the
+             // title boundary. Only the resource in the shared host heap
+@@ -655,6 +755,23 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn scoped_uav_run_keeps_ordering_boundaries_and_full_table_conservative() {
++        assert!(!scoped_uav_enabled_for(None));assert!(scoped_uav_enabled_for(Some("1")));
++        let sync=[super::super::SYNC_COMPUTE_SHADING;2];
++        let access=[super::super::ACCESS_UNORDERED_ACCESS;2];
++        assert!(explicit_uav_order(sync,access,0));
++        assert!(!explicit_uav_order([super::super::SYNC_COPY;2],access,0));
++        assert!(!explicit_uav_order([sync[0]|super::super::SYNC_SPLIT,sync[1]],access,0));
++        assert!(!explicit_uav_order(sync,[access[0],0],0));
++        assert!(!explicit_uav_order(sync,access,1));
++        let mut run=UavRun::default();assert!(run.needed(Some(1)));assert!(!run.needed(Some(1)));
++        assert!(run.needed(Some(2)));assert!(run.needed(None));assert!(!run.needed(Some(3)));
++        run.reset();assert!(run.needed(Some(1)));assert!(run.needed(Some(2)));run.reset();
++        for i in 1..=UAV_RUN_MAX {assert!(run.needed(Some(i)));}
++        assert!(run.needed(Some(99)));assert!(run.needed(Some(99)));
++    }
++
+     #[test]
+     fn ordered_batches_preserve_every_entry_and_isolate_alias_boundaries() {
+         let run = |enabled| {
+diff --git a/crates/larp-gpu/src/pipeline/manifest.rs b/crates/larp-gpu/src/pipeline/manifest.rs
+index 5fff9bd56647829eb4f592cee1d2ab0addbe44b7..cb520f306b4826bff4b2af49fd16ac37511df2b9 100644
+--- a/crates/larp-gpu/src/pipeline/manifest.rs
++++ b/crates/larp-gpu/src/pipeline/manifest.rs
+@@ -351,6 +351,7 @@ const RUNTIME_ONLY: &[&str] = &[
+     "LARP_CARD_MESH_PIPELINES",
+     "LARP_MESH_SCOPED_BARRIERS",
+     "LARP_LEGACY_BARRIER_BATCH",
++    "LARP_LEGACY_UAV_SCOPED",
+     "LARP_MESH_ROOT_DELTA",
+     "LARP_INPUT_SCRIPT",
+     "LARP_PROMPTS",
+@@ -1588,7 +1589,7 @@ mod tests {
+             "LARP_THIN_TAIL_BOOST",
+             "LARP_THIN_PRIORITY_HOLD", "LARP_THIN_SPIN_US", "LARP_THIN_BACKGROUND_MAX",
+             "LARP_THIN_BACKGROUND_PHASE", "LARP_THIN_EARLY_LARGE", "LARP_SUBMIT_AHEAD_TRANSLATE",
+-            "LARP_LEGACY_BARRIER_BATCH",
++            "LARP_LEGACY_BARRIER_BATCH", "LARP_LEGACY_UAV_SCOPED", "LARP_AMD_STUB_AUTO_REFRESH",
+         ] {
+             assert!(RUNTIME_ONLY.contains(&key));
+             assert!(!affects_blobs(OsStr::new(key)));
