@@ -173,3 +173,22 @@ existing five-second log line, and do not alter generation or image
 quality. A no-submission event may be normal UI or loading, not proof
 of a bug. Two isolated source-contract tests passed; exact Windows
 runtime CI remains to be checked.
+
+### Follow-up: temporal upscaler history at title-recording frame
+
+Source review found FSR and XeSS previously sampled the global title frame only
+after host-list translation/resource synchronization. The history policy treats
+an advancing gap greater than one (or a reversal) as a reset. A deferred or
+slow host-list drain can therefore make consecutive title dispatches appear
+discontinuous. This is a plausible additional source of history instability,
+not a proven explanation of the reported flashing.
+
+The development patch stamps the title frame before dispatch hand-off and
+preserves that stamp through both direct and deferred evaluation, FSR and XeSS
+history, and XeSS consecutive-failure accounting. Real title-frame gaps,
+explicit resets, invalid FSR timing, resolution changes and invalidated
+history still reset as before. The existing epoch handling is unchanged.
+A bounded 120-dispatch counter reports actual reset reasons (when any occur),
+rather than inferring them from FPS. Five standalone production-module CPU
+tests passed, including delayed worker-frame simulation and counter rollover;
+Windows validation and real GPU evidence are still required.

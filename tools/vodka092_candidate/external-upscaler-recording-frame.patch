@@ -1,0 +1,280 @@
+diff --git a/crates/larp-gpu/src/dlss.rs b/crates/larp-gpu/src/dlss.rs
+index 3f51aa192327b341cc1ec2d78d2cd4a44f22c475..995f0f13eeca2803188ca80c8025907cb00a47a1 100644
+--- a/crates/larp-gpu/src/dlss.rs
++++ b/crates/larp-gpu/src/dlss.rs
+@@ -2603,6 +2603,8 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
+     // SAFETY: made by `create_context`, alive until the title destroys it.
+     let ctx = unsafe { &*shared };
+     let title_list = read::<usize>(desc, 0x10) as This;
++    // The title frame belongs to this dispatch, not to a later host-list drain.
++    let record_frame = crate::frame::current();
+     let epoch = note_call(desc);
+     if beer_in_order(ctx) && crate::list::is_front(title_list) {
+         // SAFETY: the title's own share lives through this call; this is one more.
+@@ -2619,7 +2621,7 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
+         let inputs = crate::dlssfg::TitleFrameInputs::capture();
+         if crate::list::defer_rr_evaluate(title_list, &resources, move |back| {
+             if of_now(epoch) {
+-                inputs.replay(|| dispatch_recorded(&owned, kept.as_ptr(), back, epoch));
++                inputs.replay(|| dispatch_recorded(&owned, kept.as_ptr(), back, epoch, record_frame));
+             } else {
+                 crate::dlssfg::missed_upscale(Some(back));
+             }
+@@ -2627,7 +2629,7 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
+             return FFX_OK;
+         }
+     }
+-    dispatch_recorded(ctx, desc, title_list, epoch)
++    dispatch_recorded(ctx, desc, title_list, epoch, record_frame)
+ }
+ 
+ /// Notes the sizes of a dispatch as the title calls it, in the title's order, and not where it is
+@@ -2705,7 +2707,7 @@ fn note_beer_order(own: Option<&crate::rrraw::hit::Camera>, title: Option<crate:
+ 
+ /// [`dispatch`] on `title_list`, or on the list of ours its calls are made on. `epoch`: the one the
+ /// title called it in ([`note_call`]).
+-fn dispatch_recorded(ctx: &Context, desc: *const u8, title_list: This, epoch: u64) -> u32 {
++fn dispatch_recorded(ctx: &Context, desc: *const u8, title_list: This, epoch: u64, record_frame: u64) -> u32 {
+     let _zone = larp_tracy::zone!("upscaler: evaluate");
+     // `FfxApiResource`: the resource first, 0x30 bytes each.
+     let resource = |offset: usize| read::<usize>(desc, offset) as This;
+@@ -2769,7 +2771,7 @@ fn dispatch_recorded(ctx: &Context, desc: *const u8, title_list: This, epoch: u6
+         frame_ms,
+     );
+     if let Some(fsr) = &ctx.fsr {
+-        return crate::fsr::dispatch(fsr, ctx.flags, desc, title_list);
++        return crate::fsr::dispatch(fsr, ctx.flags, desc, title_list, record_frame);
+     }
+     if let Some(xess) = &ctx.xess {
+         let mut code = FFX_ERROR;
+@@ -2788,14 +2790,15 @@ fn dispatch_recorded(ctx: &Context, desc: *const u8, title_list: This, epoch: u6
+                 upscale,
+                 pre_exposure,
+                 reset,
++                record_frame,
+             };
+             let reset = match crate::xess::dispatch(xess, list, state, &asked) {
+                 Ok(reset) => {
+-                    xess.dispatch_result(true, "");
++                    xess.dispatch_result(true, "", record_frame);
+                     reset
+                 }
+                 Err(reason) => {
+-                    xess.dispatch_result(false, reason);
++                    xess.dispatch_result(false, reason, record_frame);
+                     crate::dlssfg::missed_upscale(Some(title_list));
+                     return;
+                 }
+@@ -2821,7 +2824,7 @@ fn dispatch_recorded(ctx: &Context, desc: *const u8, title_list: This, epoch: u6
+             );
+         });
+         if !ran {
+-            xess.dispatch_result(false, "XeSS dispatch missing host command list");
++            xess.dispatch_result(false, "XeSS dispatch missing host command list", record_frame);
+             xess.skipped();
+             crate::dlssfg::missed_upscale(None);
+             static SAID: AtomicBool = AtomicBool::new(false);
+diff --git a/crates/larp-gpu/src/fsr.rs b/crates/larp-gpu/src/fsr.rs
+index e8ee8be0ab5292278fc0fabbc0e7a56fefe97f16..10c60b4b88f2b74df80e753d178943311d0a4ad0 100644
+--- a/crates/larp-gpu/src/fsr.rs
++++ b/crates/larp-gpu/src/fsr.rs
+@@ -390,7 +390,7 @@ pub(crate) fn resource_fits(texture: &windows::Win32::Graphics::Direct3D12::ID3D
+ }
+ 
+ 
+-pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_list: This) -> u32 {
++pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_list: This, record_frame: u64) -> u32 {
+     let _zone = larp_tracy::zone!("upscaler: FSR dispatch");
+     // SAFETY: the title's description of this type.
+     let title = unsafe { desc.cast::<DispatchUpscale>().read_unaligned() };
+@@ -462,11 +462,11 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
+                     // it (`LARP_CARD_TIMES`, the profiler's zones).
+                     crate::cardzones::own(list, "layer: upscaler (FSR)");
+                     let mut history = runtime.history.lock().unwrap_or_else(|e| e.into_inner());
+-                    let frame = crate::frame::current();
++                    let frame = record_frame;
+                     history.begin_epoch(crate::dlss::temporal_epoch());
+                     let (frame_ms, invalid_time) = history::frame_time(d.frame_ms);
+                     d.frame_ms = frame_ms;
+-                    let reset = history.reset(title.render, output_size, frame, title.reset != 0 || invalid_time);
++                    let reset = history.observe_reset("FSR", title.render, output_size, frame, title.reset != 0 || invalid_time);
+                     d.reset = u8::from(reset);
+                     // SAFETY: the runtime context, an open host list and live host resources.
+                     let status = unsafe { (api.dispatch)(&mut *context, &d.header) };
+diff --git a/crates/larp-gpu/src/fsr/history.rs b/crates/larp-gpu/src/fsr/history.rs
+index 79be831089bf486e5ea106a31e5ea3eb4299cdc4..69f5fccf8b6af4025993c14b3423bacaff44692a 100644
+--- a/crates/larp-gpu/src/fsr/history.rs
++++ b/crates/larp-gpu/src/fsr/history.rs
+@@ -17,10 +17,22 @@ pub(crate) fn frame_time(ms: f32) -> (f32, bool) {
+     }
+ }
+ 
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++#[repr(usize)]
++enum ResetReason {
++    Requested,
++    InitialOrInvalidated,
++    FrameGap,
++    OutputChanged,
++    RenderChanged,
++}
++
+ #[derive(Default)]
+ pub(crate) struct History {
+     last: Option<([u32; 2], [u32; 2], u64)>,
+     epoch: Option<u64>,
++    observed: u32,
++    reset_counts: [u32; 5],
+ }
+ 
+ impl History {
+@@ -31,13 +43,52 @@ impl History {
+         }
+     }
+ 
++    fn reset_reason(&self, render: [u32; 2], upscale: [u32; 2], frame: u64, requested: bool) -> Option<ResetReason> {
++        if requested {
++            return Some(ResetReason::Requested);
++        }
++        let Some((old_render, old_upscale, old_frame)) = self.last else {
++            return Some(ResetReason::InitialOrInvalidated);
++        };
++        if frame != 0 && old_frame != 0 && (frame < old_frame || frame - old_frame > 1) {
++            return Some(ResetReason::FrameGap);
++        }
++        if old_upscale != upscale {
++            return Some(ResetReason::OutputChanged);
++        }
++        if old_render.into_iter().zip(render).any(|(old, new)| old.abs_diff(new) as u64 * 8 > u64::from(old.max(1))) {
++            return Some(ResetReason::RenderChanged);
++        }
++        None
++    }
++
++    #[cfg(test)]
+     pub(crate) fn reset(&self, render: [u32; 2], upscale: [u32; 2], frame: u64, requested: bool) -> bool {
+-        requested || self.last.is_none_or(|(old_render, old_upscale, old_frame)| {
+-            let gap = frame != 0 && old_frame != 0 && (frame < old_frame || frame - old_frame > 1);
+-            gap || old_upscale != upscale || old_render.into_iter().zip(render).any(|(old, new)| {
+-                old.abs_diff(new) as u64 * 8 > u64::from(old.max(1))
+-            })
+-        })
++        self.reset_reason(render, upscale, frame, requested).is_some()
++    }
++
++    pub(crate) fn observe_reset(&mut self, backend: &'static str, render: [u32; 2], upscale: [u32; 2], frame: u64, requested: bool) -> bool {
++        let reason = self.reset_reason(render, upscale, frame, requested);
++        if let Some(reason) = reason {
++            self.reset_counts[reason as usize] += 1;
++        }
++        self.observed += 1;
++        if self.observed == 120 {
++            if self.reset_counts.iter().any(|&n| n != 0) {
++                tracing::info!(
++                    backend, dispatches = self.observed,
++                    requested_or_invalid_time = self.reset_counts[ResetReason::Requested as usize],
++                    initial_or_invalidated = self.reset_counts[ResetReason::InitialOrInvalidated as usize],
++                    frame_gap = self.reset_counts[ResetReason::FrameGap as usize],
++                    output_changed = self.reset_counts[ResetReason::OutputChanged as usize],
++                    render_changed = self.reset_counts[ResetReason::RenderChanged as usize],
++                    "upscaler temporal history resets"
++                );
++            }
++            self.observed = 0;
++            self.reset_counts = [0; 5];
++        }
++        reason.is_some()
+     }
+ 
+     pub(crate) fn record(&mut self, render: [u32; 2], upscale: [u32; 2], frame: u64, succeeded: bool) {
+@@ -51,7 +102,7 @@ impl History {
+ 
+ #[cfg(test)]
+ mod tests {
+-    use super::{History, frame_time, valid_dispatch};
++    use super::{History, ResetReason, frame_time, valid_dispatch};
+ 
+     #[test]
+     fn invalid_upscale_dispatch_never_reaches_runtime() {
+@@ -108,4 +159,44 @@ mod tests {
+         h.invalidate();
+         assert!(h.reset(a, out, 10, false));
+     }
++    #[test]
++    fn title_record_frames_do_not_inherit_worker_frame_gaps() {
++        let a = [960, 540];
++        let out = [1920, 1080];
++        let mut h = History::default();
++        let mut late = History::default();
++        for (stamp, worker) in [(10, 10), (11, 13), (12, 13)] {
++            let reason = h.reset_reason(a, out, stamp, false);
++            assert_eq!(reason, (stamp == 10).then_some(ResetReason::InitialOrInvalidated));
++            if stamp == 11 {
++                assert_eq!(late.reset_reason(a, out, worker, false), Some(ResetReason::FrameGap));
++            }
++            h.record(a, out, stamp, true);
++            late.record(a, out, worker, true);
++        }
++        assert_eq!(h.reset_reason(a, out, 14, false), Some(ResetReason::FrameGap));
++        assert_eq!(h.reset_reason(a, out, 13, true), Some(ResetReason::Requested));
++        assert_eq!(h.reset_reason(a, [1280, 720], 13, false), Some(ResetReason::OutputChanged));
++        assert_eq!(h.reset_reason([1280, 720], out, 13, false), Some(ResetReason::RenderChanged));
++        h.invalidate();
++        assert_eq!(h.reset_reason(a, out, 13, false), Some(ResetReason::InitialOrInvalidated));
++    }
++
++    #[test]
++    fn reset_receipts_roll_over_and_do_not_change_reset_policy() {
++        let mut h = History::default();
++        let a = [960, 540];
++        let out = [1920, 1080];
++        for frame in 1..=120 {
++            let requested = frame == 2;
++            assert_eq!(h.observe_reset("test", a, out, frame, requested), frame <= 2);
++            h.record(a, out, frame, true);
++            if frame == 2 {
++                assert_eq!(h.reset_counts, [1, 1, 0, 0, 0]);
++            }
++        }
++        assert_eq!(h.observed, 0);
++        assert_eq!(h.reset_counts, [0; 5]);
++    }
++
+ }
+diff --git a/crates/larp-gpu/src/xess.rs b/crates/larp-gpu/src/xess.rs
+index 44aa68cb48a689d285ec810948b93a265a4e5c31..f758184e37dff3aa3b7332050f29f413dc6b2ebd 100644
+--- a/crates/larp-gpu/src/xess.rs
++++ b/crates/larp-gpu/src/xess.rs
+@@ -415,10 +415,10 @@ pub(crate) struct Context {
+ }
+ 
+ impl Context {
+-    pub(crate) fn dispatch_result(&self, succeeded: bool, reason: &'static str) {
++    pub(crate) fn dispatch_result(&self, succeeded: bool, reason: &'static str, record_frame: u64) {
+         if succeeded || !DISABLED.load(Relaxed) {
+             let mut failures = self.failures.lock().unwrap_or_else(|e| e.into_inner());
+-            if failures.record(crate::frame::current(), succeeded) {
++            if failures.record(record_frame, succeeded) {
+                 tracing::error!(reason, "XeSS: repeated dispatch refusals; switching to the existing upscaler fallback at frame reset");
+                 disable(reason);
+             }
+@@ -551,6 +551,7 @@ pub(crate) struct Dispatch {
+     pub upscale: [u32; 2],
+     pub pre_exposure: f32,
+     pub reset: bool,
++    pub record_frame: u64,
+ }
+ 
+ /// Records XeSS into the title's host list where its dispatch stands. Ok:
+@@ -785,9 +786,9 @@ pub(crate) fn dispatch(
+     } else {
+         std::ptr::null_mut()
+     };
+-    let frame = crate::frame::current();
++    let frame = d.record_frame;
+     s.history.begin_epoch(crate::dlss::temporal_epoch());
+-    let reset = s.history.reset(d.render, d.upscale, frame, d.reset);
++    let reset = s.history.observe_reset("XeSS", d.render, d.upscale, frame, d.reset);
+     let params = ExecuteParams {
+         color: color.as_raw(),
+         velocity: vectors.as_raw(),
