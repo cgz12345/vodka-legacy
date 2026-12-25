@@ -163,7 +163,7 @@ static int frame_pipeline_test(ID3D12Device* dev, ID3D12InfoQueue* info, const c
                     ||c[0]<0||c[1]<0||c[2]<0||c[3]<0)throw std::runtime_error("invalid world diffuse probe");
                 float y=.2126f*c[0]+.7152f*c[1]+.0722f*c[2];
                 if(y>.0401f)throw std::runtime_error("world diffuse exceeded fixed safety bound");
-                diffuse_max=std::max(diffuse_max,y);if(y>1e-6f)diffuse_nonzero++;
+                diffuse_max=diffuse_max>y?diffuse_max:y;if(y>1e-6f)diffuse_nonzero++;
             }
             diffuse_read->Unmap(0,nullptr);
         }

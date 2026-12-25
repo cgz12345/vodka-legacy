@@ -1,0 +1,211 @@
+diff --git a/crates/larp-gpu/src/ambient.rs b/crates/larp-gpu/src/ambient.rs
+index 3dd8e5c..ad53956 100644
+--- a/crates/larp-gpu/src/ambient.rs
++++ b/crates/larp-gpu/src/ambient.rs
+@@ -1081,6 +1081,80 @@ float4 trace_hit(float3 origin, float3 ray, float first,
+     return 0;
+ }
+ 
++#ifdef SSGI_VISIBILITY_BITMASK
++uint lower_sectors(uint n) {
++    if(n>=32u)return 0xffffffffu;
++    if(n==0u)return 0u;
++    return (1u<<n)-1u;
++}
++uint cone_sectors(float3 front,float3 back,float3 n) {
++    float a=dot(normalize(front),n), b=dot(normalize(back),n);
++    if(!finite1(a)||!finite1(b)||max(a,b)<=0.0)return 0u;
++    // Uniform sectors in squared sine elevation are cosine-energy
++    // weighted. Quantize the finite thickness interval, not its entire
++    // horizon: thin walls no longer automatically fill every higher sector.
++    float lo=saturate(min(a,b)), hi=saturate(max(a,b));
++    uint first=min(31u,uint(floor(lo*lo*32.0)));
++    uint end=min(32u,uint(ceil(hi*hi*32.0)));
++    if(end<=first)return 0u;
++    return lower_sectors(end)&~lower_sectors(first);
++}
++float4 ssgi_history_sample(float3 surface,float3 old_right,float3 old_up,float3 old_forward,float3 old_at,float2 projection) {
++    float3 world=to_world(surface)-old_at;
++    float3 old=float3(dot(world,old_right),dot(world,old_up),dot(world,old_forward));
++    if(!finite3(old)||old.z<=0.01)return 0;
++    float2 uv=float2(old.x/(old.z*projection.x*projection.y),-old.y/(old.z*projection.x))*.5+.5;
++    if(any(uv<0)||any(uv>=1))return 0;
++    uint2 q=min(uint2(uv*float2(HX,HY)),uint2(HX-1,HY-1));
++    float z=cells[HIST_DEPTH+q.y*HX+q.x].x;
++    if(!finite1(z)||z<=0||z>=1000||abs(z-old.z)>=.05+.035*old.z)return 0;
++    uint2 cell=min(uint2(uv*float2(CX,CY)),uint2(CX-1,CY-1));
++    float3 rgb=cells[cell.y*CX+cell.x].rgb;
++    if(!finite3(rgb))return 0;
++    return float4(max(rgb,0),1);
++}
++float4 trace_diffuse_mask(int2 p,float3 c,float3 normal,float3 origin,
++    float3 old_right,float3 old_up,float3 old_forward,float3 old_at,float2 projection) {
++    const float radius_m=5.0;
++    float radius_px=clamp(radius_m*float(height)/(2.0*camera_tan*c.z),2.0,160.0);
++    float4 sum=0;
++    [loop]
++    for(uint slice=0;slice<8u;slice++) {
++        float si,co;sincos(6.2831853*(float(slice)+.5)/8.0,si,co);
++        uint occupied=0u;
++        int2 last=p;
++        [loop]
++        for(uint i=0;i<12u;i++) {
++            float frac_step=(float(i)+1.0)/12.0;
++            int2 texel=p+int2(round(float2(co,si)*max(1.0,radius_px*pow(frac_step,1.7))));
++            if(all(texel==last))continue;
++            last=texel;
++            if(any(texel<0)||any(texel>=int2(width,height)))break;
++            float raw=depth.Load(int3(texel,0));
++            if(!finite1(raw)||raw<=0||raw>1)continue;
++            float3 surface=camera_seen(texel);
++            float3 delta=surface-origin;
++            float dist2=dot(delta,delta);
++            if(!finite3(delta)||dist2<.0025||dist2>radius_m*radius_m||surface.z>=400.0)continue;
++            // Bounded finite thickness along the observed camera ray.
++            float thickness=clamp(.0125*surface.z,.035,.20);
++            uint mask=cone_sectors(delta,delta+normalize(surface)*thickness,normal);
++            uint fresh=mask&~occupied;
++            occupied|=mask;
++            if(fresh==0u)continue;
++            // A geometrically covered sector without valid previous
++            // radiance still occludes further samples; it adds no light.
++            float4 hit=ssgi_history_sample(surface,old_right,old_up,old_forward,old_at,projection);
++            sum+=float(countbits(fresh))*hit;
++            if(occupied==0xffffffffu)break;
++        }
++    }
++    // 8 azimuth slices * 32 cosine-energy sectors. Unknown remains zero
++    // confidence and the caller retains its existing spatial fallback.
++    return sum/256.0;
++}
++#endif
++
+ [RootSignature(RS)]
+ [numthreads(8, 8, 1)]
+ void trace_diffuse(uint3 id : SV_DispatchThreadID) {
+@@ -1110,6 +1184,9 @@ void trace_diffuse(uint3 id : SV_DispatchThreadID) {
+     float3 old_forward = cells[HIST_META + 4].xyz;
+     float3 old_at = cells[HIST_META + 5].xyz;
+     float2 old_projection = cells[HIST_META + 1].xz;
++#ifdef SSGI_VISIBILITY_BITMASK
++    cells[at]=trace_diffuse_mask(p,c,n,origin,old_right,old_up,old_forward,old_at,old_projection);
++#else
+     float4 sum = 0;
+     [loop]
+     for (uint i = 0; i < 24; ++i) {
+@@ -1121,6 +1198,7 @@ void trace_diffuse(uint3 id : SV_DispatchThreadID) {
+                          old_right, old_up, old_forward, old_at, old_projection);
+     }
+     cells[at] = sum / 24.0;
++#endif
+ }
+ #endif
+ 
+@@ -1864,6 +1942,11 @@ struct WorldPass {
+     diffuse: Option<(ID3D12PipelineState,ID3D12PipelineState)>,
+ }
+ 
++pub(crate) fn ssgi_bitmask_asked() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(||std::env::var_os("LARP_AMBIENT_SSGI_BITMASK").is_some_and(|v|v=="1"))
++}
++
+ pub(crate) fn world_diffuse_asked() -> bool {
+     static ON: OnceLock<bool> = OnceLock::new();
+     *ON.get_or_init(||std::env::var_os("LARP_AMBIENT_WORLD_DIFFUSE").is_some_and(|v|v=="1"))
+@@ -1996,11 +2079,13 @@ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>) -
+             })
+         })().inspect_err(|e| tracing::warn!(error = %e, "world lighting cache unavailable; keeping neutral reflection fill")).ok()
+     } else { None };
+-    let hybrid = if std::env::var_os("LARP_AMBIENT_HISTORY").is_some_and(|v| v == "1") { (|| -> windows::core::Result<HybridPass> {
++    let ssgi=ssgi_bitmask_asked();
++    if ssgi && !crate::rt::on() { tracing::info!("ambient SSGI: experimental visibility bitmask requested (8x32 sectors)"); }
++    let hybrid = if !crate::rt::on() && (ssgi || std::env::var_os("LARP_AMBIENT_HISTORY").is_some_and(|v| v == "1")) { (|| -> windows::core::Result<HybridPass> {
+         Ok(HybridPass {
+             snapshot: pipeline("SNAPSHOT", s!("snapshot"))?,
+             link: pipeline("LINK_HISTORY", s!("link_history"))?,
+-            trace: pipeline("TRACE_DIFFUSE", s!("trace_diffuse"))?,
++            trace: pipeline(if ssgi {"TRACE_DIFFUSE\n#define SSGI_VISIBILITY_BITMASK"}else{"TRACE_DIFFUSE"}, s!("trace_diffuse"))?,
+         })
+     })().inspect_err(|e| tracing::warn!(error = %e, "no history-aware diffuse light; keeping the spatial estimate")).ok() } else { None };
+     let raise = pipeline("RAISE", s!("raise"))?;
+@@ -2791,6 +2876,7 @@ mod tests {
+             ("SNAPSHOT", s!("snapshot")),
+             ("LINK_HISTORY", s!("link_history")),
+             ("TRACE_DIFFUSE", s!("trace_diffuse")),
++            ("TRACE_DIFFUSE\n#define SSGI_VISIBILITY_BITMASK", s!("trace_diffuse")),
+             ("RAISE\n#define TINTED_FILL\n#define STABLE_AMBIENT", s!("raise")),
+             ("RAISE", s!("raise")),
+             ("RAISE", s!("raise_without_depth")),
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 9ad2895..e38b018 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -11541,7 +11541,7 @@ impl State {
+                 history_depth: false,
+             }));
+         }
+-        let strict_depth=crate::ambient::exact_depth_asked()
++        let strict_depth=crate::ambient::ssgi_bitmask_asked() || crate::ambient::exact_depth_asked()
+             || crate::ambient::world_visibility_asked() || crate::ambient::world_diffuse_asked();
+         let mut depth_proven=false;
+         let depth = match role {
+diff --git a/launcher/src/runtimePlan.ts b/launcher/src/runtimePlan.ts
+index 06c2ea5..1dd79f8 100644
+--- a/launcher/src/runtimePlan.ts
++++ b/launcher/src/runtimePlan.ts
+@@ -13,6 +13,18 @@ export function vendor(gpu?: Hardware): 'nvidia' | 'amd' | 'intel' | 'unknown' {
+   return 'unknown'
+ }
+ 
++// NVIDIA vendor identity is not RTX capability (Pascal GTX 10,
++// Turing GTX 16, Volta/Tesla). Architecture is derived by the launcher;
++// do not download RTX-only software for a known non-RTX or unknown card.
++export function dlssCapable(gpu?: Hardware): boolean {
++  if (vendor(gpu) !== 'nvidia') return false
++  const name = gpu?.gpu?.trim() ?? ''
++  if (name && !/rtx/i.test(name)) return false
++  if (/\bgtx\b|\btesla\b/i.test(name)) return false
++  return ['turing', 'rtx20', 'ampere', 'rtx30', 'ada', 'rtx40', 'blackwell', 'rtx50']
++    .includes(gpu?.arch ?? '')
++}
++
+ // The provider describes which DLSS stack the selection needs, even before installation.
+ export function frameGenProvider(arch: string | undefined, int8: boolean, multiplier: string,
+   generator = 'dlss'): 'native' | 'unlocker' | 'int8' | 'none' {
+@@ -57,8 +69,7 @@ interface Selection {
+ 
+ export function runtimePlan(packages: Package[], gpu: Hardware | undefined, selected: Selection, agility = true) {
+   if (!agility) packages = packages.filter(pkg => pkg.id !== 'agility')
+-  const target = vendor(gpu)
+-  const rtx = target === 'nvidia'
++  const rtx = dlssCapable(gpu)
+   const automatic = rtx ? 'dlss' : 'fsr'
+   const provider = (value: string) =>
+     value === 'default' || (!rtx && value === 'dlss') ? automatic : value
+diff --git a/launcher/tests/mods.test.mjs b/launcher/tests/mods.test.mjs
+index 11990cd..b1a67c8 100644
+--- a/launcher/tests/mods.test.mjs
++++ b/launcher/tests/mods.test.mjs
+@@ -193,6 +193,21 @@ test('only recommend packages needed by the selected GPU and features', () => {
+   assert.equal(vendor({ gpu: 'Intel Arc' }), 'intel')
+   assert.equal(vendor(), 'unknown')
+ })
++test('RTX runtime download excludes GTX Pascal, GTX Turing, Tesla and unknown NVIDIA', () => {
++  const selected = { ...settings, upscaler: 'dlss', generator: 'dlss', generation: '2x',
++    rr: 'on', int8: true, unlocker: true, frameWarp: 'on' }
++  for (const gpu of [
++    { vendorId: 0x10de, gpu: 'NVIDIA GeForce GTX 1070', arch: 'unknown' },
++    { vendorId: 0x10de, gpu: 'GeForce GTX 1660 SUPER', arch: 'turing' },
++    { vendorId: 0x10de, gpu: 'Tesla V100 16GB', arch: 'unknown' },
++    { vendorId: 0x10de, gpu: null, arch: 'unknown' },
++  ]) {
++    assert.deepEqual(runtimePlan(packages, gpu, selected).recommended.map(p => p.id), ['agility', 'sdl', 'fsr'])
++  }
++  const rtx = { vendorId: 0x10de, gpu: 'GeForce RTX 3060', arch: 'ampere' }
++  assert.ok(runtimePlan(packages, rtx, selected).recommended.some(p => p.id === 'dlss'))
++})
++
+ test('DLSS providers and openNR warnings track the selected generation path, including Auto', () => {
+   for (const [arch, int8, two, multi] of [
+     ['ada', false, 'native', 'unlocker'], ['rtx40', true, 'native', 'unlocker'],

@@ -6,6 +6,8 @@ on:
     paths:
       - 'research/nonrt-lighting/**'
       - 'tools/vodka092_candidate/nonrt-world-visibility-diffuse.patch'
+      - 'tools/vodka092_candidate/nonrt-ssgi-and-runtime-capability.patch'
+      - 'tests/d3d12-repro/render_compare.cpp'
       - 'tests/d3d12-repro/frame_pipeline.inc'
       - 'tests/d3d12-repro/frame_scene.hlsl'
       - '.github/workflows/nonrt-lighting-research.yml'
@@ -28,6 +30,7 @@ jobs:
           python research/nonrt-lighting/world-cache/world_visibility_fixture.py
           python research/nonrt-lighting/reflection-confidence/reflection_confidence.py
           OPENBLAS_NUM_THREADS=1 python research/nonrt-lighting/ssgi-bitmask/ssgi_visibility_bitmask.py --sectors 32 --out /tmp/ssgi-research.json
+          python research/nonrt-lighting/ssgi-bitmask/runtime_sectors_test.py
           cd research/nonrt-lighting/software-bvh
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic test.cpp -o /tmp/bvh-test
           /tmp/bvh-test
@@ -75,6 +78,24 @@ jobs:
           $command = 'call "{0}\Common7\Tools\VsDevCmd.bat" -arch=x64 && cl /nologo /O2 /std:c++17 /EHsc /W4 /I"{1}\include" tests\d3d12-repro\render_compare.cpp /Fe:frame_pipeline.exe /link d3d12.lib dxgi.lib d3dcompiler.lib' -f $vs,$sdk
           cmd /d /c $command
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $command = 'call "{0}\Common7\Tools\VsDevCmd.bat" -arch=x64 && cl /nologo /O2 /std:c++17 /EHsc /W4 /I"{1}\include" research\nonrt-lighting\software-bvh\warp_test.cpp /Fe:software_bvh_warp.exe /link d3d12.lib dxgi.lib d3dcompiler.lib' -f $vs,$sdk
+          cmd /d /c $command
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: WARP standalone software BVH vs exhaustive CPU
+        shell: pwsh
+        run: |
+          & .\software_bvh_warp.exe software-bvh.dxil
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: WARP depth-step SSGI and stale history rejection
+        shell: pwsh
+        run: |
+          Copy-Item candidate.hlsl ambient_source.hlsl
+          & .\frame_pipeline.exe --ambient
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:LARP_FIXTURE_SSGI_BITMASK = '1'
+          & .\frame_pipeline.exe --ambient
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item Env:LARP_FIXTURE_SSGI_BITMASK
       - name: WARP exact ambient path, lamp leaves the view
         shell: pwsh
         run: |
@@ -104,4 +125,5 @@ jobs:
             *-report.json
             candidate092.json
             *.dxil
+            software_bvh_warp.exe
           if-no-files-found: warn

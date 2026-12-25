@@ -50,6 +50,13 @@ Experimental settings (each off by default, intended for developer comparison):
 - `LARP_AMBIENT_WORLD_DIFFUSE=1`: also enable bounded offscreen diffuse
   anchors and high-contrast neutral source candidates. Requires intentional
   non-RT and valid depth and camera; never use guessed resources.
+- `LARP_AMBIENT_SSGI_BITMASK=1`: separate in-game opt-in visibility-bitmask
+  SSGI (80x45, eight azimuths, 32 cosine-energy sectors, twelve depth taps per
+  azimuth at most, 5m radius). Finite depth thickness occupies only its own
+  angular interval; previously occupied and unvalidated-history sectors add
+  no light. Exact scalar depth is mandatory. Uses existing bounded spatial
+  blend and cannot restore completely offscreen illumination by itself.
+  Test this flag alone first, without the world experiments.
 - Existing `LARP_AMBIENT_HISTORY=1` remains a separate experimental diffuse
   history tracer; do not assume it is validated with the new mode.
 
@@ -62,7 +69,11 @@ and zero contribution from incompatible-depth bright probes. No measured
 gameplay brightness or FPS improvement.
 
 The independent Windows research workflow compiles the two standalone compute
-kernels and runs actual WARP ambient frames with red and warm neutral lamps
+kernels and runs the standalone software BVH WARP compute fixture (descriptor
+tables, dispatch, readback, 4,109 comparisons against exhaustive CPU tests).
+It separately dispatches both the actual historical trace and SSGI bitmask
+shader on a stepped depth fixture, requiring finite bounded radiance, nonzero
+hits and zero stale history output. It also and runs actual WARP ambient frames with red and warm neutral lamps
 entering/leaving view. The frame harness logs the low-resolution world diffuse
 max luminance and nonzero probe count and fails on nonfinite values, exceeded
 0.04 bound or D3D12 debug-layer errors. The shader regression test also compiles

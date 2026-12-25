@@ -219,7 +219,8 @@ static int ambient_history_test(ID3D12Device* dev, ID3D12InfoQueue* info) {
         return pso;
     };
     auto snapshot = compile("SNAPSHOT","snapshot"), link = compile("LINK_HISTORY","link_history");
-    auto trace = compile("TRACE_DIFFUSE","trace_diffuse"), place = compile("PLACE","place"), gather = compile("GATHER","gather");
+    const bool bitmask=GetEnvironmentVariableA("LARP_FIXTURE_SSGI_BITMASK",nullptr,0)!=0;
+    auto trace = compile(bitmask?"TRACE_DIFFUSE\n#define SSGI_VISIBILITY_BITMASK":"TRACE_DIFFUSE","trace_diffuse"), place = compile("PLACE","place"), gather = compile("GATHER","gather");
     auto raise = compile("RAISE","raise");
     auto mean = compile("KEEP","mean");
     body += R"(
