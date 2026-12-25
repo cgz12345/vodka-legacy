@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/lmb-baseline.yml'
       - 'tools/prepare-lmb081.py'
+      - 'tools/package-lmb081.py'
+      - 'tools/test-package-lmb081.py'
       - 'tools/lmb081_candidate/**'
 permissions:
   contents: read
@@ -170,3 +172,16 @@ jobs:
           $result = $LASTEXITCODE
           Pop-Location
           if ($result -ne 0) { exit $result }
+      - name: Assemble and smoke-test independent development package
+        run: |
+          python tools/test-package-lmb081.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/package-lmb081.py --source lmb-candidate --ledger lmb-candidate.json --out lmb-dev-dist --wrapper-sha ${{ github.sha }}
+      - name: Upload verified LMB development binaries and corresponding source
+        uses: actions/upload-artifact@v4
+        with:
+          name: lmb-legacy-dev-${{ github.sha }}
+          path: lmb-dev-dist/*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14

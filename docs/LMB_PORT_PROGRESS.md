@@ -464,3 +464,20 @@ For hardware permutation failure on literal 0x04050607: reproduced actual emitte
 Local route policy pure 2/2, actual reverse literal shader fixture 1/1, scoped Windows normal 34.80s / diagnostics 28.88s passed. Native WARP and actual game validation pending. No release; retaining user's V100 reports.
 
 Base 6d1a4d9758598ab26f96dff53e7f1f5a3b8d1e37, output 4b863d2063202f433da9562c2b8867e6fc76dc2d.
+
+### Stage 42: deliver a standalone development test artifact
+
+Stage 41 native critical shader, NoMesh WARP, NoDXR, Legacy state, HLE
+and launcher fixtures passed in Windows CI 51770567604. CI now packages
+the actual optimized engine and its native launcher into a separate fresh
+ZIP, all generated default shader sidecars and required compiled heap
+variants, shader tuning table, source ledger, license and attribution.
+The packaged executable must report the exact reconstructed source SHA
+via settings-schema, the extracted launcher must pass its no-spawn
+self-test, and every extracted file must match its checksum. A second
+ZIP supplies the exact GPL source. No title files, prior binaries, cache
+or vendor DLLs are included; use native/TAAU, FG off for the initial
+test on Windows with its existing D3D12 runtime. Optional vendor
+features are not part of this minimal artifact. The real-world GPU
+test remains outstanding; this is not a release. Local packaging
+guard test passed, full Windows packaging/smoke awaits CI.
