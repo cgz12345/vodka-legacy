@@ -1,0 +1,312 @@
+diff --git a/crates/larp-gpu/src/barriers.rs b/crates/larp-gpu/src/barriers.rs
+index b53e858..3b6cfe1 100644
+--- a/crates/larp-gpu/src/barriers.rs
++++ b/crates/larp-gpu/src/barriers.rs
+@@ -102,7 +102,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
+ mod legacy_state;
+ #[allow(dead_code)]
+ mod legacy;
+-pub(crate) use legacy::{ResourceDevice, JournaledTexture as LegacyJournaledTexture, TitleBuffers as LegacyTitleBuffers, TitleTextures as LegacyTitleTextures, TitleTextureRequest as LegacyTitleTextureRequest, desc1 as texture_desc1};
++pub(crate) use legacy::{ResourceDevice, JournaledTexture as LegacyJournaledTexture, TitleBuffers as LegacyTitleBuffers, TitleTextures as LegacyTitleTextures, TitleTextureSubmission as LegacyTitleTextureSubmission, TitleTextureRequest as LegacyTitleTextureRequest, desc1 as texture_desc1};
+ 
+ use crate::host::HostList;
+ 
+diff --git a/crates/larp-gpu/src/barriers/legacy.rs b/crates/larp-gpu/src/barriers/legacy.rs
+index 3f6277c..1e600b8 100644
+--- a/crates/larp-gpu/src/barriers/legacy.rs
++++ b/crates/larp-gpu/src/barriers/legacy.rs
+@@ -177,6 +177,7 @@ pub(crate) struct JournaledTexture {
+     owning_queue:Option<ID3D12CommandQueue>,
+ }
+ 
++#[derive(Clone)]
+ struct TextureRecording {
+     resource:ID3D12Resource,
+     list:ID3D12GraphicsCommandList,
+@@ -199,6 +200,23 @@ struct PreparedTextureChain {
+     lists:Vec<ID3D12GraphicsCommandList>,
+ }
+ 
++/// Each per-owner chain is indexed by original submission-list positions,
++/// not its dense local index. A texture can be absent from some lists.
++struct IndexedTextureChain {
++    prepared:PreparedTextureChain,
++    runs:Vec<usize>,
++}
++
++impl IndexedTextureChain {
++    fn local_index(&self,run:usize)->Option<usize> {self.runs.binary_search(&run).ok()}
++    fn actions(&self,run:usize)->Result<&[Action],Error> {
++        match self.local_index(run) {
++            Some(i)=>self.prepared.plan.prologue(i),
++            None=>Ok(&[]),
++        }
++    }
++}
++
+ impl JournaledTexture {
+     /// Called at creation/publication, before ANY commands touch the allocation.
+     /// The caller is the single unshared creator. Do not recreate after reset.
+@@ -258,6 +276,14 @@ impl JournaledTexture {
+         Ok(PreparedTextureChain{plan,queue:submit_queue.clone(),lists:native})
+     }
+ 
++    fn prepare_indexed_chain(&self,submit_queue:&ID3D12CommandQueue,records:&[(usize,&TextureRecording)])
++        ->Result<IndexedTextureChain,Error> {
++        if records.windows(2).any(|w|w[0].0>=w[1].0) {return Err(Error::BeforeMismatch);}
++        let (runs,lists):(Vec<_>,Vec<_>)=records.iter().copied().unzip();
++        let prepared=self.prepare_chain(submit_queue,&lists)?;
++        Ok(IndexedTextureChain{prepared,runs})
++    }
++
+     fn chain_prologue(&self,prologue:&ID3D12GraphicsCommandList,prepared:&PreparedTextureChain,index:usize)->Result<(),Error> {
+         self.submitted.validate_chain(&prepared.plan)?;
+         if queue(prologue)?!=Queue::Direct || prepared.lists.iter().any(|l|l.as_raw()==prologue.as_raw()) {
+@@ -300,7 +326,7 @@ struct GroupTexture<'a> {
+     request:TextureRequest,
+ }
+ 
+-#[derive(Default)]
++#[derive(Clone,Default)]
+ struct TextureRecordingBatch {
+     recordings:HashMap<usize,TextureRecording>,
+ }
+@@ -349,7 +375,7 @@ pub(crate) struct TitleTextureRequest {
+     pub(crate) sub:[u32;6],
+ }
+ 
+-#[derive(Default)]
++#[derive(Clone,Default)]
+ pub(crate) struct TitleTextures {
+     batch:TextureRecordingBatch,
+     owners:HashMap<usize,std::sync::Arc<crate::resource::HostTexture>>,
+@@ -384,6 +410,98 @@ impl TitleTextures {
+     }
+ }
+ 
++/// Actual production title-resource plan, assembled under the host submit
++/// owner before any queue work. Snapshots do not hold the fused recording
++/// gate while owner locks are acquired. Physical COM resources have exactly
++/// one retained HostTexture state owner across all submitted title lists.
++pub(crate) struct TitleTextureSubmission {
++    entries:Vec<(std::sync::Arc<crate::resource::HostTexture>,IndexedTextureChain)>,
++    run_count:usize,
++}
++
++impl TitleTextureSubmission {
++    pub(crate) fn prepare(submit_queue:&ID3D12CommandQueue,lists:&[TitleTextures])->windows::core::Result<Self> {
++        type OwnerRecords<'a>=(std::sync::Arc<crate::resource::HostTexture>,Vec<(usize,&'a TextureRecording)>);
++        // Stable resource lock order even for more than one owner.
++        let mut owners=std::collections::BTreeMap::<usize,OwnerRecords<'_>>::new();
++        for (run,list) in lists.iter().enumerate() {
++            if list.owners.len()!=list.batch.recordings.len() {return Err(invalid("incomplete title texture snapshot"));}
++            for (&key,record) in &list.batch.recordings {
++                let copy=list.owners.get(&key).ok_or_else(||invalid("missing title texture owner"))?;
++                if copy.texture.as_raw() as usize!=key || record.resource.as_raw() as usize!=key {
++                    return Err(invalid("mismatched physical title texture identity"));
++                }
++                let owner=owners.entry(key).or_insert_with(||(copy.clone(),Vec::new()));
++                if !std::sync::Arc::ptr_eq(&owner.0,copy) {return Err(invalid("conflicting texture owners across title lists"));}
++                owner.1.push((run,record));
++            }
++        }
++        let mut entries=Vec::with_capacity(owners.len());
++        for (_, (copy,records)) in owners {
++            let chain={
++                let state=copy.lock_legacy_journal().ok_or_else(||invalid("missing/poisoned texture state owner"))?;
++                state.prepare_indexed_chain(submit_queue,&records).map_err(invalid)?
++            };
++            entries.push((copy,chain));
++        }
++        Ok(Self{entries,run_count:lists.len()})
++    }
++
++    pub(crate) fn needs_prologue(&self,run:usize)->windows::core::Result<bool> {
++        if run>=self.run_count {return Err(invalid(Error::Range));}
++        for (_,chain) in &self.entries {if !chain.actions(run).map_err(invalid)?.is_empty() {return Ok(true);}}
++        Ok(false)
++    }
++
++    /// Validate every owner ticket and native list identity before recording
++    /// any actions into this independent ordinary DIRECT prologue.
++    pub(crate) fn record_prologue(&self,run:usize,list:&ID3D12GraphicsCommandList)->windows::core::Result<()> {
++        if run>=self.run_count {return Err(invalid(Error::Range));}
++        if queue(list).map_err(invalid)?!=Queue::Direct ||
++            self.entries.iter().any(|(_,c)|c.prepared.lists.iter().any(|l|l.as_raw()==list.as_raw())) {
++            return Err(invalid(Error::Queue));
++        }
++        let guards=self.entries.iter().map(|(owner,_)|
++            owner.lock_legacy_journal().ok_or_else(||invalid("missing/poisoned texture state owner")))
++            .collect::<windows::core::Result<Vec<_>>>()?;
++        for (state,(_,chain)) in guards.iter().zip(&self.entries) {
++            state.submitted.validate_chain(&chain.prepared.plan).map_err(invalid)?;
++            if state.owning_queue.as_ref().is_some_and(|q|q.as_raw()!=chain.prepared.queue.as_raw()) {
++                return Err(invalid(Error::Queue));
++            }
++            chain.actions(run).map_err(invalid)?;
++        }
++        for (state,(_,chain)) in guards.iter().zip(&self.entries) {
++            for &action in chain.actions(run).expect("preflighted list positions") {
++                emit(list,&state.resource,action);
++            }
++        }
++        Ok(())
++    }
++
++    /// The host submit owner calls this only after successful native enqueue
++    /// and queue signal. Lock every owner and validate all before publishing
++    /// any state. Return the retained resource owners for retirement.
++    pub(crate) fn commit(self)->windows::core::Result<Vec<std::sync::Arc<crate::resource::HostTexture>>> {
++        let (owners,chains):(Vec<_>,Vec<_>)=self.entries.into_iter().unzip();
++        {
++            let mut guards=owners.iter().map(|owner|
++                owner.lock_legacy_journal().ok_or_else(||invalid("missing/poisoned texture state owner")))
++                .collect::<windows::core::Result<Vec<_>>>()?;
++            for (state,chain) in guards.iter().zip(&chains) {
++                state.submitted.validate_chain(&chain.prepared.plan).map_err(invalid)?;
++                if state.owning_queue.as_ref().is_some_and(|q|q.as_raw()!=chain.prepared.queue.as_raw()) {
++                    return Err(invalid(Error::Queue));
++                }
++            }
++            for (state,chain) in guards.iter_mut().zip(chains) {
++                state.commit_chain(chain.prepared).expect("all owner tickets validated under their locks");
++            }
++        }
++        Ok(owners)
++    }
++}
++
+ // Positive evidence of a committed title allocation made by this backend,
+ // not merely a default heap or ALLOW_UNORDERED_ACCESS resource. Placed and
+ // tiled memory needs alias ownership and initialization before it can use
+@@ -1041,8 +1159,15 @@ mod tests {
+             // Plan every owner against list order before any commands are
+             // submitted; a foreign texture cannot enter another chain.
+             assert!(matches!(ordered_state.prepare_chain(&queue,&[early_ordered,early_aux]),Err(Error::BeforeMismatch)));
+-            let chain=ordered_state.prepare_chain(&queue,&[early_ordered,&late]).unwrap();
+-            let aux_chain=aux_state.prepare_chain(&queue,&[early_aux]).unwrap();
++            assert!(matches!(ordered_state.prepare_indexed_chain(&queue,&[(2,early_ordered),(1,&late)]),Err(Error::BeforeMismatch)));
++            let indexed=ordered_state.prepare_indexed_chain(&queue,&[(0,early_ordered),(2,&late)]).unwrap();
++            let indexed_aux=aux_state.prepare_indexed_chain(&queue,&[(0,early_aux)]).unwrap();
++            assert!(indexed.actions(1).unwrap().is_empty());
++            assert_eq!(indexed.local_index(2),Some(1));
++            assert_eq!(indexed_aux.local_index(2),None);
++            assert_eq!(indexed.actions(2).unwrap(),&[Action::Transition{sub:u32::MAX,from:state::COPY_SOURCE,to:state::COMMON}]);
++            let chain=indexed.prepared;
++            let aux_chain=indexed_aux.prepared;
+             assert!(chain.plan.prologue(0).unwrap().is_empty() && aux_chain.plan.prologue(0).unwrap().is_empty());
+             assert_eq!(chain.plan.prologue(1).unwrap(),&[Action::Transition{sub:u32::MAX,from:state::COPY_SOURCE,to:state::COMMON}]);
+             assert!(ordered_state.prepare(&queue,&late).unwrap().plan.prologue.is_empty());
+@@ -1063,6 +1188,52 @@ mod tests {
+             aux_state.commit_chain(aux_chain).unwrap();
+             assert_eq!(ordered_state.prologue(&prologue,&stale),Err(Error::BeforeMismatch));
+             assert!(matches!(ordered_state.prepare_chain(&other_queue,&[&late]),Err(Error::Queue)));
++
++            // Exercise the actual HostTexture snapshot/owner batch, not
++            // merely the local single-owner abstraction above. Two real
++            // resources share the first title list; only one participates
++            // in the last, with a sparse original-list position.
++            let make_owner=||std::sync::Arc::new(crate::resource::HostTexture::new_legacy_for_test(
++                route.committed(&default_heap,D3D12_HEAP_FLAG_NONE,&d,0,None,&casts).unwrap().unwrap(),
++                super::super::LAYOUT_COMMON).unwrap());
++            let actual_a=make_owner();
++            let actual_b=make_owner();
++            let actual_back=make_buffer(D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_NONE);
++            let actual_aux_back=make_buffer(D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_NONE);
++            let actual_first_alloc:ID3D12CommandAllocator=device.CreateCommandAllocator(kind).unwrap();
++            let actual_first:ID3D12GraphicsCommandList=device.CreateCommandList(0,kind,&actual_first_alloc,None).unwrap();
++            let actual_last_alloc:ID3D12CommandAllocator=device.CreateCommandAllocator(kind).unwrap();
++            let actual_last:ID3D12GraphicsCommandList=device.CreateCommandList(0,kind,&actual_last_alloc,None).unwrap();
++            let actual_prologue_alloc:ID3D12CommandAllocator=device.CreateCommandAllocator(kind).unwrap();
++            let actual_prologue:ID3D12GraphicsCommandList=device.CreateCommandList(0,kind,&actual_prologue_alloc,None).unwrap();
++            let title_request=|copy:&std::sync::Arc<crate::resource::HostTexture>,r:TextureRequest|
++                TitleTextureRequest{copy:copy.clone(),layout:r.layout,access:r.access,sub:r.sub};
++            let mut last_snapshot=TitleTextures::default();
++            last_snapshot.record_group(&actual_last,&[title_request(&actual_a,request(u32::MAX,7,[0,0x800]))]).unwrap();
++            actual_last.CopyTextureRegion(&rows(actual_back.resource()),0,0,0,&sub(&actual_a.texture),None);
++            actual_last.Close().unwrap();
++            let mut first_snapshot=TitleTextures::default();
++            first_snapshot.record_group(&actual_first,&[title_request(&actual_a,valid),title_request(&actual_b,valid)]).unwrap();
++            actual_first.CopyTextureRegion(&sub(&actual_a.texture),0,0,0,&rows(upload.resource()),None);
++            actual_first.CopyTextureRegion(&sub(&actual_b.texture),0,0,0,&rows(upload.resource()),None);
++            first_snapshot.record_group(&actual_first,&[title_request(&actual_a,read),title_request(&actual_b,read)]).unwrap();
++            actual_first.CopyTextureRegion(&rows(actual_aux_back.resource()),0,0,0,&sub(&actual_b.texture),None);
++            actual_first.Close().unwrap();
++            let batch=TitleTextureSubmission::prepare(&queue,&[first_snapshot.clone(),TitleTextures::default(),last_snapshot.clone()]).unwrap();
++            assert!(!batch.needs_prologue(0).unwrap());
++            assert!(!batch.needs_prologue(1).unwrap());
++            assert!(batch.needs_prologue(2).unwrap());
++            assert!(batch.needs_prologue(3).is_err());
++            assert!(batch.record_prologue(2,&actual_first).is_err());
++            batch.record_prologue(2,&actual_prologue).unwrap();
++            actual_prologue.Close().unwrap();
++            queue.ExecuteCommandLists(&[Some(actual_first.cast().unwrap()),Some(actual_prologue.cast().unwrap()),Some(actual_last.cast().unwrap())]);
++            let accepted:ID3D12Fence=device.CreateFence(0,D3D12_FENCE_FLAG_NONE).unwrap();
++            queue.Signal(&accepted,1).unwrap();
++            device.GetDeviceRemovedReason().unwrap();
++            let actual_holds=batch.commit().unwrap();
++            assert_eq!(actual_holds.len(),2);
++            assert!(TitleTextureSubmission::prepare(&other_queue,&[last_snapshot]).is_err());
+             let fence:ID3D12Fence=device.CreateFence(0,D3D12_FENCE_FLAG_NONE).unwrap();
+             queue.Signal(&fence,1).unwrap();
+             let deadline=std::time::Instant::now()+std::time::Duration::from_secs(20);
+@@ -1071,7 +1242,7 @@ mod tests {
+                 std::thread::yield_now();
+             }
+             device.GetDeviceRemovedReason().unwrap();
+-            for (r,n) in [(buffer_back.resource(),PITCH),(tex_back.resource(),ROW_BYTES),(ordered_back.resource(),ROW_BYTES),(aux_back.resource(),ROW_BYTES)] {
++            for (r,n) in [(buffer_back.resource(),PITCH),(tex_back.resource(),ROW_BYTES),(ordered_back.resource(),ROW_BYTES),(aux_back.resource(),ROW_BYTES),(actual_back.resource(),ROW_BYTES),(actual_aux_back.resource(),ROW_BYTES)] {
+                 p=std::ptr::null_mut();r.Map(0,None,Some(&mut p)).unwrap();
+                 for y in 0..ROWS {
+                     let row=std::slice::from_raw_parts(p.cast::<u8>().add(y*PITCH),n);
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 0dc18d2..8dc52f6 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -17245,6 +17245,12 @@ impl HostList {
+         !self.rec_ref(false).legacy_title_textures.is_empty()
+     }
+ 
++    /// Copy the immutable per-list journal before taking any actual
++    /// submitted-texture mutex. The real submit lock owns ordering.
++    fn legacy_texture_snapshot(&self)->crate::barriers::LegacyTitleTextures {
++        self.rec_ref(false).legacy_title_textures.clone()
++    }
++
+     pub(crate) fn legacy_title_copy(&self, src:&ID3D12Resource, src_offset:u64,
+         dst:&ID3D12Resource, dst_offset:u64, len:u64, scratch:Option<&ID3D12Resource>) -> windows::core::Result<()> {
+         if !self.legacy_barriers() {
+diff --git a/crates/larp-gpu/src/resource.rs b/crates/larp-gpu/src/resource.rs
+index a85522c..80958ef 100644
+--- a/crates/larp-gpu/src/resource.rs
++++ b/crates/larp-gpu/src/resource.rs
+@@ -2495,6 +2495,16 @@ impl HostTexture {
+         Self::new(texture, layout)
+     }
+ 
++    #[cfg(test)]
++    pub(crate) fn new_legacy_for_test(texture:windows::Win32::Graphics::Direct3D12::ID3D12Resource,layout:u32)
++        ->windows::core::Result<Self> {
++        let journal=crate::barriers::LegacyJournaledTexture::take_creation(&texture)?
++            .ok_or_else(||windows::core::Error::from(windows::Win32::Foundation::E_INVALIDARG))?;
++        let mut copy=Self::new(texture,layout);
++        copy.legacy_journal=Some(Box::new(std::sync::Mutex::new(journal)));
++        Ok(copy)
++    }
++
+     #[cfg(test)]
+     pub(crate) fn new_pooled_for_test(texture: windows::Win32::Graphics::Direct3D12::ID3D12Resource, layout: u32) -> Self {
+         let mut copy = Self::new_for_test(texture, layout);
+@@ -2565,6 +2575,12 @@ impl HostTexture {
+     /// immutable eligibility check needs no submitted-state mutex.
+     pub(crate) fn has_legacy_journal(&self)->bool { self.legacy_journal.is_some() }
+ 
++    /// The ordinary submission planner owns lock order. Recording only
++    /// uses the immutable creation eligibility; it never takes this lock.
++    pub(crate) fn lock_legacy_journal(&self)->Option<std::sync::MutexGuard<'_,crate::barriers::LegacyJournaledTexture>> {
++        self.legacy_journal.as_ref()?.lock().ok()
++    }
++
+     /// The state it rests in, if it is a texture of the layer's own
+     /// ([`HostTexture::rest`]).
+     pub(crate) fn rest(&self) -> Option<u32> {

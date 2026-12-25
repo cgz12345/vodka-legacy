@@ -167,3 +167,11 @@ The native WARP fixture preflights both actual texture owners, rejects the wrong
 The real host untouched-list predicate now also preserves ordinary texture and buffer journals. A barrier-only/transfer-only list must not be discarded merely because it did not add enhanced named-texture state or deferred work. Enhanced-mode elision is unchanged.
 
 This is the submission planning primitive, not yet the game-host integration. The existing host submission refusal and enhanced feature gate are unchanged; the host must still assemble prologue batches, retain actual owners and allocator leases through retirement, and guard unported private accesses.
+
+## Multi-owner actual title submission batch
+
+The actual HostTexture journal can now be snapshotted per native title list, and a preflight batch groups by real physical COM identity in deterministic owner-lock order. It rejects conflicting owners and invalid/stale tickets. Sparse original title-list positions map to each owner's dense state chain; a fence/empty/unrelated list cannot accidentally shift the later texture prologue. Every owner ticket and command-list identity is checked before any prologue commands are recorded. After actual enqueue and signal, all owner locks are held and every ticket is checked before publishing any final state; the committed batch returns its retained HostTexture owners so the host can keep resources until retirement.
+
+The native WARP fixture extends its indexed-chain test to real HostTexture creation evidence and the production TitleTextures/TitleTextureSubmission batch. It preflights two physical owners across a sparse list sequence, rejects a title list as its own prologue and out-of-range positions, executes the actual lists and prologue, reads both known textures back, rejects a different queue and checks the D3D12 debug layer. The same nine-test CI gate covers this enlarged fixture.
+
+The host still refuses ordinary title texture submissions until it actually brackets the native lists, attaches the small-list allocator and owner lifetimes to submission retirement, and routes all remaining private texture uses. The enhanced hardware gate remains intact.
