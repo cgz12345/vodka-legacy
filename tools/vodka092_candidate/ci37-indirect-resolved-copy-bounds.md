@@ -1,0 +1,7 @@
+# CI37: prove the actual resolved indirect copy and slab interval
+
+Follow-up to CI36 for #296, not a proven hardware fix. The title validates its resource-relative maximum before memo/heapfeed resolution. The existing memo/pin/heapfeed lookup is expected to cover that range, but Shadow::offset assumes the address is in its copy and Shadow::refresh clamps a length to the copy's remainder. Validate the actual resolved copy and physical allocation rather than relying only on the title declaration.
+
+The ordinary native/compute indirect path now verifies the full resolved title argument and optional counter intervals after water redirection, before calling Shadow::offset. Then it verifies the resource-relative actual native intervals against the cached Shadow::host_shape end, which for a direct slab is the individual physical slice's end rather than the whole buffer's width. Refuse before refresh, clamp, root binds or ExecuteIndirect when either check fails; identify the refusal in logs once. Existing offset calculation still captures the direct slab's view lease. All checks use checked arithmetic; host shape lookup is already cached per shadow so no recurring COM GetDesc query is added. The separately bounded emulated mesh partial-tail path is unchanged.
+
+Exact pure tests cover end boundaries, previous and next resource, overflow, empty intervals, and a native slice whose containing slab is larger. These tests establish the host-side guard only; the actual Windows and physical Arc paths still need verification.

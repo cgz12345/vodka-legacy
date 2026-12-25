@@ -1,0 +1,82 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index fb93722..b44b370 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -18127,8 +18127,27 @@ impl State {
+             None
+         };
+         let arguments = water.as_ref().map_or(arguments, |r| r.address);
++        // A memoized, fed or aliased resolution is not permission to
++        // read beyond the actual copy. Shadow::offset assumes the address
++        // belongs to the copy and refresh otherwise truncates its length.
++        if !crate::indirect::resolved_copy_covers(args.span(),arguments,len)
++            || counter.is_some_and(|(s,at)|!crate::indirect::resolved_copy_covers(s.span(),at,4)) {
++            once!("indirect: resolved title copy does not contain the full argument or counter range");
++            setup_failed("resolved copy range");
++            return false;
++        }
+         let offset = args.offset(arguments);
+-        if !crate::indirect::aligned_offsets(offset, counter.as_ref().map(|(s, at)| s.offset(*at))) {
++        let counter_offset=counter.map(|(s,at)|s.offset(at));
++        // host_shape is cached per shadow. Its end is the physical slab
++        // slice end for pooled direct copies, not the entire backing buffer.
++        if !crate::indirect::resolved_native_covers(args.host_shape().0,offset,len)
++            || counter.zip(counter_offset).is_some_and(|((s,_),off)|
++                !crate::indirect::resolved_native_covers(s.host_shape().0,off,4)) {
++            once!("indirect: resolved native buffer or slab slice does not contain the full argument or counter range");
++            setup_failed("resolved physical range");
++            return false;
++        }
++        if !crate::indirect::aligned_offsets(offset, counter_offset) {
+             setup_failed("unaligned host argument or count offset");
+             return false;
+         }
+diff --git a/crates/larp-gpu/src/indirect.rs b/crates/larp-gpu/src/indirect.rs
+index 831348b..9c9ef44 100644
+--- a/crates/larp-gpu/src/indirect.rs
++++ b/crates/larp-gpu/src/indirect.rs
+@@ -522,6 +522,21 @@ fn validate_layout(
+     (bytes <= u64::from(u32::MAX) && spec.2.div_ceil(RECORDS_PER_GROUP) <= PART).then_some(bytes)
+ }
+ 
++/// A title range has to fit the copy that actually supplied its address,
++/// even if an earlier descriptor/alias lookup claimed it was present.
++/// Check before Shadow::offset, which assumes the address is in the copy.
++pub(crate) fn resolved_copy_covers((start,len):(u64,u64), at:u64, bytes:u64)->bool {
++    bytes!=0 && start.checked_add(len).is_some()
++        && at.checked_sub(start).and_then(|delta|delta.checked_add(bytes))
++            .is_some_and(|end|end<=len)
++}
++
++/// Resource-relative end of the actual shadow allocation (a slab slice
++/// may have a smaller end than the whole D3D12 buffer).
++pub(crate) fn resolved_native_covers(end:u64, at:u64, bytes:u64)->bool {
++    bytes!=0 && at.checked_add(bytes).is_some_and(|after|after<=end)
++}
++
+ /// Validate the actual native buffer range before an unbounded root
+ /// SRV/UAV load or store. Title resource-relative validation is separate.
+ fn native_buffer_range(base:u64, width:u64, offset:u64, bytes:u64)->Option<u64> {
+@@ -1316,6 +1331,22 @@ fn record_passes(c: &Clamp, l: &ID3D12GraphicsCommandList, budget: u64, passes:
+ mod guarded_tests {
+     use super::*;
+ 
++    #[test]
++    fn indirect_resolved_copy_and_slab_bounds_do_not_widen_title_range() {
++        assert!(resolved_copy_covers((0x1000,72),0x103c,12));
++        assert!(!resolved_copy_covers((0x1000,72),0x103c,16));
++        assert!(!resolved_copy_covers((0x1000,72),0xffc,4));
++        assert!(!resolved_copy_covers((0x1000,72),0x1048,4));
++        assert!(!resolved_copy_covers((u64::MAX-3,16),u64::MAX-3,4));
++        assert!(!resolved_copy_covers((0x1000,72),0x1000,0));
++        assert!(resolved_native_covers(0x200,0x1f4,12));
++        // A 1KiB backing slab does not give this 512B slice more room.
++        assert!(!resolved_native_covers(0x200,0x1f8,12));
++        assert!(!resolved_native_covers(u64::MAX,u64::MAX-3,4));
++        assert!(!resolved_native_covers(0x200,0x1fc,0));
++        assert!(resolved_native_covers(0x200,0x1fc,4));
++    }
++
+     #[test]
+     fn clamp_native_ranges_and_full_split_repeat_outputs_are_checked() {
+         assert_eq!(native_buffer_range(0x1000,72,60,12),Some(0x103c));
