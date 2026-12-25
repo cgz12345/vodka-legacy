@@ -18,8 +18,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: vodka092-dev-${{ github.ref }}
-  cancel-in-progress: true
+  group: vodka092-dev-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   windows:

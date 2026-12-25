@@ -1,0 +1,134 @@
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 2b5f858..f408671 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -20051,14 +20051,10 @@ impl HostList {
+             d.mesh_emu_arena_cursor = 0;
+         }
+         let overflow = d.mesh_emu_arena_cursor.saturating_add(needed) > bufs.arena_bytes;
+-        if !d.mesh_emu_batch.is_empty()
+-            && ((d.mesh_emu_batch_mask & bit) != 0
+-                || d.mesh_emu_batch.len() >= crate::mesh_emu::batch_limit()
+-                || overflow)
+-        {
+-            if overflow && (d.mesh_emu_batch_mask & bit) == 0 && d.mesh_emu_batch.len() < crate::mesh_emu::batch_limit() {
+-                crate::mesh_emu::STAT_ARENA_OVERFLOW.fetch_add(1, Ordering::Relaxed);
+-            }
++        if let Some(reason)=crate::mesh_emu::capacity_flush_reason(
++            !d.mesh_emu_batch.is_empty(), (d.mesh_emu_batch_mask & bit)!=0,
++            d.mesh_emu_batch.len()>=crate::mesh_emu::batch_limit(), overflow,
++        ) {
+             let mut items = std::mem::take(&mut d.mesh_emu_batch);
+             let mut tail = std::mem::take(&mut d.mesh_emu_om_tail);
+             d.mesh_emu_batch_mask = 0;
+@@ -20066,7 +20062,7 @@ impl HostList {
+             drop(d);
+             if !items.is_empty() || !tail.is_empty() {
+                 self.trace_close(|| format!("mesh batch flush={} items={} tail={}", self.mesh_emu_flush_gen(), items.len(), tail.len()));
+-                crate::mesh_emu::flush_batch(self, &items, &tail);
++                crate::mesh_emu::flush_batch(self, &items, &tail, reason);
+                 self.mesh_emu_flush_gen.fetch_add(1, Ordering::Relaxed);
+             }
+             items.clear();
+@@ -20119,7 +20115,7 @@ impl HostList {
+         };
+         if !items.is_empty() || !tail.is_empty() {
+             self.trace_close(|| format!("mesh batch flush={} items={} tail={}", self.mesh_emu_flush_gen(), items.len(), tail.len()));
+-            crate::mesh_emu::flush_batch(self, &items, &tail);
++            crate::mesh_emu::flush_batch(self, &items, &tail, crate::mesh_emu::FlushReason::Ordering);
+             self.mesh_emu_flush_gen.fetch_add(1, Ordering::Relaxed);
+         }
+         items.clear();
+diff --git a/crates/larp-gpu/src/mesh_emu.rs b/crates/larp-gpu/src/mesh_emu.rs
+index 59b3a9f..8879b8a 100644
+--- a/crates/larp-gpu/src/mesh_emu.rs
++++ b/crates/larp-gpu/src/mesh_emu.rs
+@@ -39,7 +39,50 @@ static STAT_IMM_SCOPED_BARRIERS: AtomicU64 = AtomicU64::new(0);
+ static STAT_IMM_GLOBAL_BARRIERS: AtomicU64 = AtomicU64::new(0);
+ static STAT_PREP_ROOT_ELIDED: AtomicU64 = AtomicU64::new(0);
+ static STAT_EXTRA_ROOT_ELIDED: AtomicU64 = AtomicU64::new(0);
+-pub(crate) static STAT_ARENA_OVERFLOW: AtomicU64 = AtomicU64::new(0);
++static STAT_ARENA_OVERFLOW: AtomicU64 = AtomicU64::new(0);
++static STAT_SLOT_REUSE_FLUSH: AtomicU64 = AtomicU64::new(0);
++static STAT_ITEM_LIMIT_FLUSH: AtomicU64 = AtomicU64::new(0);
++static STAT_ORDERING_FLUSH: AtomicU64 = AtomicU64::new(0);
++
++#[derive(Clone,Copy,Debug,PartialEq,Eq)]
++pub(crate) enum FlushReason { SlotReuse, ItemLimit, ArenaFull, Ordering }
++
++/// Preserve the existing trigger and choose exactly one reason even when
++/// several constraints are hit by the same item. An empty batch never flushes.
++pub(crate) fn capacity_flush_reason(nonempty:bool, slot_reused:bool, at_limit:bool, arena_full:bool)->Option<FlushReason>{
++    if !nonempty {None}
++    else if slot_reused {Some(FlushReason::SlotReuse)}
++    else if at_limit {Some(FlushReason::ItemLimit)}
++    else if arena_full {Some(FlushReason::ArenaFull)}
++    else {None}
++}
++
++#[test]
++fn mesh_flush_reason_is_exclusive_and_preserves_original_trigger(){
++    for busy in [false,true] {
++        for slot in [false,true] {
++            for limit in [false,true] {
++                for arena in [false,true] {
++                    let got=capacity_flush_reason(busy,slot,limit,arena);
++                    assert_eq!(got.is_some(),busy&&(slot||limit||arena));
++                    if busy&&slot {assert_eq!(got,Some(FlushReason::SlotReuse));}
++                    else if busy&&limit {assert_eq!(got,Some(FlushReason::ItemLimit));}
++                    else if busy&&arena {assert_eq!(got,Some(FlushReason::ArenaFull));}
++                }
++            }
++        }
++    }
++}
++
++fn count_flush_reason(reason:FlushReason){
++    let counter=match reason {
++        FlushReason::SlotReuse=>&STAT_SLOT_REUSE_FLUSH,
++        FlushReason::ItemLimit=>&STAT_ITEM_LIMIT_FLUSH,
++        FlushReason::ArenaFull=>&STAT_ARENA_OVERFLOW,
++        FlushReason::Ordering=>&STAT_ORDERING_FLUSH,
++    };
++    counter.fetch_add(1,Ordering::Relaxed);
++}
+ static STAT_SHARED_SPLIT_SNAPSHOTS: AtomicU64 = AtomicU64::new(0);
+ static STAT_HWM_SAMPLES:AtomicU64=AtomicU64::new(0);
+ static STAT_HWM_NEW_MAXIMA:AtomicU64=AtomicU64::new(0);
+@@ -73,6 +116,9 @@ pub(crate) fn report(frames: f64) {
+     let prep_root = STAT_PREP_ROOT_ELIDED.swap(0, Ordering::Relaxed);
+     let extra_root = STAT_EXTRA_ROOT_ELIDED.swap(0, Ordering::Relaxed);
+     let arena_ovf = STAT_ARENA_OVERFLOW.swap(0, Ordering::Relaxed);
++    let slot_reuse = STAT_SLOT_REUSE_FLUSH.swap(0,Ordering::Relaxed);
++    let item_limit = STAT_ITEM_LIMIT_FLUSH.swap(0,Ordering::Relaxed);
++    let ordering_flush = STAT_ORDERING_FLUSH.swap(0,Ordering::Relaxed);
+     let shared_split = STAT_SHARED_SPLIT_SNAPSHOTS.swap(0, Ordering::Relaxed);
+     let samples=STAT_HWM_SAMPLES.swap(0,Ordering::Relaxed);
+     let new_maxima=STAT_HWM_NEW_MAXIMA.swap(0,Ordering::Relaxed);
+@@ -126,6 +172,10 @@ pub(crate) fn report(frames: f64) {
+         extra_root as f64 / frames,
+         shared_split as f64 / frames,
+     );
++    if fl!=0 || slot_reuse+item_limit+arena_ovf+ordering_flush!=0 {
++        tracing::info!("mesh flush reasons/frame: slot_reuse={:.2}, item_limit={:.2}, arena_full={:.2}, ordering={:.2}",
++            slot_reuse as f64/frames,item_limit as f64/frames,arena_ovf as f64/frames,ordering_flush as f64/frames);
++    }
+     // A historical peak over today's budget is evidence of a capacity
+     // concern, not proof that this frame actually clipped geometry.
+     tracing::info!("mesh HWM/frame: feedback_samples={:.2}, feedback_new_maxima={:.0}, budget_peak_over_cap={:.2}, peak_gap_groups={}, fast_hwm_fallback={:.2}",
+@@ -1411,6 +1461,7 @@ pub(crate) fn flush_batch(
+     list: &crate::host::HostList,
+     items: &[PendingMeshDraw],
+     tail_om: &[OmChange],
++    reason: FlushReason,
+ ) {
+     let _cpu = crate::benchmark::cpu_zone(crate::benchmark::CpuPhase::Mesh);
+     if items.is_empty() {
+@@ -1418,6 +1469,7 @@ pub(crate) fn flush_batch(
+         return;
+     }
+     STAT_FLUSHES.fetch_add(1, Ordering::Relaxed);
++    count_flush_reason(reason);
+     STAT_FLUSH_ITEMS.fetch_add(items.len() as u64, Ordering::Relaxed);
+     let Some(bufs) = buffers() else {
+         return;
