@@ -10,7 +10,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: lmb-baseline-${{ github.ref }}
+  group: lmb-baseline-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 jobs:
   candidate:
@@ -80,6 +80,18 @@ jobs:
           }
           if (-not (Select-String -LiteralPath nomesh-tests.log -Pattern 'nomesh_window_multi_records_warp_exact_map_and_packets.*ok' -Quiet)) {
             throw 'NoMesh actual multi-record prefix/packet/map WARP fixture was not executed'
+          }
+      - name: Enhanced NoMesh device capability selection
+        if: ${{ !cancelled() && steps.runtime.outcome == 'success' }}
+        working-directory: lmb-candidate
+        env:
+          RUST_TEST_THREADS: '1'
+          LMB_TEST_SYSTEM_D3D12: '1'
+        run: |
+          cargo test --locked -p larp-gpu --lib enhanced_no_mesh_capability_selects_real_direct_and_packed_route -- --test-threads=1 2>&1 | Tee-Object -FilePath enhanced-nomesh-policy.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -LiteralPath enhanced-nomesh-policy.log -Pattern 'test result: ok\. 1 passed; 0 failed; 0 ignored' -Quiet)) {
+            throw 'Expected actual enhanced NoMesh capability policy test'
           }
       - name: NoDXR replacement and capability policy fixtures
         if: ${{ !cancelled() && steps.runtime.outcome == 'success' }}

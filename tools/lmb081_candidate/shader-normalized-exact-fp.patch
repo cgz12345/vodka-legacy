@@ -1,0 +1,216 @@
+diff --git a/crates/larp-shader/src/emit/bitcode.rs b/crates/larp-shader/src/emit/bitcode.rs
+index 78db9cb..ef8162f 100644
+--- a/crates/larp-shader/src/emit/bitcode.rs
++++ b/crates/larp-shader/src/emit/bitcode.rs
+@@ -168,6 +168,9 @@ pub(crate) mod pred {
+ 
+ /// LLVM 3.7 `FastMathMap` flags for floating-point `Op::Bin` (`FUNC_CODE_INST_BINOP`).
+ pub(crate) mod fmf {
++    /// Internal opt-out: an operation whose individual rounded result is
++    /// semantically significant. This bit is never written to LLVM bitcode.
++    pub const EXACT: u8 = 0x80;
+     /// `UnsafeAlgebra`: permits algebraic reassociation and FMA contraction.
+     pub const UNSAFE_ALGEBRA: u8 = 1 << 0;
+     /// `NoNaNs` (`nnan`).
+@@ -348,6 +351,7 @@ impl Module {
+                     continue;
+                 }
+                 strict[i as usize] = match &inst.op {
++                    Op::Bin(_, _, _, flags) if flags & fmf::EXACT != 0 => true,
+                     Op::Bin(Bin::SDiv, _, _, _) => true,
+                     Op::Bin(Bin::Add | Bin::Sub | Bin::Mul, a, b, _) => {
+                         self.may_be_non_finite_fast(*a, 2, None)
+@@ -2011,7 +2015,11 @@ impl Module {
+                         // local non-finite producers, and `fsub ±0.0, x` sign-bit negations
+                         // strictly IEEE-exact.
+                         let is_fneg = *op == Bin::Sub && self.float_k(*a) == Some(0.0);
+-                        let out_fmf = if self.fast_fp_flags != 0
++                        let out_fmf = if *fmf & fmf::EXACT != 0 {
++                            // The exact marker is internal: no unsafe algebra,
++                            // contraction, or unknown flag bit on the wire.
++                            0
++                        } else if self.fast_fp_flags != 0
+                             && !strict_fp[i as usize]
+                             && !is_fneg
+                             && matches!(self.types[inst.ty.0 as usize], TypeDef::Float)
+diff --git a/crates/larp-shader/src/emit/bitcode/opt.rs b/crates/larp-shader/src/emit/bitcode/opt.rs
+index 7f7677b..766b8c6 100644
+--- a/crates/larp-shader/src/emit/bitcode/opt.rs
++++ b/crates/larp-shader/src/emit/bitcode/opt.rs
+@@ -16777,6 +16777,38 @@ mod wavec_bucket_d_tests {
+         );
+     }
+ 
++    #[test]
++    fn normalized_split_exact_ops_are_not_contracted_by_fast_fp() {
++        let mut s=Shader::new(false);
++        let b=s.entry;
++        let input=s.m.global("normalized",s.t.f32,3);
++        let a=s.m.load(b,input);
++        let (hi,lo)=crate::emit::lower::normalized_reciprocal_split(8);
++        let hi=s.m.f32(hi.to_bits());
++        let lo=s.m.f32(lo.to_bits());
++        let p=s.m.bin_fmf(b,Bin::Mul,a,hi,fmf::EXACT);
++        let q=s.m.bin_fmf(b,Bin::Mul,a,lo,fmf::EXACT);
++        let r=s.m.bin_fmf(b,Bin::Add,p,q,fmf::EXACT);
++        let out=s.m.global("normalized_out",s.t.f32,3);
++        s.m.store(b,out,r);
++        let loose_p=s.m.bin(b,Bin::Mul,a,hi);
++        let loose_r=s.m.bin(b,Bin::Add,loose_p,q);
++        s.m.store(b,out,loose_r);
++        s.m.terminate(b,Term::Ret);
++        s.m.set_fast_fp_flags(fmf::FAST);
++        let strict=s.m.strict_fp_insts();
++        for v in [p,q,r] {
++            let V::Inst(i)=v else {unreachable!()};
++            assert!(strict[i as usize]);
++        }
++        assert!(s.m.contract_non_strict_fmad());
++        let V::Inst(i)=r else {unreachable!()};
++        assert!(matches!(s.m.insts[i as usize].op,Op::Bin(Bin::Add,_,_,fmf::EXACT)));
++        assert!(s.m.call_args(loose_r,"dx.op.tertiary.f32").is_some());
++        assert_eq!(s.m.verify(),Ok(()));
++        assert!(s.m.write().starts_with(b"BC\xC0\xDE"));
++    }
++
+     #[test]
+     fn contract_non_strict_fmad_forgets_the_mad_hint_of_a_contracted_add() {
+         let mut s = Shader::new(false);
+diff --git a/crates/larp-shader/src/emit/buffer_tests.rs b/crates/larp-shader/src/emit/buffer_tests.rs
+index 8945d97..7166bfd 100644
+--- a/crates/larp-shader/src/emit/buffer_tests.rs
++++ b/crates/larp-shader/src/emit/buffer_tests.rs
+@@ -2,10 +2,9 @@
+ //! Buffer lowering tests:
+ //!
+ //! - Normalized buffer codes load as the float nearest their quotient
+-//!   (`lower.rs` `norm_quotient`, `exact_norm`). The
+-//!   method itself is checked for every code of every width it takes, on
+-//!   the CPU, by a model of the emitted arithmetic (`u32` integers,
+-//!   conversions of integers below 2^24 to `f32`).
++//!   (`lower.rs` `norm_quotient`). The actual split reciprocal is checked
++//!   for every code of every supported width, plus the historical integer
++//!   model retained for reference.
+ //! - d16 data through a typed view of an integer format the program picks
+ //!   from the view heap keeps its 16 bits (`lower.rs` `integer_view`,
+ //!   `shader.rs` `VIEW_INTEGER`).
+@@ -111,6 +110,25 @@ fn normalized_quotients_are_nearest_for_every_code() {
+ }
+ 
+ 
++#[test]
++fn normalized_split_reciprocal_actual_arithmetic_for_every_code() {
++    for w in 1..=16u32 {
++        let d=(1u32<<w)-1;
++        let (hi,lo)=super::lower::normalized_reciprocal_split(w);
++        for a in 0..=d {
++            let x=a as f32;
++            let got=(x*hi+x*lo).to_bits();
++            let want=if a==d{1.0f32.to_bits()}else{nearest(a,d)};
++            assert_eq!(got,want,"{w}-bit code {a}");
++        }
++    }
++    let (hi,lo)=super::lower::normalized_reciprocal_split(8);
++    assert_eq!((3.0*hi+3.0*lo).to_bits(),0x3c40c0c1);
++    // Exact reported hardware failure reproduced by illegal reassociation
++    // to one rounded reciprocal.
++    assert_eq!((3.0*(hi+lo)).to_bits(),0x3c40c0c2);
++}
++
+ /// Synthetic Wave64 compute programs adapted from upstream #6131 and #6509. These
+ /// exercise split-wave loop-barrier and LDS counter-atomic guards on a simulated
+ /// Wave32 host without requiring a GPU dispatch.
+@@ -1588,6 +1606,17 @@ mod gpu {
+         }
+     }
+ 
++    #[test]
++    fn normalized_buffer_fast_fp_keeps_individually_rounded_quotients() {
++        let shader=super::super::with_fast_fp(super::super::FastFpMode::Full,
++            || tbuffer_load_of_v1(0,1));
++        let cases=[[3,0,0,0],[7,0,0,0],[127,0,0,0],[254,0,0,0],[255,0,0,0]];
++        run_cases(&shader,&cases,|backend,[a,..],got| {
++            let want=if a==255 {1.0f32.to_bits()} else {super::nearest(a,255)};
++            assert_eq!(got,want,"{backend} full-fast 8-bit code {a}");
++        });
++    }
++
+     /// A title truncates `x * (2^n - 1)` back to the code it stored (a
+     /// material index read from a vertex colour's alpha, as
+     /// `v_mul_legacy_f32` by 255.0 then `v_cvt_u32_f32`): every code comes
+diff --git a/crates/larp-shader/src/emit/lower.rs b/crates/larp-shader/src/emit/lower.rs
+index eb85a8c..1e7bde2 100644
+--- a/crates/larp-shader/src/emit/lower.rs
++++ b/crates/larp-shader/src/emit/lower.rs
+@@ -417,6 +417,18 @@ fn emulated_corner_input(inputs:&mut Vec<SigElement>,id:usize,k:u8,packed:bool)-
+     Ok(inputs.len()-1)
+ }
+ 
++/// Top eight reciprocal bits plus the remaining rounded term. Separate
++/// multiplication and addition give the nearest quotient for widths 1–16.
++pub(super) fn normalized_reciprocal_split(w: u32) -> (f32, f32) {
++    let d = f64::from((1u32 << w) - 1);
++    let inv = 1.0 / d;
++    let e = inv.log2().floor() as i32;
++    let unit = 2f64.powi(e - 7);
++    let hi = ((inv / unit).floor() * unit) as f32;
++    let lo = (inv - f64::from(hi)) as f32;
++    (hi, lo)
++}
++
+ pub(crate) fn lower(parts: &Parts) -> Result<Lowered, ShaderError> {
+     lower_with_mesh_output(parts, None)
+ }
+@@ -14379,43 +14391,20 @@ impl<'a> Lower<'a> {
+         Ok(out)
+     }
+ 
+-    /// The bits of the float nearest to `a / d`, `d = 2^w - 1`, for codes
+-    /// `0 <= a < d` and `w <= 16`: what the console's buffer unit gives for
+-    /// a normalized code. The host's division is not exact (the RX 6700 XT
+-    /// returns 8-bit codes one ulp high and some 16-bit codes one ulp low),
+-    /// and titles truncate `x * d` back to the code (a material index in a
+-    /// vertex colour's alpha), which a quotient one ulp low turns into the
+-    /// code below.
+-    ///
+-    /// `Q = floor(a * 2^32 / d) = a * K + floor(a * r / d)` with `K =
+-    /// floor(2^32 / d)` and `r = 2^32 mod d` (no division when `r` is 1:
+-    /// widths dividing 32). `a / d` is never exact for `0 < a < d` (`d`
+-    /// odd, `r` coprime to it), so `Q` rounds to 24 bits up exactly when
+-    /// its highest dropped bit is set, and the result is that integer (at
+-    /// most 2^24, so its conversion is exact on any host) scaled by a power
+-    /// of two; `Q` itself when it fits, the quotient's further bits then
+-    /// lying below half an ulp. That holds for every code of every width but
+-    /// 11 and 12 (checked for all codes of widths 2 to 16, `buffer_tests`),
+-    /// which take [`Self::exact_norm`]. The host's conversion of a larger
+-    /// integer is not relied on: WARP rounds those above 2^31 otherwise.
+-    /// The bits of the float nearest to `a / d`, `d = 2^w - 1`, for codes
+-    /// `0 <= a <= d` and `w <= 16`: `a * HI + a * LO` with `HI` = top 8 bits of
+-    /// `1/d` and `LO` = `(1/d - HI)` rounded (`R15 2cef333`: 4 float ops vs 20
+-    /// integer ops, bit-exact for every code of widths 2..=16).
++    /// Correctly rounded normalized quotient via the split reciprocal.
++    /// All three f32 operations must round separately: fast algebra may
++    /// reassociate into a single rounded reciprocal (3/255 becomes one ULP
++    /// high on the reported hardware). Preserve general fast FP elsewhere.
+     fn norm_quotient(&mut self, a: V, w: u32) -> V {
+-        let d = f64::from((1u32 << w) - 1);
+-        let inv = 1.0 / d;
+-        let e = inv.log2().floor() as i32;
+-        let unit = 2f64.powi(e - 7);
+-        let hi = ((inv / unit).floor() * unit) as f32;
+-        let lo = (inv - f64::from(hi)) as f32;
++        let (hi, lo) = normalized_reciprocal_split(w);
+         let c = self.cur;
+         let f32t = self.s.t.f32;
+         let f = self.s.m.cast(c, Cast::UiToFp, a, f32t);
+         let (hv, lv) = (self.s.m.f32(hi.to_bits()), self.s.m.f32(lo.to_bits()));
+-        let p = self.s.m.bin(c, Bin::Mul, f, hv);
+-        let q = self.s.m.bin(c, Bin::Mul, f, lv);
+-        let r = self.s.m.bin(c, Bin::Add, p, q);
++        let exact = super::bitcode::fmf::EXACT;
++        let p = self.s.m.bin_fmf(c, Bin::Mul, f, hv, exact);
++        let q = self.s.m.bin_fmf(c, Bin::Mul, f, lv, exact);
++        let r = self.s.m.bin_fmf(c, Bin::Add, p, q, exact);
+         self.as_int(r)
+     }
+ 
