@@ -1,0 +1,266 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 4b163f3..b53a115 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -12889,6 +12889,7 @@ impl State {
+                     cs_base_param: emu.cs_base_param,
+                     cs_map_param: emu.cs_map_param,
+                     bindings,
++                    first_bind:p.first_bind.clone(),
+                     gfx_pso: p.pso.clone(),
+                     indexed_pso: emu.indexed_pso.clone(),
+                     max_vertices: emu.info.max_vertices,
+@@ -12933,6 +12934,7 @@ impl State {
+                         cs_base_param: emu.cs_base_param,
+                         cs_map_param: emu.cs_map_param,
+                         bindings:snapshot,
++                        first_bind:p.first_bind.clone(),
+                         gfx_pso: p.pso.clone(),
+                         indexed_pso: emu.indexed_pso.clone(),
+                         max_vertices: emu.info.max_vertices,
+@@ -13186,7 +13188,7 @@ impl State {
+             if single {
+                 let prep = [cap, emu.info.max_primitives, args_off, 0, emu.emu_id];
+                 l.SetComputeRootSignature(&bufs.prep_fast_root);
+-                l.SetPipelineState(&bufs.prep_fast_pso);
++                bufs.bind_prep_pso(l,&bufs.prep_fast_pso);
+                 l.SetComputeRoot32BitConstants(0, 5, prep.as_ptr().cast(), 0);
+                 l.SetComputeRootShaderResourceView(1, args_base);
+                 l.SetComputeRootUnorderedAccessView(2, slot.indirect_va);
+@@ -13194,7 +13196,7 @@ impl State {
+             } else {
+                 let prep = [safe_max, stride, cap, emu.info.max_primitives, args_off, count_off, has_count, 0];
+                 l.SetComputeRootSignature(&bufs.prep_root);
+-                l.SetPipelineState(&bufs.prep_pso);
++                bufs.bind_prep_pso(l,&bufs.prep_pso);
+                 l.SetComputeRoot32BitConstants(0, 8, prep.as_ptr().cast(), 0);
+                 l.SetComputeRootShaderResourceView(1, args_base);
+                 l.SetComputeRootShaderResourceView(2, count_base);
+@@ -13458,6 +13460,7 @@ impl State {
+                     cs_base_param: emu.cs_base_param,
+                     cs_map_param: emu.cs_map_param,
+                     bindings,
++                    first_bind:p.first_bind.clone(),
+                     gfx_pso: p.pso.clone(),
+                     indexed_pso: emu.indexed_pso.clone(),
+                     max_vertices: emu.info.max_vertices,
+@@ -13523,7 +13526,7 @@ impl State {
+                 // SAFETY: an open list with live fast prep root signature, PSO and buffers.
+                 unsafe {
+                     l.SetComputeRootSignature(&bufs.prep_fast_root);
+-                    l.SetPipelineState(&bufs.prep_fast_pso);
++                    bufs.bind_prep_pso(l,&bufs.prep_fast_pso);
+                     l.SetComputeRoot32BitConstants(0, 5, fast_consts.as_ptr().cast(), 0);
+                     l.SetComputeRootShaderResourceView(1, args_base);
+                     l.SetComputeRootUnorderedAccessView(2, slot.indirect_va);
+@@ -13563,7 +13566,7 @@ impl State {
+                 // SAFETY: an open list with live prep root signature, PSO and buffers.
+                 unsafe {
+                     l.SetComputeRootSignature(&bufs.prep_root);
+-                    l.SetPipelineState(&bufs.prep_pso);
++                    bufs.bind_prep_pso(l,&bufs.prep_pso);
+                     l.SetComputeRoot32BitConstants(0, 8, prep_consts.as_ptr().cast(), 0);
+                     l.SetComputeRootShaderResourceView(1, args_base);
+                     l.SetComputeRootShaderResourceView(2, count_base);
+diff --git a/crates/larp-gpu/src/mesh_emu.rs b/crates/larp-gpu/src/mesh_emu.rs
+index e429ca9..9e5fb16 100644
+--- a/crates/larp-gpu/src/mesh_emu.rs
++++ b/crates/larp-gpu/src/mesh_emu.rs
+@@ -239,6 +239,7 @@ pub(crate) struct Buffers {
+     pub(crate) dispatch_sig: ID3D12CommandSignature,
+     pub(crate) draw_sig: ID3D12CommandSignature,
+     pub(crate) draw_indexed_sig: ID3D12CommandSignature,
++    first_bind:crate::pipeline::host::FirstBindSet,
+ }
+ 
+ // SAFETY: D3D12 resources, root signatures, PSOs and command signatures are
+@@ -247,6 +248,11 @@ unsafe impl Send for Buffers {}
+ unsafe impl Sync for Buffers {}
+ 
+ impl Buffers {
++    /// The private prep/compaction PSOs are also shared across recording
++    /// workers. Their first binds use the same per-native-object guard.
++    pub(crate) fn bind_prep_pso(&self,list:&ID3D12GraphicsCommandList,pso:&ID3D12PipelineState) {
++        self.first_bind.run(windows::core::Interface::as_raw(pso) as usize,||unsafe{list.SetPipelineState(pso)});
++    }
+     /// Selects the next rotating output arena index.
+     pub(crate) fn next_arena(&self) -> usize {
+         self.next_arena.fetch_add(1, Ordering::Relaxed) % self.arenas.len()
+@@ -684,6 +690,7 @@ pub(crate) struct PendingMeshDraw {
+     pub(crate) cs_base_param: Option<u32>,
+     pub(crate) cs_map_param: Option<u32>,
+     pub(crate) bindings: MeshDrawBindings,
++    pub(crate) first_bind:std::sync::Arc<crate::pipeline::host::FirstBindSet>,
+     pub(crate) gfx_pso: ID3D12PipelineState,
+     pub(crate) indexed_pso: Option<ID3D12PipelineState>,
+     pub(crate) max_vertices: u32,
+@@ -1232,7 +1239,7 @@ pub(crate) fn flush_batch(
+             unsafe {
+                 let (root, pso) = bufs.prep_compact.as_ref().unwrap();
+                 l.SetComputeRootSignature(root);
+-                l.SetPipelineState(pso);
++                bufs.bind_prep_pso(l,pso);
+                 let mut bindings = PrepBindings::<4>::new();
+                 for item in items.iter().filter(|item| needs_compact_prep(item)) {
+                     let slot = bufs.slot(item.slot_index);
+@@ -1260,7 +1267,7 @@ pub(crate) fn flush_batch(
+         if indirect_source & !compact != 0 {
+             unsafe {
+                 l.SetComputeRootSignature(&bufs.prep_fast_root);
+-                l.SetPipelineState(&bufs.prep_fast_pso);
++                bufs.bind_prep_pso(l,&bufs.prep_fast_pso);
+                 l.SetComputeRootUnorderedAccessView(3, bufs.hwm_gpu_va);
+                 let mut bindings = PrepBindings::<5>::new();
+                 for item in items.iter().filter(|item| item.direct_groups == 0 && !indexed_draw(item)) {
+@@ -1306,7 +1313,7 @@ pub(crate) fn flush_batch(
+ 
+         unsafe {
+             l.SetComputeRootSignature(&bufs.prep_fast_root);
+-            l.SetPipelineState(&bufs.prep_fast_pso);
++            bufs.bind_prep_pso(l,&bufs.prep_fast_pso);
+             l.SetComputeRootUnorderedAccessView(3, bufs.hwm_gpu_va);
+             let mut bindings = PrepBindings::<5>::new();
+             for item in items {
+@@ -1374,7 +1381,7 @@ pub(crate) fn flush_batch(
+                 cur_cs_root = root_raw;
+             }
+             if cur_cs_pso != pso_raw {
+-                l.SetPipelineState(&item.cs_pso);
++                item.first_bind.run(pso_raw,||l.SetPipelineState(&item.cs_pso));
+                 cur_cs_pso = pso_raw;
+             }
+             let binding=item.bindings.cs();
+@@ -1487,7 +1494,7 @@ pub(crate) fn flush_batch(
+                         (root, pso)
+                     };
+                     l.SetComputeRootSignature(root);
+-                    l.SetPipelineState(pso);
++                    bufs.bind_prep_pso(l,pso);
+                     previous_ordered = Some(is_ordered);
+                     bindings.reset();
+                 }
+@@ -1569,7 +1576,7 @@ pub(crate) fn flush_batch(
+                 cur_gfx_root = root_raw;
+             }
+             if cur_gfx_pso != pso_raw {
+-                l.SetPipelineState(gfx_pso);
++                item.first_bind.run(pso_raw,||l.SetPipelineState(gfx_pso));
+                 cur_gfx_pso = pso_raw;
+             }
+             let stages = item.bindings.gfx().as_slice();
+@@ -2456,6 +2463,12 @@ fn create_buffers(h: &Host) -> Option<Buffers> {
+         "mesh emulation runtime buffers ready"
+     );
+ 
++    let first_bind=crate::pipeline::host::FirstBindSet::new(
++        windows::core::Interface::as_raw(&prep_pso) as usize,
++        std::iter::once(windows::core::Interface::as_raw(&prep_fast_pso) as usize)
++            .chain([prep_compact.as_ref(),compact.as_ref(),ordered_index.as_ref()].into_iter().flatten()
++                .map(|(_,p)|windows::core::Interface::as_raw(p) as usize)),
++    );
+     Some(Buffers {
+         arenas,
+         arena_bytes,
+@@ -2483,6 +2496,7 @@ fn create_buffers(h: &Host) -> Option<Buffers> {
+         dispatch_sig,
+         draw_sig,
+         draw_indexed_sig,
++        first_bind,
+     })
+ }
+ 
+diff --git a/crates/larp-gpu/src/pipeline/host.rs b/crates/larp-gpu/src/pipeline/host.rs
+index 15dedd8..70b6e2d 100644
+--- a/crates/larp-gpu/src/pipeline/host.rs
++++ b/crates/larp-gpu/src/pipeline/host.rs
+@@ -1342,6 +1342,56 @@ impl FirstBind {
+     }
+ }
+ 
++/// First-bind completion is per native PSO, not per title pipeline.
++/// In Mesh emulation one title pipeline owns several distinct compute,
++/// graphics and optional fast/fused/indexed PSOs. The queue holds this
++/// same set as immediate binding after the title pipeline can be released.
++pub(crate) struct FirstBindSet {
++    primary_key:usize,
++    primary:FirstBind,
++    others:Box<[(usize,FirstBind)]>,
++}
++impl FirstBindSet {
++    pub(crate) fn new(primary_key:usize,keys:impl IntoIterator<Item=usize>)->Self {
++        let mut others=Vec::new();
++        for key in keys {
++            if key!=primary_key && !others.iter().any(|(k,_)|*k==key) {
++                others.push((key,FirstBind::default()));
++            }
++        }
++        Self{primary_key,primary:FirstBind::default(),others:others.into_boxed_slice()}
++    }
++    fn exact(&self,key:usize)->Option<&FirstBind> {
++        if key==self.primary_key {Some(&self.primary)}
++        else {self.others.iter().find(|(k,_)|*k==key).map(|(_,f)|f)}
++    }
++    pub(crate) fn run<R>(&self,key:usize,bind:impl FnOnce()->R)->R {
++        if let Some(token)=self.exact(key) {token.run(key,bind)}
++        else {
++            // A late-created sibling is not in the immutable set. Its
++            // identity/lifetime isn't proved here; take the stripe instead
++            // of reusing the primary's completion or caching a recycled key.
++            FirstBind::default().run(key,bind)
++        }
++    }
++}
++
++#[test]
++fn first_bind_set_keeps_distinct_psos_and_deduplicates_aliases() {
++    let set=Arc::new(FirstBindSet::new(0x1000,[0x2000,0x1000,0x2000,0x3000]));
++    assert_eq!(set.others.len(),2);
++    let first=set.exact(0x1000).unwrap();
++    let alt=set.exact(0x2000).unwrap();
++    first.run_if(||true,0x1000,||());
++    assert!(first.done());
++    assert!(!alt.done());
++    let queued=set.clone();
++    std::thread::spawn(move||queued.exact(0x2000).unwrap().run_if(||true,0x2000,||())).join().unwrap();
++    assert!(alt.done());
++    assert!(!set.exact(0x3000).unwrap().done());
++    assert!(set.exact(0x4000).is_none());
++}
++
+ /// Native formats actually declared in the built graphics PSO. Inactive
+ /// slots stay unknown (0); the last element is its depth-stencil format.
+ fn graphics_om_formats(g:&GraphicsState)->[u32;9] {
+@@ -1408,8 +1458,8 @@ pub(crate) struct HostPipeline {
+     pub(crate) indirect: crate::indirect::PipelineFlags,
+     /// The raw reflection form of one of Beer RR's five programs.
+     pub(crate) raw: Option<Box<super::rr_raw::RawSibling>>,
+-    /// Whether any thread has finished binding the PSO yet ([`FirstBind`]).
+-    pub(crate) first_bind: FirstBind,
++    /// Per-native-PSO completion, jointly retained by deferred Mesh draws.
++    pub(crate) first_bind: Arc<FirstBindSet>,
+     pub(crate) static_data_params: u64,
+     pub(crate) rtas_params: u64,
+     /// Parallel to built.stages, empty unless sharing or content replay needs it.
+@@ -2307,8 +2357,21 @@ impl HostPipeline {
+             [stage] if built.compute => super::rr_raw::RawSibling::of(stage, &built.root),
+             _ => None,
+         };
++        let primary=built.pso.as_raw() as usize;
++        let mut alternates=[0usize;5];
++        let mut count=0;
++        if let Some(e)=&built.mesh_emu {
++            alternates[count]=e.cs_pso.as_raw() as usize;count+=1;
++            if let Some(p)=&e.indexed_pso {alternates[count]=p.as_raw() as usize;count+=1;}
++            if let Some(f)=&e.fused_direct {alternates[count]=f.cs_pso.as_raw() as usize;count+=1;}
++            if let Some(f)=&e.fast {
++                alternates[count]=f.cs_pso.as_raw() as usize;count+=1;
++                alternates[count]=f.gfx_pso.as_raw() as usize;count+=1;
++            }
++        }
++        let first_bind=Arc::new(FirstBindSet::new(primary,alternates[..count].iter().copied()));
+         Some(HostPipeline {
+-            built, indirect, raw, first_bind: FirstBind::default(), static_data_params, rtas_params, view_uses, share_inputs,
++            built, indirect, raw, first_bind, static_data_params, rtas_params, view_uses, share_inputs,
+         })
+     }
+ }
