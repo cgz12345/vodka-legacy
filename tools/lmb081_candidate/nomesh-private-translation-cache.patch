@@ -1,0 +1,219 @@
+diff --git a/crates/larp-gpu/src/pipeline.rs b/crates/larp-gpu/src/pipeline.rs
+index 85fc203..f3eb160 100644
+--- a/crates/larp-gpu/src/pipeline.rs
++++ b/crates/larp-gpu/src/pipeline.rs
+@@ -55,6 +55,37 @@ pub(crate) struct ComputeHead {
+     stage: Bytecode,
+ }
+ 
++/// Per exact title shader (registry key is full content hash), not per
++/// graphics PSO or the shortened display hash. Private shaders cannot
++/// feed back into the title registry or retain an Arc to their owner.
++/// Only the two independent translation choices determine each variant.
++#[derive(Default)]
++struct NoMeshVariants {
++    compute: [OnceLock<Result<(Arc<Shader>, larp_shader::emit::MeshEmu), String>>;4],
++    pixel: [OnceLock<Result<Arc<Shader>, String>>;4],
++}
++
++fn nomesh_variant_index(lean:bool,alternate:bool)->usize {
++    usize::from(lean) | (usize::from(alternate)<<1)
++}
++
++#[test]
++fn nomesh_private_variant_cells_separate_modes_and_build_once() {
++    let cells:[OnceLock<Result<u32,String>>;4]=std::array::from_fn(|_|OnceLock::new());
++    let calls=std::sync::atomic::AtomicUsize::new(0);
++    std::thread::scope(|scope|for _ in 0..8 {
++        let cells=&cells;let calls=&calls;
++        scope.spawn(move||{
++            for lean in [false,true] {for alt in [false,true] {
++                let index=nomesh_variant_index(lean,alt);
++                let result=cells[index].get_or_init(||{calls.fetch_add(1,Relaxed);Ok(index as u32)});
++                assert_eq!(*result,Ok(index as u32));
++            }}
++        });
++    });
++    assert_eq!(calls.load(Relaxed),4);
++}
++
+ /// A shader container a title passed, shared by every pipeline with the
+ /// same bytes.
+ pub(crate) struct Shader {
+@@ -76,6 +107,8 @@ pub(crate) struct Shader {
+     quad: OnceLock<Option<Box<Translated>>>,
+     rr_strip: OnceLock<Option<Box<Translated>>>,
+     rr_raw: OnceLock<Option<Box<Translated>>>,
++    // Allocate only for true private NoMesh translations.
++    nomesh_variants: OnceLock<Box<NoMeshVariants>>,
+ }
+ 
+ impl std::fmt::Debug for Shader {
+@@ -147,6 +180,7 @@ fn shader_hashed(
+                 quad: OnceLock::new(),
+                 rr_strip: OnceLock::new(),
+                 rr_raw: OnceLock::new(),
++                nomesh_variants: OnceLock::new(),
+             })
+         })
+         .clone()
+@@ -1063,6 +1097,7 @@ pub(crate) fn quad_mask_stage(first: &Shader) -> Option<Arc<Shader>> {
+         quad: OnceLock::new(),
+         rr_strip: OnceLock::new(),
+         rr_raw: OnceLock::new(),
++        nomesh_variants: OnceLock::new(),
+     }))
+ }
+ 
+@@ -1079,6 +1114,7 @@ fn nomesh_private_shader(source: &Shader, stage: &'static str, mut translated: T
+         container: catalog::ContainerBytes::default(), translated: result,
+         unreplaced: OnceLock::new(), quad: OnceLock::new(),
+         rr_strip: OnceLock::new(), rr_raw: OnceLock::new(),
++        nomesh_variants: OnceLock::new(),
+     })
+ }
+ 
+@@ -1086,9 +1122,16 @@ fn nomesh_private_shader(source: &Shader, stage: &'static str, mut translated: T
+ /// usage metadata while the private host PSO is a compute pipeline.
+ pub(super) fn nomesh_compute_shader(source: &Shader, lean: bool, mapped: bool)
+     -> Result<(Arc<Shader>, larp_shader::emit::MeshEmu), String> {
++    crate::descriptor::host::probe_view_limit();
++    let variants=source.nomesh_variants.get_or_init(||Box::new(NoMeshVariants::default()));
++    variants.compute[nomesh_variant_index(lean,mapped)]
++        .get_or_init(||nomesh_compute_shader_uncached(source,lean,mapped)).clone()
++}
++
++fn nomesh_compute_shader_uncached(source:&Shader,lean:bool,mapped:bool)
++    -> Result<(Arc<Shader>, larp_shader::emit::MeshEmu),String> {
+     use larp_shader::{Container, FourCC, emit};
+     if source.stage != "mesh" { return Err("NoMesh source is not a mesh shader".into()); }
+-    crate::descriptor::host::probe_view_limit();
+     let c = Container::parse(&source.container).map_err(|e| e.to_string())?;
+     let programs = larp_shader::native_programs(c.part(FourCC::DXIL).ok_or("missing title DXIL")?.data)
+         .map_err(|e| e.to_string())?;
+@@ -1122,35 +1165,44 @@ fn nomesh_barycentric_experiment_requires_the_direct_pair() {
+     assert!(!nomesh_barycentric_policy(true,true,Some(false),Some("0"),true));
+ }
+ 
++fn nomesh_pixel_shader(pixel:&Shader,lean:bool,bary:bool)->Result<Arc<Shader>,String> {
++    use larp_shader::{Container,FourCC,emit};
++    crate::descriptor::host::probe_view_limit();
++    let variants=pixel.nomesh_variants.get_or_init(||Box::new(NoMeshVariants::default()));
++    variants.pixel[nomesh_variant_index(lean,bary)].get_or_init(||{
++        let c=Container::parse(&pixel.container).map_err(|e|e.to_string())?;
++        let programs=larp_shader::native_programs(c.part(FourCC::DXIL).ok_or("missing pixel DXIL")?.data)
++            .map_err(|e|e.to_string())?;
++        let work=||if bary {
++            emit::with_emulated_mesh_barycentrics(||emit::translate_nomesh_raster_pixel(&pixel.container))
++        }else{emit::translate_nomesh_raster_pixel(&pixel.container)};
++        let shader=if lean {
++            emit::with_flat_table_uldc(false,||emit::with_promo_cbv_uldc(false,work))
++        }else{work()}.map_err(|e|e.to_string())?;
++        Ok(nomesh_private_shader(pixel,"pixel",native_half(shader,programs)))
++    }).clone()
++}
++
+ /// Use the title PS's actual translated signature, not an independently
+ /// cached replacement with a potentially different linkage. The generated
+ /// unpack VS reads only private scratch, not any title resources.
+ pub(super) fn nomesh_raster_shaders(source: &Shader, pixel: Option<&Shader>, layout: &larp_shader::emit::MeshEmu, lean: bool)
+     -> Result<Vec<Arc<Shader>>, String> {
+-    use larp_shader::{Container, FourCC, emit};
++    use larp_shader::emit;
+     let native_bary=crate::host::made_host().and_then(|h| h.native_barycentrics());
+     let bary=nomesh_barycentric_policy(host::direct_nomesh_selected(),
+         host::automatic_nomesh_selected(),native_bary,
+         std::env::var("LMB_NOMESH_BARY_EXPERIMENT").ok().as_deref(),pixel.is_some());
+-    let ps = if let Some(pixel) = pixel {
+-        let c = Container::parse(&pixel.container).map_err(|e| e.to_string())?;
+-        let programs = larp_shader::native_programs(c.part(FourCC::DXIL).ok_or("missing pixel DXIL")?.data)
+-            .map_err(|e| e.to_string())?;
+-        // This private title PS is translated without the persistent
+-        // native shader cache. Scope the synthetic input ABI only to it.
+-        let work = || if bary {
+-            emit::with_emulated_mesh_barycentrics(||emit::translate_nomesh_raster_pixel(&pixel.container))
+-        } else {emit::translate_nomesh_raster_pixel(&pixel.container)};
+-        let shader = if lean {
+-            emit::with_flat_table_uldc(false, || emit::with_promo_cbv_uldc(false, work))
+-        } else { work() }.map_err(|e| e.to_string())?;
+-        Some((pixel, native_half(shader, programs)))
+-    } else { None };
++    let ps = pixel.map(|pixel|nomesh_pixel_shader(pixel,lean,bary)).transpose()?;
++    // The resident cached private shader has sealed its HostShader.dxil
++    // bytes. Read the actual lease, never the now-empty source Vec.
++    let ps_bytes=ps.as_ref().map(|shader|shader.translated()
++        .and_then(|t|t.dxil_bytes(shader)).ok_or("missing cached NoMesh pixel DXIL")).transpose()?;
+     let vs = if bary {
+-        let bytes=ps.as_ref().expect("paired mesh pixel translation").1.host.dxil.as_slice();
+-        emit::mesh_unpack_vertex_shader_with_barycentrics(layout,bytes)
++        emit::mesh_unpack_vertex_shader_with_barycentrics(layout,
++            ps_bytes.as_deref().ok_or("paired mesh pixel translation missing")?)
+     } else {
+-        emit::mesh_unpack_vertex_shader(layout, ps.as_ref().map(|(_,t)|t.host.dxil.as_slice()))
++        emit::mesh_unpack_vertex_shader(layout,ps_bytes.as_deref())
+     }.map_err(|e|e.to_string())?;
+     let unpack = Translated {
+         host: emit::HostShader {
+@@ -1170,9 +1222,7 @@ pub(super) fn nomesh_raster_shaders(source: &Shader, pixel: Option<&Shader>, lay
+     Arc::get_mut(&mut vs).expect("new private shader").hash.push_str(
+         if bary {"-nomesh-unpack-bary"} else {"-nomesh-unpack"});
+     let mut out = vec![vs];
+-    if let Some((pixel, translated)) = ps {
+-        out.push(nomesh_private_shader(pixel, "pixel", translated));
+-    }
++    if let Some(pixel) = ps {out.push(pixel);}
+     Ok(out)
+ }
+ 
+@@ -2137,6 +2187,7 @@ pub(crate) fn test_indirect_split_compute_pipeline(
+         quad: OnceLock::new(),
+         rr_strip: OnceLock::new(),
+         rr_raw: OnceLock::new(),
++        nomesh_variants: OnceLock::new(),
+     });
+     let host = host::HostPipeline::test_indirect_split_compute(shader.clone(), plan, (0, 0));
+     let shaders = vec![shader];
+@@ -2173,6 +2224,7 @@ mod rr_raw_gate_tests {
+             quad: OnceLock::new(),
+             rr_strip: OnceLock::new(),
+             rr_raw: OnceLock::new(),
++            nomesh_variants: OnceLock::new(),
+         }
+     }
+ 
+diff --git a/crates/larp-gpu/src/pipeline/make.rs b/crates/larp-gpu/src/pipeline/make.rs
+index 4efe397..c8c0fe7 100644
+--- a/crates/larp-gpu/src/pipeline/make.rs
++++ b/crates/larp-gpu/src/pipeline/make.rs
+@@ -4217,6 +4217,7 @@ mod tests {
+             quad: OnceLock::new(),
+             rr_strip: OnceLock::new(),
+             rr_raw: OnceLock::new(),
++            nomesh_variants: OnceLock::new(),
+         });
+         Arc::new(Pending::new(vec![shader], None))
+     }
+@@ -4457,6 +4458,7 @@ mod tests {
+             quad: OnceLock::new(),
+             rr_strip: OnceLock::new(),
+             rr_raw: OnceLock::new(),
++            nomesh_variants: OnceLock::new(),
+         });
+         let pair = |vertex: Arc<Shader>, pixel: Arc<Shader>| Arc::new(Pending::new(vec![vertex, pixel], None));
+         let asked = pair(shader("vertex", "asked"), shader("pixel", "asked"));
+@@ -4504,6 +4506,7 @@ mod tests {
+                 quad: OnceLock::new(),
+                 rr_strip: OnceLock::new(),
+                 rr_raw: OnceLock::new(),
++                nomesh_variants: OnceLock::new(),
+             })
+         };
+         let drawn_with = |vertex: Arc<Shader>, pixel: Arc<Shader>| {
+@@ -4554,6 +4557,7 @@ mod tests {
+             quad: OnceLock::new(),
+             rr_strip: OnceLock::new(),
+             rr_raw: OnceLock::new(),
++            nomesh_variants: OnceLock::new(),
+         })
+     }
+ 

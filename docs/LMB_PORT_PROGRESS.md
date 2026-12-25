@@ -534,3 +534,25 @@ current indirect recorder emits commands and scratch barriers for all
 potential packets for 65,535 groups even when the actual indirect count
 is zero; that is a concrete high-overhead source path requiring separate
 work. Do not truncate actual groups or guess the current GPU count.
+
+### Stage 44: share private title translations during cold compilation
+
+The actual LMB cold start compiled around 60,632 PSOs and repeated many
+mesh/pixel link refusals for the same title shader. Native shader
+containers already share a full-content-hash registry, but the private
+NoMesh compute and pixel translations bypassed that memoization and
+were repeated for each graphics state. Add independent, lazy per-title
+variant cells for compute (lean/mapped) and pixel (lean/barycentric).
+Build each precise choice once, including deterministic translation
+refusals; preserve ordinary/native shader caching and PSO state keys.
+Private variants do not reference the owner Arc, and raster linkage uses
+the exact resident DXIL lease after sealing.
+
+The actual extracted concurrent cell test passed: eight threads
+requesting all four variants performed exactly four initializations.
+Disposable Linux cross-target Rust typechecks for Windows GPU tests
+passed in normal and diagnostics configurations (4m24s/2m26s);
+the unavailable Windows C++ SDK build step was omitted only in the
+disposable copy. Native CI remains authoritative. Exact source replay
+matched. This targets the long cold compile, not the 0.1 FPS world
+frame-rate problem; that requires reducing recorded mesh packets.
