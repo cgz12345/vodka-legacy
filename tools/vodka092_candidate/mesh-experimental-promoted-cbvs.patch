@@ -1,0 +1,416 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 55347aa..4b163f3 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -12637,7 +12637,8 @@ impl State {
+         // The batch snapshot only represents plain root values and table lists.
+         // Unsupported inline/promoted plans must never enter deferred replay.
+         if stage.plan.inline.is_some() || stage.plan.needs_inline_v2
+-            || !stage.promoted_cbvs.is_empty() || !stage.promoted_srvs.is_empty()
++            || (!stage.promoted_cbvs.is_empty() && !crate::mesh_emu::promoted_cbvs_enabled())
++            || !stage.promoted_srvs.is_empty()
+             || !stage.promoted_table_srvs.is_empty() || stage.promoted_bundle.is_some()
+             || !stage.promoted_samplers.is_empty() || !stage.promoted_table_uavs.is_empty()
+             || stage.promoted_uav_bundle.is_some()
+@@ -12758,9 +12759,27 @@ impl State {
+                 views.push((param, 0, gpu));
+             }
+         }
++        self.resolve_mesh_promoted_cbvs(list,&stage.promoted_cbvs,&mut views)?;
+         Some(crate::mesh_emu::ResolvedStage { user_data, views })
+     }
+ 
++    /// Use the immediate route's production CBV resolver, scoped to the
++    /// current list, write epoch and descriptor publication before each
++    /// record. Deferred replay gets immutable VAs, never title table handles.
++    fn resolve_mesh_promoted_cbvs(
++        &mut self,list:&HostList,promoted:&[(u8,u32,u32)],
++        views:&mut crate::mesh_emu::InlineList<(u32,u8,u64),8>,
++    )->Option<()> {
++        for &(table_slot,entry,param) in promoted {
++            self.prepare_cbv_cache(list.refresh_key(),list.indirect_epoch(),crate::descriptor::stage::buffer_seq());
++            let mut steady=true;
++            let gpu=self.promoted_cbv_gpu_tracked(list,false,table_slot,entry,None,&mut steady).ok()?;
++            if gpu==0 || !gpu.is_multiple_of(256) {return None;}
++            views.push((param,0,gpu));
++        }
++        Some(())
++    }
++
+     /// Binds the graphics half of an emulated mesh pipeline (unpack VS +
+     /// optional title PS), marks targets used, binds `slot.output` at
+     /// `t0, space 3`, and sets triangle-list topology.
+@@ -21666,6 +21685,48 @@ mod tests {
+         list.release();
+     }
+ 
++    #[cfg(windows)]
++    #[test]
++    fn mesh_promoted_cbv_snapshot_survives_title_descriptor_rewrite_on_warp() {
++        let thread=std::thread::current();
++        if crate::descriptor::stage::run_isolated(thread.name().unwrap()){return;}
++        let host=crate::host::isolated_resource_test_host();
++        let list=host.new_list().unwrap();
++        let mut state=State::default();
++        let first=[0xdeadbeefu32,0x11223344,0x55667788,0xdeadbeef];
++        let second=[0xdeadbeefu32,0xaabbccdd,0x12345678,0xdeadbeef];
++        let a=first.as_ptr() as u64;let b=second.as_ptr() as u64;
++        state.upload_block(a,12);state.upload_block(b,12);
++        let mut record=[0u64;4];
++        let handle=record.as_mut_ptr() as u64;
++        let publish=|address:u64|crate::descriptor::create_cbv(std::ptr::null_mut(),
++            &[address as u32,(address>>32) as u32,32,0],handle);
++        publish(a+4);state.set_table(false,3,handle);
++        let mut before=crate::mesh_emu::InlineList::<(u32,u8,u64),8>::new();
++        state.resolve_mesh_promoted_cbvs(&list,&[(3,0,7)],&mut before).unwrap();
++        let first_gpu=before.as_slice()[0];
++        assert_eq!((first_gpu.0,first_gpu.1),(7,0));
++        assert!(first_gpu.2!=0 && first_gpu.2.is_multiple_of(256));
++        publish(b+4);list.bump_indirect_epoch();
++        let mut after=crate::mesh_emu::InlineList::<(u32,u8,u64),8>::new();
++        state.resolve_mesh_promoted_cbvs(&list,&[(3,0,7)],&mut after).unwrap();
++        let second_gpu=after.as_slice()[0];
++        assert_ne!(second_gpu.2,first_gpu.2);
++        assert_eq!(before.as_slice(),&[first_gpu]);
++        let fills_a=list.upload_fill_destinations(a+4);
++        let fills_b=list.upload_fill_destinations(b+4);
++        assert_eq!((fills_a.len(),fills_b.len()),(1,1));
++        list.close();host.execute(&[&list]);
++        for (fill,expected) in [(fills_a[0],[first[1],first[2]]),(fills_b[0],[second[1],second[2]])]{
++            let mut bytes=[0xffu8;32];
++            assert!(crate::host::read_title(fill as *const u8,&mut bytes));
++            assert_eq!(&bytes[..4],&expected[0].to_le_bytes());
++            assert_eq!(&bytes[4..8],&expected[1].to_le_bytes());
++            assert_eq!(&bytes[8..],&[0u8;24]);
++        }
++        list.reset();list.close();list.release();
++    }
++
+     #[cfg(windows)]
+     #[test]
+     fn root_srv_short_title_upload_preserves_original_bias_on_warp() {
+diff --git a/crates/larp-gpu/src/mesh_emu.rs b/crates/larp-gpu/src/mesh_emu.rs
+index d354ddc..e429ca9 100644
+--- a/crates/larp-gpu/src/mesh_emu.rs
++++ b/crates/larp-gpu/src/mesh_emu.rs
+@@ -789,6 +789,21 @@ pub(crate) fn fused_index_enabled() -> bool {
+         batch_enabled(), crate::host::on_wine(), std::env::var_os("LARP_MESH_EMU_CLEAR").is_some_and(|v| v == "1")))
+ }
+ 
++/// Experimental retention of ordinary promoted root CBVs in NoMesh.
++pub(crate) fn promoted_cbvs_enabled() -> bool {
++    static ENABLED:OnceLock<bool>=OnceLock::new();
++    *ENABLED.get_or_init(|| promoted_cbvs_for(std::env::var("LARP_MESH_PROMOTED_CBVS").ok().as_deref()))
++}
++fn promoted_cbvs_for(value:Option<&str>)->bool {value==Some("1")}
++
++#[test]
++fn promoted_mesh_cbvs_are_explicit_opt_in() {
++    assert!(!promoted_cbvs_for(None));
++    assert!(!promoted_cbvs_for(Some("0")));
++    assert!(!promoted_cbvs_for(Some("true")));
++    assert!(promoted_cbvs_for(Some("1")));
++}
++
+ pub(crate) fn pipeline_profile_enabled() -> bool {
+     static ENABLED: OnceLock<bool> = OnceLock::new();
+     *ENABLED.get_or_init(|| crate::cardzones::times()
+diff --git a/crates/larp-gpu/src/pipeline/host.rs b/crates/larp-gpu/src/pipeline/host.rs
+index 878067f..15dedd8 100644
+--- a/crates/larp-gpu/src/pipeline/host.rs
++++ b/crates/larp-gpu/src/pipeline/host.rs
+@@ -1116,7 +1116,8 @@ impl Stage {
+             // lists only. New promoted/inline bindings use a different contract;
+             // route these stages through immediate dispatch until replay supports it.
+             && self.plan.inline.is_none() && !self.plan.needs_inline_v2
+-            && self.promoted_cbvs.is_empty() && self.promoted_srvs.is_empty()
++            && (self.promoted_cbvs.is_empty() || crate::mesh_emu::promoted_cbvs_enabled())
++            && self.promoted_srvs.is_empty()
+             && self.promoted_table_srvs.is_empty() && self.promoted_bundle.is_none()
+             && self.promoted_samplers.is_empty()
+             && self.promoted_table_uavs.is_empty() && self.promoted_uav_bundle.is_none()
+@@ -1789,6 +1790,22 @@ fn refuse(reason: &'static str, shaders: &[Arc<Shader>]) -> Option<BuiltPipeline
+     None
+ }
+ 
++/// Every retained promotion must be an exact CBV root register that the
++/// split native CS/GFX root builder and the deferred replay both understand.
++/// Other promotions stay on the verified lean route.
++fn mesh_cbv_promotion_ok(t:&larp_shader::emit::HostShader,enabled:bool)->bool {
++    if !t.has_promotions() {return true;}
++    enabled && !t.promoted_cbvs.is_empty()
++        && t.promoted_srvs.is_empty() && t.promoted_table_srvs.is_empty()
++        && t.promoted_bundle==0 && t.promoted_samplers.is_empty()
++        && t.promoted_table_uavs.is_empty() && t.raw_uav_shift_base==0
++        && t.promoted_cbvs.iter().enumerate().all(|(i,&(reg,_,_))| {
++            reg>=larp_shader::emit::PROMOTED_CBV_BASE
++                && t.root_cbvs.iter().filter(|&&r|r==reg).count()==1
++                && !t.promoted_cbvs[..i].iter().any(|&(r,_,_)|r==reg)
++        })
++}
++
+ fn mesh_stage_root(
+     t: &larp_shader::emit::HostShader,
+     visibility: D3D12_SHADER_VISIBILITY,
+@@ -1797,6 +1814,7 @@ fn mesh_stage_root(
+     samplers: &mut Vec<D3D12_STATIC_SAMPLER_DESC>,
+     user_data: &mut Option<(u32, u32)>,
+     root_cbvs: &mut Vec<(u8, u32)>,
++    promoted_cbvs:&mut Vec<(u8,u32,u32)>,
+     root_srvs: &mut Vec<(u8, u32)>,
+     root_uavs: &mut Vec<(u8, u32)>,
+     aniso_point_mip_ok: bool,
+@@ -1858,7 +1876,14 @@ fn mesh_stage_root(
+                 });
+                 continue;
+             }
+-            out.push((slot, params.len() as u32));
++            let param=params.len() as u32;
++            if kind==D3D12_ROOT_PARAMETER_TYPE_CBV
++                && let Some(&(_,table_slot,entry))=t.promoted_cbvs.iter().find(|&&(reg,_,_)|reg==slot)
++            {
++                promoted_cbvs.push((table_slot,entry,param));
++            } else {
++                out.push((slot,param));
++            }
+             params.push(D3D12_ROOT_PARAMETER1 {
+                 ParameterType: kind,
+                 Anonymous: D3D12_ROOT_PARAMETER1_0 {
+@@ -1948,7 +1973,7 @@ fn warm_mesh_compute_on(device: &ID3D12Device, shader: &larp_shader::emit::HostS
+     let mut samplers = Vec::new();
+     mesh_stage_root(
+         shader, D3D12_SHADER_VISIBILITY_ALL, &mut params, &mut ranges, &mut samplers,
+-        &mut None, &mut Vec::new(), &mut Vec::new(), &mut Vec::new(), aniso_point_mip_ok,
++        &mut None, &mut Vec::new(), &mut Vec::new(), &mut Vec::new(), &mut Vec::new(), aniso_point_mip_ok,
+     );
+     mesh_compute_extras(&mut params, emu);
+     let (root, blob) = root_signature(device, &params, &samplers, D3D12_ROOT_SIGNATURE_FLAG_CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED | D3D12_ROOT_SIGNATURE_FLAG_SAMPLER_HEAP_DIRECTLY_INDEXED).map_err(|e| e.to_string())?;
+@@ -2021,6 +2046,147 @@ fn native_mesh_prepare_reproduces_stage_mismatch_on_warp() {
+     }
+ }
+ 
++#[test]
++fn mesh_promoted_cbv_root_mapping_is_exact_and_opt_in() {
++    let mut shader=larp_shader::emit::host::stub_ps();
++    let reg=larp_shader::emit::PROMOTED_CBV_BASE;
++    shader.root_cbvs=vec![1,reg,reg+1];
++    shader.promoted_cbvs=vec![(reg,3,17),(reg+1,5,23)];
++    assert!(!mesh_cbv_promotion_ok(&shader,false));
++    assert!(mesh_cbv_promotion_ok(&shader,true));
++    for visibility in [D3D12_SHADER_VISIBILITY_ALL,D3D12_SHADER_VISIBILITY_PIXEL] {
++        let mut params=Vec::new();let mut ranges=Vec::new();let mut samplers=Vec::new();
++        let mut ud=None;let mut cbvs=Vec::new();let mut promoted=Vec::new();
++        mesh_stage_root(&shader,visibility,&mut params,&mut ranges,&mut samplers,&mut ud,
++            &mut cbvs,&mut promoted,&mut Vec::new(),&mut Vec::new(),true);
++        assert_eq!(cbvs.len(),1);
++        assert_eq!(promoted.len(),2);
++        for (i,&(slot,entry,param)) in promoted.iter().enumerate() {
++            assert_eq!((slot,entry),[(3,17),(5,23)][i]);
++            assert_eq!(params[param as usize].ParameterType,D3D12_ROOT_PARAMETER_TYPE_CBV);
++            assert_eq!(params[param as usize].ShaderVisibility,visibility);
++            let d=unsafe{params[param as usize].Anonymous.Descriptor};
++            assert_eq!(d.ShaderRegister,u32::from(reg)+i as u32);
++            assert_eq!(d.RegisterSpace,ROOT_CBV_SPACE);
++        }
++    }
++    shader.promoted_cbvs.push((reg,2,9));
++    assert!(!mesh_cbv_promotion_ok(&shader,true));
++    shader.promoted_cbvs.pop();
++    shader.root_cbvs.pop();
++    assert!(!mesh_cbv_promotion_ok(&shader,true));
++    shader.root_cbvs.push(reg+1);
++    shader.promoted_srvs.push((0,1,2,16));
++    assert!(!mesh_cbv_promotion_ok(&shader,true));
++}
++
++#[test]
++fn warp_mesh_promoted_cbv_root_replays_exact_values() {
++    let thread=std::thread::current();
++    if crate::descriptor::stage::run_isolated(thread.name().unwrap()){return;}
++    use windows::Win32::Graphics::Direct3D::{D3D_FEATURE_LEVEL_12_0,Fxc::D3DCompile};
++    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1,IDXGIAdapter,IDXGIFactory4};
++    use windows::core::s;
++    unsafe {
++        let mut debug:Option<ID3D12Debug>=None;
++        if D3D12GetDebugInterface(&mut debug).is_ok(){if let Some(d)=debug{d.EnableDebugLayer();}}
++        let adapter:IDXGIAdapter=CreateDXGIFactory1::<IDXGIFactory4>().unwrap().EnumWarpAdapter().unwrap();
++        let mut device:Option<ID3D12Device>=None;
++        D3D12CreateDevice(&adapter,D3D_FEATURE_LEVEL_12_0,&mut device).unwrap();
++        let device=device.unwrap();
++        let mut shader=larp_shader::emit::host::stub_ps();
++        shader.user_data.clear();shader.static_samplers.clear();shader.root_srvs.clear();shader.root_uavs.clear();
++        let reg=larp_shader::emit::PROMOTED_CBV_BASE;
++        shader.root_cbvs=vec![reg,reg+1];
++        shader.promoted_cbvs=vec![(reg,3,17),(reg+1,5,23)];
++        let mut params=Vec::new();let mut ranges=Vec::new();let mut samplers=Vec::new();
++        let mut promoted=Vec::new();
++        mesh_stage_root(&shader,D3D12_SHADER_VISIBILITY_ALL,&mut params,&mut ranges,&mut samplers,
++            &mut None,&mut Vec::new(),&mut promoted,&mut Vec::new(),&mut Vec::new(),true);
++        assert_eq!(promoted,[(3,17,0),(5,23,1)]);
++        let emu=larp_shader::emit::MeshEmu{
++            threads:1,max_vertices:3,max_primitives:1,vertex_dwords:4,prim_dwords:0,
++            reads_group_id:false,vertex_outputs:Vec::new(),prim_outputs:Vec::new(),
++        };
++        let (output,_,_)=mesh_compute_extras(&mut params,&emu);
++        let (root,_)=root_signature(&device,&params,&samplers,D3D12_ROOT_SIGNATURE_FLAG_NONE).unwrap();
++        let source=format!(
++            "cbuffer A: register(b{}, space{}) {{ uint a; }} cbuffer B: register(b{}, space{}) {{ uint b; }} RWByteAddressBuffer Out: register(u0, space{}); [numthreads(1,1,1)] void main() {{ Out.Store(0,a+3*b); }}",
++            reg,ROOT_CBV_SPACE,reg+1,ROOT_CBV_SPACE,larp_shader::emit::MESH_EMU_SPACE);
++        let mut code=None;let mut errors=None;
++        let result=D3DCompile(source.as_ptr().cast(),source.len(),s!("mesh-promoted-cbv"),
++            None,None,s!("main"),s!("cs_5_1"),0,0,&mut code,Some(&mut errors));
++        if let Err(e)=result {
++            let error=errors.as_ref().map(|b|std::slice::from_raw_parts(b.GetBufferPointer().cast::<u8>(),b.GetBufferSize())).unwrap_or_default();
++            panic!("{e}: {}",String::from_utf8_lossy(error));
++        }
++        let code=code.unwrap();
++        let desc=D3D12_COMPUTE_PIPELINE_STATE_DESC{
++            pRootSignature:std::mem::ManuallyDrop::new(Some(root.clone())),
++            CS:D3D12_SHADER_BYTECODE{pShaderBytecode:code.GetBufferPointer(),BytecodeLength:code.GetBufferSize()},
++            ..Default::default()
++        };
++        let pso:ID3D12PipelineState=device.CreateComputePipelineState(&desc).unwrap();
++        let make=|heap_type,state,flags|{
++            let heap=D3D12_HEAP_PROPERTIES{Type:heap_type,CreationNodeMask:1,VisibleNodeMask:1,..Default::default()};
++            let desc=D3D12_RESOURCE_DESC{Dimension:D3D12_RESOURCE_DIMENSION_BUFFER,Width:4096,Height:1,
++                DepthOrArraySize:1,MipLevels:1,SampleDesc:DXGI_SAMPLE_DESC{Count:1,Quality:0},
++                Layout:D3D12_TEXTURE_LAYOUT_ROW_MAJOR,Flags:flags,..Default::default()};
++            let mut resource:Option<ID3D12Resource>=None;
++            device.CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&desc,state,None,&mut resource).unwrap();
++            resource.unwrap()
++        };
++        let mut uploads=Vec::new();
++        for value in [2u32,5,11,19] {
++            let upload=make(D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ,D3D12_RESOURCE_FLAG_NONE);
++            let mut ptr=std::ptr::null_mut();
++            upload.Map(0,None,Some(&mut ptr)).unwrap();
++            *ptr.cast::<u32>()=value;upload.Unmap(0,None);
++            uploads.push(upload);
++        }
++        let card=make(D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
++        let back=make(D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_NONE);
++        let alloc:ID3D12CommandAllocator=device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT).unwrap();
++        let list:ID3D12GraphicsCommandList=device.CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,&alloc,None).unwrap();
++        let queue:ID3D12CommandQueue=device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC{
++            Type:D3D12_COMMAND_LIST_TYPE_DIRECT,..Default::default()}).unwrap();
++        list.SetComputeRootSignature(&root);list.SetPipelineState(&pso);
++        for (i,(a,b)) in [(0usize,1usize),(2,3),(1,0),(0,3)].into_iter().enumerate(){
++            list.SetComputeRootConstantBufferView(promoted[0].2,uploads[a].GetGPUVirtualAddress());
++            list.SetComputeRootConstantBufferView(promoted[1].2,uploads[b].GetGPUVirtualAddress());
++            list.SetComputeRootUnorderedAccessView(output,card.GetGPUVirtualAddress()+i as u64*256);
++            list.Dispatch(1,1,1);
++        }
++        list.ResourceBarrier(&[crate::host::transition(&card,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE)]);
++        list.CopyBufferRegion(&back,0,&card,0,1024);
++        list.Close().unwrap();let cmd:ID3D12CommandList=list.cast().unwrap();
++        queue.ExecuteCommandLists(&[Some(cmd)]);
++        let fence:ID3D12Fence=device.CreateFence(0,D3D12_FENCE_FLAG_NONE).unwrap();
++        queue.Signal(&fence,1).unwrap();
++        let deadline=std::time::Instant::now()+std::time::Duration::from_secs(30);
++        while fence.GetCompletedValue()<1 {
++            device.GetDeviceRemovedReason().unwrap();assert!(std::time::Instant::now()<deadline);
++            std::thread::yield_now();
++        }
++        device.GetDeviceRemovedReason().unwrap();
++        let mut ptr=std::ptr::null_mut();back.Map(0,None,Some(&mut ptr)).unwrap();
++        for (i,expected) in [17u32,68,11,59].into_iter().enumerate(){
++            assert_eq!(*ptr.cast::<u32>().add(i*64),expected);
++        }
++        back.Unmap(0,None);
++        if let Ok(info)=device.cast::<ID3D12InfoQueue>() {
++            for i in 0..info.GetNumStoredMessages(){
++                let mut size=0;if info.GetMessage(i,None,&mut size).is_err()||size==0{continue;}
++                let mut storage=vec![0u64;size.div_ceil(8)];
++                let m=storage.as_mut_ptr().cast::<D3D12_MESSAGE>();
++                info.GetMessage(i,Some(m),&mut size).unwrap();
++                assert!((*m).Severity.0>D3D12_MESSAGE_SEVERITY_ERROR.0,
++                    "{}",String::from_utf8_lossy(std::slice::from_raw_parts((*m).pDescription,(*m).DescriptionByteLength)));
++            }
++        }
++    }
++}
++
+ #[test]
+ fn mesh_compute_root_extras_match_group_id_layout() {
+     for reads_group_id in [false, true] {
+@@ -2348,7 +2514,18 @@ impl HostPipeline {
+             let Some(g) = g else {
+                 return refuse("graphics state not kept (emulated mesh)", shaders);
+             };
+-            if stages.iter().enumerate().any(|(i, &(shader, _, q))| translation(shader, q, fallback, lean.of(i)).is_some_and(|t| t.host.has_promotions())) {
++            let mut retained_mesh_cbvs=false;
++            let promoted_ok=stages.iter().enumerate().all(|(i,&(shader,_,q))| {
++                let Some(t)=translation(shader,q,fallback,lean.of(i)) else{return false;};
++                if !t.host.has_promotions() {return true;}
++                let plan=t.plan();
++                let supported=mesh_cbv_promotion_ok(&t.host,crate::mesh_emu::promoted_cbvs_enabled())
++                    && !t.replaced && !t.stores && !t.stores_images && !t.stores_by_address
++                    && plan.inline.is_none() && !plan.needs_inline_v2;
++                retained_mesh_cbvs|=supported;
++                supported
++            });
++            if !promoted_ok {
+                 if lean != LeanStages::All {
+                     return Self::build(shaders, Some(g), quad, fallback, LeanStages::All);
+                 }
+@@ -2404,7 +2581,7 @@ impl HostPipeline {
+                 };
+                 mesh_stage_root(
+                     t, visibility, params, ranges, samplers,
+-                    &mut stage.user_data, &mut stage.root_cbvs, &mut stage.root_srvs, &mut stage.root_uavs, aniso_point_mip_ok,
++                    &mut stage.user_data, &mut stage.root_cbvs, &mut stage.promoted_cbvs, &mut stage.root_srvs, &mut stage.root_uavs, aniso_point_mip_ok,
+                 );
+                 Some(stage)
+             };
+@@ -2427,6 +2604,9 @@ impl HostPipeline {
+                 Ok(r) => r,
+                 Err(e) => {
+                     tracing::warn!(error = %e, ?shaders, "mesh emulation: CS root signature refused");
++                    if retained_mesh_cbvs && lean!=LeanStages::All && mesh_replacement_retry(e.code()) {
++                        return Self::build(shaders,Some(g),quad,fallback,LeanStages::All);
++                    }
+                     if can_fallback && mesh_replacement_retry(e.code()) {
+                         return Self::build(shaders, Some(g), quad, true, lean);
+                     }
+@@ -2477,6 +2657,9 @@ impl HostPipeline {
+                     if e.code() != windows::Win32::Foundation::E_ABORT {
+                         tracing::warn!(error = %e, ?shaders, "mesh emulation: CS PSO refused");
+                         host.log_messages();
++                        if retained_mesh_cbvs && lean!=LeanStages::All && mesh_replacement_retry(e.code()) {
++                            return Self::build(shaders,Some(g),quad,fallback,LeanStages::All);
++                        }
+                         if can_fallback && mesh_replacement_retry(e.code()) {
+                             return Self::build(shaders, Some(g), quad, true, lean);
+                         }
+@@ -2558,6 +2741,9 @@ impl HostPipeline {
+                 Ok(r) => r,
+                 Err(e) => {
+                     tracing::warn!(error = %e, ?shaders, "mesh emulation: GFX root signature refused");
++                    if retained_mesh_cbvs && lean!=LeanStages::All && mesh_replacement_retry(e.code()) {
++                        return Self::build(shaders,Some(g),quad,fallback,LeanStages::All);
++                    }
+                     if can_fallback && mesh_replacement_retry(e.code()) {
+                         return Self::build(shaders, Some(g), quad, true, lean);
+                     }
+@@ -2601,6 +2787,9 @@ impl HostPipeline {
+                     if e.code() != windows::Win32::Foundation::E_ABORT {
+                         tracing::warn!(error = %e, ?shaders, "mesh emulation: GFX PSO refused");
+                         host.log_messages();
++                        if retained_mesh_cbvs && lean!=LeanStages::All && mesh_replacement_retry(e.code()) {
++                            return Self::build(shaders,Some(g),quad,fallback,LeanStages::All);
++                        }
+                         if can_fallback && mesh_replacement_retry(e.code()) {
+                             return Self::build(shaders, Some(g), quad, true, lean);
+                         }
+@@ -2834,6 +3023,11 @@ impl HostPipeline {
+                 })
+             })();
+             let batch_safe = cs_stage.mesh_batch_safe() && gfx_bound.iter().all(Stage::mesh_batch_safe);
++            if retained_mesh_cbvs {
++                tracing::info!(?shaders, batch_safe, cs_cbvs=cs_stage.promoted_cbvs.len(),
++                    gfx_cbvs=gfx_bound.iter().map(|s|s.promoted_cbvs.len()).sum::<usize>(),
++                    "experimental mesh promoted root CBVs accepted");
++            }
+             let fast_indirect_safe = batch_safe && fast.as_ref().is_some_and(|f| f.gfx_stages.iter().all(Stage::mesh_batch_safe));
+             return Some(HostPipeline {
+                 compute: false,
