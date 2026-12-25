@@ -1,0 +1,148 @@
+diff --git a/crates/larp-gpu/src/barriers/legacy.rs b/crates/larp-gpu/src/barriers/legacy.rs
+index d14a156..6a26cb4 100644
+--- a/crates/larp-gpu/src/barriers/legacy.rs
++++ b/crates/larp-gpu/src/barriers/legacy.rs
+@@ -205,6 +205,8 @@ fn add_uav(batch:&mut OrderedBatch<D3D12_RESOURCE_BARRIER>,run:&mut UavRun,scope
+ // estimated GPU waits; LARP_CARD_TIMES opts into the extra statistics.
+ static API_CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+ static ENTRIES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++static READBACK_CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++static READBACK_ENTRIES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+ 
+ pub(crate) fn report(frames: f64) {
+     if !crate::cardzones::times() || frames <= 0.0 { return; }
+@@ -215,6 +217,13 @@ pub(crate) fn report(frames: f64) {
+             entries_per_frame = entries as f64 / frames,
+             entries_per_call = entries as f64 / calls as f64, "legacy ResourceBarrier recording");
+     }
++    let calls=READBACK_CALLS.swap(0,Relaxed);
++    let entries=READBACK_ENTRIES.swap(0,Relaxed);
++    if calls!=0 {
++        tracing::info!(batch=batch_enabled(),calls_per_frame=calls as f64/frames,
++            entries_per_frame=entries as f64/frames,entries_per_call=entries as f64/calls as f64,
++            "legacy pre-readback buffer transitions");
++    }
+ }
+ 
+ pub(super) fn record(list: &ID3D12GraphicsCommandList, globals: &[Global], textures: &[Texture]) {
+@@ -354,7 +363,9 @@ impl Buffers {
+         self.compute = None;
+     }
+ 
+-    pub(crate) fn use_buffer(&mut self, list: &ID3D12GraphicsCommandList, buffer: &ID3D12Resource, who: Who) -> bool {
++    /// Plan one ordinary transition and record its exact next state.
++    /// The caller must emit it before any intervening resource use.
++    fn buffer_transition(&mut self, list: &ID3D12GraphicsCommandList, buffer: &ID3D12Resource, who: Who) -> Option<D3D12_RESOURCE_BARRIER> {
+         let (_, stored) = self.states.entry(buffer.as_raw() as usize).or_insert_with(|| {
+             let mut heap = D3D12_HEAP_PROPERTIES::default();
+             let desc = unsafe { buffer.GetDesc() };
+@@ -363,15 +374,18 @@ impl Buffers {
+                 desc.Flags.0 & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS.0 != 0;
+             (buffer.clone(), track.then_some(D3D12_RESOURCE_STATE_COMMON))
+         });
+-        let Some(old) = *stored else { return false };
++        let old = (*stored)?;
+         let compute = *self.compute.get_or_insert_with(|| unsafe { list.GetType() } == D3D12_COMMAND_LIST_TYPE_COMPUTE);
+         let next = buffer_state(who, compute);
+-        if old != next {
+-            unsafe { list.ResourceBarrier(&[crate::host::transition(buffer, old, next)]); }
+-            *stored = Some(next);
+-            return true;
+-        }
+-        false
++        if old == next { return None }
++        *stored = Some(next);
++        Some(crate::host::transition(buffer,old,next))
++    }
++
++    pub(crate) fn use_buffer(&mut self, list:&ID3D12GraphicsCommandList,buffer:&ID3D12Resource,who:Who)->bool {
++        let Some(barrier)=self.buffer_transition(list,buffer,who)else{return false};
++        unsafe{list.ResourceBarrier(&[barrier]);}
++        true
+     }
+ 
+     /// Tracks a host-internal texture (such as a placed alias target the title
+@@ -427,21 +441,41 @@ pub(super) fn around_readback_sources<'a>(
+     sources: impl Iterator<Item = &'a ID3D12Resource>,
+     copies: impl FnOnce(),
+ ) {
+-    let mut tracked = Buffers::default();
++    let (calls,entries)=around_readback_sources_mode(list,sources,batch_enabled(),copies);
++    if crate::cardzones::times()&&calls>0 {
++        READBACK_CALLS.fetch_add(calls,Relaxed);
++        READBACK_ENTRIES.fetch_add(entries,Relaxed);
++    }
++}
++
++// There are no resource uses between these explicit transitions: each
++// distinct source starts in COMMON, all become readable before the first
++// copy, and finish() restores them afterwards as before. Batching only
++// the API call vector preserves every barrier and the original order.
++fn around_readback_sources_mode<'a>(list:&ID3D12GraphicsCommandList,
++    sources:impl Iterator<Item=&'a ID3D12Resource>,batched:bool,copies:impl FnOnce())->(u64,u64) {
++    let mut tracked=Buffers::default();
++    let mut batch=OrderedBatch::new(batched);
++    let (mut calls,mut entries)=(0,0);
++    let mut emit=|barriers:&[D3D12_RESOURCE_BARRIER]|{
++        unsafe{list.ResourceBarrier(barriers);}
++        calls+=1;entries+=barriers.len() as u64;
++    };
+     for src in sources {
+-        let key = src.as_raw() as usize;
+-        // Distinct readback entries may refer to the same actual resource.
+-        // Use one transition per resource, not per range or object.
+-        if !tracked.states.contains_key(&key) && unsafe { src.GetDesc().Dimension } != D3D12_RESOURCE_DIMENSION_BUFFER {
++        let key=src.as_raw() as usize;
++        if !tracked.states.contains_key(&key)&&unsafe{src.GetDesc().Dimension}!=D3D12_RESOURCE_DIMENSION_BUFFER {
+             crate::host::fail(format_args!("legacy readback source is not a buffer"));
+         }
+-        tracked.use_buffer(list, src, Who::CopySource);
+-        if !tracked.states.get(&key).is_some_and(|(_, state)| state.is_some()) {
++        let barrier=tracked.buffer_transition(list,src,Who::CopySource);
++        if !tracked.states.get(&key).is_some_and(|(_,state)|state.is_some()) {
+             crate::host::fail(format_args!("legacy readback source is not a tracked default UAV buffer"));
+         }
++        if let Some(barrier)=barrier{batch.add([barrier],false,&mut emit);}
+     }
++    batch.flush(&mut emit);
+     copies();
+     tracked.finish(list);
++    (calls,entries)
+ }
+ 
+ #[cfg(test)]
+@@ -735,13 +769,19 @@ mod tests {
+             // Duplicate sources must not produce duplicate transitions.
+             let tail_alloc: ID3D12CommandAllocator = device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT).unwrap();
+             let tail: ID3D12GraphicsCommandList = device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &tail_alloc, None).unwrap();
+-            let readback_desc = D3D12_RESOURCE_DESC { Width: 768, ..buffer_desc };
++            let readback_desc = D3D12_RESOURCE_DESC { Width: 1536, ..buffer_desc };
+             let tail_back = make(&readback_desc, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST);
+-            around_readback_sources(&tail, [&card, &scratch, &card].into_iter(), || {
+-                tail.CopyBufferRegion(&tail_back, 0, &card, 0, 256);
+-                tail.CopyBufferRegion(&tail_back, 256, &scratch, 0, 256);
+-                tail.CopyBufferRegion(&tail_back, 512, &card, 0, 256);
+-            });
++            for (i,batched) in [false,true].into_iter().enumerate() {
++                let base=i as u64*768;
++                let counts=around_readback_sources_mode(&tail,[&card,&scratch,&card].into_iter(),batched,||{
++                    tail.CopyBufferRegion(&tail_back,base,&card,0,256);
++                    tail.CopyBufferRegion(&tail_back,base+256,&scratch,0,256);
++                    tail.CopyBufferRegion(&tail_back,base+512,&card,0,256);
++                });
++                // Both paths preserve two transitions and all three
++                // readback payloads. Batched path needs only one API call.
++                assert_eq!(counts,(if batched{1}else{2},2));
++            }
+             tail.Close().unwrap();
+             let fence: ID3D12Fence = device.CreateFence(0, D3D12_FENCE_FLAG_NONE).unwrap();
+             let cmd: ID3D12CommandList = list.cast().unwrap();
+@@ -761,7 +801,7 @@ mod tests {
+             back.Unmap(0, None);
+             ptr = std::ptr::null_mut();
+             tail_back.Map(0, None, Some(&mut ptr)).unwrap();
+-            for (i, value) in [0x5a, 0xa6, 0x5a].into_iter().enumerate() {
++            for (i,value) in [0x5a,0xa6,0x5a,0x5a,0xa6,0x5a].into_iter().enumerate() {
+                 assert_eq!(std::slice::from_raw_parts(ptr.cast::<u8>().add(i * 256), 256), &[value; 256]);
+             }
+             tail_back.Unmap(0, None);
