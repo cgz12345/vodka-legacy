@@ -100,7 +100,7 @@ jobs:
       - name: WARP exact ambient path, lamp leaves the view
         shell: pwsh
         run: |
-          $env:LARP_FIXTURE_METRICS_ONLY = '1'
+          # Preserve full synthetic truth/actual buffers for quality comparison.
           & .\frame_pipeline.exe --frame candidate.hlsl baseline-red 256 144 warp
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:LARP_FIXTURE_WORLD_VISIBILITY = '1'
