@@ -1,0 +1,32 @@
+sessionwatch rows 63 minutes 1 - 63
+world fps min/mean/median/max 16.9 23.0 21.3 43.2
+best minute 41 43.2 fps wait 0.3 | worst minute 27 16.9 fps wait 21.2
+gpu wait ms min/median/max 0.3 9.6 21.5
+card own MB first/min/max/last 6828 6828 8291 8060 budget 15376
+shared MB min/max 1090 1534
+SCENEBREAK: session watch: scene break 1 (5 s with under 500 draws a frame: a load, a menu or a cut to black) and 20 s of the world since: before it 21.7 fps with 6.3 ms a frame waiting for th
+SCENEBREAK: session watch: scene break 2 (16 s with under 500 draws a frame: a load, a menu or a cut to black) and 20 s of the world since: before it 20.9 fps with 9.2 ms a frame waiting for t
+SCENEBREAK: session watch: scene break 3 (19 s with under 500 draws a frame: a load, a menu or a cut to black) and 20 s of the world since: before it 26.1 fps with 13.3 ms a frame waiting for 
+SCENEBREAK: session watch: scene break 4 (30 s with under 500 draws a frame: a load, a menu or a cut to black) and 20 s of the world since: before it 19.9 fps with 18.5 ms a frame waiting for 
+title-sample world n 749 fps mean/median/min/max 23.5 21 3 60
+title-sample ms median/max 48.4 350.0
+draws median/max 5519 12121
+WARN 1907 ERROR 0 modules {'larp_gpu::host': 1833, 'larp_hle::settings': 27, 'larp_gpu::rt': 15, 'larp_gpu::list': 11, 'larp_gpu::descriptor::host': 4, 'larp_gpu::stall::freeze': 3, 'larp_gpu::sessionwatch': 3, 'larp_gpu::fsr': 2, 'larp_gpu::pipeline::make': 2, 'larp_gpu::nvprofile': 1, 'larp_hle::modules::kernel': 1, 'larp_gpu::pipeline::host::builder': 1, 'larp_gpu::heapfeed': 1, 'larp_gpu::shadow': 1, 'larp_hle::modules::dstorage::store': 1, 'larp_gpu::regions': 1}
+hitch 1833 dt median/p90/max 67.1 72.6 11954.6 >=500ms 11 >=1000ms 5
+FREEZE: freeze: freeze: frame 8749 took 2006 ms; longest waits: none noted; storage requests waiting: most 0, oldest 0 ms; pipelines waiting: most 0; free RAM at the least 2346 MB; card memory 9729 MB used of 15376 MB; menu open: yes, loading pipel
+FREEZE: freeze: freeze: frame 19278 took 11933 ms; longest waits: PipelineWait 4011 ms (thread 36036 "larp-list-4"), PipelineWait 4010 ms (thread 36968 "larp-list-1"), ThinWait 101 ms (thread 25760 ""), 0 more; storage requests waiting: most 0, old
+FREEZE: freeze: freeze: frame 32299 took 11332 ms; longest waits: PipelineWait 302 ms (thread 19324 "larp-list-0"), PipelineWait 302 ms (thread 12628 "larp-list-3"), ThinWait 101 ms (thread 25760 ""), 0 more; storage requests waiting: most 0, oldes
+unknown keys 26 ['decoration_texture_shift', 'exposure', 'hud_placement', 'hud_scale', 'language', 'nvapi_cvv', 'object_detail_distance', 'people_props_texture_limit', 'people_texture_limit', 'texture_distance_all', 'texture_distance_buildings', 'texture_distance_distant', 'texture_distance_far_1', 'texture_distance_far_2', 'texture_distance_far_3', 'texture_distance_far_4', 'texture_distance_hd_models', 'texture_distance_high_mat', 'texture_distance_lone_hd', 'texture_distance_low_mat', 'texture_distance_medium_mat', 'texture_distance_objects', 'texture_level_bias', 'texture_upgrades_a_frame', 'vehicle_texture_limit', 'weapon_texture_limit']
+MENU: perf_overlay default (off) -> simple, at once, by the layer; written to D:\GTA6.CYBERLEEK\test-1225\vodka-dev\playerun\data\7952987A\settings.ini
+MENU: perf_alerts default (auto) -> off, at once, by the layer; written to D:\GTA6.CYBERLEEK\test-1225\vodka-dev\playerun\data\7952987A\settings.ini
+MENU: perf_alerts off -> auto, at once, by the layer; written to D:\GTA6.CYBERLEEK\test-1225\vodka-dev\playerun\data\7952987A\settings.ini
+MENU: upscaler xess -> fsr, at the title's frame reset, which the layer asks for; written to D:\GTA6.CYBERLEEK\test-1225\vodka-dev\playerun\data\7952987A\settings.ini
+MENU: upscaler fsr -> xess, at the title's frame reset, which the layer asks for; written to D:\GTA6.CYBERLEEK\test-1225\vodka-dev\playerun\data\7952987A\settings.ini
+MENU: upscaler xess -> dittosr, at the title's frame reset, which the layer asks for; written to D:\GTA6.CYBERLEEK\test-1225\vodka-dev\playerun\data\7952987A\settings.ini
+MENU: upscaler dittosr -> xess, at the title's frame reset, which the layer asks for; written to D:\GTA6.CYBERLEEK\test-1225\vodka-dev\playerun\data\7952987A\settings.ini
+MENU: upscaler xess -> fsr, at the title's frame reset, which the layer asks for; written to D:\GTA6.CYBERLEEK\test-1225\vodka-dev\playerun\data\7952987A\settings.ini
+MENU: upscaler_mode balanced -> performance, at the title's frame reset, which the layer asks for; written to D:\GTA6.CYBERLEEK\test-1225\vodka-dev\playerun\data\7952987A\settings.ini
+MENU: frame_generator xess -> fsr, at the next start (XeSS frame generation is chosen at startup); written to D:\GTA6.CYBERLEEK\test-1225\vodka-dev\playerun\data\7952987A\settings.ini
+MENU: frame_generator fsr -> xess, at the next start (XeSS frame generation is chosen at startup); written to D:\GTA6.CYBERLEEK\test-1225\vodka-dev\playerun\data\7952987A\settings.ini
+MENU: perf_overlay simple -> full, at once, by the layer; written to D:\GTA6.CYBERLEEK\test-1225\vodka-dev\playerun\data\7952987A\settings.ini
+MENU: perf_overlay full -> default (off), at once, by the layer; written to D:\GTA6.CYBERLEEK\test-1225\vodka-dev\playerun\data\7952987A\settings.ini
