@@ -33,6 +33,7 @@ jobs:
           python -m pip install numpy
           python research/nonrt-lighting/world-cache/world_visibility_fixture.py
           python research/nonrt-lighting/reflection-confidence/reflection_confidence.py
+          python research/nonrt-lighting/reflection-confidence/neutral_depth_fixture.py
           OPENBLAS_NUM_THREADS=1 python research/nonrt-lighting/ssgi-bitmask/ssgi_visibility_bitmask.py --sectors 32 --out /tmp/ssgi-research.json
           python research/nonrt-lighting/ssgi-bitmask/runtime_sectors_test.py
           python research/nonrt-lighting/ssgi-bitmask/sparse_request_fixture.py

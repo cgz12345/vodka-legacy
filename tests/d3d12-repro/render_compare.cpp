@@ -226,6 +226,9 @@ static int ambient_history_test(ID3D12Device* dev, ID3D12InfoQueue* info) {
         bitmask?"TRACE_DIFFUSE\n#define SSGI_VISIBILITY_BITMASK":"TRACE_DIFFUSE","trace_diffuse"), place = compile("PLACE","place"), gather = compile("GATHER","gather");
     auto raise = compile("RAISE","raise");
     auto mean = compile("KEEP","mean");
+    const bool reflection_cap=body.find("float3 reflection_neutral_cap(")!=std::string::npos;
+    ComPtr<ID3D12PipelineState> reflection;
+    if(reflection_cap)reflection=compile("REFLECT\n#define REFLECT_NEUTRAL_CONFIDENCE","reflect_light");
     body += R"(
 #ifdef TRACE_BLEND_TEST
 [RootSignature(RS)]
@@ -299,7 +302,27 @@ void trace_blend_test() {
     texture.Format=DXGI_FORMAT_R32_UINT; texture.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
     auto light=make(dev,D3D12_HEAP_TYPE_DEFAULT,texture,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
     auto light_readback=make(dev,D3D12_HEAP_TYPE_READBACK,buffer(depth_bytes),D3D12_RESOURCE_STATE_COPY_DEST);
-    D3D12_DESCRIPTOR_HEAP_DESC heap_desc{D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,2,D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,0};
+    ComPtr<ID3D12Resource> reflection_image, reflection_in, reflection_readback;
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT reflection_footprint{};
+    if(reflection_cap) {
+        auto tex=texture;tex.Width=32;tex.Height=18;tex.Format=DXGI_FORMAT_R32G32B32A32_FLOAT;
+        reflection_image=make(dev,D3D12_HEAP_TYPE_DEFAULT,tex,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        UINT64 reflect_bytes=0;
+        dev->GetCopyableFootprints(&tex,0,1,0,&reflection_footprint,nullptr,nullptr,&reflect_bytes);
+        reflection_readback=make(dev,D3D12_HEAP_TYPE_READBACK,buffer(reflect_bytes),D3D12_RESOURCE_STATE_COPY_DEST);
+        reflection_in=make(dev,D3D12_HEAP_TYPE_UPLOAD,buffer(pbytes+32),D3D12_RESOURCE_STATE_GENERIC_READ);
+        check(reflection_in->Map(0,nullptr,&mapped),"neutral reflect input");
+        std::memset(mapped,0,size_t(pbytes+32));
+        auto* rp=static_cast<float*>(mapped);
+        for(UINT y=0;y<ty;++y)for(UINT x=0;x<tx;++x)
+            for(UINT c=0;c<3;++c)rp[((y*tx+x)*3+c)*4+3]=x<tx/2?.05f:1.f;
+        rp[ready*4]=1.f;rp[ready*4+1]=float(tx);rp[ready*4+2]=float(ty);
+        const float room[4]={.4f,.4f,.4f,1.f};
+        std::memcpy(static_cast<char*>(mapped)+pbytes,room,16);
+        std::memcpy(static_cast<char*>(mapped)+pbytes+16,room,16);
+        reflection_in->Unmap(0,nullptr);
+    }
+    D3D12_DESCRIPTOR_HEAP_DESC heap_desc{D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,reflection_cap?3u:2u,D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,0};
     ComPtr<ID3D12DescriptorHeap> heap;
     check(dev->CreateDescriptorHeap(&heap_desc,IID_PPV_ARGS(&heap)), "ambient heap");
     auto cpu=heap->GetCPUDescriptorHandleForHeapStart();
@@ -310,6 +333,11 @@ void trace_blend_test() {
     cpu.ptr+=stride;
     D3D12_UNORDERED_ACCESS_VIEW_DESC uv{}; uv.Format=DXGI_FORMAT_R32_UINT; uv.ViewDimension=D3D12_UAV_DIMENSION_TEXTURE2D;
     dev->CreateUnorderedAccessView(light.Get(),nullptr,&uv,cpu);
+    if(reflection_cap) {
+        auto reflect_cpu=cpu;reflect_cpu.ptr+=stride;
+        auto reflect_uv=uv;reflect_uv.Format=DXGI_FORMAT_R32G32B32A32_FLOAT;
+        dev->CreateUnorderedAccessView(reflection_image.Get(),nullptr,&reflect_uv,reflect_cpu);
+    }
     D3D12_DESCRIPTOR_HEAP_DESC clear_desc{D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,1,D3D12_DESCRIPTOR_HEAP_FLAG_NONE,0};
     ComPtr<ID3D12DescriptorHeap> clear_heap;
     check(dev->CreateDescriptorHeap(&clear_desc,IID_PPV_ARGS(&clear_heap)),"ambient clear heap");
@@ -397,6 +425,25 @@ void trace_blend_test() {
     dispatch(blend.Get(),1,1);
     transition(cells.Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);
     list->CopyBufferRegion(blend_output.Get(),0,cells.Get(),UINT64(traced)*16,native_scale?288:272);
+    if(reflection_cap) {
+        transition(cells.Get(),D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_COPY_DEST);
+        transition(points.Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_DEST);
+        list->CopyBufferRegion(points.Get(),0,reflection_in.Get(),0,pbytes);
+        list->CopyBufferRegion(cells.Get(),UINT64(cs)*16,reflection_in.Get(),pbytes,16);
+        list->CopyBufferRegion(cells.Get(),UINT64(traced+tx*ty+2)*16,reflection_in.Get(),pbytes+16,16);
+        transition(points.Get(),D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        transition(cells.Get(),D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        auto reflect_gpu=gpu;reflect_gpu.ptr+=stride;
+        list->SetComputeRootDescriptorTable(2,reflect_gpu);
+        f(0,.75f);f(1,0.f);words[6]=64;words[7]=36;words[17]=0;words[38]=1;
+        dispatch(reflection.Get(),4,3);
+        transition(reflection_image.Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);
+        D3D12_TEXTURE_COPY_LOCATION src{},dst{};
+        src.pResource=reflection_image.Get();src.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        dst.pResource=reflection_readback.Get();dst.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+        dst.PlacedFootprint=reflection_footprint;
+        list->CopyTextureRegion(&dst,0,0,0,&src,nullptr);
+    }
     check(list->Close(),"ambient close");
     ID3D12CommandList* lists[]={list.Get()}; queue->ExecuteCommandLists(1,lists);
     ComPtr<ID3D12Fence> fence; check(dev->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&fence)),"ambient fence");
@@ -510,6 +557,20 @@ void trace_blend_test() {
                 throw std::runtime_error("partial opaque BVH ambient attenuation bounded");
     }
     blend_output->Unmap(0,nullptr);
+    if(reflection_cap) {
+        check(reflection_readback->Map(0,nullptr,&mapped),"neutral reflection readback");
+        for(UINT y=0;y<18;++y) {
+            const auto* row=reinterpret_cast<const float*>(static_cast<const char*>(mapped)+y*reflection_footprint.Footprint.RowPitch);
+            for(UINT x=0;x<32;++x)for(UINT c=0;c<3;++c) {
+                const float v=row[x*4+c];
+                if(!std::isfinite(v)||v<.1049f||v>.3001f)throw std::runtime_error("reflection neutral energy range");
+                if(x<12&&std::abs(v-.105f)>1e-4f)throw std::runtime_error("compatible dark reflection probe not applied");
+                if(x>20&&std::abs(v-.3f)>1e-4f)throw std::runtime_error("bright reflection increased stable baseline");
+            }
+        }
+        reflection_readback->Unmap(0,nullptr);
+        std::puts("WARP production half-resolution neutral reflection: depth-step and 1728 channel bounds passed");
+    }
     check(light_readback->Map(0,nullptr,&mapped),"ambient light readback");
     for (UINT y=0;y<36;++y) for (UINT x=0;x<64;++x) {
         UINT packed_light=0;

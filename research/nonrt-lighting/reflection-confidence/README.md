@@ -19,3 +19,25 @@ Run `python reflection_confidence.py` (NumPy). Seed123 synthetic test fixed MSE 
 5. Initial switch default OFF; record rejection counts and confidence, time cost, memory; standalone WARP test comparing CPU output, then same-frame GPU captured fixtures (opaque static/camera-pan, moving vehicle/disocclusion, windows/bed, near sky/depth edges, dynamic res, abrupt exposure/camera cut). Verify no native reflection changes; compare default static fill and opt-in output at matched cameras. Only publish after real GPU testing. At 1080p half-res, allocate per-resource bytes from exact formats; estimate memory and pass cost before implementing persistent buffers.
 
 The HLSL uses straightforward independent read-only neighborhood gathers, no group-shared storage, and one write per pixel. The CPU reference uses 3x3 samples and strict compatible interpolation taps. This is an experiment, not a currently usable runtime switch.
+
+### Optional actual neutral reflection fill
+
+The existing non-DXR default writes a stable, screen-uniform neutral miss
+estimate. Astinix's 0.9.2-a issue #18 and the maintainer's bright-window/bed
+observations warrant a bounded alternative, not a claim that all such
+artifacts have the same cause. `LARP_AMBIENT_REFLECTION_CONFIDENCE=1` now
+selects a real runtime shader after the known opaque miss dispatch, only
+with the established typed scalar depth slot and verified half-resolution
+geometry. It gathers fresh local probes, rejects depth-discontinuous
+neighbours, and only attenuates the old neutral estimate. Missing/invalid
+evidence keeps the old safe fallback. Alpha/water and depth-free paths are
+unchanged; no real roughness, motion vectors, normal buffer or ray hits are
+inferred. The default/ordinary release and DXR paths are unchanged. The
+extra fresh gather needs actual frame-time measurement.
+
+The Python reference `neutral_depth_fixture.py` passed 1728 channel
+assertions on the 64x36-to-32x18 depth-step scene. The Windows WARP harness
+now compiles and directly dispatches the production neutral reflection
+entry point on the corresponding typed UAV, with the same bounded
+dark/bright probe input; that hardware-independent fixture is pending CI.
+Actual scene visual quality remains a separate validation.
