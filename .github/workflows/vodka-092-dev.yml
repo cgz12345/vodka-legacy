@@ -152,6 +152,9 @@ jobs:
         env:
           RUST_TEST_THREADS: '1'
         run: |
+          cargo test --locked -p larp-gpu --lib host::sendprep::strict_builder_never_uses_split_or_whole_sendprep_bypass -- --exact --nocapture 2>&1 | Tee-Object native-bvh-strict-sendprep.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path native-bvh-strict-sendprep.log -SimpleMatch '1 passed; 0 failed; 0 ignored')) { throw 'exact native strict-sendprep test did not execute' }
           cargo test --locked -p larp-gpu --lib bvh::native_builder_raw_memory_exception_is_exact_and_strict -- --exact --nocapture 2>&1 | Tee-Object native-bvh-bind-test.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Select-String -Path native-bvh-bind-test.log -SimpleMatch '1 passed; 0 failed; 0 ignored')) { throw 'exact BVH test did not execute' }

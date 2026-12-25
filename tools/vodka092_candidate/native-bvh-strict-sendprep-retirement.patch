@@ -1,0 +1,81 @@
+diff --git a/crates/larp-gpu/src/bvh.rs b/crates/larp-gpu/src/bvh.rs
+index 1c48960..68409f8 100644
+--- a/crates/larp-gpu/src/bvh.rs
++++ b/crates/larp-gpu/src/bvh.rs
+@@ -569,13 +569,17 @@ pub fn native_builder_capture() -> bool { NATIVE_ORIGINALS.get().is_some() }
+ /// has been demonstrated on a real GPU, drain the affected submissions
+ /// before returning to the title. This does not disable async rendering
+ /// for submissions that do not contain native builder work.
+-pub(crate) fn strict_native_submission() -> bool {
++pub(crate) fn strict_native_mode_requested() -> bool {
+     static STRICT: OnceLock<bool> = OnceLock::new();
+-    native_builder_capture() && *STRICT.get_or_init(|| {
++    native_builder_probe_requested() && *STRICT.get_or_init(|| {
+         std::env::var_os("LARP_TITLE_BVH_RELAXED_SUBMIT").is_none_or(|v| v != "1")
+     })
+ }
+ 
++pub(crate) fn strict_native_submission() -> bool {
++    native_builder_capture() && strict_native_mode_requested()
++}
++
+ pub(crate) fn note_native_submission_completed(wait_ms: u128) {
+     static COUNT: AtomicU64 = AtomicU64::new(0);
+     let n = COUNT.fetch_add(1, Ordering::Relaxed) + 1;
+diff --git a/crates/larp-gpu/src/host/sendprep.rs b/crates/larp-gpu/src/host/sendprep.rs
+index 4370302..fb2e946 100644
+--- a/crates/larp-gpu/src/host/sendprep.rs
++++ b/crates/larp-gpu/src/host/sendprep.rs
+@@ -586,11 +586,33 @@ impl Drop for Clear {
+ /// From `crate::queue`'s `submit_cut`, for the lists of a call that run at
+ /// once, sent ahead ([`super::late`]): `false` with the switch off (the
+ /// caller sends them as before), else they are sent here.
++fn strict_builder_blocks_sendprep(strict: bool, has_native: impl FnOnce() -> bool) -> bool {
++    strict && has_native()
++}
++
++#[test]
++fn strict_builder_never_uses_split_or_whole_sendprep_bypass() {
++    assert!(!strict_builder_blocks_sendprep(false, || panic!("ordinary lists must not be scanned")));
++    assert!(!strict_builder_blocks_sendprep(true, || false));
++    assert!(strict_builder_blocks_sendprep(true, || true));
++}
++
+ pub(crate) fn execute(host: &super::Host, lists: &[This], queue: usize) -> bool {
+     let m = mode();
+     if m == OFF {
+         return false;
+     }
++    // Every sendprep exit sends through execute_late_group directly, which
++    // bypasses execute_late's strict builder settle. Detect all translated
++    // parts before detach so the caller uses the normal strict path. Do not
++    // inspect or change ordinary submissions when native capture is off.
++    if strict_builder_blocks_sendprep(crate::bvh::strict_native_submission(), || {
++        lists.iter().any(|&l| crate::list::host_lists_of(l).iter().any(|h| h.is_native_builder_recording()))
++    }) {
++        static SAID: std::sync::Once = std::sync::Once::new();
++        SAID.call_once(|| tracing::info!("native title BVH: sendprep bypass refused; using strict retirement path"));
++        return false;
++    }
+     line_due();
+     add(CALLS, 1);
+     if lists.len() < 2 {
+diff --git a/crates/larp-gpu/src/submitahead.rs b/crates/larp-gpu/src/submitahead.rs
+index 4d45d7d..ed28e0e 100644
+--- a/crates/larp-gpu/src/submitahead.rs
++++ b/crates/larp-gpu/src/submitahead.rs
+@@ -62,6 +62,14 @@ pub(crate) fn on() -> bool {
+         if !std::env::var("LARP_SUBMIT_AHEAD").is_ok_and(|v| opted_value(&v)) {
+             return false;
+         }
++        // This optional feature may hand a thin list to the worker before
++        // its builder stages are translated. The title's submit call must
++        // not return ahead of strict native builder retirement. Decide from
++        // the startup request even before original builder hooks are installed.
++        if crate::bvh::strict_native_mode_requested() {
++            tracing::warn!("submit ahead: strict native title BVH requires synchronous title submissions; off");
++            return false;
++        }
+         if !crate::host::late() {
+             tracing::warn!("submit ahead (LARP_SUBMIT_AHEAD): requires late submission, and LARP_GPU_TIMING is set; off");
+             return false;
