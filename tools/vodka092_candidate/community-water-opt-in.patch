@@ -1,0 +1,297 @@
+diff --git a/crates/larp-gpu/src/shader_replace.rs b/crates/larp-gpu/src/shader_replace.rs
+index a62f1fb922875b26d9090405f16aace6cea264f0..7c49ddce604db21295d46a9ffdcac1c85c9d63ef 100644
+--- a/crates/larp-gpu/src/shader_replace.rs
++++ b/crates/larp-gpu/src/shader_replace.rs
+@@ -438,6 +438,52 @@ fn vbuffer_miss_allowed(key:ReplacementKey,bundled:bool,miss:bool,enabled:bool)-
+     !(bundled && miss && key==VBUFFER_MISS) || enabled
+ }
+ 
++// #281: vinsent0loy's source-only water tuning and separate exact
++// submerged sampler declaration. Neither is a verified gameplay fix.
++const WATER_TUNING:ReplacementKey=(ReplacementHash(0x6f22_5b64_1c5b_0708),"compute");
++const SUBMERGED_INTERFACE:ReplacementKey=(ReplacementHash(0x926c_46ba_b3b8_6bd6),"compute");
++
++fn water_tuning_enabled()->bool {
++    static ON:OnceLock<bool>=OnceLock::new();
++    *ON.get_or_init(||distant_shadow_requested(std::env::var("LARP_NORT_WATER_TUNING").ok().as_deref()))
++}
++
++fn submerged_interface_enabled()->bool {
++    static ON:OnceLock<bool>=OnceLock::new();
++    *ON.get_or_init(||distant_shadow_requested(std::env::var("LARP_NORT_SUBMERGED_INTERFACE").ok().as_deref()))
++}
++
++fn water_tuning_policy(key:ReplacementKey,bundled:bool,miss:bool,enabled:bool)->bool {
++    key==WATER_TUNING && bundled && miss && enabled
++}
++
++fn submerged_interface_policy(bundled:bool,miss:bool,wave64:bool,enabled:bool)->bool {
++    !bundled || (miss && wave64 && enabled)
++}
++
++fn water_tuning_compatible(base:&File,variant:&File)->bool {
++    // The original and modified shaders are universal group-of-64
++    // implementations, without native ray traversal or new root bindings.
++    if base.requires_ray || variant.requires_ray || base.fixed_wave.is_some() ||
++        variant.fixed_wave.is_some() || base.heap || variant.heap ||
++        !base.views.is_empty() || !variant.views.is_empty() ||
++        base.bytes==variant.bytes || base.bytes.is_empty() || variant.bytes.is_empty() {
++        return false;
++    }
++    let sorted=|f:&File| {
++        let mut bindings=f.bindings.clone();
++        bindings.sort_by_key(|b|(b.kind,b.space,b.lower,b.upper,b.resource_kind));
++        bindings
++    };
++    sorted(base)==sorted(variant)
++}
++
++fn select_water_tuning(base:&File,wide:bool)->Option<&File> {
++    let ordinary=if wide {base.wide.as_deref()?} else {base};
++    let tuned=if wide {base.no_ray_wide.as_deref()?} else {base.no_ray.as_deref()?};
++    water_tuning_compatible(ordinary,tuned).then_some(tuned)
++}
++
+ /// The slots are 0 and 1 in an offline translation told no layout: it keeps the
+ /// translation. A lookup never asks the card (`larp translate` has none open).
+ /// The game settles the slots before its first (`Shader::translated_slow`).
+@@ -580,7 +626,9 @@ fn select_wave64_gi<'a>(
+ 
+ fn file(hash: &str, stage: &str) -> Option<&'static File> {
+     let stage = STAGES.iter().find(|s| s.0 == stage)?.0;
+-    let base = files().active((ReplacementHash::parse(hash)?, stage), crate::host::shadow_od())?;
++    let key=(ReplacementHash::parse(hash)?,stage);
++    let pack=files();
++    let base = pack.active(key, crate::host::shadow_od())?;
+     let miss = larp_shader::emit::sites::missed();
+     // #178: suppress stale underwater tiles only alongside the non-RT
+     // composite guard. Keep the native mask when ray tracing is available.
+@@ -592,6 +640,19 @@ fn file(hash: &str, stage: &str) -> Option<&'static File> {
+     }
+     let wide = larp_shader::emit::view_heap_limit() == 2_097_151;
+     let no_ray_needed = miss && (base.requires_ray || !base.views.is_empty() || base.heap);
++    if key==WATER_TUNING && pack.bundled {
++        if water_tuning_policy(key,pack.bundled,miss,water_tuning_enabled()) {
++            if let Some(tuned)=select_water_tuning(base,wide).filter(|f|compatible_wave(f)) {
++                return Some(tuned);
++            }
++            static SAID:std::sync::Once=std::sync::Once::new();
++            SAID.call_once(||tracing::warn!(hash,wide,
++                "experimental water tuning missing or incompatible; using the ordinary replacement"));
++        }
++        // The experimental no-ray directory is not a substitute for an
++        // ordinary ray-traversal program if a future upstream changes it.
++        if no_ray_needed {return None;}
++    }
+     let file = match (no_ray_needed, wide) {
+         (true, _) if larp_shader::emit::host_wave64_only() && base.no_ray64[wide as usize].is_some() =>
+             base.no_ray64[wide as usize].as_deref()?,
+@@ -750,6 +811,29 @@ fn assert_opt_in_miss_variants(pack:&Replacements,wide:bool) {
+     }
+ }
+ 
++#[cfg(test)]
++fn assert_opt_in_water_variants(pack:&Replacements,wide:bool) {
++    let base=pack.files.get(&WATER_TUNING).expect("ordinary tiled water shader");
++    assert!(select_water_tuning(base,false).is_some(),"reviewed normal water tuning pair");
++    if wide {assert!(select_water_tuning(base,true).is_some(),"reviewed wide water tuning pair");}
++    let base=pack.files.get(&SUBMERGED_INTERFACE).expect("submerged volumetrics shader");
++    let expected=vec![
++        ([0x92,0x00c00000,0x14000000,0],false),
++        ([0x92,0x00c00000,0x14500000,0],false),
++        ([0,0x00c00000,0x18500000,0],false),
++        ([0x1b6,0x00c00000,0x18500000,0],false),
++        ([0x3092,0x00c00000,0x18500000,0],true),
++        ([0x92,0x00c00000,0x18500000,0],false),
++    ];
++    for f in std::iter::once(base).chain(base.wide.as_deref().filter(|_|wide)) {
++        let i=f.interface.as_ref().expect("reviewed submerged sampler metadata");
++        assert_eq!(i.samplers,expected);assert!(!i.strides && i.group_base.is_none());
++        let samplers=f.bindings.iter().filter(|b|b.kind==1).collect::<Vec<_>>();
++        assert!(samplers.iter().all(|b|b.space==0 && b.lower<=b.upper && b.upper<6));
++        for r in 0..6 {assert!(samplers.iter().any(|b|b.lower<=r && r<=b.upper));}
++    }
++}
++
+ #[test]
+ fn compact_generated_pack_is_complete_and_loadable() {
+     let Some(root) = std::env::var_os("LARP_COMPACT_TEST_PACK").map(PathBuf::from) else { return };
+@@ -767,6 +851,7 @@ fn compact_generated_pack_is_complete_and_loadable() {
+     assert!(files.files.values().all(|f| f.wave64_gi[1].is_none()));
+     assert!(files.bundled);
+     assert_opt_in_miss_variants(&files,false);
++    assert_opt_in_water_variants(&files,false);
+     for (key, _) in ROADS {
+         let road = files.files.get(key).expect("generated compact road program");
+         assert!(packaged_road(*key, &road.bytes, files.bundled));
+@@ -945,7 +1030,12 @@ impl Replacements {
+             hash.update(key.1.as_bytes());
+             hash.update(&(file.bytes.len() as u64).to_le_bytes());
+             hash.update(&file.bytes);
+-            for variant in [file.wide.as_deref(), file.no_ray.as_deref(), file.no_ray_wide.as_deref(), file.no_ray64[0].as_deref(), file.no_ray64[1].as_deref()] {
++            let water_enabled=water_tuning_policy(key,self.bundled,larp_shader::emit::sites::missed(),water_tuning_enabled());
++            // The water variant uses existing no-ray package directories,
++            // but must never perturb the normal shader identity while off.
++            if water_enabled {hash.update(b"Legacy-water-tuning");}
++            for (i,variant) in [file.wide.as_deref(), file.no_ray.as_deref(), file.no_ray_wide.as_deref(), file.no_ray64[0].as_deref(), file.no_ray64[1].as_deref()].into_iter().enumerate() {
++                let variant=if self.bundled && key==WATER_TUNING && i!=0 && !water_enabled {None} else {variant};
+                 if let Some(variant) = variant {
+                     hash.update(&(variant.bytes.len() as u64).to_le_bytes());
+                     hash.update(&variant.bytes);
+@@ -998,7 +1088,10 @@ impl Replacements {
+                 hash.update(&[u_reg, slot, shape]);
+                 hash.update(&entry.to_le_bytes());
+             }
+-            match &file.interface {
++            let submerged_allowed=key!=SUBMERGED_INTERFACE || submerged_interface_policy(
++                self.bundled,larp_shader::emit::sites::missed(),larp_shader::emit::host_wave64_only(),submerged_interface_enabled());
++            if self.bundled && key==SUBMERGED_INTERFACE && submerged_allowed {hash.update(b"Legacy-submerged-interface");}
++            match file.interface.as_ref().filter(|_|submerged_allowed) {
+                 Some(iface) => {
+                     hash.update(&[1]);
+                     hash.update(&[u8::from(iface.group_base.is_some())]);
+@@ -2203,6 +2296,10 @@ pub fn untranslated(hash: &str, stage: &str) {
+ /// dwords are not where the layout says), as is a layout parameter of another
+ /// kind.
+ pub fn without_translation(hash: &str, stage: &str, native: &NativeProgram) -> Option<HostShader> {
++    if hash=="926c46bab3b86bd6" && stage=="compute" && !submerged_interface_policy(
++        files().bundled,larp_shader::emit::sites::missed(),larp_shader::emit::host_wave64_only(),submerged_interface_enabled()) {
++        return None;
++    }
+     let file = file(hash, stage)?;
+     let f = file.interface.as_ref()?;
+     let refuse = |why: String| {
+@@ -2821,11 +2918,39 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn community_water_modes_are_independent_strict_and_opt_in() {
++        use super::{WATER_TUNING,SUBMERGED_INTERFACE};
++        for (bundled,miss,enabled) in [(true,true,false),(true,false,true),(false,true,true)] {
++            assert!(!super::water_tuning_policy(WATER_TUNING,bundled,miss,enabled));
++        }
++        assert!(super::water_tuning_policy(WATER_TUNING,true,true,true));
++        assert!(!super::water_tuning_policy(SUBMERGED_INTERFACE,true,true,true));
++        assert!(!super::submerged_interface_policy(true,true,true,false));
++        assert!(!super::submerged_interface_policy(true,true,false,true));
++        assert!(!super::submerged_interface_policy(true,false,true,true));
++        assert!(super::submerged_interface_policy(true,true,true,true));
++        assert!(super::submerged_interface_policy(false,false,false,false));
++        let mut base=test_file(1);
++        base.wide=Some(Box::new(test_file(2)));
++        base.no_ray=Some(Box::new(test_file(3)));
++        base.no_ray_wide=Some(Box::new(test_file(4)));
++        assert_eq!(super::select_water_tuning(&base,false).map(|f|f.bytes[0]),Some(3));
++        assert_eq!(super::select_water_tuning(&base,true).map(|f|f.bytes[0]),Some(4));
++        base.no_ray_wide.as_mut().unwrap().fixed_wave=Some(32);
++        assert!(super::select_water_tuning(&base,true).is_none());
++        assert!(super::select_water_tuning(&base,false).is_some());
++        base.no_ray.as_mut().unwrap().bindings.push(super::Binding{
++            kind:1,space:0,lower:0,upper:0,resource_kind:None});
++        assert!(super::select_water_tuning(&base,false).is_none());
++    }
++
+     #[test]
+     #[ignore = "requires generated developer replacement pack"]
+     fn packaged_distant_shadow_miss_contract() {
+         let pack=super::read(&packaged_dir(),true).unwrap();
+         super::assert_opt_in_miss_variants(&pack,true);
++        super::assert_opt_in_water_variants(&pack,true);
+     }
+ 
+     #[test]
+diff --git a/shaders/nomesh-variants/no-ray/6f225b641c5b0708.compute.hlsl b/shaders/nomesh-variants/no-ray/6f225b641c5b0708.compute.hlsl
+new file mode 100644
+index 0000000000000000000000000000000000000000..683fad460fc1212288696f49c98117b0ce802532
+--- /dev/null
++++ b/shaders/nomesh-variants/no-ray/6f225b641c5b0708.compute.hlsl
+@@ -0,0 +1,4 @@
++// #281, reviewed source adaptation from vinsent0loy; experimental only.
++// Both wave sizes use the original 64-lane group meetings.
++#define TV_TILED_LOCAL_LIGHTS
++#include "water_transmission.hlsli"
+diff --git a/shaders/nomesh-variants/no-ray/heap-2097152/6f225b641c5b0708.compute.hlsl b/shaders/nomesh-variants/no-ray/heap-2097152/6f225b641c5b0708.compute.hlsl
+new file mode 100644
+index 0000000000000000000000000000000000000000..683fad460fc1212288696f49c98117b0ce802532
+--- /dev/null
++++ b/shaders/nomesh-variants/no-ray/heap-2097152/6f225b641c5b0708.compute.hlsl
+@@ -0,0 +1,4 @@
++// #281, reviewed source adaptation from vinsent0loy; experimental only.
++// Both wave sizes use the original 64-lane group meetings.
++#define TV_TILED_LOCAL_LIGHTS
++#include "water_transmission.hlsli"
+diff --git a/shaders/nomesh-variants/no-ray/heap-2097152/water_transmission.hlsli b/shaders/nomesh-variants/no-ray/heap-2097152/water_transmission.hlsli
+index d000def3a2176f442e17598b8d96c811b1b40b52..e5a40d228cf06d626934f072ffb108e74fec01bb 100644
+--- a/shaders/nomesh-variants/no-ray/heap-2097152/water_transmission.hlsli
++++ b/shaders/nomesh-variants/no-ray/heap-2097152/water_transmission.hlsli
+@@ -2531,6 +2531,11 @@ void run_copy(bool inc, uint lx, uint ly)
+         P float3 Sn = 0.0f, Tn = 0.0f, Fn = 0.0f;
+         P float Dn = 0.0f;
+         if (alive) {
++#ifdef TV_TILED_LOCAL_LIGHTS
++            // #281 vinsent0loy: experimental extinction/scattering tuning.
++            ext *= (1.0f / 1.5f);
++            sc  *= (1.0f / 1.5f);
++#endif
+             P float k84 = lmul(asfloat(0xbfb8aa3bu), seg);
+             P float lx_ = amb.x + sun.x;
+             P float ly_ = amb.y + sun.y;
+@@ -2617,7 +2622,12 @@ void run_copy(bool inc, uint lx, uint ly)
+         RWTexture2D<float4> o1c0 = ResourceDescriptorHeap[sB_1c0];
+         RWTexture2D<float4> o220 = ResourceDescriptorHeap[sB_220];
+         bool none = 0.0f == fmax_c(K.o19, K.o20);                 // 0x57f4, 0x5808
+-        o260[uint2(K.px, K.py)] = float4(lmul(a120_4, S.x), lmul(a120_4, S.y), lmul(a120_4, S.z), 0.0f);   // 0x585c
++        float3 outS = float3(lmul(a120_4, S.x), lmul(a120_4, S.y), lmul(a120_4, S.z));
++#ifdef TV_TILED_LOCAL_LIGHTS
++        float peakS = max(outS.x, max(outS.y, outS.z));
++        if (peakS > 1.5f) outS *= (1.5f / peakS);
++#endif
++        o260[uint2(K.px, K.py)] = float4(outS, 0.0f);   // 0x585c
+         o240[uint2(K.px, K.py)] = float4(none ? 0.0f : T.x, none ? 0.0f : T.y, none ? 0.0f : T.z, 1.0f);   // 0x5864
+         o1c0[uint2(K.px, K.py)] = float4(D, 0.0f, 0.0f, 0.0f);    // 0x586c
+         o220[uint2(K.px, K.py)] = float4(lmul(a120_4, F.x), lmul(a120_4, F.y), lmul(a120_4, F.z), 0.0f);   // 0x5874
+diff --git a/shaders/nomesh-variants/no-ray/water_transmission.hlsli b/shaders/nomesh-variants/no-ray/water_transmission.hlsli
+index 54a7ff24b5dd5af2653a7df34cd2c1146eb8fc75..987dc62a532fb36f6f73460a20165a722603d4c2 100644
+--- a/shaders/nomesh-variants/no-ray/water_transmission.hlsli
++++ b/shaders/nomesh-variants/no-ray/water_transmission.hlsli
+@@ -2531,6 +2531,11 @@ void run_copy(bool inc, uint lx, uint ly)
+         P float3 Sn = 0.0f, Tn = 0.0f, Fn = 0.0f;
+         P float Dn = 0.0f;
+         if (alive) {
++#ifdef TV_TILED_LOCAL_LIGHTS
++            // #281 vinsent0loy: experimental extinction/scattering tuning.
++            ext *= (1.0f / 1.5f);
++            sc  *= (1.0f / 1.5f);
++#endif
+             P float k84 = lmul(asfloat(0xbfb8aa3bu), seg);
+             P float lx_ = amb.x + sun.x;
+             P float ly_ = amb.y + sun.y;
+@@ -2617,7 +2622,12 @@ void run_copy(bool inc, uint lx, uint ly)
+         RWTexture2D<float4> o1c0 = ResourceDescriptorHeap[sB_1c0];
+         RWTexture2D<float4> o220 = ResourceDescriptorHeap[sB_220];
+         bool none = 0.0f == fmax_c(K.o19, K.o20);                 // 0x57f4, 0x5808
+-        o260[uint2(K.px, K.py)] = float4(lmul(a120_4, S.x), lmul(a120_4, S.y), lmul(a120_4, S.z), 0.0f);   // 0x585c
++        float3 outS = float3(lmul(a120_4, S.x), lmul(a120_4, S.y), lmul(a120_4, S.z));
++#ifdef TV_TILED_LOCAL_LIGHTS
++        float peakS = max(outS.x, max(outS.y, outS.z));
++        if (peakS > 1.5f) outS *= (1.5f / peakS);
++#endif
++        o260[uint2(K.px, K.py)] = float4(outS, 0.0f);   // 0x585c
+         o240[uint2(K.px, K.py)] = float4(none ? 0.0f : T.x, none ? 0.0f : T.y, none ? 0.0f : T.z, 1.0f);   // 0x5864
+         o1c0[uint2(K.px, K.py)] = float4(D, 0.0f, 0.0f, 0.0f);    // 0x586c
+         o220[uint2(K.px, K.py)] = float4(lmul(a120_4, F.x), lmul(a120_4, F.y), lmul(a120_4, F.z), 0.0f);   // 0x5874
+diff --git a/shaders/replace/926c46bab3b86bd6.compute.interface b/shaders/replace/926c46bab3b86bd6.compute.interface
+new file mode 100644
+index 0000000000000000000000000000000000000000..90e053876c09f5eb22ef859518b75c2653480aad
+--- /dev/null
++++ b/shaders/replace/926c46bab3b86bd6.compute.interface
+@@ -0,0 +1,8 @@
++# #281 vinsent0loy: exactly the six samplers in this shader's source.
++# The bundled fallback is opt-in on no-DXR Wave64-only devices.
++sampler 0 00000092 00c00000 14000000 00000000
++sampler 1 00000092 00c00000 14500000 00000000
++sampler 2 00000000 00c00000 18500000 00000000
++sampler 3 000001b6 00c00000 18500000 00000000
++sampler 4 00003092 00c00000 18500000 00000000 compare
++sampler 5 00000092 00c00000 18500000 00000000
