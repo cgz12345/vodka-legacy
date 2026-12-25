@@ -256,7 +256,7 @@ void trace_blend_test() {
 }
 #endif
 )";
-    auto blend = compile("TRACE_BLEND_TEST","trace_blend_test");
+    auto blend = compile("TRACE_BLEND_TEST\n#define TURN_HOLD","trace_blend_test");
     auto uav = [](UINT64 n) { auto x = buffer(n); x.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS; return x; };
     auto cells = make(dev,D3D12_HEAP_TYPE_DEFAULT,uav(bytes),D3D12_RESOURCE_STATE_COPY_DEST);
     auto points = make(dev,D3D12_HEAP_TYPE_DEFAULT,uav(pbytes),D3D12_RESOURCE_STATE_COPY_DEST);
@@ -410,6 +410,7 @@ void trace_blend_test() {
             throw std::runtime_error("ambient trace radiance");
     }
     if (hits==0) throw std::runtime_error("ambient trace no valid hit");
+    std::printf("Ambient trace mode=%s valid probes=%u/%u\n",bitmask?"SSGI bitmask":"legacy trace",hits,tx*ty);
     const float* stale=data+(bytes+pbytes)/4;
     if (stale[hist*4+2]!=0.f) throw std::runtime_error("ambient stale link");
     const float* full=data+(2*bytes+pbytes)/4;
