@@ -1,0 +1,13 @@
+diff --git a/launcher/tests/graphics-presets.test.mjs b/launcher/tests/graphics-presets.test.mjs
+index cb390b4..ffd62e4 100644
+--- a/launcher/tests/graphics-presets.test.mjs
++++ b/launcher/tests/graphics-presets.test.mjs
+@@ -9,7 +9,7 @@ import { defaultUpscalerMode, launchFields, outputSize, segmentedTitleControls }
+ const source = modules.find(m => m.fileName === 'graphics-presets.ts')
+ const names = ['runtimeInstallStatus', 'runtimePercent', 'drawRuntimeProgress', 'frameGenProvider', 'warnNeuralRendering', 'launchHook', 'selectedLaunchHook', 'unlockerRelevant', 'selectedFrameGenProvider', 'neuralRenderingWarning', 'settingValue', 'dlssFgStackState', 'renderPresetRow', 'graphicsSummary',
+   'presetControls', 'verdict', 'renderGraphicsTop', 'showPreset', 'focusRow', 'runAction',
+-  'applySetupFix', 'recommendedPreset', 'frameGenerationOptions', 'frameGeneratorNotes', 'selectedRuntimes', 'runtimePlan', 'vendor', 'isTitleModified',
++  'applySetupFix', 'recommendedPreset', 'frameGenerationOptions', 'frameGeneratorNotes', 'selectedRuntimes', 'runtimePlan', 'vendor', 'dlssCapable', 'isTitleModified',
+   'renderConsoleProfileControl', 'renderChoices', 'renderSegmentedHtml', 'renderLaunchFieldRow', 'fields',
+   'displayChoice', 'isAutoDefault', 'defaultChoiceLabel', 'renderPlayProfiles', 'renderDlssRuntimeCallouts', 'defaultResolutionLabel', 'formatChoiceLabel']
+ const nodes = [

@@ -86,20 +86,8 @@ jobs:
         run: |
           ./scripts/tests/build-release.ps1
           ./scripts/tests/shader-dependencies.ps1
-      - name: Runtime regression checks
-        id: runtime
-        working-directory: vodka-candidate
-        env:
-          LARP_D3D12_DEBUG: '1'
-          # Global D3D12/test policy state is shared; keep full coverage and
-          # expose individual assertion messages before any process crash.
-          RUST_TEST_THREADS: '1'
-          RUST_TEST_NOCAPTURE: '1'
-        run: ./scripts/check.ps1 -Scope Runtime -GpuBatches
-      - name: Launcher regression checks
-        if: ${{ !cancelled() && (steps.runtime.outcome == 'success' || steps.runtime.outcome == 'failure') }}
-        working-directory: vodka-candidate
-        run: ./scripts/check.ps1 -Scope Launcher
+      # Produce a source-coherent developer package before the lengthy runtime suite.
+      # Upload alone is not full CI success; release still requires every gate.
       - name: Compile paired portable development package
         working-directory: vodka-candidate
         run: ./scripts/build-release.ps1 -SkipInstaller -CpuBaseline x86-64 -DeveloperSourceKeysOnly
@@ -143,6 +131,20 @@ jobs:
             vodka-candidate/dist/SHA256SUMS.txt
             candidate092.json
           if-no-files-found: error
+      - name: Runtime regression checks
+        id: runtime
+        working-directory: vodka-candidate
+        env:
+          LARP_D3D12_DEBUG: '1'
+          # Global D3D12/test policy state is shared; keep full coverage and
+          # expose individual assertion messages before any process crash.
+          RUST_TEST_THREADS: '1'
+          RUST_TEST_NOCAPTURE: '1'
+        run: ./scripts/check.ps1 -Scope Runtime -GpuBatches
+      - name: Launcher regression checks
+        if: ${{ !cancelled() && (steps.runtime.outcome == 'success' || steps.runtime.outcome == 'failure') }}
+        working-directory: vodka-candidate
+        run: ./scripts/check.ps1 -Scope Launcher
       - name: Verify exact linked debug symbols for future crash triage
         run: |
           # Symbols are independent of the portable package and never copied
