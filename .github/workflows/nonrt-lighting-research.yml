@@ -7,6 +7,7 @@ on:
       - 'research/nonrt-lighting/**'
       - 'tools/vodka092_candidate/nonrt-world-visibility-diffuse.patch'
       - 'tools/vodka092_candidate/nonrt-ssgi-and-runtime-capability.patch'
+      - 'tools/vodka092_candidate/nonrt-software-bvh-metadata.patch'
       - 'tests/d3d12-repro/render_compare.cpp'
       - 'tests/d3d12-repro/frame_pipeline.inc'
       - 'tests/d3d12-repro/frame_scene.hlsl'
@@ -126,4 +127,16 @@ jobs:
             candidate092.json
             *.dxil
             software_bvh_warp.exe
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nonrt-lighting-ambient-native-fixture
+          path: |
+            frame_pipeline.exe
+            ambient_source.hlsl
+            candidate.hlsl
+            D3D12/D3D12Core.dll
+            D3D12/d3d12SDKLayers.dll
+            candidate092.json
           if-no-files-found: warn

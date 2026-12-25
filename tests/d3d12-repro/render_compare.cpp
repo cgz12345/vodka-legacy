@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <cwchar>
 #include <fstream>
 #include <iterator>
 #include <stdexcept>
@@ -642,6 +643,26 @@ int main(int argc, char** argv) {
             check(factory->EnumAdapters(std::stoul(argv[6]+9), warp.GetAddressOf()), "hardware adapter");
             DXGI_ADAPTER_DESC adapter{}; check(warp->GetDesc(&adapter), "adapter description");
             std::fprintf(stderr, "Adapter vendor=%04x device=%04x\n", adapter.VendorId, adapter.DeviceId);
+        } else if (argc == 3 && std::strcmp(argv[1], "--ambient") == 0) {
+            int n=MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, argv[2], -1, nullptr, 0);
+            if (n <= 1) throw std::runtime_error("adapter substring required");
+            std::wstring requested(static_cast<size_t>(n), L'\0');
+            if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, argv[2], -1, requested.data(), n) != n)
+                throw std::runtime_error("adapter substring conversion");
+            for (UINT i=0;;++i) {
+                ComPtr<IDXGIAdapter1> candidate;
+                HRESULT hr=factory->EnumAdapters1(i, &candidate);
+                if (hr==DXGI_ERROR_NOT_FOUND) break;
+                check(hr,"EnumAdapters1");
+                DXGI_ADAPTER_DESC1 desc{};
+                check(candidate->GetDesc1(&desc),"GetDesc1");
+                if (!(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) && std::wcsstr(desc.Description, requested.c_str())) {
+                    check(candidate.As(&warp),"adapter interface");
+                    std::fprintf(stderr,"Adapter: %ls\n",desc.Description);
+                    break;
+                }
+            }
+            if (!warp.Get()) throw std::runtime_error("requested hardware adapter not found; no WARP fallback");
         } else check(factory->EnumWarpAdapter(IID_PPV_ARGS(&warp)), "WARP adapter");
         ComPtr<ID3D12Device> dev;
         check(D3D12CreateDevice(warp.Get(), D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&dev)), "WARP device");
@@ -650,7 +671,7 @@ int main(int argc, char** argv) {
         if (argc == 6 && std::strcmp(argv[1], "--postprocess") == 0) return postprocess_fixture(dev.Get(), info.Get(), argv[2], argv[3], argv[4], argv[5]);
         if (argc == 7 && std::strcmp(argv[1], "--frame") == 0) return frame_pipeline_test(dev.Get(), info.Get(), argv[2], argv[3], std::stoul(argv[4]), std::stoul(argv[5]));
         if (argc == 2 && std::strcmp(argv[1], "--compact") == 0) return compact_test(dev.Get(), info.Get());
-        if (argc == 2 && std::strcmp(argv[1], "--ambient") == 0) return ambient_history_test(dev.Get(), info.Get());
+        if ((argc == 2 || argc == 3) && std::strcmp(argv[1], "--ambient") == 0) return ambient_history_test(dev.Get(), info.Get());
         if (argc == 2 && std::strcmp(argv[1], "--irradiance") == 0) return irradiance_miss_test(dev.Get(), info.Get());
         const bool scene = argc == 2 && (std::strcmp(argv[1], "--scene") == 0 || std::strcmp(argv[1], "--scene-amd") == 0);
         const bool guard_gs = argc == 2 && std::strcmp(argv[1], "--guard-gs") == 0;

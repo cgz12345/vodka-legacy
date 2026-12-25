@@ -1,0 +1,163 @@
+diff --git a/crates/larp-gpu/src/rt.rs b/crates/larp-gpu/src/rt.rs
+index 55b7358..b367e65 100644
+--- a/crates/larp-gpu/src/rt.rs
++++ b/crates/larp-gpu/src/rt.rs
+@@ -4099,10 +4099,14 @@ pub(crate) fn built(list: usize, count: u32, descs: *const u8) {
+     let count = u64::from(count.min(4096));
+     if off() {
+         ready();
++        observe_software_bvh(count, descs as u64, 80, false);
+         answer_off(list, count, descs as u64);
+         return;
+     }
+-    let Some(ready) = ready() else { return };
++    let Some(ready) = ready() else {
++        observe_software_bvh(count, descs as u64, 80, false);
++        return
++    };
+     if count != 0 {
+         FIRST_REQUEST.get_or_init(std::time::Instant::now);
+     }
+@@ -4310,11 +4314,16 @@ fn answer_off(list: usize, count: u64, descs: u64) {
+ /// cpu)`: full builds from the descriptions' inputs. Diagnostics builds also count the opaque
+ /// bits of the dehydrated leaves against the geometries' flags ([`leaf_flags`]).
+ pub(crate) fn rehydrated(list: usize, count: u32, descs: *const u8, cpu: *const u64) {
++    let sampled_count = u64::from(count.min(4096));
+     if off() {
+         ready();
++        observe_software_bvh(sampled_count, descs as u64, 48, true);
+         return;
+     }
+-    let Some(ready) = ready() else { return };
++    let Some(ready) = ready() else {
++        observe_software_bvh(sampled_count, descs as u64, 48, true);
++        return
++    };
+     if count != 0 {
+         FIRST_REQUEST.get_or_init(std::time::Instant::now);
+     }
+@@ -5185,6 +5194,124 @@ fn describe(g: u64, stand_in: u64) -> Result<Described, Refusal> {
+     Ok(Described { desc, index_format, vertex_format, transform, indices, vertices, ib, vb, stride, swap })
+ }
+ 
++// This initial opt-in experiment only observes metadata already supplied to
++// the title's RT hook. No vertex/index/instance payload, no GPU allocation,
++// no address retention, no changes to OFF_SIZE or actual RT binding.
++fn software_bvh_sample_call(call: u64) -> bool {
++    call != 0 && (call <= 16 || (call <= 16384 && call % 128 == 0))
++}
++
++fn software_bvh_plain_span(vertex_format: u32, index_format: u32, stride: u64,
++    vertices: u32, indices: u32, vb: u64, ib: u64, opaque: bool) -> Option<u64>
++{
++    if vertex_format != 6 || stride < 12 || vertices == 0 || vb == 0 || !opaque {
++        return None
++    }
++    let count = match index_format {
++        0 if indices == 0 => vertices,
++        42 | 57 if ib != 0 => indices,
++        _ => return None,
++    };
++    if count == 0 || count % 3 != 0 { return None }
++    let vb_bytes = u64::from(vertices - 1).checked_mul(stride)?.checked_add(12)?;
++    let ib_bytes = match index_format {
++        42 => u64::from(count) * 4,
++        57 => u64::from(count) * 2,
++        _ => 0,
++    };
++    if vb_bytes > 16 * 1024 * 1024 || ib_bytes > 16 * 1024 * 1024
++        || vb.checked_add(vb_bytes).is_none() || ib.checked_add(ib_bytes).is_none()
++    { return None }
++    Some(u64::from(count / 3))
++}
++
++#[test]
++fn software_bvh_plain_metadata_gate() {
++    assert_eq!(software_bvh_plain_span(6, 57, 12, 3, 6, 0x1000, 0x2000, true), Some(2));
++    assert_eq!(software_bvh_plain_span(6, 0, 16, 6, 0, 0x1000, 0, true), Some(2));
++    assert_eq!(software_bvh_plain_span(16, 57, 12, 3, 6, 0x1000, 0x2000, true), None);
++    assert_eq!(software_bvh_plain_span(6, 53, 12, 3, 6, 0x1000, 0x2000, true), None);
++    assert_eq!(software_bvh_plain_span(6, 57, 12, 3, 6, 0x1000, 0x2000, false), None);
++    assert_eq!(software_bvh_plain_span(6, 57, 12, 3, 5, 0x1000, 0x2000, true), None);
++    assert_eq!(software_bvh_plain_span(6, 57, 12, 3, 6, 0x1000, 0, true), None);
++    assert_eq!(software_bvh_plain_span(6, 57, 12, 3, 6, u64::MAX, 0x2000, true), None);
++    assert_eq!(software_bvh_plain_span(6, 57, 12, u32::MAX, 6, 0x1000, 0x2000, true), None);
++}
++
++fn observe_software_bvh(count: u64, descs: u64, record_bytes: u64, rehydrated: bool) {
++    static ASKED: OnceLock<bool> = OnceLock::new();
++    if !*ASKED.get_or_init(|| std::env::var_os("LARP_SOFTWARE_BVH_CAPTURE_STATS").is_some_and(|v| v == "1")) {
++        return
++    }
++    static CALLS: AtomicU64 = AtomicU64::new(0);
++    let call = CALLS.fetch_add(1, Ordering::Relaxed) + 1;
++    if !software_bvh_sample_call(call) { return }
++    let mut top = 0u64;
++    let mut bottom = 0u64;
++    let mut invalid = 0u64;
++    let mut dynamic = 0u64;
++    let mut truncated = 0u64;
++    let mut claimed_triangles = 0u64;
++    let mut plain_candidates = 0u64;
++    let mut packed_positions = 0u64;
++    let mut packed_indices = 0u64;
++    let mut nonopaque = 0u64;
++    let mut instance_claim = 0u64;
++    let mut examined = 0u64;
++    let records = if descs == 0 { 0 } else { count.min(64) };
++    for i in 0..records {
++        let Some(d) = descs.checked_add(i * record_bytes).filter(|d| *d != 0 && d.checked_add(record_bytes).is_some()) else {
++            invalid += 1; continue
++        };
++        if read::<u64>(d).is_none_or(|dest| dest == 0) { invalid += 1; continue }
++        let Some(kind) = read::<u32>(d+8).filter(|kind| *kind <= 1) else { invalid += 1; continue };
++        let Ok(h) = header(d+8) else { invalid += 1; continue };
++        if kind == 0 {
++            top += 1;
++            instance_claim += u64::from(h.count);
++            continue
++        }
++        bottom += 1;
++        let update = h.flags & (ALLOW_UPDATE | PERFORM_UPDATE) != 0;
++        if update { dynamic += 1; }
++        let to_read = if h.descs == 0 { 0 } else { u64::from(h.count).min(256u64.saturating_sub(examined)) };
++        examined += to_read;
++        truncated += u64::from(h.count) - to_read;
++        for j in 0..to_read {
++            let Some(gptr) = h.descs.checked_add(j*56).filter(|a| *a != 0 && a.checked_add(56).is_some()) else {
++                invalid += 1; continue
++            };
++            let Ok(g) = describe(gptr, 0) else { invalid += 1; continue };
++            let corners = if g.index_format == 0 {g.vertices} else {g.indices};
++            claimed_triangles += u64::from(corners / 3);
++            if g.vertex_format == 16 { packed_positions += 1; }
++            if g.index_format == 53 { packed_indices += 1; }
++            if g.desc.Flags.0 & D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE.0 == 0 { nonopaque += 1; }
++            if !update {
++                plain_candidates += software_bvh_plain_span(g.vertex_format, g.index_format,
++                    g.stride, g.vertices, g.indices, g.vb, g.ib,
++                    g.desc.Flags.0 & D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE.0 != 0)
++                    .unwrap_or(0);
++            }
++        }
++    }
++    tracing::info!(call, rehydrated, count, records, omitted_records=count-records,
++        top, bottom, instance_claim, dynamic, examined, truncated,
++        invalid, claimed_triangles, plain_candidates, packed_positions, packed_indices, nonopaque,
++        "software BVH metadata sample; candidate counts are NOT captured triangles");
++}
++
++#[test]
++fn software_bvh_sample_budget_is_bounded() {
++    assert!(!software_bvh_sample_call(0));
++    assert!(software_bvh_sample_call(1));
++    assert!(software_bvh_sample_call(16));
++    assert!(!software_bvh_sample_call(17));
++    assert!(software_bvh_sample_call(128));
++    assert!(!software_bvh_sample_call(16385));
++    assert_eq!((1..=20000).filter(|&i| software_bvh_sample_call(i)).count(),144);
++}
++
+ /// Keep the traversal preference consistent between sizing, builds and updates.
+ /// Default promotes TLAS (`top`) only: forcing `PREFER_FAST_TRACE` on static BLASes
+ /// inflates their size by ~1.47x on NVIDIA, causing BLAS copies into the title's fixed
