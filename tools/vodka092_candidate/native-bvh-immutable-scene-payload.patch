@@ -1,0 +1,174 @@
+diff --git a/crates/larp-gpu/src/ambient.rs b/crates/larp-gpu/src/ambient.rs
+index f0702dd9f9ed5678d140a1fb0b707113051d0c59..fffdd6e0854797c8746bdaa42ddfed8ad80e3d94 100644
+--- a/crates/larp-gpu/src/ambient.rs
++++ b/crates/larp-gpu/src/ambient.rs
+@@ -2302,23 +2302,29 @@ impl NativeBvhPass{
+             SAID.call_once(|| tracing::warn!("SSGI native BVH requested but no validated game scene snapshot yet; screen-only fallback"));
+             return None
+         };
+-        if scene.words.is_empty()||scene.instances.is_empty()||scene.instances.len()>128{return None}
++        if scene.word_count==0||scene.instances.is_empty()||scene.instances.len()>128{return None}
+         let host=crate::host::host()?;
+         let mut cache=self.cache.lock().unwrap_or_else(|e|e.into_inner());
+         if cache.as_ref().is_none_or(|c|c.key!=scene.key) {
+             // Both root SRVs are immutable upload buffers, exact explicit
+             // ranges. No GetDimensions on root descriptors or guest GPU
+             // addresses. Keep them alive through every list that names them.
+-            let word_bytes=scene.words.len().checked_mul(4)?;
++            let word_bytes=(scene.word_count as usize).checked_mul(4)?;
++            if scene.segments.iter().map(|s|s.len()).sum::<usize>()!=word_bytes{return None}
+             let instance_bytes=scene.instances.len().checked_mul(std::mem::size_of::<crate::bvh::NativeGpuInstance>())?;
+             let (words,mapped_words)=host.upload_buffer(crate::hostmem::Pool::Bind,word_bytes as u64)?;
+             let (instances,mapped_instances)=host.upload_buffer(crate::hostmem::Pool::Bind,instance_bytes as u64)?;
+             unsafe{
+-                std::ptr::copy_nonoverlapping(scene.words.as_ptr().cast::<u8>(),mapped_words,word_bytes);
++                // Shader ByteAddressBuffer consumes the original LE bytes.
++                let mut offset=0;
++                for segment in &scene.segments{
++                    std::ptr::copy_nonoverlapping(segment.as_ptr(),mapped_words.add(offset),segment.len());
++                    offset+=segment.len();
++                }
+                 std::ptr::copy_nonoverlapping(scene.instances.as_ptr().cast::<u8>(),mapped_instances,instance_bytes);
+             }
+             *cache=Some(NativeBvhGpu{key:scene.key,words,instances,
+-                word_count:u32::try_from(scene.words.len()).ok()?,instance_count:u32::try_from(scene.instances.len()).ok()?});
++                word_count:scene.word_count,instance_count:u32::try_from(scene.instances.len()).ok()?});
+         }
+         let c=cache.as_ref()?;
+         let words=c.words.clone();let instances=c.instances.clone();
+diff --git a/crates/larp-gpu/src/bvh.rs b/crates/larp-gpu/src/bvh.rs
+index ed316200b199ea8fe1e874ede233f34ddec50284..61e9465ed260aad3d137a9974e386ce1546e0512 100644
+--- a/crates/larp-gpu/src/bvh.rs
++++ b/crates/larp-gpu/src/bvh.rs
+@@ -17,7 +17,7 @@
+ 
+ #[cfg(feature = "diagnostics")]
+ use crate::copystat::CommandTiming;
+-use std::sync::{Mutex, OnceLock};
++use std::sync::{Arc, Mutex, OnceLock};
+ pub(crate) mod native_instances;
+ mod native_blas;
+ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+@@ -43,7 +43,8 @@ pub(crate) struct NativeStructureReceipt {
+ }
+ struct NativeSnapshot {
+     receipt:NativeStructureReceipt,
+-    bytes:Vec<u8>,
++    bytes:Arc<[u8]>,
++    digest:[u8;32],
+     // Exact known source header field/triangle-count consistency; never
+     // substitute this candidate for a proved live title root.
+     candidate:Option<native_blas::ValidatedBlas>,
+@@ -152,7 +153,8 @@ impl NativeAllocations {
+             let Some(old)=self.snapshots.values().min_by_key(|s|s.receipt.generation).map(|s|s.receipt.address)else{return false};
+             self.snapshots.remove(&old); // omitted geometry becomes UNKNOWN
+         }
+-        self.snapshots.insert(receipt.address,NativeSnapshot{receipt,bytes,candidate});
++        let digest=*blake3::hash(&bytes).as_bytes();
++        self.snapshots.insert(receipt.address,NativeSnapshot{receipt,bytes:Arc::from(bytes),digest,candidate});
+         true
+     }
+     fn contains(&self, at:u64, len:u64)->bool {
+@@ -271,7 +273,10 @@ pub(crate) struct NativeGpuInstance {
+ const _:()=assert!(std::mem::size_of::<NativeGpuInstance>()==96);
+ pub(crate) struct NativeScenePacket {
+     pub(crate) key:[u8;32],
+-    pub(crate) words:Vec<u32>,
++    pub(crate) word_count:u32,
++    // Immutable, already validated and retained without copying the full
++    // BLAS payload under the allocation-ledger lock on every ambient pass.
++    pub(crate) segments:Vec<Arc<[u8]>>,
+     pub(crate) instances:Vec<NativeGpuInstance>,
+ }
+ fn world_bounds(i:&native_instances::NativeInstance,b:native_blas::Bounds)->Option<([f32;3],[f32;3])> {
+@@ -301,7 +306,8 @@ pub(crate) fn native_scene_packet(frame:u64)->Option<NativeScenePacket> {
+ }
+ fn packet_from_ledger(ledger:&NativeAllocations,frame:u64)->Option<NativeScenePacket> {
+     if ledger.invalid{return None}
+-    let mut words=Vec::new();
++    let mut word_count=0u32;
++    let mut segments=Vec::new();
+     let mut instances=Vec::new();
+     let mut offsets=std::collections::BTreeMap::<u64,(u32,u32)>::new();
+     let mut duplicate=std::collections::BTreeSet::new();
+@@ -322,12 +328,14 @@ fn packet_from_ledger(ledger:&NativeAllocations,frame:u64)->Option<NativeScenePa
+             let mut k=[0u32;12];for r in 0..3{for c in 0..4{k[r*4+c]=i.forward[r][c].to_bits();}}
+             if !duplicate.insert((i.blas,k,i.mask)){continue}
+             let (base_word,word_count)=if let Some(&o)=offsets.get(&i.blas){o}else{
+-                if s.bytes.len()%4!=0||words.len()*4+s.bytes.len()>8*1024*1024{continue}
+-                let o=(words.len() as u32,(s.bytes.len()/4) as u32);
+-                words.extend(s.bytes.chunks_exact(4).map(|w|u32::from_le_bytes(w.try_into().unwrap())));
++                if s.bytes.len()%4!=0||word_count as usize*4+s.bytes.len()>8*1024*1024{continue}
++                let o=(word_count,(s.bytes.len()/4) as u32);
++                word_count+=o.1;
++                segments.push(s.bytes.clone());
+                 offsets.insert(i.blas,o);
+                 hash.update(&s.receipt.generation.to_le_bytes());
+-                hash.update(&s.bytes);
++                hash.update(&o.1.to_le_bytes());
++                hash.update(&s.digest);
+                 o
+             };
+             // Current TLAS generation was checked above. It is not part of
+@@ -335,12 +343,15 @@ fn packet_from_ledger(ledger:&NativeAllocations,frame:u64)->Option<NativeScenePa
+             // must not force another several-MiB GPU upload every frame.
+             for &w in &k {hash.update(&w.to_le_bytes());}
+             hash.update(&[i.mask,i.flags]);
++            // Even repeated BLAS references must identify their own
++            // geometry span; transforms alone are not a packet identity.
++            for v in [base_word,word_count,tree.root]{hash.update(&v.to_le_bytes());}
+             instances.push(NativeGpuInstance{inv:i.inv,lo,mask:u32::from(i.mask),
+                 hi,flags:7,base_word,word_count,root:tree.root,id:instances.len() as u32});
+         }
+     }
+-    if instances.is_empty()||words.is_empty(){return None}
+-    Some(NativeScenePacket{key:*hash.finalize().as_bytes(),words,instances})
++    if instances.is_empty()||word_count==0{return None}
++    Some(NativeScenePacket{key:*hash.finalize().as_bytes(),word_count,segments,instances})
+ }
+ #[test]
+ fn native_ssgi_packet_requires_live_header_input_and_opaque_blas_receipts(){
+@@ -368,7 +379,8 @@ fn native_ssgi_packet_requires_live_header_input_and_opaque_blas_receipts(){
+     assert!(packet_from_ledger(&ledger,12).is_none());
+     ledger.header_proofs.insert(top.address,top);
+     let p=packet_from_ledger(&ledger,12).expect("confirmed original input and structurally validated native graph");
+-    assert_eq!(p.instances.len(),1);assert_eq!(p.words.len(),64);
++    assert_eq!(p.instances.len(),1);assert_eq!(p.word_count,64);
++    assert!(Arc::ptr_eq(&p.segments[0],&ledger.snapshots[&blas.address].bytes));
+     assert_eq!(p.instances[0].root,13);
+     assert!(packet_from_ledger(&ledger,15).is_none());
+     let rebuilt=ledger.register(0x3000,256,true,None).unwrap();
+@@ -379,6 +391,33 @@ fn native_ssgi_packet_requires_live_header_input_and_opaque_blas_receipts(){
+     d[3]=3.0f32.to_bits();
+     ledger.top_inputs.get_mut(&rebuilt.address).unwrap().instances=vec![native_instances::decode_instance(d)];
+     assert_ne!(packet_from_ledger(&ledger,13).unwrap().key,p.key);
++    // The same first two unique BLAS and identical three transforms but
++    // a different BLAS association for the third instance must change the
++    // packet identity (formerly both hashed identically).
++    ledger.insert(0x2000,256);
++    let blas_b=ledger.register(0x2000,256,false,Some(1)).unwrap();
++    let mut bytes_b=ledger.snapshots[&blas.address].bytes.to_vec();
++    let raw_b=((0x2000u64+64)>>3)|5;
++    bytes_b[48..56].copy_from_slice(&raw_b.to_le_bytes());
++    assert!(ledger.publish(blas_b,bytes_b));
++    d[3]=0f32.to_bits();d[14]=0x1000;
++    let first=native_instances::decode_instance(d);
++    d[3]=2f32.to_bits();d[14]=0x2000;
++    let second=native_instances::decode_instance(d);
++    d[3]=4f32.to_bits();d[14]=0x1000;
++    let third_a=native_instances::decode_instance(d);
++    d[14]=0x2000;
++    let third_b=native_instances::decode_instance(d);
++    ledger.top_inputs.get_mut(&rebuilt.address).unwrap().instances=vec![first,second,third_a];
++    let a=packet_from_ledger(&ledger,13).unwrap();
++    ledger.top_inputs.get_mut(&rebuilt.address).unwrap().instances=vec![first,second,third_b];
++    let b=packet_from_ledger(&ledger,13).unwrap();
++    assert_eq!(a.word_count,b.word_count);
++    assert_eq!(a.instances.len(),3);assert_eq!(b.instances.len(),3);
++    assert_eq!(a.segments.len(),2);assert_eq!(b.segments.len(),2);
++    assert!(Arc::ptr_eq(&a.segments[0],&b.segments[0]));
++    assert_ne!(a.instances[2].base_word,b.instances[2].base_word);
++    assert_ne!(a.key,b.key);
+     ledger.invalidate(0x1000,1);
+     assert!(packet_from_ledger(&ledger,12).is_none());
+ }

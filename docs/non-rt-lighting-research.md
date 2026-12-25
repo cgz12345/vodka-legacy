@@ -93,3 +93,22 @@ Run `python tools/lighting-reflection-fixture.py` to compare the production-styl
 | Black room | 71.8% | 0 | 0 | 0 |
 
 The direction estimate helps several rooms, but neither it nor the uniform estimate is consistently better than zero in the partitioned holdout. The reflection fallback therefore remains unchanged. Missing off-screen content cannot in general be restored by a screen-space algorithm; world-space geometry and material data would be needed for a reliable approximation.
+
+### Native SSGI scene packet cache follow-up
+
+A validated native BLAS snapshot is immutable. Previously every ambient query
+reassembled and hashed up to 8 MiB of BLAS bytes under the structure-ledger
+mutex, even when the GPU upload key was unchanged. The experimental native
+BVH path now retains shared immutable snapshot segments and digests the bytes
+once at publication; the query recomputes its small scene identity and copies
+the segments only on a GPU upload cache miss. Size, live receipt, frame-age,
+opacity and partial-scene gates are unchanged. The identity now includes every
+instance's BLAS span/root, including repeated references: otherwise a third
+instance changing from BLAS A to already included BLAS B while retaining its
+transform could reuse a wrong cached packet.
+
+Nine isolated production ledger/BLAS/instance CPU tests passed with the pinned
+BLAKE3 1.8.7 dependency, including a two-BLAS/three-instance cache-key
+regression and shared snapshot ownership checks. This avoids a concrete
+redundant CPU copy/hash operation but does not establish a measured game FPS
+or quality improvement. Windows and real supported game checks remain pending.
