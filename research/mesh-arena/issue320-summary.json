@@ -1,0 +1,86 @@
+{
+  "sha256": "d388b4fb682e9b462d220b3563309404be62f358109b619769dc7c96379652a6",
+  "aligned": 314,
+  "dense_all": {
+    "samples": 229,
+    "fps": 15.1,
+    "draws": 6598,
+    "flushes": 4150,
+    "arena_full": 3670.87,
+    "avg_batch": 5.4,
+    "hwm_max": 914,
+    "indirect": 21281,
+    "direct": 5640,
+    "fraction_full": 0.782116310987614
+  },
+  "first_session_dense": {
+    "samples": 39,
+    "fps": 17.9,
+    "draws": 6536,
+    "flushes": 1408,
+    "arena_full": 125.85,
+    "avg_batch": 20.1,
+    "hwm_max": 848,
+    "indirect": 23038,
+    "direct": 5162,
+    "fraction_full": 0.0936496586965641
+  },
+  "second_earlier_dense": {
+    "samples": 147,
+    "fps": 15.0,
+    "draws": 6498,
+    "flushes": 4150,
+    "arena_full": 3627.8,
+    "avg_batch": 5.4,
+    "hwm_max": 914,
+    "indirect": 20462,
+    "direct": 5598,
+    "fraction_full": 0.7910841474386676
+  },
+  "second_late_dense": {
+    "samples": 43,
+    "fps": 13.8,
+    "draws": 8690,
+    "flushes": 6975,
+    "arena_full": 6261.21,
+    "avg_batch": 5.1,
+    "hwm_max": 914,
+    "indirect": 29475,
+    "direct": 5686,
+    "fraction_full": 0.8963168969525744
+  },
+  "pool_configs": [
+    [
+      4,
+      64,
+      32,
+      64,
+      64,
+      268,
+      "true"
+    ],
+    [
+      4,
+      64,
+      32,
+      64,
+      64,
+      268,
+      "true"
+    ]
+  ],
+  "late_memory_samples": [
+    {
+      "level": 0,
+      "used_mb": 6584,
+      "budget_mb": 10339,
+      "target_mb": 9631
+    },
+    {
+      "level": 0,
+      "used_mb": 6654,
+      "budget_mb": 10339,
+      "target_mb": 9631
+    }
+  ]
+}

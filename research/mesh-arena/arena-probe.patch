@@ -1,0 +1,301 @@
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 1aec00e..db44e6c 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -10581,6 +10581,7 @@ struct Deferred {
+     mesh_emu_compact_read: u64,
+     mesh_emu_batch: Vec<crate::mesh_emu::PendingMeshDraw>,
+     mesh_emu_batch_mask: u64,
++    mesh_emu_arena_probe: Option<Box<crate::mesh_emu::arena_probe::Probe>>,
+     mesh_emu_om_tail: crate::mesh_emu::OmChanges,
+ }
+ 
+@@ -10741,6 +10742,7 @@ impl Deferred {
+             mesh_emu_compact_read,
+             mesh_emu_batch,
+             mesh_emu_batch_mask,
++            mesh_emu_arena_probe,
+             mesh_emu_om_tail,
+             ..
+         } = self;
+@@ -10776,6 +10778,7 @@ impl Deferred {
+         *mesh_emu_compact_read = 0;
+         mesh_emu_batch.clear();
+         *mesh_emu_batch_mask = 0;
++        *mesh_emu_arena_probe = None;
+         mesh_emu_om_tail.clear();
+         released
+     }
+@@ -20068,6 +20071,11 @@ impl HostList {
+         let bit = 1u64 << item.slot_index;
+         let needed = item.output_bytes.max(crate::mesh_emu::ARENA_ALIGN);
+         let mut d = self.deferred();
++        if crate::mesh_emu::arena_probe::enabled() && crate::mesh_emu::batch_enabled() {
++            let probe = d.mesh_emu_arena_probe.get_or_insert_with(||
++                Box::new(crate::mesh_emu::arena_probe::Probe::new(bufs.arena_bytes)));
++            probe.push(item.slot_index, needed, crate::mesh_emu::batch_limit());
++        }
+         if d.mesh_emu_batch.is_empty() {
+             d.mesh_emu_arena_idx = bufs.next_arena();
+             d.mesh_emu_arena_cursor = 0;
+@@ -20128,6 +20136,9 @@ impl HostList {
+         }
+         let (mut items, mut tail) = {
+             let mut d = self.deferred();
++            if let Some(probe) = d.mesh_emu_arena_probe.as_mut() {
++                probe.finish_ordering();
++            }
+             d.mesh_emu_batch_mask = 0;
+             d.mesh_emu_arena_cursor = 0;
+             (
+diff --git a/crates/larp-gpu/src/mesh_emu.rs b/crates/larp-gpu/src/mesh_emu.rs
+index 8879b8a..e6a142b 100644
+--- a/crates/larp-gpu/src/mesh_emu.rs
++++ b/crates/larp-gpu/src/mesh_emu.rs
+@@ -11,6 +11,7 @@
+ 
+ mod record;
+ mod hwm;
++pub(crate) mod arena_probe;
+ 
+ use record::{PrepBindings, unchanged_extra};
+ use std::sync::{Mutex, OnceLock};
+@@ -176,6 +177,7 @@ pub(crate) fn report(frames: f64) {
+         tracing::info!("mesh flush reasons/frame: slot_reuse={:.2}, item_limit={:.2}, arena_full={:.2}, ordering={:.2}",
+             slot_reuse as f64/frames,item_limit as f64/frames,arena_ovf as f64/frames,ordering_flush as f64/frames);
+     }
++    arena_probe::report(frames);
+     // A historical peak over today's budget is evidence of a capacity
+     // concern, not proof that this frame actually clipped geometry.
+     tracing::info!("mesh HWM/frame: feedback_samples={:.2}, feedback_new_maxima={:.0}, budget_peak_over_cap={:.2}, peak_gap_groups={}, fast_hwm_fallback={:.2}",
+@@ -2659,17 +2661,52 @@ fn mesh_compact_pool_retries_complete_smaller_allocations() {
+     assert_eq!(got, Some((1 << 20,(8,8 << 20,2))));
+ }
+ 
++// Opt-in middle tier: the 11 GiB Pascal report has repeated arena-full
++// flushes at 64 MiB despite substantial DXGI headroom. Reserve at most
++// another 128 MiB (four 96 MiB arenas) without changing output/group caps.
++// A fresh allocation can still fail or budget can shrink; the ordinary
++// allocation retry and smaller candidates remain authoritative.
++fn balanced_arena_tier(enabled: bool, arch_known: bool, uma: bool, dedicated: u64,
++    local: Option<(u64, u64)>, explicit_size: bool) -> bool {
++    enabled && arch_known && !uma && !explicit_size
++        && ((10u64 << 30)..(12u64 << 30)).contains(&dedicated)
++        && local.is_some_and(|(budget, used)| budget >= 9 << 30
++            && budget.saturating_sub(used) >= 2 << 30)
++}
++
++#[test]
++fn balanced_arena_tier_preserves_small_and_pressure_sensitive_cards() {
++    let gib = 1u64 << 30;
++    let yes = |enabled, known, uma, dedicated, budget, explicit|
++        balanced_arena_tier(enabled, known, uma, dedicated, budget, explicit);
++    assert!(yes(true, true, false, 11*gib, Some((10*gib, 7*gib)), false));
++    assert!(yes(true, true, false, 10*gib, Some((9*gib, 7*gib)), false));
++    assert!(!yes(false, true, false, 11*gib, Some((10*gib, 7*gib)), false));
++    assert!(!yes(true, false, false, 11*gib, Some((10*gib, 7*gib)), false));
++    assert!(!yes(true, true, true, 11*gib, Some((10*gib, 7*gib)), false));
++    assert!(!yes(true, true, false, 8*gib, Some((9*gib, 1*gib)), false));
++    assert!(!yes(true, true, false, 12*gib, Some((10*gib, 1*gib)), false));
++    assert!(!yes(true, true, false, 11*gib, Some((8*gib, 1*gib)), false));
++    assert!(!yes(true, true, false, 11*gib, Some((10*gib, 9*gib)), false));
++    assert!(!yes(true, true, false, 11*gib, Some((10*gib, 11*gib)), false));
++    assert!(!yes(true, true, false, 11*gib, None, false));
++    assert!(!yes(true, true, false, 11*gib, Some((10*gib, 7*gib)), true));
++}
++
+ fn create_buffers(h: &Host) -> Option<Buffers> {
+     let custom_bytes = mesh_output_size_for(std::env::var("LARP_MESH_EMU_MB").ok().as_deref());
+ 
+     let mut arch = D3D12_FEATURE_DATA_ARCHITECTURE1::default();
+     // SAFETY: initialized node zero descriptor of the requested type and size.
+-    let uma = unsafe {
++    let arch_known = unsafe {
+         h.device.CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE1,
+             (&raw mut arch).cast(), std::mem::size_of_val(&arch) as u32)
+-    }.is_ok() && arch.UMA.as_bool();
+-    let budget = h.video_memory_groups().map_or(0, |groups| groups[0][0]);
+-    let memory = scratch_budget(h.adapter_memory(), budget, uma);
++    }.is_ok();
++    let uma = arch_known && arch.UMA.as_bool();
++    let local = h.video_memory_groups().map(|groups| (groups[0][0], groups[0][1]));
++    let budget = local.map_or(0, |(budget, _)| budget);
++    let dedicated = h.adapter_memory();
++    let memory = scratch_budget(dedicated, budget, uma);
+ 
+     let fast = fast_enabled();
+     let wide_fast = fast && fast_wide_enabled() && wide_mb() == 32
+@@ -2698,8 +2735,11 @@ fn create_buffers(h: &Host) -> Option<Buffers> {
+         .and_then(|v| v.parse::<u64>().ok())
+         .filter(|&v| (8..=256).contains(&v))
+         .map(|v| v << 20);
++    let balanced = balanced_arena_tier(std::env::var_os("LARP_MESH_ARENA_BALANCED").is_some_and(|v| v == "1"),
++        arch_known, uma, dedicated, local, custom_arena.is_some());
+     let mut arena_candidates = Vec::new();
+-    for size in custom_arena.into_iter().chain(default_arena_sizes.iter().copied()) {
++    for size in custom_arena.into_iter().chain(balanced.then_some(96 << 20))
++        .chain(default_arena_sizes.iter().copied()) {
+         if !arena_candidates.contains(&size) {
+             arena_candidates.push(size);
+         }
+@@ -2854,6 +2894,7 @@ fn create_buffers(h: &Host) -> Option<Buffers> {
+         compact_kb = compact_size >> 10,
+         ring = slots.len(),
+         pool_mb,
++        balanced_arena_requested = balanced,
+         adaptive_wide = adaptive_wide_enabled(),
+         max_group_cap = MAX_GROUP_CAP,
+         batch = batch_enabled(),
+diff --git a/crates/larp-gpu/src/mesh_emu/arena_probe.rs b/crates/larp-gpu/src/mesh_emu/arena_probe.rs
+new file mode 100644
+index 0000000..0795175
+--- /dev/null
++++ b/crates/larp-gpu/src/mesh_emu/arena_probe.rs
+@@ -0,0 +1,147 @@
++//! Optional CPU-only what-if replay of the existing Mesh packing decisions.
++//! No GPU allocation, draw order, group count, barrier or real batch is changed.
++use super::{capacity_flush_reason, FlushReason};
++use std::sync::{Mutex, OnceLock};
++
++const MIB: u64 = 1 << 20;
++const EXTRA: [u64; 2] = [96 * MIB, 112 * MIB];
++
++pub(crate) fn enabled() -> bool {
++    static ENABLED: OnceLock<bool> = OnceLock::new();
++    *ENABLED.get_or_init(|| std::env::var_os("LARP_MESH_ARENA_PROBE").is_some_and(|v| v == "1"))
++}
++
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
++struct Counts {
++    reasons: [u64; 4],
++    items: u64,
++    bytes: u64,
++}
++impl Counts {
++    fn add(&mut self, other: Self) {
++        for (a, b) in self.reasons.iter_mut().zip(other.reasons) { *a = a.saturating_add(b); }
++        self.items = self.items.saturating_add(other.items);
++        self.bytes = self.bytes.saturating_add(other.bytes);
++    }
++    fn count(&mut self, reason: FlushReason) {
++        self.reasons[match reason {
++            FlushReason::SlotReuse => 0,
++            FlushReason::ItemLimit => 1,
++            FlushReason::ArenaFull => 2,
++            FlushReason::Ordering => 3,
++        }] += 1;
++    }
++}
++
++#[derive(Default)]
++struct Batch {
++    mask: u64,
++    count: usize,
++    cursor: u64,
++    counts: Counts,
++}
++impl Batch {
++    fn push(&mut self, bit: u64, bytes: u64, limit: usize, capacity: u64) {
++        if let Some(reason) = capacity_flush_reason(self.count != 0, self.mask & bit != 0,
++            self.count >= limit, self.cursor.saturating_add(bytes) > capacity)
++        {
++            self.flush(reason);
++        }
++        self.mask |= bit;
++        self.count += 1;
++        self.cursor = self.cursor.saturating_add(bytes);
++        self.counts.items += 1;
++        self.counts.bytes = self.counts.bytes.saturating_add(bytes);
++    }
++    fn flush(&mut self, reason: FlushReason) {
++        if self.count != 0 { self.counts.count(reason); }
++        self.mask = 0;
++        self.count = 0;
++        self.cursor = 0;
++    }
++    fn finish(&mut self) -> Counts {
++        self.flush(FlushReason::Ordering);
++        std::mem::take(&mut self.counts)
++    }
++}
++
++#[derive(Default)]
++struct Totals {
++    actual: u64,
++    cases: [Counts; 3],
++    segments: u64,
++}
++static TOTAL: Mutex<Totals> = Mutex::new(Totals { actual: 0, cases: [Counts { reasons: [0; 4], items: 0, bytes: 0 }; 3], segments: 0 });
++
++pub(crate) struct Probe {
++    capacity: [u64; 3],
++    batches: [Batch; 3],
++}
++impl Probe {
++    pub(crate) fn new(actual: u64) -> Self {
++        Self { capacity: [actual, actual.max(EXTRA[0]), actual.max(EXTRA[1])], batches: Default::default() }
++    }
++    pub(crate) fn push(&mut self, slot: usize, bytes: u64, limit: usize) {
++        let bit = 1u64 << slot;
++        for (batch, capacity) in self.batches.iter_mut().zip(self.capacity) {
++            batch.push(bit, bytes, limit, capacity);
++        }
++    }
++    fn close(&mut self) -> [Counts; 3] {
++        self.batches.each_mut().map(Batch::finish)
++    }
++    /// Only called for the same explicit ordering boundaries as real batches.
++    /// Internal capacity flushes are modelled independently in each case.
++    pub(crate) fn finish_ordering(&mut self) {
++        let cases = self.close();
++        if cases[0].items == 0 { return; }
++        let mut total = TOTAL.lock().unwrap_or_else(|e| e.into_inner());
++        // The real arena is immutable for this process; refuse mixed epochs.
++        if total.actual != 0 && total.actual != self.capacity[0] { return; }
++        total.actual = self.capacity[0];
++        total.segments += 1;
++        for (target, source) in total.cases.iter_mut().zip(cases) { target.add(source); }
++    }
++}
++
++pub(crate) fn report(frames: f64) {
++    if !enabled() { return; }
++    let total = std::mem::take(&mut *TOTAL.lock().unwrap_or_else(|e| e.into_inner()));
++    if total.segments == 0 { return; }
++    let rates = |counts: Counts| counts.reasons.map(|n| n as f64 / frames);
++    tracing::info!(arena_mb = total.actual / MIB,
++        items = total.cases[0].items, reserved_bytes = total.cases[0].bytes,
++        segments = total.segments,
++        actual_reasons_per_frame = ?rates(total.cases[0]),
++        mb96_reasons_per_frame = ?rates(total.cases[1]),
++        mb112_reasons_per_frame = ?rates(total.cases[2]),
++        "mesh arena what-if [slot, limit, full, ordering] (recorded work, not GPU timings)");
++}
++
++#[test]
++fn arena_probe_preserves_order_and_exact_slot_limits() {
++    let mut p = Probe::new(64 * MIB);
++    // 5 * 24 MiB -> 3 batches at 64, 2 at 96/112. Ordering is mandatory.
++    for slot in 0..5 { p.push(slot, 24 * MIB, 64); }
++    let [a, b, c] = p.close();
++    assert_eq!(a.reasons, [0, 0, 2, 1]);
++    assert_eq!(b.reasons, [0, 0, 1, 1]);
++    assert_eq!(c.reasons, [0, 0, 1, 1]);
++    assert_eq!((a.bytes, a.items), (120 * MIB, 5));
++    assert_eq!((b.bytes, b.items), (a.bytes, a.items));
++    assert_eq!((c.bytes, c.items), (a.bytes, a.items));
++    // Same slot forces a new batch even when plenty of bytes remain.
++    p.push(1, MIB, 2); p.push(1, MIB, 2); p.push(2, MIB, 2); p.push(3, MIB, 2);
++    for case in p.close() { assert_eq!(case.reasons, [1, 1, 0, 1]); }
++    for case in p.close() { assert_eq!(case, Counts::default()); }
++}
++
++#[test]
++fn arena_probe_larger_configs_never_shrink_actual_capacity() {
++    let mut p = Probe::new(128 * MIB);
++    assert_eq!(p.capacity, [128 * MIB; 3]);
++    for slot in 0..4 { p.push(slot, 32 * MIB, 64); }
++    let [a, b, c] = p.close();
++    assert_eq!(a, b); assert_eq!(b, c);
++    assert_eq!(a.reasons, [0, 0, 0, 1]);
++}
