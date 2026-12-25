@@ -1,0 +1,500 @@
+diff --git a/crates/larp-gpu/src/ambient.rs b/crates/larp-gpu/src/ambient.rs
+index 6cd0142..3dd8e5c 100644
+--- a/crates/larp-gpu/src/ambient.rs
++++ b/crates/larp-gpu/src/ambient.rs
+@@ -190,6 +190,65 @@ fn is_miss(container: &[u8]) -> bool {
+ /// visible surfaces: root parameter and place in its table, in dwords.
+ pub(crate) const LIGHT: (u8, u32) = (1, 176);
+ pub(crate) const DEPTH: (u8, u32) = (0, 464);
++/// Old Wolf (bymsec/victory-rx580, GPL-3.0) identified the depth/stencil
++/// mismatch. The Legacy 34fb51b8... replacement itself independently confirms
++/// depth at table 0 + 2752 bytes (688 dwords); do not assign this to other hashes.
++pub(crate) fn exact_depth_asked() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(||std::env::var_os("LARP_AMBIENT_EXACT_DEPTH").is_some_and(|v|v=="1"))
++}
++
++pub(crate) fn verified_resolve_depth(hash: &str) -> Option<(u8, u32)> {
++    (hash == "34fb51b8a0312e82").then_some((0, 688))
++}
++
++/// A scalar normalized-depth SRV must address the first mip/plane. Resource
++/// and view formats are checked together, rather than inferring depth from a
++/// typeless resource shared by its depth and integer stencil views.
++pub(crate) fn exact_depth_srv(resource_format: u32, view: Option<[u32; 10]>) -> bool {
++    let Some(v) = view else { return resource_format == 41 };
++    if v[1] != 4 || v[4] != 0 || v[5] == 0 || v[6] != 0 || v[7] != 0 {
++        return false;
++    }
++    matches!((resource_format, crate::resource::pc_format(v[0])),
++        (39 | 40 | 41, 41) | (19 | 20, 21) | (44 | 45, 46))
++}
++
++/// A half-resolution result can be rounded in either direction at odd pixel
++/// extents. The shader already maps output texel centres via its actual
++/// dimensions to depth_size before reading depth. Reject unrelated sizes.
++pub(crate) fn half_depth_extent(depth: [u64; 2], output: [u64; 2]) -> bool {
++    depth.into_iter().zip(output).all(|(d, o)| {
++        d > 0 && d <= u64::from(u32::MAX) && o > 0
++            && (o == d / 2 || o == d.div_ceil(2))
++    })
++}
++
++#[cfg(test)]
++#[test]
++fn verified_ambient_depth_contract_and_odd_half_geometry() {
++    assert_eq!(verified_resolve_depth("34fb51b8a0312e82"), Some((0, 688)));
++    assert_eq!(verified_resolve_depth("another"), None);
++    let depth = [21, 4, 0, 0, 0, 1, 0, 0, 0, 0];
++    assert!(exact_depth_srv(19, Some(depth)));
++    assert!(!exact_depth_srv(44, Some(depth)));
++    let mut wrong = depth;
++    wrong[0] = 22; // integer stencil
++    assert!(!exact_depth_srv(19, Some(wrong)));
++    wrong = depth; wrong[6] = 1;
++    assert!(!exact_depth_srv(19, Some(wrong)));
++    wrong = depth; wrong[4] = 1;
++    assert!(!exact_depth_srv(19, Some(wrong)));
++    assert!(exact_depth_srv(41, None));
++    assert!(!exact_depth_srv(19, None));
++    assert!(half_depth_extent([1920, 1080], [960, 540]));
++    assert!(half_depth_extent([1919, 1079], [960, 539]));
++    assert!(half_depth_extent([1919, 1079], [959, 540]));
++    assert!(!half_depth_extent([1920, 1080], [800, 450]));
++    assert!(!half_depth_extent([0, 1080], [0, 540]));
++    assert!(!half_depth_extent([u64::MAX, 1080], [960, 540]));
++}
++
+ pub(crate) const RADIANCE: (u8, u32) = (1, 16);
+ /// Where the light the air scatters is.
+ pub(crate) const AIR: (u8, u32) = (1, 32);
+@@ -668,6 +727,7 @@ float3 blend_trace(float3 found, float4 traced, float scale) {
+ #define WORLD_ANCHORS (WORLD_STATE + 3)
+ #define WORLD_RESULT (WORLD_ANCHORS + 8)
+ #define PROBE_DEPTH (WORLD_RESULT + TX * TY)
++#define WORLD_DIFFUSE_RESULT (PROBE_DEPTH + PX * PY)
+ 
+ float3 to_world(float3 p) {
+     return camera_at.xyz + camera_right.xyz*p.x + camera_up.xyz*p.y + camera_forward.xyz*p.z;
+@@ -706,10 +766,18 @@ bool world_continuous() {
+         time_ms-asuint(v.w)<=500 && length(cells[WORLD_STATE+1].xyz-camera_at.xyz)<2.0 &&
+         dot(cells[WORLD_STATE+2].xyz,camera_forward.xyz)>.5;
+ }
+-float world_score(float4 pos,float3 rgb) {
++float world_score(float4 pos,float3 rgb,float3 local) {
+     if(pos.w!=1 || !finite3(pos.xyz) || !finite3(rgb)) return 0.0;
+     float peak=max(rgb.r,max(rgb.g,rgb.b)), low=min(rgb.r,min(rgb.g,rgb.b));
+-    return peak>.15 && low<peak*.45 && dot(rgb,LUMA)>.022 ? min(peak-low,4.0) : 0.0;
++    float s=peak>.15 && low<peak*.45 && dot(rgb,LUMA)>.022 ? min(peak-low,4.0) : 0.0;
++#ifdef WORLD_NEUTRAL_ANCHORS
++    // Bright neutral/warm lamps are otherwise excluded by the old
++    // saturation-only proxy. Require local contrast; radiance alone
++    // cannot classify emissive materials, so this remains an estimate.
++    float lum=dot(max(rgb,0),LUMA), avg=finite3(local)?dot(max(local,0),LUMA):lum;
++    if (peak>.15 && lum>max(.06,2.5*avg)) s=max(s,min(lum-avg,4.0));
++#endif
++    return s;
+ }
+ #ifdef WORLD_UPDATE
+ groupshared float score[64];
+@@ -724,7 +792,7 @@ void world_update(uint tid:SV_GroupIndex) {
+     if(match) {
+         for(uint j=lane;j<576;j+=16) {
+             uint idx=(sector/2*18+j/32)*CX+sector%2*32+j%32;
+-            float s=world_score(cells[WORLD_POS+idx],cells[WORLD_RGB+idx].rgb);
++            float s=world_score(cells[WORLD_POS+idx],cells[WORLD_RGB+idx].rgb,cells[idx].rgb);
+             if(s>val) {val=s;best=idx;}
+         }
+     }
+@@ -774,6 +842,44 @@ void world_update(uint tid:SV_GroupIndex) {
+     cells[WORLD_STATE+2]=camera_forward;
+ }
+ #endif
++// Optional conservative screen-space visibility for the world-anchored
++// *added* radiance only. Unknown/off-screen segments are not intersections;
++// evidence of a closer visible surface can only attenuate an anchor. This
++// is not full world-space ray tracing and never changes the neutral fill.
++#if defined(WORLD_VISIBILITY) && (defined(WORLD_REFLECT) || defined(WORLD_DIFFUSE))
++float anchor_visibility(float3 receiver, float3 delta) {
++    float valid = 0.0, visibility = 1.0;
++    float2 size = float2(width, height);
++    float distance = length(delta);
++    if (!finite3(receiver) || !finite3(delta) || distance < 0.2 || !finite1(distance))
++        return 0.0;
++    [unroll]
++    for (uint i = 1; i <= 12; ++i) {
++        float t = float(i) / 13.0;
++        float3 v = receiver + delta * t;
++        if (v.z <= camera_near || t * distance < max(0.12, 0.01 * receiver.z)) continue;
++        float2 uv = float2(v.x / (v.z * camera_tan * camera_aspect),
++                           -v.y / (v.z * camera_tan)) * 0.5 + 0.5;
++        if (!finite3(float3(uv, v.z)) || any(uv < 0.0) || any(uv >= 1.0)) continue;
++        int2 p = min(int2(uv * size), int2(size) - 1);
++        float raw = depth.Load(int3(p, 0));
++        if (!finite1(raw) || raw < 0.0 || raw > 1.0) continue;
++        float scene_z = camera_z(raw, camera_near, camera_far);
++        if (!finite1(scene_z) || scene_z <= 0.0) continue;
++        float thickness = max(0.06, 0.015 * scene_z);
++        float gap = v.z - scene_z;
++        // A much closer foreground surface can be unrelated to this
++        // world-space segment. Treat it as unknown, not a confirmed hit.
++        if (gap > max(0.35, 0.12 * scene_z)) continue;
++        valid += 1.0;
++        visibility = min(visibility, 1.0 - smoothstep(thickness, 3.0 * thickness, gap));
++    }
++    // Geometry behind the screen, occluded surfaces, and off-screen
++    // portions remain unknown. Confidence reflects the entire segment
++    // coverage, not only the first few comparisons.
++    return visibility * lerp(0.2, 1.0, saturate(valid / 12.0));
++}
++#endif
+ #ifdef WORLD_REFLECT
+ [RootSignature(RS)]
+ [numthreads(8,8,1)]
+@@ -807,12 +913,78 @@ void world_reflect(uint3 at:SV_DispatchThreadID) {
+         float off=smoothstep(.92,1.12,world_edge(proxy.xyz));
+         float fade=1.0-smoothstep(1.3,2.2,age);
+         float strength=pow(alignment,64.0)*off*fade*.22;
++#ifdef WORLD_VISIBILITY
++        // Defer the twelve depth samples until the anchor could actually
++        // contribute. No extra samples in the zero-contribution case.
++        if (strength <= 1e-5) continue;
++        strength *= anchor_visibility(c, delta);
++#endif
+         result=max(result,min(rgb.rgb*strength,0.60));
+     }
+     cells[idx]=float4(cap_luma(result,.18),c.z);
+ }
+ #endif
+ 
++#ifdef WORLD_DIFFUSE
++[RootSignature(RS)]
++[numthreads(8,8,1)]
++void world_diffuse(uint3 at:SV_DispatchThreadID) {
++    if(at.x>=TX||at.y>=TY)return;
++    uint idx=WORLD_DIFFUSE_RESULT+at.y*TX+at.x;
++    cells[idx]=0;
++    if(!world_continuous())return;
++    int2 p=int2((float2(at.xy)+.5)*float2(width,height)/float2(TX,TY));
++    float3 c=camera_seen(p);
++    if(c.z<.15||c.z>60)return;
++    float3 l=camera_seen(p+int2(-1,0)),r=camera_seen(p+int2(1,0));
++    float3 u=camera_seen(p+int2(0,-1)),d=camera_seen(p+int2(0,1));
++    float3 dx=abs(l.z-c.z)<abs(r.z-c.z)?c-l:r-c;
++    float3 dy=abs(u.z-c.z)<abs(d.z-c.z)?c-u:d-c;
++    if(max(abs(dx.z),abs(dy.z))>max(.04,.04*c.z))return;
++    float3 n=cross(dy,dx);
++    if(!finite3(n)||dot(n,n)<1e-16)return;
++    n=normalize(n);
++    if(dot(n,c)>0)n=-n;
++    float3 pos=to_world(c),result=0;
++    [unroll]
++    for(uint a=0;a<4;a++) {
++        float4 proxy=cells[WORLD_ANCHORS+2*a],rgb=cells[WORLD_ANCHORS+2*a+1];
++        float age=float(time_ms-asuint(proxy.w))*.001;
++        if(rgb.w<=0||age>2.2||!finite3(rgb.rgb))continue;
++        float3 delta=to_view_vector(proxy.xyz-pos);
++        float dist2=dot(delta,delta);
++        if(dist2<.04||dist2>144)continue;
++        float cosine=saturate(dot(delta*rsqrt(dist2),n));
++        float off=smoothstep(.92,1.12,world_edge(proxy.xyz));
++        float fade=1.0-smoothstep(1.1,2.2,age);
++        float weight=cosine*off*fade*.20/max(1.0,dist2);
++        if(weight<=1e-5)continue;
++        weight*=anchor_visibility(c,delta);
++        result=max(result,max(rgb.rgb,0)*weight);
++    }
++    // Small bounded off-screen contribution; never suppress existing light.
++    cells[idx]=float4(cap_luma(result,.04),c.z);
++}
++#endif
++#ifdef WORLD_DIFFUSE_RAISE
++float3 world_diffuse_sample(float2 uv,float z) {
++    if(!finite1(z)||z<=.15||z>=60)return 0;
++    float2 g=uv*float2(TX,TY)-.5;int2 base=int2(floor(g));float2 f=frac(g);
++    float3 add=0;
++    [unroll]
++    for(uint i=0;i<4;i++) {
++        int2 q=clamp(base+int2(i&1,i>>1),int2(0,0),int2(TX-1,TY-1));
++        float2 w=float2(i&1?f.x:1-f.x,i&2?f.y:1-f.y);
++        float4 v=cells[WORLD_DIFFUSE_RESULT+q.y*TX+q.x];
++        if(v.w>0&&finite4(v)) {
++            float compatible=1.0-smoothstep(.025,.08,abs(z-v.w)/max(z,.01));
++            add+=max(v.rgb,0)*(w.x*w.y*compatible);
++        }
++    }
++    return cap_luma(add,.04);
++}
++#endif
++
+ #ifdef SNAPSHOT
+ [RootSignature(RS)]
+ [numthreads(8, 8, 1)]
+@@ -1337,6 +1509,28 @@ void bound_light(uint3 at : SV_DispatchThreadID, uint tid : SV_GroupIndex) {
+         found = max(found, bound_held * max(level, 0.0));
+     }
+ #ifdef WORLD_BOUND
++#ifdef WORLD_VISIBILITY
++    // Depth-aware four-neighbour interpolation of sparse anchor estimates.
++    // Do not renormalize away rejected neighbours: their uncertainty reduces
++    // the added radiance instead of amplifying one bright valid sample.
++    float2 g=(float2(at.xy)+.5)*float2(TX,TY)/float2(w,h)-.5;
++    int2 base=int2(floor(g));float2 f=frac(g);
++    float z=camera_seen(int2((float2(at.xy)+.5)*float2(width,height)/float2(w,h))).z;
++    float3 add=0;
++    if(finite1(z)&&z>.15&&z<60) {
++        [unroll]
++        for(uint i=0;i<4;i++) {
++            int2 q=clamp(base+int2(i&1,i>>1),int2(0,0),int2(TX-1,TY-1));
++            float2 bw=float2(i&1?f.x:1-f.x,i&2?f.y:1-f.y);
++            float4 extra=cells[WORLD_RESULT+q.y*TX+q.x];
++            if(extra.w>0&&finite4(extra)) {
++                float compatible=1.0-smoothstep(.025,.08,abs(z-extra.w)/max(z,.01));
++                add+=max(extra.rgb,0.0)*(bw.x*bw.y*compatible);
++            }
++        }
++    }
++    found+=cap_luma(add,.18)*max(level,0.0);
++#else
+     uint2 q=min(uint2((float2(at.xy)+.5)*float2(TX,TY)/float2(w,h)),uint2(TX-1,TY-1));
+     float4 extra=cells[WORLD_RESULT+q.y*TX+q.x];
+     if(extra.w>0 && finite4(extra) && any(extra.rgb>0)) {
+@@ -1345,6 +1539,7 @@ void bound_light(uint3 at : SV_DispatchThreadID, uint tid : SV_GroupIndex) {
+         found+=extra.rgb*compatible*max(level,0.0);
+     }
+ #endif
++#endif
+ #ifdef BOUND_SKY
+     reflected[at.xy] = mix_specular(found, reflected[at.xy], constant);
+ #else
+@@ -1527,6 +1722,12 @@ void raise(uint3 at : SV_DispatchThreadID) {
+         traced /= max(sum, 1e-6);
+         found = blend_trace(found, traced, level * open);
+     }
++#ifdef WORLD_DIFFUSE_RAISE
++    if(no_ray!=0&&camera_valid!=0&&world_continuous()) {
++        float z=camera_seen(p).z;
++        found+=world_diffuse_sample((float2(p)+.5)/size,z)*max(level,0)*open;
++    }
++#endif
+     // Indoor dark-scene safety floor: when no direct light/sun is visible on screen
+     // (e.g., interior cutscene close-ups), screen-space radiance decays toward 0.
+     // Keep a gentle room-tinted GI floor (modulated by depth AO `open`) so faces
+@@ -1609,7 +1810,7 @@ const LEAST: usize = 13;
+ 
+ /// Bytes of the cells' buffer and of the points'.
+ const CELLS: u64 = 64 * 36;
+-const CELL_BYTES: u64 = (2 * CELLS + 1 + 25 * CELLS + 12 + 2 * 320 * 180 + 80 * 45 + 4 + 2 * (CELLS / 4) + 2 * CELLS + 1 + 12 + 2 * CELLS + 3 + 8 + 80 * 45 + 160 * 90) * 16;
++const CELL_BYTES: u64 = (2 * CELLS + 1 + 25 * CELLS + 12 + 2 * 320 * 180 + 80 * 45 + 4 + 2 * (CELLS / 4) + 2 * CELLS + 1 + 12 + 2 * CELLS + 3 + 8 + 80 * 45 + 160 * 90 + 80 * 45) * 16;
+ // Includes the readiness element at POINTS_READY in the shaders.
+ const POINT_BYTES: u64 = (160 * 90 * 3 + 1) * 16;
+ 
+@@ -1660,11 +1861,23 @@ struct WorldPass {
+     update: ID3D12PipelineState,
+     reflect: ID3D12PipelineState,
+     bound: ID3D12PipelineState,
++    diffuse: Option<(ID3D12PipelineState,ID3D12PipelineState)>,
++}
++
++pub(crate) fn world_diffuse_asked() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(||std::env::var_os("LARP_AMBIENT_WORLD_DIFFUSE").is_some_and(|v|v=="1"))
++}
++
++pub(crate) fn world_visibility_asked() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(||std::env::var_os("LARP_AMBIENT_WORLD_VISIBILITY").is_some_and(|v|v=="1"))
+ }
+ 
+ pub(crate) fn world_cache_asked() -> bool {
+     static ON: OnceLock<bool> = OnceLock::new();
+-    *ON.get_or_init(|| std::env::var_os("LARP_AMBIENT_WORLD_CACHE").is_some_and(|v| v == "1"))
++    *ON.get_or_init(|| std::env::var_os("LARP_AMBIENT_WORLD_CACHE").is_some_and(|v| v == "1")
++        || world_visibility_asked() || world_diffuse_asked())
+ }
+ 
+ struct Pass {
+@@ -1764,12 +1977,22 @@ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>) -
+     } else { None };
+     let world = if world_cache_asked() && !crate::rt::on() {
+         (|| -> windows::core::Result<WorldPass> {
++            let diffuse=world_diffuse_asked();
++            let visibility=world_visibility_asked() || diffuse;
++            let reflect_def=if visibility {"WORLD_REFLECT\n#define WORLD_VISIBILITY"}else{"WORLD_REFLECT"};
++            let mut bound_def=String::from("BOUND\n#define WORLD_BOUND");
++            if visibility {bound_def.push_str("\n#define WORLD_VISIBILITY");}
++            if specular().is_some_and(|s|s.sky>0.0) {bound_def.push_str("\n#define BOUND_SKY");}
+             Ok(WorldPass {
+                 keep: pipeline("KEEP\n#define WORLD_CACHE", s!("keep"))?,
+                 place: pipeline(if compact.is_some() { "PLACE\n#define WORLD_CACHE\n#define COHERENT_GATHER" } else { "PLACE\n#define WORLD_CACHE" }, s!("place"))?,
+-                update: pipeline("WORLD_UPDATE", s!("world_update"))?,
+-                reflect: pipeline("WORLD_REFLECT", s!("world_reflect"))?,
+-                bound: pipeline(if specular().is_some_and(|s| s.sky > 0.0) { "BOUND\n#define WORLD_BOUND\n#define BOUND_SKY" } else { "BOUND\n#define WORLD_BOUND" }, s!("bound_light"))?,
++                update: pipeline(if diffuse {"WORLD_UPDATE\n#define WORLD_NEUTRAL_ANCHORS"}else{"WORLD_UPDATE"}, s!("world_update"))?,
++                reflect: pipeline(reflect_def, s!("world_reflect"))?,
++                bound: pipeline(&bound_def, s!("bound_light"))?,
++                diffuse: if diffuse {
++                    Some((pipeline("WORLD_DIFFUSE\n#define WORLD_VISIBILITY",s!("world_diffuse"))?,
++                        pipeline("RAISE\n#define WORLD_DIFFUSE_RAISE",s!("raise"))?))
++                }else{None},
+             })
+         })().inspect_err(|e| tracing::warn!(error = %e, "world lighting cache unavailable; keeping neutral reflection fill")).ok()
+     } else { None };
+@@ -2449,7 +2672,9 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
+         }
+     }
+     if role == Role::Miss && pass.reflect.is_none() { return false; }
+-    let perf = pass.perf.as_ref().filter(|_| words[38] != 0 && words[14] == 0 && role == Role::Resolve && constant == 0.0);
++    let world_diffuse = pass.world.as_ref().and_then(|w|w.diffuse.as_ref())
++        .filter(|_|role==Role::Resolve && words[17]!=0 && words[38]!=0 && constant==0.0 && views.history_depth);
++    let perf = pass.perf.as_ref().filter(|_| world_diffuse.is_none() && words[38] != 0 && words[14] == 0 && role == Role::Resolve && constant == 0.0);
+     if let Some(fast) = perf {
+         static PERF_SAID: std::sync::Once = std::sync::Once::new();
+         PERF_SAID.call_once(|| tracing::info!(probes=fast.probes, "optimized diffuse probe resolution enabled"));
+@@ -2505,7 +2730,12 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
+                         run(&h.trace, 10, 6, 1);
+                     }
+                 }
+-                run(perf.map_or(&pass.raise, |p| &p.raise), views.size[0].div_ceil(8), views.size[1].div_ceil(8), 1);
++                if let Some((estimate,resolve))=world_diffuse {
++                    run(estimate,10,6,1);
++                    run(resolve,views.size[0].div_ceil(8),views.size[1].div_ceil(8),1);
++                }else{
++                    run(perf.map_or(&pass.raise, |p| &p.raise), views.size[0].div_ceil(8), views.size[1].div_ceil(8), 1);
++                }
+                 if let Some(h) = hybrid {
+                     if words[17] != 0 {
+                         run(&h.snapshot, 40, 23, 1);
+@@ -2552,6 +2782,12 @@ mod tests {
+             ("WORLD_UPDATE", s!("world_update")),
+             ("WORLD_REFLECT", s!("world_reflect")),
+             ("BOUND\n#define WORLD_BOUND", s!("bound_light")),
++            ("WORLD_UPDATE\n#define WORLD_NEUTRAL_ANCHORS", s!("world_update")),
++            ("WORLD_DIFFUSE\n#define WORLD_VISIBILITY", s!("world_diffuse")),
++            ("RAISE\n#define WORLD_DIFFUSE_RAISE", s!("raise")),
++            ("WORLD_REFLECT\n#define WORLD_VISIBILITY", s!("world_reflect")),
++            ("BOUND\n#define WORLD_BOUND\n#define WORLD_VISIBILITY", s!("bound_light")),
++            ("BOUND\n#define WORLD_BOUND\n#define WORLD_VISIBILITY\n#define BOUND_SKY", s!("bound_light")),
+             ("SNAPSHOT", s!("snapshot")),
+             ("LINK_HISTORY", s!("link_history")),
+             ("TRACE_DIFFUSE", s!("trace_diffuse")),
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 827e175..9ad2895 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -11484,6 +11484,15 @@ impl State {
+             };
+             stencil_view(crate::descriptor::view(table + u64::from(offset) * 4))
+         };
++        let typed_depth_at = |at: (u8, u32), format| {
++            let Some(&Root::Table(table)) = self.roots_ref(true).get(usize::from(at.0)) else {
++                return false;
++            };
++            let view = crate::descriptor::view(table + u64::from(at.1) * 4)
++                .map(|v| crate::descriptor::host::placed_texture(&v).unwrap_or(v));
++            matches!(view, Some(View::Shader(_, words))
++                if crate::ambient::exact_depth_srv(format, words))
++        };
+         let depth_like = |d: &D3D12_RESOURCE_DESC| {
+             d.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D
+                 && matches!(
+@@ -11532,31 +11541,70 @@ impl State {
+                 history_depth: false,
+             }));
+         }
++        let strict_depth=crate::ambient::exact_depth_asked()
++            || crate::ambient::world_visibility_asked() || crate::ambient::world_diffuse_asked();
++        let mut depth_proven=false;
+         let depth = match role {
+             Role::Resolve => {
+                 let appropriate = |d: &D3D12_RESOURCE_DESC| (depth_like(d) || d.Format == DXGI_FORMAT_R32_FLOAT)
+                     && (d.Width, d.Height) == (of.Width, of.Height)
+                     && d.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D
+                     && d.SampleDesc.Count == 1 && d.DepthOrArraySize == 1;
+-                let usual = (!stencil_at(DEPTH)).then(|| entry(ResourceType::Srv, DEPTH)).flatten()
+-                    .filter(|(d, _)| appropriate(d));
+-                usual.or_else(|| {
+-                    let mut candidates = t.used.iter()
+-                        .filter(|u| u.kind == ResourceType::Srv && u.root == RootType::Table)
+-                        .filter(|u| !stencil_at((u.slot, u.table_offset_dwords)))
+-                        .filter_map(|u| entry(ResourceType::Srv, (u.slot, u.table_offset_dwords)))
++                let legacy = || {
++                    let usual = (!stencil_at(DEPTH)).then(|| entry(ResourceType::Srv, DEPTH)).flatten()
+                         .filter(|(d, _)| appropriate(d));
+-                    let first = candidates.next()?;
+-                    candidates.next().is_none().then_some(first)
+-                })
++                    usual.or_else(|| {
++                        let mut candidates = t.used.iter()
++                            .filter(|u| u.kind == ResourceType::Srv && u.root == RootType::Table)
++                            .filter(|u| !stencil_at((u.slot, u.table_offset_dwords)))
++                            .filter_map(|u| entry(ResourceType::Srv, (u.slot, u.table_offset_dwords)))
++                            .filter(|(d, _)| appropriate(d));
++                        let first = candidates.next()?;
++                        candidates.next().is_none().then_some(first)
++                    })
++                };
++                let proved = if strict_depth {
++                    if let Some(at) = p.stages.first()
++                        .and_then(|stage| crate::ambient::verified_resolve_depth(&stage.shader.hash))
++                    {
++                        // Known shader: only the exact verified table slot.
++                        entry(ResourceType::Srv, at)
++                            .filter(|(d,_)|appropriate(d)&&typed_depth_at(at,d.Format.0 as u32))
++                    }else{
++                        let usual=entry(ResourceType::Srv,DEPTH)
++                            .filter(|(d,_)|appropriate(d)&&typed_depth_at(DEPTH,d.Format.0 as u32));
++                        usual.or_else(||{
++                            let mut candidates=t.used.iter()
++                                .filter(|u|u.kind==ResourceType::Srv&&u.root==RootType::Table)
++                                .filter_map(|u|{
++                                    let at=(u.slot,u.table_offset_dwords);
++                                    entry(ResourceType::Srv,at).filter(|(d,_)|appropriate(d)&&typed_depth_at(at,d.Format.0 as u32))
++                                });
++                            let first=candidates.next()?;
++                            candidates.next().is_none().then_some(first)
++                        })
++                    }
++                }else{None};
++                depth_proven=proved.is_some();
++                // Preserve the already-tested 0.9.2-a spatial fallback if
++                // the new world/history path cannot prove a scalar depth.
++                // No new world-space computation on unproven depth.
++                proved.or_else(legacy)
+             }
+             Role::Miss => {
+                 let appropriate = |d: &D3D12_RESOURCE_DESC| (depth_like(d) || d.Format == DXGI_FORMAT_R32_FLOAT)
+-                    && (d.Width, d.Height) == (of.Width.saturating_mul(2), of.Height.saturating_mul(2))
++                    && crate::ambient::half_depth_extent([d.Width, u64::from(d.Height)],
++                        [of.Width, u64::from(of.Height)])
+                     && d.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D && d.SampleDesc.Count == 1
+                     && d.DepthOrArraySize == 1;
++                let exact_half = |d: &D3D12_RESOURCE_DESC| {
++                    (d.Width, d.Height) == (of.Width.saturating_mul(2), of.Height.saturating_mul(2))
++                };
++                // Only the established MISS_DEPTH table slot may use odd
++                // rounded geometry. The legacy candidate scan stays exact.
++                let strict=crate::ambient::exact_depth_asked() || crate::ambient::world_visibility_asked() || crate::ambient::world_diffuse_asked();
+                 let usual = (!stencil_at(MISS_DEPTH)).then(|| entry(ResourceType::Srv, MISS_DEPTH)).flatten()
+-                    .filter(|(d, _)| appropriate(d));
++                    .filter(|(d, _)| appropriate(d) && if strict {typed_depth_at(MISS_DEPTH,d.Format.0 as u32)} else {exact_half(d)});
+                 if crate::ambient::fill_asked() {
+                     let opaque = self.roots_ref(true).iter().filter_map(|root| match root {
+                         Root::Constants(values) => values.first().copied(),
+@@ -11579,7 +11627,7 @@ impl State {
+                         .filter(|u| u.kind == ResourceType::Srv && u.root == RootType::Table)
+                         .filter(|u| !stencil_at((u.slot, u.table_offset_dwords)))
+                         .filter_map(|u| entry(ResourceType::Srv, (u.slot, u.table_offset_dwords)))
+-                        .find(|(d, _)| appropriate(d))
++                        .find(|(d, _)| appropriate(d) && exact_half(d))
+                 });
+                 if found.is_none() {
+                     return Ok(crate::ambient::without_depth(list, &Views {
+@@ -11606,6 +11654,7 @@ impl State {
+             slices: u32::from(of.DepthOrArraySize),
+             depth_size: [seen.Width as u32, seen.Height],
+             history_depth: role == Role::Resolve
++                && (!strict_depth || depth_proven)
+                 && (depth_like(&seen) || seen.Format == DXGI_FORMAT_R32_FLOAT)
+                 && (seen.Width, seen.Height) == (of.Width, of.Height)
+                 && seen.SampleDesc.Count == 1 && of.SampleDesc.Count == 1

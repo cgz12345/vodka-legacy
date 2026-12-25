@@ -1,0 +1,860 @@
+{
+  "pixels": 640,
+  "sectors": 64,
+  "metrics": {
+    "thin_wall": {
+      "mean_absolute_error_baseline": 2.1937795573310415,
+      "mean_absolute_error_mask": 1.6314729430304926,
+      "mean_absolute_error_horizon": 1.7653484808931132,
+      "mean_baseline": 2.5073733313967073,
+      "mean_mask": 1.9450667170961586,
+      "mean_reference": 0.3135937740656658,
+      "camera_std_baseline": 0.8904917637188161,
+      "camera_std_mask": 0.9693320944370225,
+      "camera_std_horizon": 1.0165638776861514,
+      "mean_observed_coverage": 0.38441975780535564
+    },
+    "occluded_lamp": {
+      "mean_absolute_error_baseline": 1.1728099397379583,
+      "mean_absolute_error_mask": 0.8145850491544674,
+      "mean_absolute_error_horizon": 1.095698601458232,
+      "mean_baseline": 1.4701029245983726,
+      "mean_mask": 1.0822678013027256,
+      "mean_reference": 0.29729298486041433,
+      "camera_std_baseline": 0.7618867848868269,
+      "camera_std_mask": 0.6169676318891193,
+      "camera_std_horizon": 0.5339043999943378,
+      "mean_observed_coverage": 0.4563140028862553
+    },
+    "open_view": {
+      "mean_absolute_error_baseline": 5.137469587700624,
+      "mean_absolute_error_mask": 4.575067910995783,
+      "mean_absolute_error_horizon": 4.468782179014288,
+      "mean_baseline": 6.08700449803654,
+      "mean_mask": 5.5246028213317,
+      "mean_reference": 0.949534910335918,
+      "camera_std_baseline": 1.5869671676172605,
+      "camera_std_mask": 2.2818467731955403,
+      "camera_std_horizon": 2.699805245678223,
+      "mean_observed_coverage": 0.30505456243639845
+    }
+  },
+  "records": [
+    {
+      "scene": "thin_wall",
+      "camera": [
+        -2.3,
+        4.5
+      ],
+      "point": [
+        -2.0,
+        0.005
+      ],
+      "reference": 0.1492888084265495,
+      "baseline": 2.4708412039789653,
+      "mask": 2.2306716210815773,
+      "horizon": 2.2306716210815773,
+      "coverage": 0.09839623425967758,
+      "horizon_coverage": 0.09839623425967758,
+      "sector_updates": 13
+    },
+    {
+      "scene": "thin_wall",
+      "camera": [
+        -2.3,
+        4.5
+      ],
+      "point": [
+        -1.5,
+        0.005
+      ],
+      "reference": 0.13252391661504595,
+      "baseline": 2.1272065661935105,
+      "mask": 1.8200777753489479,
+      "horizon": 1.8200777753489479,
+      "coverage": 0.14644660940672627,
+      "horizon_coverage": 0.14644660940672627,
+      "sector_updates": 16
+    },
+    {
+      "scene": "thin_wall",
+      "camera": [
+        -2.3,
+        4.5
+      ],
+      "point": [
+        -1.0,
+        0.005
+      ],
+      "reference": 0.12375392407562416,
+      "baseline": 1.7107730651848536,
+      "mask": 1.3372802743313368,
+      "horizon": 1.3372802743313368,
+      "coverage": 0.22221488349019897,
+      "horizon_coverage": 0.22221488349019897,
+      "sector_updates": 20
+    },
+    {
+      "scene": "thin_wall",
+      "camera": [
+        -2.3,
+        4.5
+      ],
+      "point": [
+        -0.5,
+        0.005
+      ],
+      "reference": 0.11014838403640861,
+      "baseline": 1.2637399868889219,
+      "mask": 0.8546872350980251,
+      "horizon": 0.8546872350980251,
+      "coverage": 0.33155507330389,
+      "horizon_coverage": 0.33155507330389,
+      "sector_updates": 25
+    },
+    {
+      "scene": "thin_wall",
+      "camera": [
+        -2.3,
+        4.5
+      ],
+      "point": [
+        1.5,
+        0.005
+      ],
+      "reference": 1.0522538371747008,
+      "baseline": 4.108336187947842,
+      "mask": 3.799176747781652,
+      "horizon": 5.0048086208106275,
+      "coverage": 0.389450683647292,
+      "horizon_coverage": 0.5666753615684269,
+      "sector_updates": 32
+    },
+    {
+      "scene": "thin_wall",
+      "camera": [
+        -4.0,
+        4.7
+      ],
+      "point": [
+        -2.0,
+        0.005
+      ],
+      "reference": 0.1492888084265495,
+      "baseline": 1.4006074009481009,
+      "mask": 0.6917918601516131,
+      "horizon": 0.13819245188883886,
+      "coverage": 0.557335573223792,
+      "horizon_coverage": 0.9999999999999999,
+      "sector_updates": 34
+    },
+    {
+      "scene": "thin_wall",
+      "camera": [
+        -4.0,
+        4.7
+      ],
+      "point": [
+        -1.5,
+        0.005
+      ],
+      "reference": 0.13252391661504595,
+      "baseline": 1.271559604080914,
+      "mask": 0.5768823347433922,
+      "horizon": 0.13242640687119295,
+      "coverage": 0.6037161767818676,
+      "horizon_coverage": 0.9999999999999999,
+      "sector_updates": 36
+    },
+    {
+      "scene": "thin_wall",
+      "camera": [
+        -4.0,
+        4.7
+      ],
+      "point": [
+        -1.0,
+        0.005
+      ],
+      "reference": 0.12375392407562416,
+      "baseline": 1.0665047665691256,
+      "mask": 0.4272060190443669,
+      "horizon": 0.12333421398117625,
+      "coverage": 0.6684449266961102,
+      "horizon_coverage": 0.9999999999999999,
+      "sector_updates": 39
+    },
+    {
+      "scene": "thin_wall",
+      "camera": [
+        -4.0,
+        4.7
+      ],
+      "point": [
+        -0.5,
+        0.005
+      ],
+      "reference": 0.11014838403640861,
+      "baseline": 0.8071501094412366,
+      "mask": 0.2983045077042174,
+      "horizon": 0.11021339120353327,
+      "coverage": 0.7137775467151412,
+      "horizon_coverage": 0.9999999999999999,
+      "sector_updates": 41
+    },
+    {
+      "scene": "thin_wall",
+      "camera": [
+        -4.0,
+        4.7
+      ],
+      "point": [
+        1.5,
+        0.005
+      ],
+      "reference": 1.0522538371747008,
+      "baseline": 3.022720752512156,
+      "mask": 1.6609376343035194,
+      "horizon": 3.289564023377519,
+      "coverage": 0.9030464970449896,
+      "horizon_coverage": 0.9999999999999999,
+      "sector_updates": 55
+    },
+    {
+      "scene": "thin_wall",
+      "camera": [
+        -1.2,
+        4.2
+      ],
+      "point": [
+        -2.0,
+        0.005
+      ],
+      "reference": 0.1492888084265495,
+      "baseline": 3.9917421710067895,
+      "mask": 3.601921660271962,
+      "horizon": 3.601921660271962,
+      "coverage": 0.09839623425967758,
+      "horizon_coverage": 0.09839623425967758,
+      "sector_updates": 13
+    },
+    {
+      "scene": "thin_wall",
+      "camera": [
+        -1.2,
+        4.2
+      ],
+      "point": [
+        -1.5,
+        0.005
+      ],
+      "reference": 0.13252391661504595,
+      "baseline": 3.536602957287541,
+      "mask": 3.0230728436571814,
+      "horizon": 3.0230728436571814,
+      "coverage": 0.14644660940672627,
+      "horizon_coverage": 0.14644660940672627,
+      "sector_updates": 16
+    },
+    {
+      "scene": "thin_wall",
+      "camera": [
+        -1.2,
+        4.2
+      ],
+      "point": [
+        -1.0,
+        0.005
+      ],
+      "reference": 0.12375392407562416,
+      "baseline": 2.9591324447656655,
+      "mask": 2.308235619824702,
+      "horizon": 2.308235619824702,
+      "coverage": 0.22221488349019897,
+      "horizon_coverage": 0.22221488349019897,
+      "sector_updates": 20
+    },
+    {
+      "scene": "thin_wall",
+      "camera": [
+        -1.2,
+        4.2
+      ],
+      "point": [
+        -0.5,
+        0.005
+      ],
+      "reference": 0.11014838403640861,
+      "baseline": 2.2969001335126817,
+      "mask": 1.5452978935732866,
+      "horizon": 1.5452978935732866,
+      "coverage": 0.33155507330389,
+      "horizon_coverage": 0.33155507330389,
+      "sector_updates": 25
+    },
+    {
+      "scene": "thin_wall",
+      "camera": [
+        -1.2,
+        4.2
+      ],
+      "point": [
+        1.5,
+        0.005
+      ],
+      "reference": 1.0522538371747008,
+      "baseline": 5.576782620632307,
+      "mask": 5.000456729526597,
+      "horizon": 5.6411226403097565,
+      "coverage": 0.3332993620501561,
+      "horizon_coverage": 0.5666753615684269,
+      "sector_updates": 26
+    },
+    {
+      "scene": "occluded_lamp",
+      "camera": [
+        -2.3,
+        4.5
+      ],
+      "point": [
+        -2.0,
+        0.005
+      ],
+      "reference": 0.12315224052710673,
+      "baseline": 1.2612636457526356,
+      "mask": 0.9876585381659961,
+      "horizon": 0.9876585381659961,
+      "coverage": 0.22221488349019897,
+      "horizon_coverage": 0.22221488349019897,
+      "sector_updates": 20
+    },
+    {
+      "scene": "occluded_lamp",
+      "camera": [
+        -2.3,
+        4.5
+      ],
+      "point": [
+        -1.5,
+        0.005
+      ],
+      "reference": 0.11688415208219358,
+      "baseline": 1.1283185474960726,
+      "mask": 0.8139551183434838,
+      "horizon": 0.8139551183434838,
+      "coverage": 0.28622245328485907,
+      "horizon_coverage": 0.28622245328485907,
+      "sector_updates": 23
+    },
+    {
+      "scene": "occluded_lamp",
+      "camera": [
+        -2.3,
+        4.5
+      ],
+      "point": [
+        -1.0,
+        0.005
+      ],
+      "reference": 0.10928999947778618,
+      "baseline": 0.967206805627911,
+      "mask": 0.6564711344870444,
+      "horizon": 0.6564711344870444,
+      "coverage": 0.33155507330389,
+      "horizon_coverage": 0.33155507330389,
+      "sector_updates": 25
+    },
+    {
+      "scene": "occluded_lamp",
+      "camera": [
+        -2.3,
+        4.5
+      ],
+      "point": [
+        -0.5,
+        0.005
+      ],
+      "reference": 0.10050700197130491,
+      "baseline": 0.7776715006446341,
+      "mask": 0.47676748723383877,
+      "horizon": 0.47676748723383877,
+      "coverage": 0.4024548389919359,
+      "horizon_coverage": 0.4024548389919359,
+      "sector_updates": 28
+    },
+    {
+      "scene": "occluded_lamp",
+      "camera": [
+        -2.3,
+        4.5
+      ],
+      "point": [
+        1.5,
+        0.005
+      ],
+      "reference": 1.0366315302436804,
+      "baseline": 2.4198233168031074,
+      "mask": 2.2352177185632187,
+      "horizon": 3.9815713327329236,
+      "coverage": 0.4681787889741902,
+      "horizon_coverage": 0.6886772922767949,
+      "sector_updates": 36
+    },
+    {
+      "scene": "occluded_lamp",
+      "camera": [
+        -4.0,
+        4.7
+      ],
+      "point": [
+        -2.0,
+        0.005
+      ],
+      "reference": 0.12315224052710673,
+      "baseline": 0.5929241245864891,
+      "mask": 0.31230104280027005,
+      "horizon": 0.1233342139811762,
+      "coverage": 0.5733652372276808,
+      "horizon_coverage": 0.9999999999999999,
+      "sector_updates": 35
+    },
+    {
+      "scene": "occluded_lamp",
+      "camera": [
+        -4.0,
+        4.7
+      ],
+      "point": [
+        -1.5,
+        0.005
+      ],
+      "reference": 0.11688415208219358,
+      "baseline": 0.5380730066934406,
+      "mask": 0.26254278446155077,
+      "horizon": 0.11565330560581695,
+      "coverage": 0.6214900899516321,
+      "horizon_coverage": 0.9999999999999999,
+      "sector_updates": 37
+    },
+    {
+      "scene": "occluded_lamp",
+      "camera": [
+        -4.0,
+        4.7
+      ],
+      "point": [
+        -1.0,
+        0.005
+      ],
+      "reference": 0.10928999947778618,
+      "baseline": 0.4612922951432656,
+      "mask": 0.2134239309386947,
+      "horizon": 0.11021339120353328,
+      "coverage": 0.6684449266961102,
+      "horizon_coverage": 0.9999999999999999,
+      "sector_updates": 39
+    },
+    {
+      "scene": "occluded_lamp",
+      "camera": [
+        -4.0,
+        4.7
+      ],
+      "point": [
+        -0.5,
+        0.005
+      ],
+      "reference": 0.10050700197130491,
+      "baseline": 0.36457952476430566,
+      "mask": 0.16312289732370636,
+      "horizon": 0.10170541932096773,
+      "coverage": 0.7137775467151412,
+      "horizon_coverage": 0.9999999999999999,
+      "sector_updates": 41
+    },
+    {
+      "scene": "occluded_lamp",
+      "camera": [
+        -4.0,
+        4.7
+      ],
+      "point": [
+        1.5,
+        0.005
+      ],
+      "reference": 1.0366315302436804,
+      "baseline": 1.1804690203702344,
+      "mask": 0.8145547849025081,
+      "horizon": 3.2722314920286024,
+      "coverage": 0.8592576628287818,
+      "horizon_coverage": 0.9999999999999999,
+      "sector_updates": 53
+    },
+    {
+      "scene": "occluded_lamp",
+      "camera": [
+        -1.2,
+        4.2
+      ],
+      "point": [
+        -2.0,
+        0.005
+      ],
+      "reference": 0.12315224052710673,
+      "baseline": 2.3455921796194037,
+      "mask": 1.831033133214462,
+      "horizon": 1.831033133214462,
+      "coverage": 0.22221488349019897,
+      "horizon_coverage": 0.22221488349019897,
+      "sector_updates": 20
+    },
+    {
+      "scene": "occluded_lamp",
+      "camera": [
+        -1.2,
+        4.2
+      ],
+      "point": [
+        -1.5,
+        0.005
+      ],
+      "reference": 0.11688415208219358,
+      "baseline": 2.166821249518479,
+      "mask": 1.555215029250082,
+      "horizon": 1.555215029250082,
+      "coverage": 0.28622245328485907,
+      "horizon_coverage": 0.28622245328485907,
+      "sector_updates": 23
+    },
+    {
+      "scene": "occluded_lamp",
+      "camera": [
+        -1.2,
+        4.2
+      ],
+      "point": [
+        -1.0,
+        0.005
+      ],
+      "reference": 0.10928999947778618,
+      "baseline": 1.9462479665418875,
+      "mask": 1.3109062315266617,
+      "horizon": 1.3109062315266617,
+      "coverage": 0.33155507330389,
+      "horizon_coverage": 0.33155507330389,
+      "sector_updates": 25
+    },
+    {
+      "scene": "occluded_lamp",
+      "camera": [
+        -1.2,
+        4.2
+      ],
+      "point": [
+        -0.5,
+        0.005
+      ],
+      "reference": 0.10050700197130491,
+      "baseline": 1.6707312196403357,
+      "mask": 1.0104110008109417,
+      "horizon": 1.0104110008109417,
+      "coverage": 0.4024548389919359,
+      "horizon_coverage": 0.4024548389919359,
+      "sector_updates": 28
+    },
+    {
+      "scene": "occluded_lamp",
+      "camera": [
+        -1.2,
+        4.2
+      ],
+      "point": [
+        1.5,
+        0.005
+      ],
+      "reference": 1.0366315302436804,
+      "baseline": 4.230529465773388,
+      "mask": 3.5904361875184234,
+      "horizon": 4.545285273921409,
+      "coverage": 0.45530129275852416,
+      "horizon_coverage": 0.6886772922767949,
+      "sector_updates": 32
+    },
+    {
+      "scene": "open_view",
+      "camera": [
+        -2.3,
+        4.5
+      ],
+      "point": [
+        -2.0,
+        0.005
+      ],
+      "reference": 0.7509081175994954,
+      "baseline": 6.336220763844139,
+      "mask": 6.34581536499226,
+      "horizon": 6.499930375321319,
+      "coverage": 0.09598859759577599,
+      "horizon_coverage": 0.09839623425967758,
+      "sector_updates": 11
+    },
+    {
+      "scene": "open_view",
+      "camera": [
+        -2.3,
+        4.5
+      ],
+      "point": [
+        -1.5,
+        0.005
+      ],
+      "reference": 0.8517009121014303,
+      "baseline": 6.463829256604098,
+      "mask": 6.448562770424941,
+      "horizon": 6.66280090777377,
+      "coverage": 0.1271168006586189,
+      "horizon_coverage": 0.1295244373225205,
+      "sector_updates": 13
+    },
+    {
+      "scene": "open_view",
+      "camera": [
+        -2.3,
+        4.5
+      ],
+      "point": [
+        -1.0,
+        0.005
+      ],
+      "reference": 0.9702816694192985,
+      "baseline": 6.593552459937692,
+      "mask": 6.516262831743368,
+      "horizon": 6.799521933488248,
+      "coverage": 0.14403897274282468,
+      "horizon_coverage": 0.14644660940672627,
+      "sector_updates": 14
+    },
+    {
+      "scene": "open_view",
+      "camera": [
+        -2.3,
+        4.5
+      ],
+      "point": [
+        -0.5,
+        0.005
+      ],
+      "reference": 1.1036182706441433,
+      "baseline": 6.722583034942513,
+      "mask": 6.614826264618358,
+      "horizon": 6.956099145616669,
+      "coverage": 0.17739161290056782,
+      "horizon_coverage": 0.1828033579181773,
+      "sector_updates": 15
+    },
+    {
+      "scene": "open_view",
+      "camera": [
+        -2.3,
+        4.5
+      ],
+      "point": [
+        1.5,
+        0.005
+      ],
+      "reference": 1.0711655819152222,
+      "baseline": 7.101949054704425,
+      "mask": 6.788284206402436,
+      "horizon": 7.463374003299911,
+      "coverage": 0.22523016107080115,
+      "horizon_coverage": 0.4024548389919359,
+      "sector_updates": 15
+    },
+    {
+      "scene": "open_view",
+      "camera": [
+        -4.0,
+        4.7
+      ],
+      "point": [
+        -2.0,
+        0.005
+      ],
+      "reference": 0.7509081175994954,
+      "baseline": 2.929263808400934,
+      "mask": 1.9987231443607858,
+      "horizon": 0.8114817717125102,
+      "coverage": 0.5519238282061825,
+      "horizon_coverage": 0.9999999999999999,
+      "sector_updates": 31
+    },
+    {
+      "scene": "open_view",
+      "camera": [
+        -4.0,
+        4.7
+      ],
+      "point": [
+        -1.5,
+        0.005
+      ],
+      "reference": 0.8517009121014303,
+      "baseline": 3.2532179929191223,
+      "mask": 2.2363893927411485,
+      "horizon": 1.1667668329817855,
+      "coverage": 0.5813822596800524,
+      "horizon_coverage": 0.9999999999999999,
+      "sector_updates": 32
+    },
+    {
+      "scene": "open_view",
+      "camera": [
+        -4.0,
+        4.7
+      ],
+      "point": [
+        -1.0,
+        0.005
+      ],
+      "reference": 0.9702816694192985,
+      "baseline": 3.6346675448681567,
+      "mask": 2.369159393597833,
+      "horizon": 1.2996058838428008,
+      "coverage": 0.6073294433314436,
+      "horizon_coverage": 0.9999999999999999,
+      "sector_updates": 33
+    },
+    {
+      "scene": "open_view",
+      "camera": [
+        -4.0,
+        4.7
+      ],
+      "point": [
+        -0.5,
+        0.005
+      ],
+      "reference": 1.1036182706441433,
+      "baseline": 4.0658399696863805,
+      "mask": 2.3501571854074563,
+      "horizon": 1.5850063596576915,
+      "coverage": 0.7083658016975316,
+      "horizon_coverage": 0.9999999999999999,
+      "sector_updates": 38
+    },
+    {
+      "scene": "open_view",
+      "camera": [
+        -4.0,
+        4.7
+      ],
+      "point": [
+        1.5,
+        0.005
+      ],
+      "reference": 1.0711655819152222,
+      "baseline": 5.748562502734955,
+      "mask": 2.8643228630740953,
+      "horizon": 3.3092704860866986,
+      "coverage": 0.7388259744684988,
+      "horizon_coverage": 0.9999999999999999,
+      "sector_updates": 38
+    },
+    {
+      "scene": "open_view",
+      "camera": [
+        -1.2,
+        4.2
+      ],
+      "point": [
+        -2.0,
+        0.005
+      ],
+      "reference": 0.7509081175994954,
+      "baseline": 7.618327740049875,
+      "mask": 7.593895621457517,
+      "horizon": 7.655882853150348,
+      "coverage": 0.08406612526026525,
+      "horizon_coverage": 0.09839623425967758,
+      "sector_updates": 9
+    },
+    {
+      "scene": "open_view",
+      "camera": [
+        -1.2,
+        4.2
+      ],
+      "point": [
+        -1.5,
+        0.005
+      ],
+      "reference": 0.8517009121014303,
+      "baseline": 7.650351470158575,
+      "mask": 7.631419529415845,
+      "horizon": 7.695639499246932,
+      "coverage": 0.10749619304851404,
+      "horizon_coverage": 0.1295244373225205,
+      "sector_updates": 10
+    },
+    {
+      "scene": "open_view",
+      "camera": [
+        -1.2,
+        4.2
+      ],
+      "point": [
+        -1.0,
+        0.005
+      ],
+      "reference": 0.9702816694192985,
+      "baseline": 7.6818929250058785,
+      "mask": 7.662143854198433,
+      "horizon": 7.728478627567059,
+      "coverage": 0.11558609879685283,
+      "horizon_coverage": 0.14644660940672627,
+      "sector_updates": 10
+    },
+    {
+      "scene": "open_view",
+      "camera": [
+        -1.2,
+        4.2
+      ],
+      "point": [
+        -0.5,
+        0.005
+      ],
+      "reference": 1.1036182706441433,
+      "baseline": 7.712256336699217,
+      "mask": 7.696597456417672,
+      "horizon": 7.764856844570277,
+      "coverage": 0.14199772761438217,
+      "horizon_coverage": 0.1828033579181773,
+      "sector_updates": 11
+    },
+    {
+      "scene": "open_view",
+      "camera": [
+        -1.2,
+        4.2
+      ],
+      "point": [
+        1.5,
+        0.005
+      ],
+      "reference": 1.0711655819152222,
+      "baseline": 7.7925526099921605,
+      "mask": 7.752482441123346,
+      "horizon": 7.8760408159370625,
+      "coverage": 0.16907883947366523,
+      "horizon_coverage": 0.4024548389919359,
+      "sector_updates": 9
+    }
+  ],
+  "mean_cpu_us_per_receiver": {
+    "baseline": 73.52866668952629,
+    "mask": 940.6352222463788,
+    "horizon": 703.3021333073622
+  },
+  "elapsed_cpu_s_including_reference": 0.20358034299988503
+}

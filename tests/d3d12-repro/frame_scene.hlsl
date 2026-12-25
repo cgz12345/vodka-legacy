@@ -7,7 +7,11 @@ cbuffer Frame : register(b0) {
     float camera_far; float camera_aspect; uint no_ray; uint time_ms;
 };
 static const float3 lamp = float3(3.0,0.8,5.0);
+#ifdef NEUTRAL_LAMP
+static const float3 emission = float3(3.0,2.2,1.4);
+#else
 static const float3 emission = float3(3.0,0.08,0.025);
+#endif
 float3 ray(uint2 p) {
     float2 ndc = (float2(p)+0.5)/float2(width,height)*2-1;
     return camera_forward.xyz + ndc.x*camera_tan*camera_aspect*camera_right.xyz - ndc.y*camera_tan*camera_up.xyz;

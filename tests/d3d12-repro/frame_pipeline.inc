@@ -2,7 +2,7 @@
 
 static int frame_pipeline_test(ID3D12Device* dev, ID3D12InfoQueue* info, const char* source, const char* output, UINT w, UINT h) {
     if (w<64 || h<36 || w%2 || h%2 || w>3840 || h>2160) throw std::runtime_error("fixture dimensions");
-    constexpr UINT count=2*64*36+1+25*64*36+12+2*320*180+80*45+4+2*(64*36/4)+2*64*36+1+12+2*64*36+3+8+80*45+160*90;
+    constexpr UINT count=2*64*36+1+25*64*36+12+2*320*180+80*45+4+2*(64*36/4)+2*64*36+1+12+2*64*36+3+8+80*45+160*90+80*45;
     constexpr UINT packed_count=2*64*36+1+25*64*36+12+2*320*180+80*45+4+2*(64*36/4)+2*64*36;
     constexpr UINT64 cb=UINT64(count)*16, pb=UINT64(160*90*3+1)*16;
     auto raw=read(source), scene=read("tests/d3d12-repro/frame_scene.hlsl");
@@ -21,7 +21,9 @@ static int frame_pipeline_test(ID3D12Device* dev, ID3D12InfoQueue* info, const c
         D3D12_COMPUTE_PIPELINE_STATE_DESC d{}; d.pRootSignature=rs.Get(); d.CS={code->GetBufferPointer(),code->GetBufferSize()};
         ComPtr<ID3D12PipelineState> p; check(dev->CreateComputePipelineState(&d,IID_PPV_ARGS(&p)),entry); return p;
     };
-    bool world=GetEnvironmentVariableA("LARP_FIXTURE_WORLD",nullptr,0)!=0;
+    bool world_diffuse=GetEnvironmentVariableA("LARP_FIXTURE_WORLD_DIFFUSE",nullptr,0)!=0;
+    bool world_visibility=world_diffuse||GetEnvironmentVariableA("LARP_FIXTURE_WORLD_VISIBILITY",nullptr,0)!=0;
+    bool world=world_visibility||GetEnvironmentVariableA("LARP_FIXTURE_WORLD",nullptr,0)!=0;
     bool coherent=GetEnvironmentVariableA("LARP_FIXTURE_COHERENT",nullptr,0)!=0;
     bool fast=GetEnvironmentVariableA("LARP_FIXTURE_FAST_RESOLVE",nullptr,0)!=0;
     bool complex_scene=GetEnvironmentVariableA("LARP_FIXTURE_COMPLEX",nullptr,0)!=0;
@@ -33,7 +35,12 @@ static int frame_pipeline_test(ID3D12Device* dev, ID3D12InfoQueue* info, const c
     UINT taps=std::strcmp(taps_text,"6")==0?6:std::strcmp(taps_text,"8")==0?8:12;
     std::string raise_def="RAISE\n#define AO_TAPS "+std::to_string(taps);
     if(fast)raise_def+="\n#define PROBE_Z_CACHE\n#define FAST_RESOLVE";
+    if(world_diffuse)raise_def+="\n#define WORLD_DIFFUSE_RAISE";
+    std::string bound_def=world?"BOUND\n#define WORLD_BOUND":"BOUND";
+    if(world_visibility)bound_def+="\n#define WORLD_VISIBILITY";
     if(complex_scene)fixture="#define COMPLEX_SCENE\n"+fixture;
+    if(GetEnvironmentVariableA("LARP_FIXTURE_NEUTRAL_LAMP",nullptr,0)!=0)
+        fixture="#define NEUTRAL_LAMP\n"+fixture;
     char visual_scene[32]{};
     GetEnvironmentVariableA("LARP_FIXTURE_VISUAL_SCENE",visual_scene,sizeof(visual_scene));
     if(std::strcmp(visual_scene,"outdoor-day")==0)fixture="#define VISUAL_OUTDOOR_DAY\n"+fixture;
@@ -49,12 +56,16 @@ static int frame_pipeline_test(ID3D12Device* dev, ID3D12InfoQueue* info, const c
     if(coherent)place_def+="\n#define COHERENT_GATHER";
     auto keep=compile(ambient,world?"KEEP\n#define WORLD_CACHE":"KEEP","keep",root), mean=compile(ambient,"KEEP","mean",root),
          place=compile(ambient,place_def.c_str(),"place",root), gather=compile(ambient,gather_def.c_str(),"gather",root),
-         raise=compile(ambient,raise_def.c_str(),"raise",root), bound=compile(ambient,world?"BOUND\n#define WORLD_BOUND":"BOUND","bound_light",root),
+         raise=compile(ambient,raise_def.c_str(),"raise",root), bound=compile(ambient,bound_def.c_str(),"bound_light",root),
          depth_pso=compile(fixture,"SCENE_DEPTH","main",root), rad_pso=compile(fixture,"SCENE_RADIANCE","main",root),
          final_pso=compile(fixture,"SCENE_COMPOSITE","main",finish_root);
-    ComPtr<ID3D12PipelineState> world_update, world_reflect, compact;
+    ComPtr<ID3D12PipelineState> world_update, world_reflect, world_diffuse_pso, compact;
     if(coherent)compact=compile(ambient,"COMPACT_CELLS","compact_cells",root);
-    if(world){world_update=compile(ambient,"WORLD_UPDATE","world_update",root);world_reflect=compile(ambient,"WORLD_REFLECT","world_reflect",root);}
+    if(world){
+        world_update=compile(ambient,world_diffuse?"WORLD_UPDATE\n#define WORLD_NEUTRAL_ANCHORS":"WORLD_UPDATE","world_update",root);
+        world_reflect=compile(ambient,world_visibility?"WORLD_REFLECT\n#define WORLD_VISIBILITY":"WORLD_REFLECT","world_reflect",root);
+        if(world_diffuse)world_diffuse_pso=compile(ambient,"WORLD_DIFFUSE\n#define WORLD_VISIBILITY","world_diffuse",root);
+    }
     auto uav_buffer=[](UINT64 n){auto d=buffer(n);d.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;return d;};
     auto cells=make(dev,D3D12_HEAP_TYPE_DEFAULT,uav_buffer(cb),D3D12_RESOURCE_STATE_COPY_DEST);
     auto points=make(dev,D3D12_HEAP_TYPE_DEFAULT,uav_buffer(pb),D3D12_RESOURCE_STATE_COPY_DEST);
@@ -98,6 +109,8 @@ static int frame_pipeline_test(ID3D12Device* dev, ID3D12InfoQueue* info, const c
     image_bytes=(image_bytes+511)&~UINT64(511);
     auto images=make(dev,D3D12_HEAP_TYPE_READBACK,buffer(image_bytes*2),D3D12_RESOURCE_STATE_COPY_DEST);
     auto packed_read=make(dev,D3D12_HEAP_TYPE_READBACK,buffer(32),D3D12_RESOURCE_STATE_COPY_DEST);
+    ComPtr<ID3D12Resource> diffuse_read;
+    if(world_diffuse)diffuse_read=make(dev,D3D12_HEAP_TYPE_READBACK,buffer(80*45*16),D3D12_RESOURCE_STATE_COPY_DEST);
     auto copy=[&](ID3D12Resource* r,UINT64 offset){trans(r,U,C);D3D12_TEXTURE_COPY_LOCATION src{},dst{};src.pResource=r;src.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;dst.pResource=images.Get();dst.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;dst.PlacedFootprint=fp;dst.PlacedFootprint.Offset=offset;list->CopyTextureRegion(&dst,0,0,0,&src,nullptr);trans(r,C,U);};
     std::ofstream csv(std::string(output)+".csv");if(!csv)throw std::runtime_error("fixture csv");
     bool raw_images=GetEnvironmentVariableA("LARP_FIXTURE_METRICS_ONLY",nullptr,0)==0;
@@ -107,7 +120,7 @@ static int frame_pipeline_test(ID3D12Device* dev, ID3D12InfoQueue* info, const c
         truth_raw.open(std::string(output)+".truth.bin",std::ios::binary);
         if(!actual_raw||!truth_raw)throw std::runtime_error("fixture raw output");
     }
-    csv<<"frame,pitch,source_visible,wall_ms,gpu_ms,scene_ms,keep_ms,gather_ms,raise_ms,miss_ms,composite_ms,ideal_red,actual_red,red_rmse,rgb_rmse,gather_cells,probe_count\n";
+    csv<<"frame,pitch,source_visible,wall_ms,gpu_ms,scene_ms,keep_ms,gather_ms,raise_ms,miss_ms,composite_ms,ideal_red,actual_red,red_rmse,rgb_rmse,gather_cells,probe_count,world_diffuse_max_luma,world_diffuse_nonzero\n";
     for(UINT i=0;i<32;++i) {
         float angle=i<8?-10.f:i<20?-10.f-(i-7)*2.8f:-43.6f+(i-19)*2.8f;
         float yaw=20.f*3.14159265358979323846f/180.f,si=std::sin(yaw),co=std::cos(yaw);
@@ -126,6 +139,7 @@ static int frame_pipeline_test(ID3D12Device* dev, ID3D12InfoQueue* info, const c
         run(keep.Get(),2,8,9);run(mean.Get(),2,1,1);if(world)run(world_update.Get(),2,1,1);mark(2);
         run(place.Get(),3,8,9);if(world)run(world_update.Get(),3,1,1);if(coherent)run(compact.Get(),3,1,1);run(gather.Get(),3,(probes+15)/16,(probes*9/16+7)/8);mark(3);
         UINT clear[4]{};list->ClearUnorderedAccessViewUint(gpu(3),cpu(3,false),light.Get(),clear,0,nullptr);barrier();
+        if(world_diffuse)run(world_diffuse_pso.Get(),3,10,6);
         run(raise.Get(),3,dx,dy);mark(4);
         f(0,.75f);list->SetComputeRoot32BitConstants(0,40,words,0);if(world)run(world_reflect.Get(),4,10,6);run(bound.Get(),4,(w/2+7)/8,(h/2+7)/8);mark(5);
         trans(light.Get(),U,S);trans(miss.Get(),U,S);
@@ -136,8 +150,23 @@ static int frame_pipeline_test(ID3D12Device* dev, ID3D12InfoQueue* info, const c
         check(times->Map(0,nullptr,&map),"fixture timestamps");auto t=static_cast<UINT64*>(map);double ms[6];for(UINT j=0;j<6;++j){if(t[j+1]<t[j])throw std::runtime_error("fixture timestamp order");ms[j]=(t[j+1]-t[j])*1000.0/freq;}double total=(t[6]-t[0])*1000.0/freq;times->Unmap(0,nullptr);
         check(alloc->Reset(),"fixture readback allocator");check(list->Reset(alloc.Get(),nullptr),"fixture readback list");copy(actual.Get(),0);copy(truth.Get(),image_bytes);
         if(coherent){trans(cells.Get(),U,C);list->CopyBufferRegion(packed_read.Get(),0,cells.Get(),UINT64(packed_count)*16,16);trans(cells.Get(),C,U);}
+        if(world_diffuse){trans(cells.Get(),U,C);list->CopyBufferRegion(diffuse_read.Get(),0,cells.Get(),UINT64(count-80*45)*16,80*45*16);trans(cells.Get(),C,U);}
         trans(points.Get(),U,C);list->CopyBufferRegion(packed_read.Get(),16,points.Get(),UINT64(160*90*3)*16,16);trans(points.Get(),C,U);
         execute();
+        float diffuse_max=0;UINT diffuse_nonzero=0;
+        if(world_diffuse){
+            check(diffuse_read->Map(0,nullptr,&map),"fixture world diffuse readback");
+            auto values=static_cast<float*>(map);
+            for(UINT k=0;k<80*45;k++){
+                auto c=values+k*4;
+                if(!std::isfinite(c[0])||!std::isfinite(c[1])||!std::isfinite(c[2])||!std::isfinite(c[3])
+                    ||c[0]<0||c[1]<0||c[2]<0||c[3]<0)throw std::runtime_error("invalid world diffuse probe");
+                float y=.2126f*c[0]+.7152f*c[1]+.0722f*c[2];
+                if(y>.0401f)throw std::runtime_error("world diffuse exceeded fixed safety bound");
+                diffuse_max=std::max(diffuse_max,y);if(y>1e-6f)diffuse_nonzero++;
+            }
+            diffuse_read->Unmap(0,nullptr);
+        }
         check(packed_read->Map(0,nullptr,&map),"fixture grid");auto grid=static_cast<float*>(map)+4;
         if(grid[0]!=1||grid[1]!=float(probes)||grid[2]!=float(probes*9/16))throw std::runtime_error("fixture probe grid mismatch");
         packed_read->Unmap(0,nullptr);
@@ -163,7 +192,7 @@ static int frame_pipeline_test(ID3D12Device* dev, ID3D12InfoQueue* info, const c
         bool visible=z>0 && std::abs((3*co-5*si)/(z*.45f*w/h))<1 && std::abs((-(3*si+5*co)*sp-.7f*cp)/(z*.45f))<1;
         csv<<i<<','<<angle<<','<<int(visible)<<','<<wall<<','<<total;
         for(double x:ms)csv<<','<<x;
-        csv<<','<<ideal/samples<<','<<got/samples<<','<<std::sqrt(red_err/samples)<<','<<std::sqrt(rgb_err/(3.0*w*h))<<','<<gather_cells<<','<<probes*(probes*9/16)<<'\n';
+        csv<<','<<ideal/samples<<','<<got/samples<<','<<std::sqrt(red_err/samples)<<','<<std::sqrt(rgb_err/(3.0*w*h))<<','<<gather_cells<<','<<probes*(probes*9/16)<<','<<diffuse_max<<','<<diffuse_nonzero<<'\n';
     }
     CloseHandle(evt);
     for(UINT64 i=0;i<info->GetNumStoredMessages();++i){SIZE_T n=0;info->GetMessage(i,nullptr,&n);std::vector<char> buf(n);auto msg=reinterpret_cast<D3D12_MESSAGE*>(buf.data());info->GetMessage(i,msg,&n);if(msg->Severity==D3D12_MESSAGE_SEVERITY_ERROR||msg->Severity==D3D12_MESSAGE_SEVERITY_CORRUPTION){std::fprintf(stderr,"%s\n",msg->pDescription);return 1;}}

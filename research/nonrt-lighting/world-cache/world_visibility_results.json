@@ -1,0 +1,53 @@
+{
+  "cases": [
+    {
+      "scene": "clear_near",
+      "analytic_segment_visible": 1.0,
+      "old_unoccluded": 1.0,
+      "new_confidence": 0.8666666666666667,
+      "old_abs_error": 0.0,
+      "new_abs_error": 0.1333333333333333
+    },
+    {
+      "scene": "wall_crossing",
+      "analytic_segment_visible": 0.0,
+      "old_unoccluded": 1.0,
+      "new_confidence": 0.0,
+      "old_abs_error": 1.0,
+      "new_abs_error": 0.0
+    },
+    {
+      "scene": "thin_panel",
+      "analytic_segment_visible": 0.0,
+      "old_unoccluded": 1.0,
+      "new_confidence": 0.8640332503259783,
+      "old_abs_error": 1.0,
+      "new_abs_error": 0.8640332503259783
+    },
+    {
+      "scene": "foreground_unrelated_occluder",
+      "analytic_segment_visible": 1.0,
+      "old_unoccluded": 1.0,
+      "new_confidence": 0.4666666666666667,
+      "old_abs_error": 0.0,
+      "new_abs_error": 0.5333333333333333
+    },
+    {
+      "scene": "hidden_far_wall",
+      "analytic_segment_visible": 0.0,
+      "old_unoccluded": 1.0,
+      "new_confidence": 0.8666666666666667,
+      "old_abs_error": 1.0,
+      "new_abs_error": 0.8666666666666667
+    }
+  ],
+  "unknown_confidence": 0.2,
+  "depth_edge_sample": [
+    0.05,
+    0.04,
+    0.02
+  ],
+  "mean_absolute_error_old": 0.6,
+  "mean_absolute_error_new": 0.4794733167318624,
+  "note": "Foreground unrelated and offscreen occluders are deliberately included; proxy is not exact world visibility."
+}
