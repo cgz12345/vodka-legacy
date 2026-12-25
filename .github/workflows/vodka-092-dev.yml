@@ -59,6 +59,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      # Cache downloaded dependencies, never built workspace objects, shader
+      # binaries, executables or signing material. Cargo's locked checksums
+      # and the package source/Build-ID audit still apply.
+      - uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: vodka092-cargo-sources-${{ runner.os }}-${{ hashFiles('vodka-candidate/Cargo.lock', 'vodka-candidate/launcher/src-tauri/Cargo.lock', 'vodka-candidate/rust-toolchain.toml') }}
+          restore-keys: vodka092-cargo-sources-${{ runner.os }}-
       - name: Verify SDK retry and cache integrity contract
         working-directory: vodka-candidate
         shell: powershell
@@ -74,12 +85,9 @@ jobs:
         working-directory: vodka-candidate
         shell: powershell
         run: ./tools/fetch-ffx.ps1
-      - name: Typecheck runtime and diagnostics
+      - name: Typecheck normal runtime
         working-directory: vodka-candidate
-        run: |
-          cargo check --locked -p larp -p larp-gpu -p larp-hle -p larp-game --tests
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo check --locked -p larp -p larp-gpu -p larp-hle -p larp-game --tests --features larp/diagnostics,larp/replay
+        run: cargo check --locked -p larp -p larp-gpu -p larp-hle -p larp-game --tests
       - name: Windows PowerShell package guard
         working-directory: vodka-candidate
         shell: powershell
@@ -131,6 +139,12 @@ jobs:
             vodka-candidate/dist/SHA256SUMS.txt
             candidate092.json
           if-no-files-found: error
+      # The portable candidate does not include these optional diagnostic
+      # features. Keep their required gate, but do it after the exact
+      # normal build, package verification and early artifact upload.
+      - name: Typecheck runtime diagnostics
+        working-directory: vodka-candidate
+        run: cargo check --locked -p larp -p larp-gpu -p larp-hle -p larp-game --tests --features larp/diagnostics,larp/replay
       - name: Runtime regression checks
         id: runtime
         working-directory: vodka-candidate

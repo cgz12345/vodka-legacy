@@ -15,3 +15,25 @@ Public source [comment and attached launcher log](https://github.com/cgz12345/vo
 1. The optional depth-compatible neutral reflection pass is a targeted bounded attenuation for verified opaque half-depth, not a claim to fix alpha/water or full game trajectory. It does not add brightness; unknown depth falls back. Test `LARP_AMBIENT_REFLECTION_CONFIDENCE=1` on the exact later verified package only. Existing `LARP_AMBIENT_ONCE=1` may independently reduce feedback; compare singly only if needed.
 2. Speed work should focus on thin-list/mesh-recording and arena pressure. The existing experimental mesh fast path (e.g. `LARP_MESH_FAST=1`) and scoped UAV policy are not demonstrated safe/faster on this GTX 1070; keep existing NVIDIA defaults until a controlled comparable performance+coverage test. Readback transition batching reduces API calls but the data indicate it is unlikely to fix the dominant bottleneck alone.
 3. Do not ask ordinary players for repetitive tests on this report. The log gives a useful basis; separate developer-controlled tests should compare identical save, render settings, warmed pipeline cache, FG off for base FPS, and then visual change/FG separately.
+
+## Cold shader preparation follow-up
+
+The same public log shows Full preparation took 2,090,830 ms (34.8 min):
+25,752 newly translated shaders, 0 cached, 16,993 generic pipeline checks
+created, 8,765 native mesh checks unsupported. Aggregate worker time was
+2,762,006 ms in translation and 9,561,309 ms in pipeline checks (over 77%
+of summed worker time; not wall-clock fractions). Preparation and gameplay
+reported identical translation signature `09a75681af6b92ef858f3e9b1368a16a`,
+so this was not a detected shader-cache profile mismatch. The gameplay
+startup checkpoint still reported 8,568 shader hits, 3,100 shader misses,
+3,312 loaded PSO blobs and 58,146 created without entries, then finished its
+initial queue at 13:46:13 UTC (~25 min after Play). No cache store failures
+in that checkpoint. This demonstrates preparation warms some real work,
+not the whole game pipeline combinations; no claim is made for actual
+Balanced speedup without a matched cold-cache run.
+
+We recommend Balanced for fresh NoMesh Windows installations: it still
+translates shader containers, checks compute and previously drawn graphics
+pipelines, and avoids generic checks of every other graphics stage.
+Existing user-selected modes are preserved. Fast is translate-only;
+Full remains available for diagnostic or longer pre-warm sessions.
