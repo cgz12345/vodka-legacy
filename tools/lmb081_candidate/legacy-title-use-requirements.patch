@@ -1,0 +1,320 @@
+diff --git a/crates/larp-gpu/src/barriers/legacy.rs b/crates/larp-gpu/src/barriers/legacy.rs
+index f2dc371..1001e9c 100644
+--- a/crates/larp-gpu/src/barriers/legacy.rs
++++ b/crates/larp-gpu/src/barriers/legacy.rs
+@@ -417,6 +417,15 @@ pub(crate) struct TitleTextureRequest {
+     pub(crate) sub:[u32;6],
+ }
+ 
++/// Positively resolved native title resource, exact subresources and
++/// required ordinary D3D12 use state. This is not a barrier request.
++#[derive(Clone)]
++pub(crate) struct TitleTextureUse {
++    pub(crate) copy: std::sync::Arc<crate::resource::HostTexture>,
++    pub(crate) wanted:u32,
++    pub(crate) sub:[u32;6],
++}
++
+ pub(crate) enum TitleBarrierRequest {
+     Texture(TitleTextureRequest),
+     GlobalUav,
+@@ -463,6 +472,48 @@ impl TitleTextures {
+         Ok(())
+     }
+ 
++    /// Record a group of already resolved actual uses before the caller
++    /// issues any native work. No implicit native transitions are emitted.
++    /// Refuse the entire group if any resource/range/state is unsupported.
++    /// The existing title draw/descriptor selector does not call this yet.
++    #[allow(dead_code)]
++    pub(crate) fn require_group(&mut self,list:&ID3D12GraphicsCommandList,requests:&[TitleTextureUse])
++        ->windows::core::Result<()> {
++        if queue(list).map_err(invalid)?!=Queue::Direct {return Err(invalid(Error::Queue));}
++        let mut pending:HashMap<usize,TextureRecording>=HashMap::new();
++        let mut owners=HashMap::new();
++        for r in requests {
++            let copy=&r.copy;
++            if !copy.has_legacy_journal() || copy.in_alias_pool() || copy.rest().is_some() {
++                return Err(invalid("title texture use has no eligible ordinary creation-state owner"));
++            }
++            let key=copy.texture.as_raw() as usize;
++            if self.owners.get(&key).or_else(||owners.get(&key))
++                .is_some_and(|old|!std::sync::Arc::ptr_eq(old,copy)) {
++                return Err(invalid("conflicting title texture use owner"));
++            }
++            owners.entry(key).or_insert_with(||copy.clone());
++            let shape=Shape(copy.shape());let flags=copy.flags();
++            let entry=match pending.entry(key) {
++                std::collections::hash_map::Entry::Occupied(e)=>e.into_mut(),
++                std::collections::hash_map::Entry::Vacant(e)=>{
++                    let journal=if let Some(previous)=self.batch.recordings.get(&key) {
++                        if previous.list.as_raw()!=list.as_raw() || previous.shape!=shape || previous.flags!=flags {
++                            return Err(invalid(Error::BeforeMismatch));
++                        }
++                        previous.journal.clone()
++                    } else {TextureJournal::new(shape,flags).map_err(invalid)?};
++                    e.insert(TextureRecording{resource:copy.texture.clone(),list:list.clone(),shape,flags,journal})
++                }
++            };
++            if entry.shape!=shape || entry.flags!=flags {return Err(invalid(Error::BeforeMismatch));}
++            entry.journal.require(r.sub,r.wanted).map_err(invalid)?;
++        }
++        for (key,entry) in pending {self.batch.recordings.insert(key,entry);}
++        self.owners.extend(owners);
++        Ok(())
++    }
++
+     #[cfg(test)]
+     fn record_group(&mut self,list:&ID3D12GraphicsCommandList,requests:&[TitleTextureRequest])->windows::core::Result<()> {
+         self.record_barriers(list,&requests.iter().cloned().map(TitleBarrierRequest::Texture).collect::<Vec<_>>())
+@@ -1398,6 +1449,22 @@ mod tests {
+             let actual_back=make_buffer(D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_NONE);
+             let actual_aux_back=make_buffer(D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_NONE);
+             let actual_tail_back=make_buffer(D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_NONE);
++            let actual_use_back=make_buffer(D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_NONE);
++            let actual_use_alloc:ID3D12CommandAllocator=device.CreateCommandAllocator(kind).unwrap();
++            let actual_use:ID3D12GraphicsCommandList=device.CreateCommandList(0,kind,&actual_use_alloc,None).unwrap();
++            let mut use_snapshot=TitleTextures::default();
++            let src_use=TitleTextureUse{copy:actual_b.clone(),wanted:state::COPY_SOURCE,sub:super::super::WHOLE};
++            let bad_src=TitleTextureUse{copy:actual_a.clone(),wanted:state::COPY_SOURCE,sub:[1,0,0,0,0,0]};
++            assert!(use_snapshot.require_group(&actual_use,&[src_use.clone(),bad_src]).is_err());
++            assert!(use_snapshot.is_empty());
++            use_snapshot.require_group(&actual_use,&[src_use]).unwrap();
++            assert!(!use_snapshot.is_empty());
++            // Before the prior title list establishes COPY_SOURCE, the live
++            // owner is COMMON; a read-only journal must refuse, not promote.
++            assert!(TitleTextureSubmission::prepare(&queue,&[use_snapshot.clone()]).is_err());
++            actual_use.CopyTextureRegion(&rows(actual_use_back.resource()),0,0,0,&sub(&actual_b.texture),None);
++            actual_use.Close().unwrap();
++
+             let actual_upload_alloc:ID3D12CommandAllocator=device.CreateCommandAllocator(kind).unwrap();
+             let actual_upload:ID3D12GraphicsCommandList=device.CreateCommandList(0,kind,&actual_upload_alloc,None).unwrap();
+             // A private object upload ahead of the title lists sees the
+@@ -1434,11 +1501,13 @@ mod tests {
+             first_snapshot.record_group(&actual_first,&[title_request(&actual_a,read)]).unwrap();
+             actual_first.CopyTextureRegion(&rows(actual_aux_back.resource()),0,0,0,&sub(&actual_b.texture),None);
+             actual_first.Close().unwrap();
+-            let batch=TitleTextureSubmission::prepare(&queue,&[first_snapshot.clone(),TitleTextures::default(),last_snapshot.clone()]).unwrap();
++            let batch=TitleTextureSubmission::prepare(&queue,&[first_snapshot.clone(),TitleTextures::default(),last_snapshot.clone(),use_snapshot.clone()]).unwrap();
+             assert!(!batch.needs_prologue(0).unwrap());
+             assert!(!batch.needs_prologue(1).unwrap());
+             assert!(batch.needs_prologue(2).unwrap());
+-            assert!(batch.needs_prologue(3).is_err());
++            assert!(batch.has_run(3));
++            assert!(!batch.needs_prologue(3).unwrap());
++            assert!(batch.needs_prologue(4).is_err());
+             assert!(batch.record_prologue(2,&actual_first).is_err());
+             batch.record_prologue(2,&actual_prologue).unwrap();
+             actual_prologue.Close().unwrap();
+@@ -1458,13 +1527,15 @@ mod tests {
+             actual_tail.CopyTextureRegion(&rows(actual_tail_back.resource()),0,0,0,&sub(&actual_a.texture),None);
+             tail_brackets[0].record_after(&actual_tail).unwrap();
+             actual_tail.Close().unwrap();
+-            let mut prologues:Vec<Option<ID3D12CommandList>>=vec![None,None,Some(actual_prologue.cast().unwrap())];
++            let mut prologues:Vec<Option<ID3D12CommandList>>=vec![None,None,Some(actual_prologue.cast().unwrap()),None];
+             let mut title_lists:Vec<Option<ID3D12CommandList>>=vec![Some(actual_upload.cast().unwrap())];
+             assert!(crate::host::legacy_take_prologue(&mut prologues,0,batch.has_run(0),true).unwrap().is_none());
+             title_lists.push(Some(actual_first.cast().unwrap()));
+             assert!(crate::host::legacy_take_prologue(&mut prologues,1,batch.has_run(1),false).unwrap().is_none());
+             title_lists.push(Some(crate::host::legacy_take_prologue(&mut prologues,2,batch.has_run(2),true).unwrap().expect("actual run prologue")));
+             title_lists.push(Some(actual_last.cast().unwrap()));
++            assert!(crate::host::legacy_take_prologue(&mut prologues,3,batch.has_run(3),true).unwrap().is_none());
++            title_lists.push(Some(actual_use.cast().unwrap()));
+             title_lists.push(Some(actual_tail.cast().unwrap()));
+             assert!(prologues.iter().all(Option::is_none));
+             queue.ExecuteCommandLists(&title_lists);
+@@ -1485,7 +1556,7 @@ mod tests {
+                 std::thread::yield_now();
+             }
+             device.GetDeviceRemovedReason().unwrap();
+-            for (r,n) in [(buffer_back.resource(),PITCH),(tex_back.resource(),ROW_BYTES),(ordered_back.resource(),ROW_BYTES),(aux_back.resource(),ROW_BYTES),(actual_back.resource(),ROW_BYTES),(actual_aux_back.resource(),ROW_BYTES),(actual_tail_back.resource(),ROW_BYTES)] {
++            for (r,n) in [(buffer_back.resource(),PITCH),(tex_back.resource(),ROW_BYTES),(ordered_back.resource(),ROW_BYTES),(aux_back.resource(),ROW_BYTES),(actual_back.resource(),ROW_BYTES),(actual_aux_back.resource(),ROW_BYTES),(actual_tail_back.resource(),ROW_BYTES),(actual_use_back.resource(),ROW_BYTES)] {
+                 p=std::ptr::null_mut();r.Map(0,None,Some(&mut p)).unwrap();
+                 for y in 0..ROWS {
+                     let row=std::slice::from_raw_parts(p.cast::<u8>().add(y*PITCH),n);
+diff --git a/crates/larp-gpu/src/barriers/legacy_state.rs b/crates/larp-gpu/src/barriers/legacy_state.rs
+index 39e27fb..3103c74 100644
+--- a/crates/larp-gpu/src/barriers/legacy_state.rs
++++ b/crates/larp-gpu/src/barriers/legacy_state.rs
+@@ -262,7 +262,36 @@ impl TextureStates {
+ /// are recorded. Only explicitly transitioned, non-simultaneous, committed
+ /// textures on the direct queue may use it. No implicit promotion or decay.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+-struct FirstUse { state: u32, unconstrained: bool }
++enum FirstUse {
++    Exact { state: u32, unconstrained: bool },
++    /// These reads precede any explicit barrier. The actual submitted
++    /// state must contain every required bit, with no guessed promotion.
++    Read { required: u32 },
++}
++
++const USE_READ: u32 = NON_PIXEL | PIXEL | DEPTH_READ | COPY_SOURCE;
++fn validate_texture_use(wanted: u32, flags: u32) -> Result<bool, Error> {
++    // True is a read subset; false is an exact write/special state.
++    // Restrict combinations to ordinary shader/depth/copy reading.
++    if wanted==0 { return Err(Error::Access); }
++    if wanted & !USE_READ == 0 {
++        if (wanted & (NON_PIXEL|PIXEL)!=0 && flags&FLAG_DENY_SHADER!=0)
++            || (wanted&DEPTH_READ!=0 && flags&FLAG_DEPTH==0) { return Err(Error::Flags); }
++        return Ok(true);
++    }
++    match wanted {
++        RENDER_TARGET if flags&FLAG_TARGET!=0 => Ok(false),
++        UAV if flags&FLAG_UAV!=0 => Ok(false),
++        DEPTH_WRITE if flags&FLAG_DEPTH!=0 => Ok(false),
++        COPY_DEST | RESOLVE_DEST | RESOLVE_SOURCE | SHADING_RATE => Ok(false),
++        RENDER_TARGET | UAV | DEPTH_WRITE => Err(Error::Flags),
++        _ => Err(Error::Access),
++    }
++}
++
++fn state_holds_use(state:u32, wanted:u32, read:bool)->bool {
++    if read { state & !USE_READ == 0 && state & wanted == wanted } else { state == wanted }
++}
+ 
+ #[derive(Clone, Debug)]
+ pub(super) struct TextureJournal {
+@@ -280,6 +309,38 @@ impl TextureJournal {
+         Ok(Self { shape, flags, first: vec![None;count], last: vec![None;count] })
+     }
+ 
++    /// Note a real upcoming access, not a transition. Unknown first reads
++    /// retain a subset requirement until a later exact barrier or submit.
++    /// Validate every subresource before publishing either history.
++    pub(super) fn require(&mut self, sub:[u32;6], wanted:u32) -> Result<(),Error> {
++        let read=validate_texture_use(wanted,self.flags)?;
++        let indices=self.shape.indices(sub)?;
++        let mut first=self.first.clone();
++        let mut last=self.last.clone();
++        for i in indices {
++            let i=i as usize;
++            if let Some(current)=last[i] {
++                if !state_holds_use(current,wanted,read) { return Err(Error::BeforeMismatch); }
++                continue;
++            }
++            match first[i] {
++                None if read => first[i]=Some(FirstUse::Read{required:wanted}),
++                None => {
++                    first[i]=Some(FirstUse::Exact{state:wanted,unconstrained:false});
++                    last[i]=Some(wanted);
++                }
++                Some(FirstUse::Read{required}) if read =>
++                    first[i]=Some(FirstUse::Read{required:required|wanted}),
++                // The only special read states are exact and cannot coexist
++                // with previously required ordinary reads.
++                _ => return Err(Error::BeforeMismatch),
++            }
++        }
++        self.first=first;
++        self.last=last;
++        Ok(())
++    }
++
+     /// Plan and update only this list's journal, never the submitted state.
+     /// Reject alias/discard until the real renderer's initialization is wired.
+     /// Unknown-before first use can start from COMMON only via a real
+@@ -294,7 +355,19 @@ impl TextureJournal {
+         }
+         for &i in &indices {
+             let i=i as usize;
+-            if first[i].is_some() { continue; }
++            if let Some(existing)=first[i] {
++                if let FirstUse::Read{required}=existing {
++                    // A real earlier read pins the first exact state to a
++                    // state satisfying that read. UNDEFINED is no longer
++                    // unconstrained, and KEEP has no exact native before.
++                    if matches!(r.layout[0],UNDEFINED|KEEP) { return Err(Error::BeforeMismatch); }
++                    let state=texture_state(r.layout[0],self.flags)?;
++                    if !state_holds_use(state,required,true) { return Err(Error::BeforeMismatch); }
++                    first[i]=Some(FirstUse::Exact{state,unconstrained:false});
++                    actual.states[i]=state;
++                }
++                continue;
++            }
+             let before=r.layout[0];
+             let (state, unconstrained)=if before==UNDEFINED {
+                 if r.layout[1]==UNDEFINED || r.layout[1]==KEEP ||
+@@ -305,7 +378,7 @@ impl TextureJournal {
+             } else {
+                 (texture_state(before,self.flags)?,false)
+             };
+-            first[i]=Some(FirstUse { state,unconstrained });
++            first[i]=Some(FirstUse::Exact { state,unconstrained });
+             actual.states[i]=state;
+         }
+         let plan=actual.plan(r)?;
+@@ -434,11 +507,22 @@ fn plan_submission(state: &TextureStates, sequence: u64, id: u64, list: &Texture
+     for (i, required) in list.first.iter().enumerate() {
+         let Some(required)=required else { continue; };
+         let from=state.states[i];
+-        if from!=required.state {
+-            if !required.unconstrained { return Err(Error::BeforeMismatch); }
+-            prologue.push(Action::Transition{sub:i as u32,from,to:required.state});
++        match *required {
++            FirstUse::Exact{state:required,unconstrained} => {
++                if from!=required {
++                    if !unconstrained { return Err(Error::BeforeMismatch); }
++                    prologue.push(Action::Transition{sub:i as u32,from,to:required});
++                }
++                next.states[i]=list.last[i].ok_or(Error::BeforeMismatch)?;
++            }
++            FirstUse::Read{required} => {
++                if list.last[i].is_some() || !state_holds_use(from,required,true) {
++                    return Err(Error::BeforeMismatch);
++                }
++                // Read-only journal: retain all actual state bits, not
++                // just the required subset; issue no native transition.
++            }
+         }
+-        next.states[i]=list.last[i].ok_or(Error::BeforeMismatch)?;
+     }
+     // Compress only a genuinely uniform all-subresource transition.
+     if prologue.len()==state.states.len() {
+@@ -626,6 +710,47 @@ mod tests {
+         assert_eq!(owner.sequence,1);
+     }
+ 
++    #[test]
++    fn legacy_adapter_texture_use_only_preserves_live_state_and_order() {
++        let shape=Shape([2,1,1]);
++        let mut owner=SubmittedTexture::new(shape,0,COMMON).unwrap();
++        let mip0=[0,0,0,0,0,0];let mip1=[1,0,0,0,0,0];
++        let mut reads=TextureJournal::new(shape,0).unwrap();
++        reads.require(mip0,PIXEL).unwrap();
++        reads.require(mip0,COPY_SOURCE).unwrap();
++        assert!(matches!(owner.prepare(&reads),Err(Error::BeforeMismatch)));
++        let mut earlier=TextureJournal::new(shape,0).unwrap();
++        earlier.record(req(0,6,[0,0x80],mip0)).unwrap();
++        let mut chain=owner.chain();
++        chain.append(&earlier).unwrap();
++        chain.append(&reads).unwrap();
++        assert_eq!(chain.prologue(1),Ok(&[][..]));
++        owner.commit_chain(chain).unwrap();
++        assert_eq!(owner.state.states,vec![PIXEL|NON_PIXEL|COPY_SOURCE,COMMON]);
++        assert!(owner.prepare(&reads).unwrap().prologue.is_empty());
++        let mut later=reads.clone();
++        assert_eq!(later.record(req(7,8,[0x800,0x400],mip0)),Err(Error::BeforeMismatch));
++        assert_eq!(later.record(req(UNDEFINED,8,[0,0x400],mip0)),Err(Error::BeforeMismatch));
++        assert_eq!(later.first,reads.first);assert_eq!(later.last,reads.last);
++        assert_eq!(later.record(req(6,8,[0x80,0x400],mip0)).unwrap(),
++            vec![Action::Transition{sub:0,from:PIXEL|NON_PIXEL|COPY_SOURCE,to:COPY_DEST}]);
++        later.require(mip0,COPY_DEST).unwrap();
++        let old=later.clone();assert_eq!(later.require(WHOLE,PIXEL),Err(Error::BeforeMismatch));
++        assert_eq!(later.first,old.first);assert_eq!(later.last,old.last);
++        assert!(later.require(mip1,UAV).is_err());
++        assert!(later.require(mip1,COMMON).is_err());
++        assert!(later.require(mip1,PIXEL|COPY_DEST).is_err());
++        let plan=owner.prepare(&later).unwrap();assert!(plan.prologue.is_empty());
++        owner.commit(plan).unwrap();
++        assert_eq!(owner.state.states,vec![COPY_DEST,COMMON]);
++        let mut writes=TextureJournal::new(shape,0).unwrap();
++        writes.require(mip0,COPY_DEST).unwrap();
++        assert_eq!(writes.require(mip0,COPY_SOURCE),Err(Error::BeforeMismatch));
++        assert!(owner.prepare(&writes).unwrap().prologue.is_empty());
++        assert_eq!(writes.require(mip1,COPY_DEST),Ok(()));
++        assert!(matches!(owner.prepare(&writes),Err(Error::BeforeMismatch)));
++    }
++
+     #[test]
+     fn legacy_adapter_texture_journal_rejects_partial_invalid_and_discard() {
+         let shape=Shape([2,1,1]);
