@@ -1,0 +1,244 @@
+diff --git a/crates/larp-gpu/src/dlssfg.rs b/crates/larp-gpu/src/dlssfg.rs
+index 80be9a42022dd444532007368b452b1657a515ef..8aa980f2b7450812f8e2b896d336f9ba26d02661 100644
+--- a/crates/larp-gpu/src/dlssfg.rs
++++ b/crates/larp-gpu/src/dlssfg.rs
+@@ -807,15 +807,44 @@ struct InputSignature {
+ static LAST_INPUT: Mutex<Option<InputSignature>> = Mutex::new(None);
+ 
+ fn take_current_inputs() -> Option<Inputs> {
++    take_current_inputs_checked().ok()
++}
++
++/// A precise receipt for the present being consumed, not the diagnostic
++/// last-capture-stage atomic (which could describe a different frame).
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) enum InputUnavailable {
++    NoSubmission,
++    ExplicitMissing,
++    StaleEpoch,
++}
++
++fn submitted_input<T>(submitted: Option<Option<T>>, current: impl FnOnce(&T) -> bool) -> Result<T, InputUnavailable> {
++    match submitted {
++        None => Err(InputUnavailable::NoSubmission),
++        Some(None) => Err(InputUnavailable::ExplicitMissing),
++        Some(Some(input)) if current(&input) => Ok(input),
++        Some(Some(_)) => Err(InputUnavailable::StaleEpoch),
++    }
++}
++
++#[test]
++fn present_receipts_distinguish_absence_explicit_miss_and_stale_generation() {
++    assert_eq!(submitted_input(None, |_:&u64| true), Err(InputUnavailable::NoSubmission));
++    assert_eq!(submitted_input(Some(None), |_:&u64| true), Err(InputUnavailable::ExplicitMissing));
++    assert_eq!(submitted_input(Some(Some(6)), |&epoch| epoch == 7), Err(InputUnavailable::StaleEpoch));
++    assert_eq!(submitted_input(Some(Some(7)), |&epoch| epoch == 7), Ok(7));
++}
++
++fn take_current_inputs_checked() -> Result<Inputs, InputUnavailable> {
+     let submitted = held(&SUBMITTED).take();
+     if matches!(submitted, Some(None)) && crate::framewarp::active() {
+         crate::framewarp::missed_present();
+     }
+-    let current = submitted.flatten();
+     let mut last = held(&LAST_INPUT);
+-    let Some(mut i) = current.filter(|i| i.epoch == crate::dlss::temporal_epoch()) else {
+-        *last = None;
+-        return None;
++    let mut i = match submitted_input(submitted, |i| i.epoch == crate::dlss::temporal_epoch()) {
++        Ok(i) => i,
++        Err(reason) => { *last = None; return Err(reason); },
+     };
+     let signature = InputSignature {
+         epoch: i.epoch,
+@@ -827,7 +856,7 @@ fn take_current_inputs() -> Option<Inputs> {
+     };
+     i.reset |= last.as_ref() != Some(&signature);
+     *last = Some(signature);
+-    Some(i)
++    Ok(i)
+ }
+ 
+ fn valid_input_extent(desc: &D3D12_RESOURCE_DESC, size: [u32; 2]) -> bool {
+@@ -1307,14 +1336,14 @@ pub(crate) fn release_nr_inputs() {
+ }
+ 
+ /// The inputs of the last frame submitted, taken. Our copies rest in [`INPUT_REST`] between lists.
+-pub(crate) fn take_for_xefg() -> Option<XefgInputs> {
+-    let i = take_current_inputs()?;
++pub(crate) fn take_for_xefg() -> Result<XefgInputs, InputUnavailable> {
++    let i = take_current_inputs_checked()?;
+     let camera = i
+         .camera
+         .as_ref()
+         .and_then(|c| View::of(c, &i))
+         .map(|v| (single(&v.from_world), single(&v.to_clip)));
+-    Some(XefgInputs {
++    Ok(XefgInputs {
+         depth: i.copies.depth.clone(),
+         vectors: i.copies.vectors.clone(),
+         depth_extent: [i.copies.made_for[0].Width, u64::from(i.copies.made_for[0].Height)],
+diff --git a/crates/larp-gpu/src/xefg.rs b/crates/larp-gpu/src/xefg.rs
+index b0e09e79f78ac674075c8e95104366e6aca1f27a..cecfc13ce0417286297f178f633f8c9986ec7b0f 100644
+--- a/crates/larp-gpu/src/xefg.rs
++++ b/crates/larp-gpu/src/xefg.rs
+@@ -521,6 +521,58 @@ struct Meter {
+     pauses: u32,
+     sleep_ms: f64,
+     sleep_longest_ms: f32,
++    receipts: InputReceipts,
++}
++
++/// Aggregate per-present reasons on the existing five-second meter line:
++/// no extra logs or repeated player capture requests. A no-submission can
++/// also be an ordinary menu; do not label it a broken upscaler.
++#[derive(Default, Debug)]
++struct InputReceipts {
++    no_submission: u32,
++    explicit_missing: u32,
++    stale_epoch: u32,
++    output_mismatch: u32,
++    flags_mismatch: u32,
++    camera_unavailable: u32,
++    invalid_guides: u32,
++    enable_failed: u32,
++    tag_failed: u32,
++    accepted: u32,
++    history_reset: u32,
++    sdk_present_failed: u32,
++}
++
++impl InputReceipts {
++    fn unavailable(&mut self, reason: crate::dlssfg::InputUnavailable) -> &'static str {
++        use crate::dlssfg::InputUnavailable::*;
++        match reason {
++            NoSubmission => {
++                self.no_submission += 1;
++                "no submitted input for this present"
++            }
++            ExplicitMissing => {
++                self.explicit_missing += 1;
++                "submitted upscaler explicitly reported missing guides"
++            }
++            StaleEpoch => {
++                self.stale_epoch += 1;
++                "submitted input belongs to an earlier temporal epoch"
++            }
++        }
++    }
++}
++
++#[test]
++fn xefg_meter_counts_actual_present_receipt_not_last_stage_hint() {
++    use crate::dlssfg::InputUnavailable::*;
++    let mut m = Meter::new();
++    assert_eq!(m.receipts.unavailable(NoSubmission), "no submitted input for this present");
++    m.receipts.unavailable(ExplicitMissing);
++    m.receipts.unavailable(ExplicitMissing);
++    m.receipts.unavailable(StaleEpoch);
++    assert_eq!((m.receipts.no_submission,m.receipts.explicit_missing,m.receipts.stale_epoch), (1,2,1));
++    assert_eq!(m.receipts.accepted, 0);
+ }
+ 
+ impl Meter {
+@@ -537,6 +589,7 @@ impl Meter {
+             pauses: 0,
+             sleep_ms: 0.0,
+             sleep_longest_ms: 0.0,
++            receipts: Default::default(),
+         }
+     }
+ 
+@@ -554,6 +607,7 @@ impl Meter {
+         let secs = now.duration_since(self.start).as_secs_f64();
+         if secs >= 5.0 {
+             tracing::info!(
++                input_receipts = ?self.receipts,
+                 "XeSS frame generation: {:.1} presents a second, {:.1} pictures shown; between presents longest {:.1} ms, {} over 50 ms, {} over 100 ms; {} without inputs, {} paused; XeLL waited {:.1} ms a present, longest {:.1}",
+                 f64::from(self.presents) / secs,
+                 self.shown as f64 / secs,
+@@ -794,14 +848,19 @@ pub(crate) fn tag(
+         }
+     }
+     r.tagged = false;
+-    let Some(input) = crate::dlssfg::take_for_xefg() else {
+-        r.meter.untagged += 1;
+-        frame_reason(missing_reason());
+-        set_enabled(api, r, false);
+-        return None;
++    let input = match crate::dlssfg::take_for_xefg() {
++        Ok(input) => input,
++        Err(reason) => {
++            r.meter.untagged += 1;
++            let actual = r.meter.receipts.unavailable(reason);
++            frame_reason(actual);
++            set_enabled(api, r, false);
++            return None;
++        }
+     };
+     if !native_output_matches(input.native_output, size) {
+         r.meter.untagged += 1;
++        r.meter.receipts.output_mismatch += 1;
+         frame_reason("native TAAU resolved output differs from HUD-less present");
+         static SAID: std::sync::Once = std::sync::Once::new();
+         SAID.call_once(|| tracing::warn!(expected=?input.native_output, actual=?size,
+@@ -811,6 +870,7 @@ pub(crate) fn tag(
+     }
+     let want = input_flags(input.depth_inverted, input.vectors_jittered);
+     if want != r.flags {
++        r.meter.receipts.flags_mismatch += 1;
+         static SAID: AtomicBool = AtomicBool::new(false);
+         if !SAID.swap(true, Relaxed) {
+             tracing::warn!(made = r.flags, frame = want, "XeSS frame generation: the frame's motion vectors or depth are of another kind; presented as they are (said once)");
+@@ -830,6 +890,7 @@ pub(crate) fn tag(
+     let rest = crate::dlssfg::XEFG_INPUT_STATE;
+     let Some((view, projection)) = input.camera.map(|(v, p)| (flat(v), flat(p))) else {
+         r.meter.untagged += 1;
++        r.meter.receipts.camera_unavailable += 1;
+         frame_reason("camera hook unavailable or camera/projection mismatch");
+         set_enabled(api, r, false);
+         return None;
+@@ -844,6 +905,7 @@ pub(crate) fn tag(
+         || !valid_inputs(input.vectors_size, input.depth_size, input.depth_extent, input.vectors_extent, input.jitter, input.vectors_scale)
+     {
+         r.meter.untagged += 1;
++        r.meter.receipts.invalid_guides += 1;
+         frame_reason(&format!("invalid inputs: depth {:?}, vectors {:?}, jitter {:?}, scale {:?}", input.depth_size, input.vectors_size, input.jitter, input.vectors_scale));
+         set_enabled(api, r, false);
+         return None;
+@@ -857,7 +919,7 @@ pub(crate) fn tag(
+         frame_render_time: 0.0,
+     };
+     set_enabled(api, r, true);
+-    if !r.enabled { return None; }
++    if !r.enabled { r.meter.receipts.enable_failed += 1; return None; }
+     let raw = list.as_raw();
+     // SAFETY: a live context and an open list; the resources live until the list has run (the frame's copies are
+     // kept by the next frame's dispatch only after this present).
+@@ -874,6 +936,7 @@ pub(crate) fn tag(
+         }
+     };
+     if !sdk_success(code) {
++        r.meter.receipts.tag_failed += 1;
+         frame_reason(&format!("{stage}: {} ({code})", sdk_reason(code)));
+         static SAID: AtomicBool = AtomicBool::new(false);
+         if !SAID.swap(true, Relaxed) {
+@@ -884,6 +947,8 @@ pub(crate) fn tag(
+         return Some(input.copies);
+     }
+     r.tagged = true;
++    r.meter.receipts.accepted += 1;
++    r.meter.receipts.history_reset += u32::from(constants.reset_history != 0);
+     frame_reason(if constants.reset_history != 0 { "warming frame history" } else { "inputs accepted; awaiting interpolation" });
+     Some(input.copies)
+ }
+@@ -968,6 +1033,9 @@ pub(crate) fn after_present() {
+     };
+     r.id = r.id.wrapping_add(1).max(1);
+     let first_generated = record_present(&SHOWN_EACH, &GENERATED, r.enabled, queried, &status);
++    if !sdk_success(queried) || (r.enabled && status.frame_gen_result < 0) {
++        r.meter.receipts.sdk_present_failed += 1;
++    }
+     if sdk_success(queried) { r.meter.presented(status.frames_presented); }
+     // The next frame starts here on the presenting thread: XeLL's wait for it.
+     sleep(api, r);

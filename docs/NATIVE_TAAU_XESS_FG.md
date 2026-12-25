@@ -62,3 +62,8 @@ the native-input validation log. Verify temporal texture breakup,
 character cloth, wet foliage, UI, and cuts/loading. Do not infer FG
 success from the requested multiplier alone and don't burden ordinary
 players with repeated tests.
+
+The periodic XeSS FG meter includes `input_receipts`, separating actual
+missing/stale submissions, native output mismatches, invalid camera or
+guide data, SDK failures, accepted tags and history resets. These
+counts are diagnostic, not a change to frame generation behavior.

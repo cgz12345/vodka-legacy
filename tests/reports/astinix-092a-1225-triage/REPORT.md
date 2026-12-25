@@ -155,3 +155,21 @@ attachment is not copied into the repository.
 
 See [native TAAU + XeSS FG](../../../docs/NATIVE_TAAU_XESS_FG.md) for
 the adapted PR #202 path and developer-only A/B plan.
+
+At 16:07 UTC [Astinix clarified](https://github.com/cgz12345/vodka-legacy/issues/18#issuecomment-8070648088)
+that distant buildings and vegetation sparkle even in the evening, at
+04:48 in-game time. This refines the prior dry-evening observation; it
+does not establish that the distant shimmer and clothing breakup are
+the same rendering fault.
+
+To distinguish intermittent plain presents from SDK failures without
+requiring repeated player experiments, the development XeSS meter now
+also aggregates **actual consumed-input receipts**: no submission,
+explicitly missing guides, stale temporal epoch, native-output mismatch,
+input flag/camera/geometry refusal, enable/tag errors, accepted inputs,
+history resets and SDK present errors. The older global capture-stage
+hint may describe a different frame. The new counters appear on the
+existing five-second log line, and do not alter generation or image
+quality. A no-submission event may be normal UI or loading, not proof
+of a bug. Two isolated source-contract tests passed; exact Windows
+runtime CI remains to be checked.
