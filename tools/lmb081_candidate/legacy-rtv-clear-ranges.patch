@@ -1,0 +1,212 @@
+diff --git a/crates/larp-gpu/src/barriers/legacy.rs b/crates/larp-gpu/src/barriers/legacy.rs
+index f163a1d..fb02fe4 100644
+--- a/crates/larp-gpu/src/barriers/legacy.rs
++++ b/crates/larp-gpu/src/barriers/legacy.rs
+@@ -1717,10 +1717,18 @@ mod tests {
+             let rtv_heap:ID3D12DescriptorHeap=device.CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC{
+                 Type:D3D12_DESCRIPTOR_HEAP_TYPE_RTV,NumDescriptors:1,Flags:D3D12_DESCRIPTOR_HEAP_FLAG_NONE,NodeMask:0}).unwrap();
+             let rtv=rtv_heap.GetCPUDescriptorHandleForHeapStart();
+-            device.CreateRenderTargetView(&msaa.texture,Some(&D3D12_RENDER_TARGET_VIEW_DESC{
++            let rtv_desc=D3D12_RENDER_TARGET_VIEW_DESC{
+                 Format:d.Format,ViewDimension:D3D12_RTV_DIMENSION_TEXTURE2DMSARRAY,
+                 Anonymous:D3D12_RENDER_TARGET_VIEW_DESC_0{Texture2DMSArray:D3D12_TEX2DMS_ARRAY_RTV{
+-                    FirstArraySlice:1,ArraySize:1}}}),rtv);
++                    FirstArraySlice:1,ArraySize:1}}};
++            let (actual_rtv,rtv_request)=crate::host::legacy_rtv_clear_request(&device,&msaa,&msaa.texture,Some(&rtv_desc)).unwrap();
++            assert_eq!(rtv_request.sub,[0,1,1,1,0,1]);
++            assert!(crate::host::legacy_rtv_clear_request(&device,&msaa,&resolved.texture,Some(&rtv_desc)).is_err());
++            assert!(crate::host::legacy_rtv_clear_request(&device,&msaa,&msaa.texture,None).is_err());
++            let mut invalid_rtv=rtv_desc;
++            invalid_rtv.Anonymous.Texture2DMSArray.ArraySize=2;
++            assert!(crate::host::legacy_rtv_clear_request(&device,&msaa,&msaa.texture,Some(&invalid_rtv)).is_err());
++            device.CreateRenderTargetView(&msaa.texture,Some(&actual_rtv),rtv);
+             let resolve_alloc:ID3D12CommandAllocator=device.CreateCommandAllocator(kind).unwrap();
+             let resolve_list:ID3D12GraphicsCommandList=device.CreateCommandList(0,kind,&resolve_alloc,None).unwrap();
+             let mut resolve_snapshot=TitleTextures::default();
+@@ -1728,7 +1736,7 @@ mod tests {
+             let req=|copy:&std::sync::Arc<crate::resource::HostTexture>,layout,access| TitleTextureRequest{
+                 copy:copy.clone(),layout,access,sub:slice};
+             resolve_snapshot.record_group(&resolve_list,&[req(&msaa,[0,2],[0,0x8])]).unwrap();
+-            resolve_snapshot.require_group(&resolve_list,&[TitleTextureUse{copy:msaa.clone(),wanted:state::RENDER_TARGET,sub:slice}]).unwrap();
++            resolve_snapshot.require_group(&resolve_list,&[rtv_request]).unwrap();
+             resolve_list.ClearRenderTargetView(rtv,&[0.,1.,0.,1.],None);
+             let requests=crate::list::legacy_resolve_requests(&device,&resolved,1,&msaa,1,d.Format).unwrap();
+             assert_eq!(requests[0].sub,slice);
+diff --git a/crates/larp-gpu/src/descriptor/host.rs b/crates/larp-gpu/src/descriptor/host.rs
+index 94017b1..daf6818 100644
+--- a/crates/larp-gpu/src/descriptor/host.rs
++++ b/crates/larp-gpu/src/descriptor/host.rs
+@@ -3885,6 +3885,37 @@ pub(crate) fn legacy_uav_subresources(shape:[u32;3], d:&D3D12_RESOURCE_DESC,
+     }}
+ }
+ 
++/// The actual typed and validated native RTV, not the title's raw words.
++/// MSAA views name mip zero. Array starts/counts are finite after native
++/// descriptor validation; a non-array view must refer to a single slice.
++pub(crate) fn legacy_rtv_subresources(shape:[u32;3],d:&D3D12_RESOURCE_DESC,
++    view:&D3D12_RENDER_TARGET_VIEW_DESC)->Option<[u32;6]> {
++    if d.Dimension!=D3D12_RESOURCE_DIMENSION_TEXTURE2D || d.Width==0 || d.Height==0 ||
++        shape!=[u32::from(d.MipLevels),u32::from(d.DepthOrArraySize),1] ||
++        d.Flags.0&D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET.0==0 ||
++        d.Flags.0&(D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL.0|D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS.0)!=0 {
++        return None;
++    }
++    // SAFETY: read only the selected native union arm.
++    unsafe {match (d.SampleDesc.Count,view.ViewDimension) {
++        (1,D3D12_RTV_DIMENSION_TEXTURE2D) if shape[1]==1 => {
++            let v=view.Anonymous.Texture2D;
++            legacy_2d_view_range(shape,v.MipSlice,1,0,1,v.PlaneSlice,false)
++        }
++        (1,D3D12_RTV_DIMENSION_TEXTURE2DARRAY) => {
++            let v=view.Anonymous.Texture2DArray;
++            legacy_2d_view_range(shape,v.MipSlice,1,v.FirstArraySlice,v.ArraySize,v.PlaneSlice,false)
++        }
++        (n,D3D12_RTV_DIMENSION_TEXTURE2DMS) if n>1 && shape[0]==1 && shape[1]==1 =>
++            legacy_2d_view_range(shape,0,1,0,1,0,false),
++        (n,D3D12_RTV_DIMENSION_TEXTURE2DMSARRAY) if n>1 && shape[0]==1 => {
++            let v=view.Anonymous.Texture2DMSArray;
++            legacy_2d_view_range(shape,0,1,v.FirstArraySlice,v.ArraySize,0,false)
++        }
++        _=>None,
++    }}
++}
++
+ /// A buffer view of title memory at `address` on its host copy: the first
+ /// element moves by the copy's offset.
+ /// Bytes per element of a buffer view.
+@@ -6823,6 +6854,22 @@ mod tests {
+         srv.Anonymous=D3D12_SHADER_RESOURCE_VIEW_DESC_0{Texture2D:D3D12_TEX2D_SRV{
+             MostDetailedMip:2,MipLevels:2,PlaneSlice:0,ResourceMinLODClamp:0.0}};
+         assert_eq!(legacy_srv_subresources([4,1,1],&d,&srv),Some([2,2,0,1,0,1]));
++        d.DepthOrArraySize=3;d.Flags=D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
++        let mut rtv=D3D12_RENDER_TARGET_VIEW_DESC{ViewDimension:D3D12_RTV_DIMENSION_TEXTURE2DARRAY,
++            Anonymous:D3D12_RENDER_TARGET_VIEW_DESC_0{Texture2DArray:D3D12_TEX2D_ARRAY_RTV{
++                MipSlice:2,FirstArraySlice:1,ArraySize:2,PlaneSlice:0}},..Default::default()};
++        assert_eq!(legacy_rtv_subresources(shape,&d,&rtv),Some([2,1,1,2,0,1]));
++        rtv.Anonymous.Texture2DArray.ArraySize=3;
++        assert_eq!(legacy_rtv_subresources(shape,&d,&rtv),None);
++        rtv.Anonymous.Texture2DArray.ArraySize=1;rtv.Anonymous.Texture2DArray.PlaneSlice=1;
++        assert_eq!(legacy_rtv_subresources(shape,&d,&rtv),None);
++        d.MipLevels=1;d.SampleDesc.Count=4;
++        rtv.ViewDimension=D3D12_RTV_DIMENSION_TEXTURE2DMSARRAY;
++        rtv.Anonymous=D3D12_RENDER_TARGET_VIEW_DESC_0{Texture2DMSArray:D3D12_TEX2DMS_ARRAY_RTV{
++            FirstArraySlice:1,ArraySize:1}};
++        assert_eq!(legacy_rtv_subresources([1,3,1],&d,&rtv),Some([0,1,1,1,0,1]));
++        rtv.ViewDimension=D3D12_RTV_DIMENSION_TEXTURE2DMS;
++        assert_eq!(legacy_rtv_subresources([1,3,1],&d,&rtv),None);
+     }
+ 
+     #[test]
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index a8ec06c..cb23085 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -16946,6 +16946,21 @@ impl Host {
+         }
+     }
+ 
++    /// Create a positively validated ordinary title RTV in the usual
++    /// scratch slot. Unlike enhanced compatibility, a null substitute
++    /// is never admitted as a title clear.
++    pub(crate) fn legacy_rtv_for_clear(&self,copy:&std::sync::Arc<crate::resource::HostTexture>,
++        native:&ID3D12Resource,desc:Option<&D3D12_RENDER_TARGET_VIEW_DESC>)
++        ->Result<(D3D12_CPU_DESCRIPTOR_HANDLE,crate::barriers::LegacyTitleTextureUse),&'static str> {
++        let (validated,request)=legacy_rtv_clear_request(&self.device,copy,native,desc)?;
++        // SAFETY: the validated explicit descriptor is for this actual
++        // retained native allocation; slot zero is the same scratch slot
++        // used by the enhanced clear before it records the command.
++        let handle=self.target_views().0;
++        unsafe {self.device.CreateRenderTargetView(native,Some(&validated),handle);}
++        Ok((handle,request))
++    }
++
+     /// A host depth view of `resource` in this thread's depth slot, valid
+     /// until it is recorded or this thread makes another depth view
+     /// ([`TargetViews`]). Returns `None` (said once) if `resource` lacks
+@@ -17114,6 +17129,28 @@ fn sanitize_null_rtv_desc(
+     out
+ }
+ 
++/// Prove the native RTV selected for an ordinary title clear, and its
++/// exact journal range. Default/null, alias, depth and foreign resources
++/// cannot acquire the ordinary render-target state by this helper.
++pub(crate) fn legacy_rtv_clear_request(device:&ID3D12Device,
++    copy:&std::sync::Arc<crate::resource::HostTexture>,native:&ID3D12Resource,
++    desc:Option<&D3D12_RENDER_TARGET_VIEW_DESC>)
++    ->Result<(D3D12_RENDER_TARGET_VIEW_DESC,crate::barriers::LegacyTitleTextureUse),&'static str> {
++    if copy.texture.as_raw()!=native.as_raw() || !copy.has_legacy_journal() ||
++        copy.in_alias_pool() || copy.rest().is_some() {return Err("ordinary RTV lacks the actual exclusive title owner");}
++    let view=desc.ok_or("ordinary RTV requires an explicit native descriptor")?;
++    let d=unsafe {native.GetDesc()};
++    let validated=validate_live_rtv_desc(&d,Some(view),|f|rtv_format_supported(device,f))
++        .flatten().ok_or("ordinary RTV incompatible with actual native texture")?;
++    if validated.Format!=d.Format && (!crate::barriers::is_typeless_format(d.Format.0 as u32) ||
++        crate::resource::family(validated.Format.0 as u32)!=d.Format.0 as u32) {
++        return Err("ordinary RTV requires a concrete compatible format or proved typeless family");
++    }
++    let sub=crate::descriptor::host::legacy_rtv_subresources(copy.shape(),&d,&validated)
++        .ok_or("ordinary RTV range is not represented")?;
++    Ok((validated,crate::barriers::LegacyTitleTextureUse{copy:copy.clone(),wanted:0x4,sub}))
++}
++
+ fn validate_live_rtv_desc(
+     res: &D3D12_RESOURCE_DESC,
+     desc: Option<&D3D12_RENDER_TARGET_VIEW_DESC>,
+diff --git a/crates/larp-gpu/src/list.rs b/crates/larp-gpu/src/list.rs
+index 5e57161..985b80f 100644
+--- a/crates/larp-gpu/src/list.rs
++++ b/crates/larp-gpu/src/list.rs
+@@ -3551,20 +3551,26 @@ extern "system" fn clear_rtv(
+     rects: *const Rect,
+ ) {
+     let _zone = larp_tracy::zone_fine!("list: clear");
+-    let (Some(list), Some(record)) = (host_list(this), crate::descriptor::rtv_record(handle))
+-    else {
++    let Some(list)=host_list(this) else {return;};
++    let Some(record)=crate::descriptor::rtv_record(handle) else {
++        if list.legacy_barriers() {crate::host::fail(format_args!("ordinary RTV clear descriptor unavailable"));}
+         return;
+     };
+     let (Some((texture, bounds)), Some(host)) = (
+         crate::resource::host_resource_with_bounds(record.resource),
+         crate::host::host(),
+     ) else {
++        if list.legacy_barriers() {crate::host::fail(format_args!("ordinary RTV clear resource unavailable"));}
+         return;
+     };
+     // SAFETY: the title passes four floats (null is tolerated).
+     let Some(color) = (unsafe { color.as_ref() }) else {
++        if list.legacy_barriers() {crate::host::fail(format_args!("ordinary RTV clear colour argument missing"));}
+         return;
+     };
++    if list.legacy_barriers() && count>0 && rects.is_null() {
++        crate::host::fail(format_args!("ordinary RTV clear rectangle argument missing"));
++    }
+     let rects = (count > 0 && !rects.is_null()).then(|| {
+         // SAFETY: the title passes `count` rectangles, laid out as the host's.
+         unsafe { std::slice::from_raw_parts(rects.cast(), count as usize) }
+@@ -3581,6 +3587,24 @@ extern "system" fn clear_rtv(
+     #[cfg(feature = "diagnostics")]
+     crate::passrec::clear(list, record.resource as usize, || format!("colour to {color:?}, {count} rectangles"));
+     const RENDER_TARGET: u32 = 0x4;
++    if list.legacy_barriers() {
++        if crate::resource::stands_in(record.resource) {
++            crate::host::fail(format_args!("ordinary RTV clear refuses stand-in texture"));
++        }
++        let copy=crate::resource::host_copy_made(record.resource)
++            .unwrap_or_else(||crate::host::fail(format_args!("ordinary RTV clear has no actual owner")));
++        let (rtv,request)=host.legacy_rtv_for_clear(&copy,texture,record.desc().as_ref())
++            .unwrap_or_else(|e|crate::host::fail(format_args!("ordinary RTV clear refused: {e}")));
++        let _scope=list.recording_scope();
++        list.legacy_title_use_group(&[request])
++            .unwrap_or_else(|e|crate::host::fail(format_args!("ordinary RTV clear state preflight failed ({e})")));
++        list.uses(record.resource,&copy,RENDER_TARGET);
++        crate::barriers::flush(list);
++        list.mark_work();
++        list.bump_indirect_epoch();
++        unsafe {list.list.ClearRenderTargetView(rtv,color,rects);}
++        return;
++    }
+     let rtv = host.rtv_with_bounds(0, Some(texture), Some(bounds), record.desc().as_ref());
+     let _scope = list.recording_scope();
+     crate::barriers::flush(list);
