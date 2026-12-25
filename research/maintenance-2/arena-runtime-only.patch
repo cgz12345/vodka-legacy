@@ -1,0 +1,19 @@
+--- a/crates/larp-gpu/src/pipeline/manifest.rs
++++ b/crates/larp-gpu/src/pipeline/manifest.rs
+@@ -350,6 +350,8 @@
+     "LARP_DESC_STATS",
+     "LARP_CARD_MESH_PIPELINES",
+     "LARP_MESH_SCOPED_BARRIERS",
++    // Host-only arena capacity selection and bookkeeping probe; never shader translation.
++    "LARP_MESH_ARENA_BALANCED", "LARP_MESH_ARENA_PROBE",
+     "LARP_LEGACY_BARRIER_BATCH",
+     "LARP_LEGACY_UAV_SCOPED",
+     "LARP_LEGACY_PROVED_COPY_ORDER",
+@@ -1531,6 +1533,7 @@
+             "LARP_CACHE_GC", "LARP_CACHE_GC_GRACE_DAYS",
+             "LARP_D3D12_DRED",
+             "LARP_MESH_DRAIN",
++            "LARP_MESH_ARENA_BALANCED", "LARP_MESH_ARENA_PROBE",
+             "LARP_THROTTLE_NV_COMPILER",
+             "LARP_TEXEVENTS_DEFER_BLOCKED",
+             "LARP_TEXEVENTS_WAIT_LOG",
