@@ -27,3 +27,30 @@ The title's actual TLAS **build input** consists of 64-byte instances (see rt::j
 ## Integrated experimental runtime (real game data gated)
 
 `LARP_TITLE_BVH_SSGI=1` with explicit `LARP_RT=off` and `LARP_RT_MISS=1` selects the original title builder and enables SSGI request planning plus actual partial native BLAS/instance occlusion inside Ambient Resolve. Original ray sites otherwise remain clean misses. The title's allocator provides exact suballocation size; verified GPU readbacks retain bounded in-process BLAS snapshots (max 1 MiB per, 16 MiB total). Exact opaque input triangle count and bounds/tree validation are required; ambiguous/corrupt candidate native root is rejected. Current original instance table must have matching generation and verified input/readback (identical confirmed input hash may be reused across a rebuild), and live BLAS generation. Instance transforms use verified inverse-affine matrices, mask 0xda, conservative world AABB, and exact private ranges; scene uploads cap 128 instances/8 MiB. The actual runtime compute shader reads SSGI unknown-sector requests after its UAV barrier, rotates 1/4 probes per frame, bounded 5m/256 visited nodes/32 candidate instances, produces only confirmed opaque hit or UNKNOWN; incomplete scene never claims clear visibility. Normal raise uses exact frame-tag and depth-compatible bilinear weighting, reduces only its own estimated diffuse contribution by at most 12%, preserving original title light bound. If actual title builder, scene receipts, or GPU query unavailable, the existing SSGI estimate is preserved. No automatic DXR path, no real-game result yet. `LARP_TITLE_BVH_QUERY_STATS=1` bounded optional GPU result readback counts actual known hits, unknown and invalid. The independent native-instance and exact runtime HLSL WARP fixtures verify the math/ABI, not original game scene proof. Keep experimental flag OFF for public users.
+
+### V100 builder-probe follow-up (2026-12-25)
+
+The exact f7db682 V100 probe report under
+`tests/reports/vodka-092-v100-1225-bvh-builder-probe/` confirms builder PSOs
+were ready and original CPU calls returned, not that the GPU generated valid
+structures. The progress sampler logs at powers of two; the last ready
+lookup reached 8192, not merely 18 actual lookups. The second world frame
+took 29.67 s and the title raised CPU 0xC0000005; there was no GPU-device-loss
+report. `LineWait at 0x8` is WHY_MOST (in-flight list/Present backpressure),
+not PSO compilation. Shadow warnings kind 5 mean copyback could not merge
+bytes into title memory which no longer existed. A zero-length raw UAV is
+intentionally represented as null; the report alone does not prove it
+should be extended to the resource's remaining memory.
+
+The follow-up candidate makes only original builder submissions strict:
+mark their actual direct/indirect compute and original calls (including
+copies) with native-list and RT-write receipts; settle older flights before
+that submission and its writes after it. Other submissions retain their
+normal late/async path. The original builder's opted-in shader translation
+now defaults to global-coherent UAVs and its existing device atomic fence
+on every vendor. Direct dispatch and landing counters distinguish a PSO
+lookup from actual recorded compute work. The compile-time switch and
+runtime marker are isolated from the stable/default path. This is a
+hypothesis-driven safety change, not a verified fix for the access
+violation; real V100 entry, frame time, and valid native scene receipts
+remain necessary. Do not interpret an unknown fallback as scene coverage.

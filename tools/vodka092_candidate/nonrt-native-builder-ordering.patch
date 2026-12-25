@@ -1,0 +1,273 @@
+diff --git a/crates/larp-gpu/src/bvh.rs b/crates/larp-gpu/src/bvh.rs
+index 4fedbe5..7742f0d 100644
+--- a/crates/larp-gpu/src/bvh.rs
++++ b/crates/larp-gpu/src/bvh.rs
+@@ -368,6 +368,43 @@ pub fn native_builder_probe_requested() -> bool {
+         std::env::var_os("LARP_TITLE_BVH_SSGI").is_some_and(|v|v=="1")
+ }
+ pub fn native_builder_capture() -> bool { NATIVE_ORIGINALS.get().is_some() }
++/// A native console builder records ordinary compute/UAV commands which the
++/// title subsequently reads/frees. Until its asynchronous memory contract
++/// has been demonstrated on a real GPU, drain the affected submissions
++/// before returning to the title. This does not disable async rendering
++/// for submissions that do not contain native builder work.
++pub(crate) fn strict_native_submission() -> bool {
++    static STRICT: OnceLock<bool> = OnceLock::new();
++    native_builder_capture() && *STRICT.get_or_init(|| {
++        std::env::var_os("LARP_TITLE_BVH_RELAXED_SUBMIT").is_none_or(|v| v != "1")
++    })
++}
++
++pub(crate) fn note_native_submission_completed(wait_ms: u128) {
++    static COUNT: AtomicU64 = AtomicU64::new(0);
++    let n = COUNT.fetch_add(1, Ordering::Relaxed) + 1;
++    if n <= 8 || n.is_power_of_two() || wait_ms > 250 {
++        tracing::info!(n, wait_ms = wait_ms as u64, "native title BVH submission landed before returning to title");
++    }
++}
++
++pub(crate) fn note_native_dispatch(recorded: bool, reason: &str) {
++    static RECORDED: AtomicU64 = AtomicU64::new(0);
++    static NOT_RECORDED: AtomicU64 = AtomicU64::new(0);
++    let count = (if recorded { &RECORDED } else { &NOT_RECORDED }).fetch_add(1, Ordering::Relaxed)+1;
++    if count <= 8 || count.is_power_of_two() {
++        tracing::info!(recorded, count, reason, "native title BVH direct compute dispatch");
++    }
++}
++
++fn native_builder_list(list: usize) {
++    // A copy or build may use a non-dispatch command; keep that list in
++    // the same exact ownership and ordering policy as recognized stages.
++    let _ = crate::list::with_recording(list as crate::object::This, |l, _| {
++        l.note_native_builder_write();
++    });
++}
++
+ pub(crate) fn native_owns_span(at:u64,len:u64)->bool {
+     native_builder_capture() && NATIVE_ALLOCATIONS.lock().unwrap_or_else(|e|e.into_inner()).contains(at,len)
+ }
+@@ -416,6 +453,7 @@ pub extern "system" fn native_build(this:usize,list:usize,count:u32,descs:*const
+     crate::rt::observe_software_bvh(u64::from(count.min(4096)),descs as u64,80,false);
+     invalidate_native_build_inputs(count,descs as u64,80);
+     f(this,list,count,descs);
++    if count != 0 { native_builder_list(list); }
+     crate::rt::capture_native_builder_headers(list,u64::from(count.min(4096)),descs as u64,80);
+     native_call_report("build",count);
+ }
+@@ -425,6 +463,7 @@ pub extern "system" fn native_rehydrate(this:usize,list:usize,count:u32,descs:*c
+     crate::rt::observe_software_bvh(u64::from(count.min(4096)),descs as u64,48,true);
+     invalidate_native_build_inputs(count,descs as u64,48);
+     let hr=f(this,list,count,descs,cpu);
++    if count != 0 { native_builder_list(list); }
+     if hr>=0 {
+         crate::rt::capture_native_builder_headers(list,u64::from(count.min(4096)),descs as u64,48);
+         native_call_report("rehydrate",count)
+@@ -437,7 +476,7 @@ pub extern "system" fn native_copy(this:usize,list:usize,dest:u64,source:u64,mod
+     if native_full_capture_asked(){
+         NATIVE_ALLOCATIONS.lock().unwrap_or_else(|e|e.into_inner()).invalidate(dest,1);
+     }
+-    f(this,list,dest,source,mode);native_call_report("copy",1);
++    f(this,list,dest,source,mode);native_builder_list(list);native_call_report("copy",1);
+ }
+ 
+ /// Whether the calls are hooked: only then are host structures built.
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index e38b018..bc08341 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -11181,10 +11181,14 @@ impl State {
+             once!("dispatch: dropped, with a graphics pipeline");
+             return;
+         }
++        let native_builder = crate::bvh::native_builder_capture()
++            && p.stages.first().is_some_and(|s| s.shader.is_builder_spilled());
++        if native_builder { list.note_native_builder_write(); }
+         if p.indirect.hair_resolve {
+             self.note_hair_tables();
+         }
+         if !self.bind(list, p, true) {
++            if native_builder { crate::bvh::note_native_dispatch(false, "bind"); }
+             #[cfg(feature = "diagnostics")]
+             my_counter_shard().failed(PrepPath::Direct, PrepFailure::Bind);
+             DROPPED.fetch_add(1, Ordering::Relaxed);
+@@ -11251,6 +11255,10 @@ impl State {
+             // SAFETY: an open list with everything set.
+             _ => unsafe { list.list.Dispatch(x, y, z) },
+         }
++        if native_builder {
++            crate::bvh::note_native_dispatch(!clamped && x != 0 && y != 0 && z != 0,
++                if clamped { "clamped" } else if x == 0 || y == 0 || z == 0 { "empty" } else { "recorded" });
++        }
+         if tracked { crate::cardzones::own(list, "after compute 39f0e9aeb156a61c"); }
+         #[cfg(feature = "diagnostics")]
+         crate::passrec::after(list, recorded);
+@@ -18277,6 +18285,10 @@ impl State {
+             }
+             return false;
+         };
++        if crate::bvh::native_builder_capture()
++            && p.stages.first().is_some_and(|s| s.shader.is_builder_spilled()) {
++            list.note_native_builder_write();
++        }
+         // Indirect rectangles (the title's tiled lighting, 256
+         // indirect draws a frame, makes their corners from the vertex
+         // number) are completed either by a zero-GS vertex replacement
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index f408671..e364867 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -5935,6 +5935,8 @@ pub(crate) struct HostList {
+     /// (larp #5507).
+     rt_read: std::sync::atomic::AtomicBool,
+     rt_write: std::sync::atomic::AtomicBool,
++    // Native title builder work requires a CPU-visible completion boundary.
++    native_builder_write: std::sync::atomic::AtomicBool,
+     rt_write_epoch: AtomicU64,
+     /// What the title's list holds that this host list does not show, as
+     /// [`Repeat`] bits; set when a submission takes it ([`HostList::mark`]).
+@@ -14651,6 +14653,7 @@ impl Host {
+                 indirect_args: Mutex::default(),
+                 rt_read: std::sync::atomic::AtomicBool::new(false),
+                 rt_write: std::sync::atomic::AtomicBool::new(false),
++                native_builder_write: std::sync::atomic::AtomicBool::new(false),
+                 rt_write_epoch: AtomicU64::new(0),
+                 repeat: std::sync::atomic::AtomicU8::new(0),
+                 card_fills: Mutex::default(),
+@@ -18018,7 +18021,26 @@ impl Host {
+     /// for reuse then, as a queue does for the lists it ran.
+     pub(crate) fn execute_late(&self, lists: Vec<crate::list::Detached>, order: Vec<usize>, queue: usize, after: [u64; 2]) {
+         let _releases = ReleaseScope::enter();
+-        drop(self.execute_late_group(lists, order, queue, after, None));
++        let strict = crate::bvh::strict_native_submission()
++            && order.iter().any(|&i| lists[i].host().native_builder_write.load(Ordering::Relaxed));
++        let started = strict.then(std::time::Instant::now);
++        // Acquire the same submission lock as ordinary sends. The relay
++        // lands flights without that lock; do not wait while a title
++        // allocator, descriptor or command-list lock is held here.
++        let begun = if strict {
++            let mut guard = SubmissionGuard::lock(&self.submitted);
++            self.settle(&mut guard, WHY_FENCE);
++            Some(guard)
++        } else {
++            None
++        };
++        let sent = self.execute_late_group(lists, order, queue, after, begun);
++        if let Some(mut guard) = sent {
++            if let Some(started) = started {
++                self.settle(&mut guard, WHY_FENCE);
++                crate::bvh::note_native_submission_completed(started.elapsed().as_millis());
++            }
++        }
+     }
+ 
+     /// Split title submissions keep the submission lock across the groups
+@@ -20491,6 +20513,7 @@ impl HostList {
+         self.pass_state.store(false, Ordering::Relaxed);
+         self.rt_read.store(false, Ordering::Relaxed);
+         self.rt_write.store(false, Ordering::Relaxed);
++        self.native_builder_write.store(false, Ordering::Relaxed);
+         self.repeat.store(0, Ordering::Relaxed);
+         if dirty & DIRTY_CARD_CONSTANTS != 0 {
+             // Every submission of the list has run: return slabs to the global
+@@ -20781,6 +20804,13 @@ impl HostList {
+         self.note_rt_write_epoch();
+     }
+ 
++    /// Original console BVH writes: order with ordinary RT structure use
++    /// across queues and hold the title submission until its writes landed.
++    pub(crate) fn note_native_builder_write(&self) {
++        self.native_builder_write.store(true, Ordering::Relaxed);
++        self.note_rt_write();
++    }
++
+     #[inline(always)]
+     fn note_rt_write_epoch(&self) {
+         self.rt_write_epoch.fetch_add(1, Ordering::Relaxed);
+@@ -29260,6 +29290,7 @@ mod fed_prelude_tests {
+         let host = initialize_once(&HOST, || device).unwrap();
+         let shadow = crate::shadow::Shadow::fed_for_test(0x10000, 512);
+         check_lifetime(host, &shadow);
++        check_native_builder_recording_lifetime(host);
+         check_epochs(host, &shadow);
+         check_barrier_scaling(host, &shadow);
+         check_queue_order(host, &shadow);
+@@ -29286,6 +29317,22 @@ mod fed_prelude_tests {
+         eprintln!("fed prelude test: ran on WARP");
+     }
+ 
++    fn check_native_builder_recording_lifetime(host: &Host) {
++        let native = host.new_list().unwrap();
++        let ordinary = host.new_list().unwrap();
++        assert!(!native.native_builder_write.load(Ordering::Relaxed));
++        native.note_native_builder_write();
++        assert!(native.native_builder_write.load(Ordering::Relaxed));
++        assert!(native.rt_write.load(Ordering::Relaxed));
++        assert!(!ordinary.native_builder_write.load(Ordering::Relaxed));
++        native.close();
++        native.reset();
++        assert!(!native.native_builder_write.load(Ordering::Relaxed));
++        assert!(!native.rt_write.load(Ordering::Relaxed));
++        native.close();
++        ordinary.close();
++    }
++
+     fn check_lifetime(host: &Host, shadow: &Arc<crate::shadow::Shadow>) {
+         for release in [true, false] {
+             let mut list = host.new_list().unwrap();
+diff --git a/crates/larp-shader/src/emit/lower.rs b/crates/larp-shader/src/emit/lower.rs
+index fe54be9..e23369c 100644
+--- a/crates/larp-shader/src/emit/lower.rs
++++ b/crates/larp-shader/src/emit/lower.rs
+@@ -3477,10 +3477,34 @@ pub fn coherent_views_enabled() -> bool {
+     }
+ }
+ 
++fn native_bvh_ordering_requested() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| std::env::var_os("LARP_TITLE_BVH_BUILD_PROBE").is_some_and(|v| v == "1")
++        || std::env::var_os("LARP_TITLE_BVH_SSGI").is_some_and(|v| v == "1"))
++}
++
++fn native_bvh_ordering_for(native: bool, asked: Option<&str>) -> bool {
++    native && asked.map(str::trim) != Some("0")
++}
++
+ pub fn bvh_fences_enabled() -> bool {
++    // The native builder publishes nodes from compute group to group,
++    // including on NVIDIA. Keep legacy vendor behavior otherwise.
++    if native_bvh_ordering_for(native_bvh_ordering_requested(),
++        std::env::var("LARP_BVH_FENCES").ok().as_deref()) {
++        return true;
++    }
+     amd_switch("LARP_BVH_FENCES")
+ }
+ 
++#[test]
++fn original_bvh_ordering_is_opt_in() {
++    assert!(!native_bvh_ordering_for(false, None));
++    assert!(native_bvh_ordering_for(true, None));
++    assert!(native_bvh_ordering_for(true, Some("1")));
++    assert!(!native_bvh_ordering_for(true, Some(" 0 ")));
++}
++
+ fn bvh_atomic_fence_for(amd: bool, name: &str, spilled: impl FnOnce() -> bool) -> bool {
+     amd && (name.starts_with("buffer_atomic") || name.starts_with("global_atomic")) && spilled()
+ }
+@@ -4192,7 +4216,16 @@ impl<'a> Lower<'a> {
+             s.flags |= flags::EARLY_DEPTH;
+         }
+         s.ordered_views = super::by_hash::current_lowering().ordered_views;
+-        if matches!(x.native.stage, HwStage::Cs) && coherent_views_enabled() {
++        let native_builder = matches!(x.native.stage, HwStage::Cs)
++            && crate::spill::is_spilled(x.native)
++            && native_bvh_ordering_for(native_bvh_ordering_requested(),
++                std::env::var("LARP_COHERENT_VIEWS").ok().as_deref());
++        if native_builder {
++            // A global-coherent UAV is necessary for the builder's
++            // inter-group publication/consumption even if no group
++            // barrier occurs in this particular shader.
++            s.coherent_views = true;
++        } else if matches!(x.native.stage, HwStage::Cs) && coherent_views_enabled() {
+             let insts = || p.blocks.iter().flat_map(|b| &b.insts);
+             let memory = |i: &Inst| matches!(i.fields, Fields::Image { .. } | Fields::Buffer { .. });
+             s.coherent_views = insts().any(|i| i.name() == "s_barrier")
