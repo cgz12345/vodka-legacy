@@ -1,0 +1,67 @@
+{
+  "vodka-dev": {
+    "vodka.exe": {
+      "size": 39554560,
+      "sha256": "07873b06ee2e5aa0d7ba83b50a6fa79824c0ff5f2c0ee259d55974783032f8c2"
+    },
+    "vodka-launcher.exe": {
+      "size": 21272064,
+      "sha256": "d5e184920172a60b8e11ff23327c5da83bf1d1b06cee37caf31045ea82e79719"
+    },
+    "shader-replace": {
+      "files": 342,
+      "dir_sha256": "e80ae26e12553eb5d4f64b93c25eb6b1cf62ca7e0c84c0fa577d5e2d5f57b78d"
+    },
+    "xess": {
+      "files": 5,
+      "dir_sha256": "62a01910da02f026a0e1b96dc05327c232ed55a73bbaa29ddeac59a5fd4d9449"
+    },
+    "fsr": {
+      "files": 4,
+      "dir_sha256": "ddb8e10319a0cd86b66cb6dc24a5f700c5269822755dcf41958513eaba692bcd"
+    },
+    "SDL3.dll": {
+      "size": 2848768,
+      "sha256": "66844f10251cc1c10619ed5d8e4e3224f564900ee6d69ba87d63de782addae40"
+    },
+    "BUILD-ID.txt": "28f5f9b94791-20261225060352",
+    "CHANGELOG.md": "# Changelog\n\n## 0.9.2 - Legacy development candidate (not released)\n\n- Merge pinned Vodka 0.9.2 with the verified Legacy 0.8.11 sources.\n- Preserve NoMesh, fallback lighting, legacy barriers, and GPU recovery diagnostics.\n- Reject mixed runtime/launcher/shader builds during packaging; preserve shader files if coherence is unverified.\n- Windows CI and real GPU validation are required before release. Use stable Legacy 0.8.11 for now.\n- Upstream cache-reuse claims below apply to stock Vodka, not Legacy.\n\n## Legacy 0.8.9\n\n- Sync Vodka 0.8.1. Retain Legacy Series S FSR support with native ultrawide"
+  },
+  "baseline-0811": {
+    "vodka.exe": {
+      "size": 37130752,
+      "sha256": "40487b221733f8cc48695cf8469d5ebc0a0f00c2d165e0396d8535cbaf914e45"
+    },
+    "vodka-launcher.exe": {
+      "size": 19237376,
+      "sha256": "2c75a2bce5898a74fd4e13d2ca92d80e772053bcf5d54bc5137b7ed11d07acea"
+    },
+    "shader-replace": {
+      "files": 311,
+      "dir_sha256": "10220c3a7dabf3b42299b1020463ce7d0bc45140b995c2115086fbc1f49c7d02"
+    },
+    "xess": {
+      "files": 5,
+      "dir_sha256": "62a01910da02f026a0e1b96dc05327c232ed55a73bbaa29ddeac59a5fd4d9449"
+    },
+    "fsr": {
+      "files": 4,
+      "dir_sha256": "ddb8e10319a0cd86b66cb6dc24a5f700c5269822755dcf41958513eaba692bcd"
+    },
+    "SDL3.dll": {
+      "size": 2848768,
+      "sha256": "66844f10251cc1c10619ed5d8e4e3224f564900ee6d69ba87d63de782addae40"
+    },
+    "BUILD-ID.txt": "30f6f9ee9aa5-20261221135413",
+    "VERSION.txt": "0.8.11-vodka081",
+    "BUILD-COMMIT.txt": "30f6f9ee9aa59cc81ccf232e6c65d6b2c34ae79e",
+    "CHANGELOG.md": "# Changelog\n\n## Legacy 0.8.9\n\n- Sync Vodka 0.8.1. Retain Legacy Series S FSR support with native ultrawide output.\n- Adapt the 7500 MiB shadow slab threshold from lucabae (#169).\n\n## 0.8.8 - Legacy development candidate synchronized to Vodka 0.8.0\n\n- Retain the no-Mesh Shader, no-barycentrics and no-DXR paths, together with the Legacy alias-barrier correction and its diagnostics.\n- The stock upstream notes below describe upstream hardware, capabilities and cache reuse, not the Legacy test matrix. Keep separate caches when establishing the Legacy comparison baseline.\n- The upstream AMD terrain ",
+    "SHADER-PACK-SHA256.txt": "6d4d4df839a79205d2ebaefe2dd984f859742383be055cf9f5645ad7addc678f"
+  },
+  "lmb-dev": {
+    "larp.exe": {
+      "size": 44525056,
+      "sha256": "565879e436a42bf23a16f589cd363f8fe438b877e6ae03ccb02a2db994eec4df"
+    }
+  }
+}
