@@ -1,0 +1,394 @@
+diff --git a/crates/larp-gpu/src/barriers.rs b/crates/larp-gpu/src/barriers.rs
+index 1ac4045da679e912ea6efc05a9e263bbd76f1260..06df96caa8ef647ddcfb3189aba6ada26fb97e42 100644
+--- a/crates/larp-gpu/src/barriers.rs
++++ b/crates/larp-gpu/src/barriers.rs
+@@ -791,6 +791,10 @@ pub(crate) struct Read {
+     /// Texture entries whose texture has no host texture (the host refused
+     /// it): not passed.
+     refused: u32,
++    /// An unreadable/unknown group cannot provide a complete native-list proof.
++    legacy_unknown:bool,
++    /// Raw title barrier evidence before sync normalization/compute sanitizing.
++    legacy_raw_valid:Vec<bool>,
+     /// Diagnostics: resource and index in `textures` for whole-texture
+     /// barriers, in recording order, and resources named by a range.
+     #[cfg(feature = "diagnostics")]
+@@ -817,6 +821,8 @@ pub(crate) fn read(count: u32, groups: *const u8, read: &mut Read) {
+     read.twins.clear();
+     read.twin_waits.clear();
+     read.refused = 0;
++    read.legacy_unknown=false;
++    read.legacy_raw_valid.clear();
+     #[cfg(feature = "diagnostics")]
+     {
+         read.widened = 0;
+@@ -826,6 +832,7 @@ pub(crate) fn read(count: u32, groups: *const u8, read: &mut Read) {
+         read.entries.clear();
+     }
+     if groups.is_null() || count > MOST_GROUPS {
++        read.legacy_unknown=true;
+         #[cfg(feature = "diagnostics")]
+         stats::add(stats::UNKNOWN_GROUPS, 1);
+         read.keep(FULL);
+@@ -834,6 +841,7 @@ pub(crate) fn read(count: u32, groups: *const u8, read: &mut Read) {
+         let groups = unsafe { std::slice::from_raw_parts(groups.cast::<Group>(), count as usize) };
+         for group in groups {
+             if group.records.is_null() || group.count == 0 || group.count > MOST_RECORDS {
++                read.legacy_unknown=true;
+                 #[cfg(feature = "diagnostics")]
+                 stats::add(stats::UNKNOWN_GROUPS, 1);
+                 read.keep(FULL);
+@@ -868,6 +876,7 @@ pub(crate) fn read(count: u32, groups: *const u8, read: &mut Read) {
+                     }
+                 }
+                 _ => {
++                    read.legacy_unknown=true;
+                     #[cfg(feature = "diagnostics")]
+                     stats::add(stats::UNKNOWN_GROUPS, 1);
+                     read.keep(FULL);
+@@ -928,6 +937,88 @@ impl Texture {
+     }
+ }
+ 
++fn legacy_copy_proofs_enabled_for(value:Option<&str>)->bool {
++    value.is_some_and(|v|matches!(v.trim().to_ascii_lowercase().as_str(),"1"|"true"|"on"))
++}
++pub(crate) fn legacy_copy_proofs_enabled()->bool {
++    static ENABLED:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
++    *ENABLED.get_or_init(||legacy_copy_proofs_enabled_for(std::env::var("LARP_LEGACY_PROVED_COPY_ORDER").ok().as_deref()))
++}
++
++/// One positively observed explicit ordinary COPY_DEST transition, valid
++/// only within one native list recording. Never seed from a submitted
++/// layout (other recording threads can be ahead of or behind this list).
++#[derive(Clone,Copy)]
++struct CopyProof { owner:usize, sub:[u32;6], layout:u32 }
++#[derive(Default)]
++pub(crate) struct LegacyCopyProofs {
++    textures:std::collections::HashMap<usize,CopyProof>,
++}
++
++/// A precisely valid native subresource range. In particular a clamped
++/// or ambiguous rectangle cannot establish a proof. WHOLE is distinct.
++fn complete_texture_range(shape:[u32;3],sub:[u32;6])->bool {
++    let Some(total)=shape[0].checked_mul(shape[1]).and_then(|n|n.checked_mul(shape[2])) else {return false;};
++    if total==0 {return false;}
++    if sub[1]==0 {
++        sub[1..]==[0;5] && (sub[0]==ALL_SUBRESOURCES || sub[0]<total)
++    } else {
++        [0,2,4].into_iter().zip(shape).all(|(i,n)|sub[i+1]!=0 &&
++            sub[i].checked_add(sub[i+1]).is_some_and(|end|end<=n))
++    }
++}
++fn raw_copy_proof_eligible(r:&TextureRecord)->bool {
++    if r.flags!=0 {return false;}
++    if memory_only(r.layout,r.flags) {
++        return r.access==[ACCESS_COPY_DEST;2] && r.sync.iter().all(|&s|matches!(s,SYNC_ALL|SYNC_COPY));
++    }
++    // side() normalizes ALL and compute sanitizing drops unsupported bits.
++    // Refuse unknown/split raw values before either transformation can hide
++    // them. Explicit legacy ResourceBarrier uses COMMON access, still a
++    // genuine layout transition on a positively committed texture.
++    Global{sync:r.sync,access:r.access}.known() && r.sync.iter().all(|&s|s!=SYNC_NONE) &&
++        matches!(r.access[1],ACCESS_COMMON|ACCESS_COPY_DEST) && copy_destination_layout(r.layout[1])
++}
++fn copy_destination_layout(layout:u32)->bool {matches!(layout,8|23|29)}
++fn explicit_copy_source_layout(layout:u32)->bool {
++    matches!(layout,0..=7|9..=11|18..=22|24..=28|30|31)
++}
++impl LegacyCopyProofs {
++    pub(crate) fn clear(&mut self){self.textures.clear();}
++    /// The returned layout can be used ONLY for the native dependency; it
++    /// is not a title layout statement. At most one positive range per
++    /// resource is retained: unrelated transitions invalidate rather than
++    /// guess a union or partial overlap. Bound the per-list bookkeeping.
++    fn observe(&mut self,owner:usize,eligible:bool,shape:[u32;3],t:&Texture)->Option<u32>{
++        let key=t.resource as usize;
++        if key==0 || !eligible || !complete_texture_range(shape,t.sub) {
++            self.textures.remove(&key);return None;
++        }
++        if self.textures.get(&key).is_some_and(|p|p.owner!=owner) {self.textures.remove(&key);}
++        if t.memory_only() {
++            if t.access!=[ACCESS_COPY_DEST;2] || !t.sync.iter().all(|&s|matches!(s,SYNC_ALL|SYNC_COPY)) {return None;}
++            let proved=self.textures.get(&key)?;
++            if proved.sub==WHOLE || proved.sub==t.sub {return Some(proved.layout);}
++            return None;
++        }
++        if t.flags!=0 || t.sync.iter().any(|s|s&SYNC_SPLIT!=0) || t.layout.contains(&LAYOUT_UNDEFINED) {
++            self.textures.remove(&key);return None;
++        }
++        if copy_destination_layout(t.layout[0]) && copy_destination_layout(t.layout[1]) {
++            // A same-state dependency is not a positive transition. Retain
++            // only the previous proof if it applied to this exact range;
++            // it does not broaden merely because another range was named.
++            if self.textures.get(&key).is_some_and(|p|p.sub!=WHOLE&&p.sub!=t.sub) {self.textures.remove(&key);}
++            return None;
++        }
++        self.textures.remove(&key);
++        if explicit_copy_source_layout(t.layout[0]) && copy_destination_layout(t.layout[1]) && self.textures.len()<1024 {
++            self.textures.insert(key,CopyProof{owner,sub:t.sub,layout:t.layout[1]});
++        }
++        None
++    }
++}
++
+ /// Queue-specific UAV / COMMON enhanced-barrier layout values that may touch a
+ /// depth texture's colour twin alongside generic `UNORDERED_ACCESS` / `COMMON`.
+ fn layout_touches_twin(layout: u32) -> bool {
+@@ -1258,6 +1349,9 @@ impl Read {
+                 self.told.push((r.resource, self.textures.len()));
+             }
+         }
++        if legacy::enabled() && legacy_copy_proofs_enabled() {
++            self.legacy_raw_valid.push(raw_copy_proof_eligible(r));
++        }
+         self.textures.push(Texture {
+             sync: [before.2, after.2],
+             access: [before.1, after.1],
+@@ -1287,6 +1381,22 @@ impl Read {
+         }
+     }
+ 
++    /// Replay only the actual finalized texture tuples in the native list's
++    /// recording order. The layout replacements are applied after ordinary
++    /// metadata publication so a memory-only entry never claims a layout.
++    fn legacy_copy_order(&self,proofs:&mut LegacyCopyProofs)->Vec<(usize,u32)> {
++        if self.legacy_unknown || self.refused!=0 || self.legacy_raw_valid.len()!=self.textures.len() {proofs.clear();return Vec::new();}
++        let mut orders=Vec::new();
++        for (index,(at,t,_)) in self.statements().enumerate() {
++            let copy=&self.copies[at];
++            let owner=std::sync::Arc::as_ptr(copy) as usize;
++            if let Some(layout)=proofs.observe(owner,self.legacy_raw_valid[index] && copy.committed_exclusive_title(),copy.shape(),t) {
++                orders.push((index,layout));
++            }
++        }
++        orders
++    }
++
+     fn statements(&self) -> impl Iterator<Item = (usize, &Texture, bool)> {
+         self.textures.iter().zip(&self.says).map(|(texture, &(at, written))| (at, texture, written))
+     }
+@@ -2492,6 +2602,11 @@ pub(crate) fn title_groups(list: &HostList, count: u32, groups: *const u8) -> bo
+         });
+         #[cfg(feature = "diagnostics")]
+         stated(list, read);
++        let legacy_orders=if legacy::enabled() && legacy_copy_proofs_enabled() {
++            // Neither coalesced nor folded title barriers are used by the
++            // ordinary backend, so this is the actual native-list order.
++            read.legacy_copy_order(&mut list.legacy_copy_proofs.lock().unwrap_or_else(|e|e.into_inner()))
++        } else {Vec::new()};
+         let invalidates_twin = read.publish_layouts(|at, sub, layout, written| {
+             if let Some(layout)=layout {
+                 list.stated(&read.copies[at],sub,layout,written);
+@@ -2499,6 +2614,12 @@ pub(crate) fn title_groups(list: &HostList, count: u32, groups: *const u8) -> bo
+                 list.memory_stated(&read.copies[at],written);
+             }
+         });
++        for (index,layout) in legacy_orders {
++            // Existing exact same-state COPY_DEST lowering performs the
++            // COPY_DEST -> COMMON -> COPY_DEST round trip for this range.
++            debug_assert!(read.textures[index].memory_only());
++            read.textures[index].layout=[layout;2];
++        }
+         if invalidates_twin {
+             list.invalidate_twin_contents();
+         }
+@@ -3523,6 +3644,51 @@ mod tests {
+         assert_eq!((read.widened, read.any_access), (2, 1));
+     }
+ 
++    #[test]
++    fn memory_only_copy_orders_only_a_proved_native_recording_transition() {
++        assert!(!legacy_copy_proofs_enabled_for(None));
++        assert!(legacy_copy_proofs_enabled_for(Some("1")));
++        let mut proofs=LegacyCopyProofs::default();let shape=[4,2,1];
++        let tex=|layout,sub|Texture{sync:[SYNC_COPY;2],access:[ACCESS_COPY_DEST;2],layout,
++            resource:1usize as *mut core::ffi::c_void,sub,flags:0};
++        let whole=tex([LAYOUT_COMMON,LAYOUT_COPY_DEST],WHOLE);
++        let mip=[2,0,0,0,0,0];let mem=tex([LAYOUT_UNDEFINED;2],mip);
++        assert_eq!(proofs.observe(10,true,shape,&mem),None);
++        assert_eq!(proofs.observe(10,true,shape,&tex([LAYOUT_COPY_DEST;2],WHOLE)),None);
++        assert_eq!(proofs.observe(10,true,shape,&mem),None);
++        assert_eq!(proofs.observe(10,true,shape,&whole),None);
++        assert_eq!(proofs.observe(10,true,shape,&mem),Some(LAYOUT_COPY_DEST));
++        assert_eq!(mem.published_layout(),None);
++        assert_eq!(proofs.observe(10,true,shape,&tex([LAYOUT_COPY_DEST,LAYOUT_COPY_SOURCE],mip)),None);
++        assert_eq!(proofs.observe(10,true,shape,&mem),None);
++        let transition=tex([LAYOUT_COMMON,LAYOUT_COPY_DEST],mip);
++        proofs.observe(10,true,shape,&transition);
++        assert_eq!(proofs.observe(10,true,shape,&mem),Some(LAYOUT_COPY_DEST));
++        assert_eq!(proofs.observe(10,true,shape,&tex([LAYOUT_UNDEFINED;2],WHOLE)),None);
++        assert_eq!(proofs.observe(10,true,shape,&mem),Some(LAYOUT_COPY_DEST));
++        assert_eq!(proofs.observe(11,true,shape,&mem),None);
++        proofs.observe(10,true,shape,&whole);
++        assert_eq!(proofs.observe(10,false,shape,&mem),None);
++        proofs.observe(10,true,shape,&whole);
++        let split=Texture{sync:[SYNC_SPLIT,SYNC_COPY],..transition};
++        proofs.observe(10,true,shape,&split);assert_eq!(proofs.observe(10,true,shape,&mem),None);
++        proofs.observe(10,true,shape,&whole);
++        proofs.observe(10,true,shape,&Texture{flags:1,..transition});
++        assert_eq!(proofs.observe(10,true,shape,&mem),None);
++        proofs.observe(10,true,shape,&whole);
++        proofs.observe(10,true,shape,&tex([LAYOUT_COMMON,LAYOUT_COPY_DEST],[4,1,0,1,0,1]));
++        assert_eq!(proofs.observe(10,true,shape,&mem),None);
++        proofs.observe(10,true,shape,&whole);proofs.clear();
++        assert_eq!(proofs.observe(10,true,shape,&mem),None);
++        let raw=TextureRecord{sync:[SYNC_COPY;2],access:[ACCESS_COPY_DEST;2],layout:[LAYOUT_UNDEFINED;2],
++            resource:1,sub:mip,flags:0,_pad:0};
++        assert!(raw_copy_proof_eligible(&raw));
++        assert!(!raw_copy_proof_eligible(&TextureRecord{sync:[SYNC_SPLIT|SYNC_ALL,SYNC_COPY],..raw}));
++        assert!(!raw_copy_proof_eligible(&TextureRecord{access:[ACCESS_COPY_DEST|ACCESS_SHADER_RESOURCE;2],..raw}));
++        assert!(!raw_copy_proof_eligible(&TextureRecord{sync:[SYNC_NONE,SYNC_COPY],..raw}));
++        assert!(raw_copy_proof_eligible(&TextureRecord{layout:[LAYOUT_COMMON,LAYOUT_COPY_DEST],access:[ACCESS_COMMON;2],..raw}));
++    }
++
+     #[test]
+     fn layout_publication_preserves_each_resource_write_discard_and_final_subresource() {
+         for compute in [false, true] {
+diff --git a/crates/larp-gpu/src/barriers/legacy.rs b/crates/larp-gpu/src/barriers/legacy.rs
+index 7be7d8dfd5a1a7df9faceaef623a3be5ed468de4..d14a156f6fc44f54c873c5df3316a1ac6bfe6102 100644
+--- a/crates/larp-gpu/src/barriers/legacy.rs
++++ b/crates/larp-gpu/src/barriers/legacy.rs
+@@ -691,6 +691,38 @@ mod tests {
+             record(&list, &[], &[barrier(&src, 7, 0), barrier(&dst, 8, 1)]);
+             list.CopyTextureRegion(&tex_rows(&tex_back), 0, 0, 0, &tex_part(&dst), None);
+             record(&list, &[], &[barrier(&dst, 1, 0)]);
++            // Actual two separate native title recordings: positive prior
++            // transition into COPY_DEST on this exclusive committed texture,
++            // then a dual-UNDEFINED memory-only dependency over mip 0.
++            // The dependency changes no title published layout.
++            let probe=make(&texture_desc,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COMMON);
++            let probe_back=make(&tex_buffer_desc,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
++            let owner=std::sync::Arc::new(crate::resource::HostTexture::new_committed_for_test(probe.clone(),0));
++            let mut proofs=super::super::LegacyCopyProofs::default();
++            let mut first=super::super::Read::default();first.copies.push(owner.clone());
++            first.textures.push(barrier(&probe,0,8));first.says.push((0,true));first.legacy_raw_valid.push(true);
++            assert!(first.legacy_copy_order(&mut proofs).is_empty());
++            record_ordered(&[],&first.textures,true,|b|list.ResourceBarrier(b));
++            list.CopyTextureRegion(&tex_part(&probe),0,0,0,&tex_rows(&tex_old_upload),None);
++            let mut second=super::super::Read::default();second.copies.push(owner.clone());
++            second.textures.push(Texture{sync:[super::super::SYNC_COPY;2],access:[super::super::ACCESS_COPY_DEST;2],
++                sub:[0,0,0,0,0,0],..barrier(&probe,LAYOUT_UNDEFINED,LAYOUT_UNDEFINED)});
++            second.says.push((0,true));second.legacy_raw_valid.push(true);
++            let orders=second.legacy_copy_order(&mut proofs);assert_eq!(orders,vec![(0,8)]);
++            let mut published=Vec::new();assert!(!second.publish_layouts(|at,sub,layout,write|published.push((at,sub,layout,write))));
++            assert_eq!(published,vec![(0,[0,0,0,0,0,0],None,true)]);
++            for (i,l) in orders {second.textures[i].layout=[l;2];}
++            record_ordered(&[],&second.textures,true,|entries|{
++                assert_eq!(entries.len(),2);
++                let a=&entries[0].Anonymous.Transition;let b=&entries[1].Anonymous.Transition;
++                assert_eq!((a.Subresource,a.StateBefore,a.StateAfter),(0,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_COMMON));
++                assert_eq!((b.Subresource,b.StateBefore,b.StateAfter),(0,D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_COPY_DEST));
++                list.ResourceBarrier(entries);
++            });
++            list.CopyTextureRegion(&tex_part(&probe),0,0,0,&tex_rows(&tex_upload),None);
++            record(&list,&[],&[barrier(&probe,8,1)]);
++            list.CopyTextureRegion(&tex_rows(&probe_back),0,0,0,&tex_part(&probe),None);
++            record(&list,&[],&[barrier(&probe,1,0)]);
+             // Two transitions of the same resource in one array must be
+             // consumed in supplied order, not combined or re-ordered.
+             record_ordered(&[], &[barrier(&dst, 0, 8), barrier(&dst, 8, 0)], true, |b| {
+@@ -740,6 +772,12 @@ mod tests {
+                 assert_eq!(bytes, &[(0x72+y) as u8; ROW_BYTES], "row {y} after batched texture transition and copy");
+             }
+             tex_back.Unmap(0, None);
++            probe_back.Map(0,None,Some(&mut ptr)).unwrap();
++            for y in 0..ROWS {
++                let bytes=std::slice::from_raw_parts(ptr.cast::<u8>().add(y*ROW_PITCH),ROW_BYTES);
++                assert_eq!(bytes,&[(0x72+y) as u8;ROW_BYTES],"row {y} after proved memory-only copy order");
++            }
++            probe_back.Unmap(0,None);
+             if let Ok(info) = device.cast::<ID3D12InfoQueue>() {
+                 for i in 0..info.GetNumStoredMessages() {
+                     let mut size = 0;
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 6c8490d798c6dc44be9b31f403fdec6bfcf4fd3b..846dc5a3fd47bbd4637dfada2c93161e9e757dd1 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -5770,6 +5770,7 @@ mod recording_tests {
+ pub(crate) struct HostList {
+     pub(crate) local_shadow: local_shadow::OnList,
+     legacy_buffers: Mutex<crate::barriers::legacy::Buffers>,
++    pub(crate) legacy_copy_proofs: Mutex<crate::barriers::LegacyCopyProofs>,
+     close_trace: Mutex<(u64, std::collections::VecDeque<(u64, String)>)>,
+     pub(crate) list: ID3D12GraphicsCommandList,
+     /// The same list as `ID3D12GraphicsCommandList7`, for its `Barrier`
+@@ -14486,6 +14487,7 @@ impl Host {
+             Ok(HostList {
+                 local_shadow: Default::default(),
+                 legacy_buffers: Mutex::default(),
++                legacy_copy_proofs: Mutex::default(),
+                 close_trace: Mutex::default(),
+                 list,
+                 list7,
+@@ -20286,6 +20288,7 @@ impl HostList {
+     /// list's last submission finished.
+     fn clear(&self) {
+         self.legacy_buffers.lock().unwrap_or_else(|e| e.into_inner()).clear();
++        if crate::barriers::legacy::enabled() && crate::barriers::legacy_copy_proofs_enabled() { self.legacy_copy_proofs.lock().unwrap_or_else(|e| e.into_inner()).clear(); }
+         if Self::close_trace_enabled() {
+             *self.close_trace.lock().unwrap_or_else(|e| e.into_inner()) = Default::default();
+         }
+diff --git a/crates/larp-gpu/src/pipeline/manifest.rs b/crates/larp-gpu/src/pipeline/manifest.rs
+index cb520f306b4826bff4b2af49fd16ac37511df2b9..95870a9f6b7e9c9488afce6f2bc444ccba8c2245 100644
+--- a/crates/larp-gpu/src/pipeline/manifest.rs
++++ b/crates/larp-gpu/src/pipeline/manifest.rs
+@@ -352,6 +352,7 @@ const RUNTIME_ONLY: &[&str] = &[
+     "LARP_MESH_SCOPED_BARRIERS",
+     "LARP_LEGACY_BARRIER_BATCH",
+     "LARP_LEGACY_UAV_SCOPED",
++    "LARP_LEGACY_PROVED_COPY_ORDER",
+     "LARP_MESH_ROOT_DELTA",
+     "LARP_INPUT_SCRIPT",
+     "LARP_PROMPTS",
+@@ -1589,7 +1590,7 @@ mod tests {
+             "LARP_THIN_TAIL_BOOST",
+             "LARP_THIN_PRIORITY_HOLD", "LARP_THIN_SPIN_US", "LARP_THIN_BACKGROUND_MAX",
+             "LARP_THIN_BACKGROUND_PHASE", "LARP_THIN_EARLY_LARGE", "LARP_SUBMIT_AHEAD_TRANSLATE",
+-            "LARP_LEGACY_BARRIER_BATCH", "LARP_LEGACY_UAV_SCOPED", "LARP_AMD_STUB_AUTO_REFRESH",
++            "LARP_LEGACY_BARRIER_BATCH", "LARP_LEGACY_UAV_SCOPED", "LARP_AMD_STUB_AUTO_REFRESH", "LARP_LEGACY_PROVED_COPY_ORDER",
+         ] {
+             assert!(RUNTIME_ONLY.contains(&key));
+             assert!(!affects_blobs(OsStr::new(key)));
+diff --git a/crates/larp-gpu/src/resource.rs b/crates/larp-gpu/src/resource.rs
+index 66e8f5c9502381d4389af5ff3c99e3bd731ee5cf..54d9a1d12fabbdabf8578c49128b454d4e8cc409 100644
+--- a/crates/larp-gpu/src/resource.rs
++++ b/crates/larp-gpu/src/resource.rs
+@@ -1340,6 +1340,8 @@ pub(crate) struct HostTexture {
+     pub(crate) texture: windows::Win32::Graphics::Direct3D12::ID3D12Resource,
+     // Only committed read-only title textures may receive a priority hint.
+     idle_ok: bool,
++    // Positive constructor provenance: not an alias heap or layer-owned texture.
++    committed_title: bool,
+     drawn: std::sync::atomic::AtomicU64,
+     noted: AtomicBool,
+     low: AtomicBool,
+@@ -2372,6 +2374,7 @@ impl HostTexture {
+             casts: Box::default(),
+             cast_viewed: std::sync::atomic::AtomicBool::new(false),
+             idle_ok: idle::eligible(committed, desc.Flags.0 as u32, rest),
++            committed_title: committed && rest.is_none(),
+             drawn: std::sync::atomic::AtomicU64::new(0),
+             noted: AtomicBool::new(false),
+             low: AtomicBool::new(false),
+@@ -2379,6 +2382,20 @@ impl HostTexture {
+         }
+     }
+ 
++    /// Only an exclusive, positively committed title texture can use the
++    /// local native-list explicit COPY_DEST proof. Depth/stencil twins and
++    /// simultaneous-access resources take different ownership routes.
++    pub(crate) fn committed_exclusive_title(&self)->bool {
++        use windows::Win32::Graphics::Direct3D12::{D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL,D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS};
++        self.committed_title && self.rest.is_none() && !self.filled && self.flags &
++            (D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL.0 as u32 | D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS.0 as u32)==0
++    }
++
++    #[cfg(test)]
++    pub(crate) fn new_committed_for_test(texture: windows::Win32::Graphics::Direct3D12::ID3D12Resource, layout:u32)->Self {
++        Self::new(texture,layout,true,None)
++    }
++
+     /// A texture of the layer's own that rests in legacy state `rest`
+     /// ([`HostTexture::rest`]).
+     pub(crate) fn own(texture: windows::Win32::Graphics::Direct3D12::ID3D12Resource, rest: u32) -> HostTexture {
