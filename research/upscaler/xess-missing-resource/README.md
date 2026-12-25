@@ -1,0 +1,24 @@
+# XeSS missing-resource refusal and stale camera preview triage
+
+## Evidence and limits
+
+Astinix [#18, 17:45 UTC](https://github.com/cgz12345/vodka-legacy/issues/18#issuecomment-8072626570) and [17:47 UTC](https://github.com/cgz12345/vodka-legacy/issues/18#issuecomment-8072661098) report that the live phone camera view displays an old gameplay frame for both protagonists and both cameras in public 0.9.2-a. The normal in-world phone UI is visible; the camera mode's viewfinder controls and frame meter are live. In two 1920 x 1080 screenshots (asset IDs `705551b6-3d33-4048-96a7-e58b10dd4258` and `cee238ae-e596-4ad2-8dc7-e9bff0b019e4`, SHA-256 respectively `44d7e2f3a957a0dd1b62ff23b0fc71109de07d1b8e64dffe45790d8b689561df` and `53e642fa6085d1cb55f480be5aa689d47883a3468317e693ccac4b7943c03baa`), the center preview shows the same yellow car and pedestrian even though the HUD says gallery 2/32 versus 1/32, 29/14 versus 27/13 FPS. Comparing RGB over x=422..1497, y=100..999 gives mean absolute difference **0.436/255** (58.45% exact channel matches). This is consistent with a stale preview, not the old phone emissive/brightness issue. XeSS 2x is visible in the overlay; that does not independently identify the active super-resolution algorithm. We cannot localize the title's preview surface, source descriptor, producer list, or SDK execution from screenshots alone. No screenshot or title asset is redistributed here.
+
+## Independently confirmed code bug
+
+Compared actual public tag `v0.9.2-a` (`999b5fc`, reconstructed source tree `be48b3d2fdb3f4bc73703fc9635e1c273f430572`) and current hardware-test wrapper `48781ba0291b5df13038c95b5fe5bb5511f4238e` (source tree `2a0348b98be14bae03a85ac560e6e0e6fec7fd49`). Both contain the same deterministic self-deadlock hazard in `crates/larp-gpu/src/xess.rs`:
+
+1. `dispatch` acquires `runtime.state.lock()` as `s`.
+2. If any of color/depth/motion/output host-resource lookups is missing, the branch calls `ctx.skipped()`.
+3. That function locks **the same** `runtime.state` mutex to invalidate history. The original guard is still used after that call. The second lock cannot make progress on the same recording thread.
+4. This prevents the missing-resource warning, dispatch refusal, and existing repeated-failure fallback from being reached.
+
+The official tag's xess.rs SHA-256 is `067414b4149877f6d9da41ddee4018de8213187610b633119095eb853648a39e`; the current candidate file is `60561799259e22a49606734764f21fd4b293bc0903a73998ee614d70afc5cd91`.
+
+`runtime-fix.patch` separates refusal under the already-held mutex (invalidate history and count once) from refusal before acquiring it. No resource lifetime, fence, SDK logic, output overwrite, or fallback threshold changes. It preserves the existing refusal return and history invalidation. The test holds the real State mutex and exercises the same helper called by dispatch, verifies history resets on the next valid frame, counts exactly once, and verifies the lock becomes available after guard drop. The separate Windows workflow reconstructs the exact hardware-test source, applies and hashes the fix, type-checks normal and diagnostic runtime, and asserts the targeted test actually ran.
+
+**This is a real potential hang, but not established as the cause of the live camera preview issue**: the posted screenshots show live UI and an FPS counter, whereas the self-deadlock would block the recording thread. The fix does not invent camera data or claim photo mode repaired. Keep the existing physical-GPU test package unchanged until its report arrives; this is an isolated source fix ready for validation only.
+
+## Existing diagnostics for the camera preview
+
+If the local developer reproduces the preview issue, first compare the same position, camera toggle and save without frame generation and with native Game Default (TAAU). This separates generation, external upscaling and title preview. Then use the existing diagnostics capture (`LARP_CAPTURE=<local folder>`, F7; captures potentially thousands of targets and pauses the title), not as a performance measurement. Compare one pre-camera capture and a second with the incorrect viewfinder; identify the actual source texture of the viewfinder composite, its producer command list and resource generation/subresource, and whether the frame is actually written and submitted. Check XeSS refusal/dispatch logs (including missing resources, invalid sizes, exposure, no preset, fallback) and current FG input receipts before blaming historical FG data. If the preview texture itself is already stale before the overlay, investigate its producer or resource alias/copy path; if fresh before present but stale in the shown frame, investigate the compositor/FG. Do not globally disable history, relax synchronization, change the phone brightness, or request repeated testing from the reporter without identifying the affected path.

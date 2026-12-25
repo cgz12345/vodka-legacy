@@ -1,0 +1,78 @@
+name: XeSS missing resource lock regression
+on:
+  workflow_dispatch:
+  push:
+    branches: [vodka-dev]
+    paths:
+      - 'research/upscaler/xess-missing-resource/**'
+      - '.github/workflows/xess-missing-resource-research.yml'
+permissions:
+  contents: read
+jobs:
+  windows-integration:
+    runs-on: windows-2025
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Apply deadlock fix only to isolated pinned 0.9.2
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+          git init vodka-base
+          git -C vodka-base fetch --depth=1 https://git.gtahub.st/github/git.vodka.build--skuza--vodka.git refs/tags/v0.9.2:refs/tags/v0.9.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git -C vodka-base fetch --depth=1 https://git.gtahub.st/github/git.vodka.build--skuza--vodka.git refs/tags/v0.8.1:refs/tags/v0.8.1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git fetch --depth=1 origin 48781ba0291b5df13038c95b5fe5bb5511f4238e
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((git rev-parse FETCH_HEAD) -ne '48781ba0291b5df13038c95b5fe5bb5511f4238e') { throw 'wrong research source' }
+          New-Item -ItemType Directory fixed092 | Out-Null
+          git archive --format=tar --output=fixed092.tar FETCH_HEAD tools larp/shaders/replace
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          tar -xf fixed092.tar -C fixed092
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python fixed092/tools/prepare-vodka092.py --vodka vodka-base --out vodka-candidate --ledger ledger092.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-Content ledger092.json -Raw | ConvertFrom-Json).source_tree -ne '2a0348b98be14bae03a85ac560e6e0e6fec7fd49') { throw 'wrong source tree' }
+          $patch = (Resolve-Path 'research/upscaler/xess-missing-resource/runtime-fix.patch').Path
+          git -C vodka-candidate apply --check --whitespace=error-all $patch
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git -C vodka-candidate apply --whitespace=error-all $patch
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash vodka-candidate/crates/larp-gpu/src/xess.rs -Algorithm SHA256).Hash.ToLowerInvariant() -ne '2e7e5050d92ea5c035582ed16682183f6118c09dd52ccb46217527e0664f3256') { throw 'wrong fixed source' }
+      - uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: vodka092-cargo-sources-${{ runner.os }}-${{ hashFiles('vodka-candidate/Cargo.lock', 'vodka-candidate/launcher/src-tauri/Cargo.lock', 'vodka-candidate/rust-toolchain.toml') }}
+          restore-keys: vodka092-cargo-sources-${{ runner.os }}-
+      - uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: vodka-candidate/target/ffx-fg-v2.4.0/stock
+          key: vodka092-ffx-${{ runner.os }}-${{ hashFiles('vodka-candidate/crates/larp-gpu/build.rs') }}
+      - name: Fetch verified pinned shader SDK
+        working-directory: vodka-candidate
+        shell: powershell
+        run: ./tools/fetch-ffx.ps1
+      - name: Verify runtime typecheck and XeSS missing-resource regression
+        working-directory: vodka-candidate
+        env:
+          RUST_TEST_THREADS: '1'
+        run: |
+          cargo check --locked -p larp -p larp-gpu -p larp-hle -p larp-game --tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo check --locked -p larp -p larp-gpu -p larp-hle -p larp-game --tests --features larp/diagnostics,larp/replay
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -p larp-gpu --lib xess::tests::missing_resource_refusal_invalidates_locked_history_without_relocking -- --exact --nocapture 2>&1 | Tee-Object xess-missing-resource.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path xess-missing-resource.log -SimpleMatch '1 passed; 0 failed; 0 ignored')) { throw 'exact XeSS regression did not execute' }
+          cargo test --locked -p larp-gpu --lib xess::tests:: -- --nocapture
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
