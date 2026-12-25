@@ -16,7 +16,8 @@ Vodka Legacy translates mesh shader work into compute and raster passes for Dire
 ## Development branches
 
 - [`vodka-patch`](https://github.com/cgz12345/vodka-legacy/tree/vodka-patch) — public/default branch for release documentation and the historical replay path.
-- [`vodka-dev`](https://github.com/cgz12345/vodka-legacy/tree/vodka-dev) — **the only active Vodka development branch**, synced to upstream Vodka 0.8.1 at v0.8.10. Target new Vodka development PRs here; the release tag pins the published build.
+- [`vodka-dev`](https://github.com/cgz12345/vodka-legacy/tree/vodka-dev) — **the active Vodka development branch**, currently reconstructing pinned upstream Vodka 0.9.2 plus Legacy patches. Target new Vodka development PRs here; see the [current developer workflow](docs/DEVELOPING_VODKA_092.md). This candidate is not a stable release.
+- [`lmb-dev`](https://github.com/cgz12345/vodka-legacy/tree/lmb-dev) — separate experimental LMB port, not a replacement source tree for Vodka contributions.
 - [`larp-patch`](https://github.com/cgz12345/vodka-legacy/tree/larp-patch) — preserved final LARP-based source, separate from ongoing Vodka work.
 
 [Archived branches and exact commit history](https://github.com/cgz12345/vodka-legacy/blob/vodka-dev/docs/branch-archive-20261216.md). Use release tags for reproducible builds.
@@ -214,6 +215,10 @@ The archived LARP and Vodka histories share [fd650bb](https://github.com/cgz1234
 This comparison covers [Vodka 89c42a0](https://github.com/cgz12345/vodka-legacy/tree/89c42a0f62caa8344e1198f1013e0280325234fe) and [LARP 5c6e555](https://github.com/cgz12345/vodka-legacy/tree/5c6e555727f5498162c2dcab062aa4115c869f1c). The preserved LARP branch includes development work beyond the v0.7.0 download.
 
 ### Build from source
+
+**Working on the current Vodka development branch?** Start with [Developing Vodka Legacy 0.9.2](docs/DEVELOPING_VODKA_092.md). It explains the three checkouts, how to generate and edit the exact Legacy candidate, how to build/test it, and how to export a verified source patch and manifest for a PR. Do not edit the historical `larp/` tree for new 0.9.2 runtime changes.
+
+The instructions below reproduce older published releases; they are not the current development workflow.
 
 **Reproduce v0.8.10** with the [source replay instructions](https://github.com/cgz12345/vodka-legacy/blob/v0.8.10/docs/v081-sync.md) and [Windows build workflow](https://github.com/cgz12345/vodka-legacy/blob/v0.8.10/.github/workflows/vodka-075-sync.yml).
 

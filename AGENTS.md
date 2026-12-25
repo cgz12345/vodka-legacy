@@ -4,10 +4,10 @@ This repository (`cgz12345/vodka-legacy`) is **100% AI-built** and designed so a
 
 ## Active development
 
-- `vodka-dev` is the sole active Vodka development branch. All new runtime, launcher, compatibility, performance and upstream integration work targets this branch. Do not create additional long-lived development branches.
+- `vodka-dev` is the sole active Vodka development branch. All new runtime, launcher, compatibility, performance and upstream integration work targets this branch. Do not mix unrelated porting efforts into this branch; the separately authorized experimental `lmb-dev` is not a Vodka development target.
 - `larp-patch` preserves the final LARP-based implementation. Keep it separate from ongoing Vodka work; do not modify it unless the maintainer explicitly requests LARP-specific work.
 - `vodka-patch` is the public/default branch for release documentation and the historical replay path. Do not push unvalidated runtime changes to it or publish without maintainer approval.
-- Follow the [current Vodka 0.7.5 integration workflow](https://github.com/cgz12345/vodka-legacy/blob/vodka-dev/.github/workflows/vodka-075-sync.yml). Generate the candidate from pinned upstream source with `tools/prepare-vodka075.py`; maintain the reproducible patches and integration tooling, not the generated source tree. Verify the Windows build and report actual GPU testing separately from CI.
+- Follow the [current Vodka 0.9.2 development guide](docs/DEVELOPING_VODKA_092.md) and [Windows validation workflow](.github/workflows/vodka-092-dev.yml). Generate the complete candidate with `tools/prepare-vodka092.py` from the two pinned upstream tags. Edit/test/commit **inside the generated candidate**, then export with `tools/export-vodka092-patch.py` and commit only the verified follow-up patch, manifest and relevant tooling/docs in the wrapper. Keep the ledger identity; verify Windows build and report actual hardware testing separately from CI.
 - Use release tags for exact published versions and the [archive index](https://github.com/cgz12345/vodka-legacy/blob/vodka-dev/docs/branch-archive-20261216.md) for retired branches. Preserve contributor authorship and credits.
 
 The sections below document the historical LARP source and troubleshooting path. Apply their build, export and runtime instructions only when appropriate to that historical source; check the current Vodka implementation and workflow first.
