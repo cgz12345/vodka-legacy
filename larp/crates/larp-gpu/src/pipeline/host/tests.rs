@@ -1,8 +1,13 @@
 use std::cell::{Cell, RefCell};
 
 use windows::Win32::Foundation::{E_ABORT, E_INVALIDARG};
+use windows::Win32::Graphics::Direct3D12::*;
+use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R16G16_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM};
 
-use super::{Fallback, GraphicsState, with_rect_fallback};
+use super::{
+    Fallback, GraphicsState, sanitize_blend_for, sanitize_rasterizer_for, sanitize_sampler_filter,
+    with_rect_fallback,
+};
 
 /// A state with one input element per record: `[semantic_index, format,
 /// input_slot, aligned_byte_offset, input_slot_class, instance_data_step_rate]`.
@@ -137,4 +142,46 @@ fn without_a_geometry_stage_a_refusal_is_not_retried() {
     assert_eq!(retries, 0);
     let (made, ..) = run(false, &[Outcome::PassedOver]);
     assert!(matches!(made, Fallback::PassedOver), "{made:?}");
+}
+
+#[test]
+fn polaris_sanitizers_and_sampler_filter_behave_as_expected() {
+    let desc = D3D12_RASTERIZER_DESC {
+        ConservativeRaster: D3D12_CONSERVATIVE_RASTERIZATION_MODE_ON,
+        ForcedSampleCount: 4,
+        ..Default::default()
+    };
+    let (clean, c, f) = sanitize_rasterizer_for(desc, false, true, 1);
+    assert!(c && f);
+    assert_eq!(clean.ConservativeRaster, D3D12_CONSERVATIVE_RASTERIZATION_MODE_OFF);
+    assert_eq!(clean.ForcedSampleCount, 0);
+
+    let (keep, c2, f2) = sanitize_rasterizer_for(desc, true, false, 0);
+    assert!(!c2 && !f2);
+    assert_eq!(keep.ConservativeRaster, D3D12_CONSERVATIVE_RASTERIZATION_MODE_ON);
+    assert_eq!(keep.ForcedSampleCount, 4);
+
+    let mut blend = D3D12_BLEND_DESC::default();
+    blend.RenderTarget[0].BlendEnable = true.into();
+    let mut targets = D3D12_RT_FORMAT_ARRAY::default();
+    targets.NumRenderTargets = 3;
+    targets.RTFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
+    targets.RTFormats[1] = DXGI_FORMAT_R8G8B8A8_UNORM;
+    targets.RTFormats[2] = DXGI_FORMAT_R16G16_UNORM;
+    let blendable = [true, true, false, true, true, true, true, true];
+    let (b_clean, cleared) = sanitize_blend_for(&blend, &targets, &blendable);
+    assert!(cleared);
+    assert!(b_clean.IndependentBlendEnable.as_bool());
+    assert!(b_clean.RenderTarget[0].BlendEnable.as_bool());
+    assert!(b_clean.RenderTarget[1].BlendEnable.as_bool());
+    assert!(!b_clean.RenderTarget[2].BlendEnable.as_bool());
+
+    let (b_keep, cleared2) = sanitize_blend_for(&blend, &targets, &[true; 8]);
+    assert!(!cleared2);
+    assert!(!b_keep.IndependentBlendEnable.as_bool());
+
+    assert_eq!(sanitize_sampler_filter(0x54, false), 0x55);
+    assert_eq!(sanitize_sampler_filter(0x154, false), 0x155);
+    assert_eq!(sanitize_sampler_filter(0x54, true), 0x54);
+    assert_eq!(sanitize_sampler_filter(0x14, false), 0x14);
 }
