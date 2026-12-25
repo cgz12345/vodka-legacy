@@ -326,3 +326,9 @@ This is a conservative coverage guard, not a performance optimization or an asse
 The staged descriptor exposes the native resource actually retained by its slot; ordinary explicit texture use verifies this resource against the current title texture owner's native identity rather than trusting the TextureSide metadata alone. Fresh own-list and byte-view allocations likewise validate the actual native resource returned by the descriptor maker, and refuse native-null fallback for real textures. Unknown placed texture descriptors, incompatible binding kind, refused texture staging or texture half-twin access fail explicitly. Genuine typed null descriptors remain distinct. Enhanced mode is unchanged.
 
 Further integration still needs proof coverage of standing scratch slot identities, failed or gone records, native mirror paths and the previously refused dynamic/static resource paths. This is not a full proof of shader binding correctness and does not open the runtime selector.
+
+### Stage 23: exact ordinary scratch descriptor receipts
+
+Own-list ordinary texture descriptor allocations retain an exact view description and held native resource index against the title heap, native paging identity and slot. Standing list reads must recover that exact receipt (or the actual matching staged descriptor); a changed view, disappeared staging record, stale slot or missing actual texture owner is refused. Receipts are cleared with the corresponding dynamic slots and pruned across heap generation changes. Ordinary Seen readiness is disabled since the quick texture flag does not classify every UAV. The receipt map is boxed and allocated on the ordinary route only; enhanced binding is unchanged.
+
+The new fixture compares exact view words and owner identity rather than accepting the same resource alone. The ordinary selector stays closed: native mirror, static-view, dynamic heap and other unsupported access paths still need coverage.

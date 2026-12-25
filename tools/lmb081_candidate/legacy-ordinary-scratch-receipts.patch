@@ -1,0 +1,192 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index d79ebf6..50bc072 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -797,6 +797,10 @@ pub(crate) struct State {
+     /// own that its tables' lists name (views not staged, unsigned twins):
+     /// held until the list has run.
+     held: Vec<HeldResource>,
++    /// Ordinary own-list texture descriptors, keyed by actual title heap,
++    /// host paging identity and native slot. The held index retains the
++    /// actual COM resource and the view preserves its exact description.
++    legacy_scratch: Option<Box<crate::host::FastMap<(usize,u64,u32),LegacyScratchReceipt>>>,
+     /// The state's place in the order of lists
+     /// (`crate::descriptor::stage::Live`): live from its first bind of
+     /// tables through lists until the list has run or is reset, so the
+@@ -1132,6 +1136,30 @@ struct HeldResource(
+ // SAFETY: D3D12 resources are free-threaded.
+ unsafe impl Send for HeldResource {}
+ 
++#[derive(Clone,Debug,PartialEq,Eq)]
++struct LegacyScratchReceipt {
++    view:View,
++    held:usize,
++}
++
++impl LegacyScratchReceipt {
++    fn source(&self,view:&View)->Option<usize> {
++        (&self.view==view).then_some(self.held)
++    }
++}
++
++#[test]
++fn legacy_adapter_descriptor_receipt_requires_exact_view() {
++    let a=View::shader(7,Some([1;10]));
++    let same=View::shader(7,Some([1;10]));
++    let other=View::shader(7,Some([2;10]));
++    let r=LegacyScratchReceipt{view:a,held:3};
++    assert_eq!(r.source(&same),Some(3));
++    assert_eq!(r.source(&other),None);
++    assert_eq!(r.source(&View::shader(8,Some([1;10]))),None);
++    assert_eq!(r.source(&View::shader(0,Some([1;10]))),None);
++}
++
+ /// The repeat check found a skipped push of `what` (at `at`, under the
+ /// note `note`) missing: counted, the first 16 said.
+ #[cfg(feature = "diagnostics")]
+@@ -2167,6 +2195,7 @@ impl State {
+         for (heap, first, n) in self.dynamic.drain(..) {
+             crate::descriptor::release_dynamic(heap, first, n);
+         }
++        if let Some(scratch)=self.legacy_scratch.as_deref_mut(){scratch.clear();}
+         self.held.clear();
+         self.root_uav_slots.clear();
+         // The lists name the slots given back: built again at their next
+@@ -3009,9 +3038,11 @@ impl Seen {
+     /// `list`, with nothing left to do now, and how long that stands;
+     /// `texture`: it views a texture.
+     fn ready(&mut self, list: &HostList, n: usize, kind: ResourceType, texture: bool) -> Option<Lasts> {
++        // Ordinary bindings need an actual descriptor proof. The staged
++        // quick texture bit does not classify every UAV, so do not reuse
++        // Seen readiness on this route (standing buffer owed state remains).
++        if list.legacy_barriers() {return None;}
+         if texture {
+-            // An ordinary texture proof is for this use, not a previous bind.
+-            if list.legacy_barriers() { return None; }
+             (kind == ResourceType::Srv && {
+                 self.textures_now(list);
+                 self.texture.test(n)
+@@ -5197,6 +5228,7 @@ impl State {
+             heap_tables,
+             dynamic,
+             held,
++            legacy_scratch,
+             live,
+             seen,
+             stand_records,
+@@ -5297,6 +5329,7 @@ impl State {
+         *view_heap_id = 0;
+         *heap_tables = [(0, [0; 2], 0); 2];
+         dynamic.reuse();
++        if let Some(scratch)=legacy_scratch.as_deref_mut(){scratch.clear();}
+         held.reuse();
+         live.end();
+         seen.clear();
+@@ -5547,6 +5580,7 @@ impl State {
+         }
+         self.list_views.retain(|&(a, id, _), _| a != addr || id == live_paging_id);
+         self.root_uav_slots.retain(|&(a, _, id), _| a != addr || id == live_paging_id);
++        if let Some(scratch)=self.legacy_scratch.as_deref_mut(){scratch.retain(|&(a,id,_),_|a!=addr||id==live_paging_id);}
+     }
+ 
+     pub(crate) fn set_heaps(&mut self, heaps: &[This]) {
+@@ -11976,7 +12010,7 @@ impl State {
+                 read_record(k)
+             };
+             let kind = entry_kind(e);
+-            if let Some(lasts) = state.read_entry(list, input, built.words[k as usize], kind, reads.writes.at(k, kind)) {
++            if let Some(lasts) = state.read_entry(list, host, heap_key, input, built.words[k as usize], kind, reads.writes.at(k, kind)) {
+                 built.entries[i] = e & !(OWED | 3 << LASTS_SHIFT) | (lasts as u32) << LASTS_SHIFT;
+                 built.owed -= 1;
+                 built.owing[k as usize / 64] &= !(1 << (k % 64));
+@@ -12747,6 +12781,8 @@ impl State {
+     fn read_entry(
+         &mut self,
+         list: &HostList,
++        host: &crate::descriptor::host::HostHeap,
++        heap_key: usize,
+         input: TableRecord,
+         word: u32,
+         kind: ResourceType,
+@@ -12754,6 +12790,9 @@ impl State {
+     ) -> Option<Lasts> {
+         use crate::descriptor::stage;
+         if matches!(input, TableRecord::Missing) {
++            if list.legacy_barriers() && word!=host.title_null() {
++                crate::host::fail(format_args!("ordinary standing descriptor lost its record"));
++            }
+             return Some(Lasts::List);
+         }
+         let word_slot = (word & larp_shader::emit::BYTES_IN_HEAP == 0).then(|| table_word_slot(word));
+@@ -12783,7 +12822,21 @@ impl State {
+                 };
+             }
+         }
+-        match input.view() {
++        let view=input.view();
++        if list.legacy_barriers() {
++            let receipt=word_slot.and_then(|slot|self.legacy_scratch.as_deref()?.get(&(heap_key,host.paging_id(),slot)));
++            if let Some(receipt)=receipt {
++                let v=view.as_ref().unwrap_or_else(||crate::host::fail(format_args!("ordinary native scratch descriptor record disappeared")));
++                let held=receipt.source(v).and_then(|at|self.held.get(at))
++                    .unwrap_or_else(||crate::host::fail(format_args!("ordinary native scratch descriptor description changed")));
++                legacy_descriptor_owner(v,Some(&held.0));
++            } else if view.as_ref().is_some_and(legacy_texture_descriptor) {
++                crate::host::fail(format_args!("ordinary standing texture does not identify its actual native slot"));
++            } else if view.is_none() && input.staged().is_some() {
++                crate::host::fail(format_args!("ordinary standing stage descriptor could not be resolved"));
++            }
++        }
++        match view {
+             Some(View::Constant(..)) | None => Some(Lasts::List),
+             Some(view) => readable(list, kind, &view, None, writes).map(Steady::lasts),
+         }
+@@ -13143,7 +13196,12 @@ impl State {
+                     as_constants();
+                     return Some((Entry { word: index, owed: steady.is_none(), lasts: lasts_of(steady), own: Own::Refused }, PromoUpdate::Clear));
+                 }
+-                Got::Gone => None,
++                Got::Gone => {
++                    if list.legacy_barriers() && read {
++                        crate::host::fail(format_args!("ordinary descriptor staging record disappeared"));
++                    }
++                    None
++                },
+             },
+             _ => {
+                 let view = input.view();
+@@ -13230,6 +13288,7 @@ impl State {
+                         let held=host.make_held(index, &view);
+                         if fresh_texture {
+                             legacy_descriptor_owner(&view,held.as_ref().map(|(resource,_)|resource));
++                            self.remember_legacy_scratch(heap_key,host,index,&view);
+                         }
+                         if let Some((resource, lease)) = held {
+                             self.held.push(HeldResource(resource, lease));
+@@ -13300,6 +13359,9 @@ impl State {
+         let held=host.make_held(index, &view);
+         if list.legacy_barriers() {
+             legacy_descriptor_owner(&view,held.as_ref().map(|(resource,_)|resource));
++            if legacy_texture_descriptor(&view) {
++                self.remember_legacy_scratch(heap_key,host,index,&view);
++            }
+         }
+         if let Some((resource, lease)) = held {
+             self.held.push(HeldResource(resource, lease));
+@@ -13505,6 +13567,16 @@ impl State {
+         Some(index)
+     }
+ 
++    /// Called immediately before retaining the actual successful native
++    /// descriptor allocation. Its slot may not be reused until tables_done.
++    fn remember_legacy_scratch(&mut self,heap_key:usize,host:&crate::descriptor::host::HostHeap,index:u32,view:&View) {
++        let key=(heap_key,host.paging_id(),index);
++        let receipt=LegacyScratchReceipt{view:view.clone(),held:self.held.len()};
++        if self.legacy_scratch.get_or_insert_with(Default::default).insert(key,receipt).is_some() {
++            crate::host::fail(format_args!("ordinary scratch descriptor slot reused before release"));
++        }
++    }
++
+     /// A single dynamic slot of the view heap `heap_key`
+     /// for this list, taken [`SINGLES_AT_ONCE`] at a time and held with the
+     /// list's other dynamic slots until its submission has run.
