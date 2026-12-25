@@ -1,0 +1,417 @@
+diff --git a/crates/larp-gpu/src/barriers/legacy.rs b/crates/larp-gpu/src/barriers/legacy.rs
+index 9f4bf21..27762bf 100644
+--- a/crates/larp-gpu/src/barriers/legacy.rs
++++ b/crates/larp-gpu/src/barriers/legacy.rs
+@@ -1550,6 +1550,17 @@ mod tests {
+             let srgb=crate::descriptor::View::Unordered(1,0,Some(uwords(D3D12_UNORDERED_ACCESS_VIEW_DESC{
+                 Format:DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,..fixed_uav})));
+             assert!(!crate::descriptor::host::legacy_fixed_tex2d_float4_uav(&srgb,&fixed_uav_resource,false));
++            let uint_resource=route.committed(&default_heap,D3D12_HEAP_FLAG_NONE,
++                &D3D12_RESOURCE_DESC1{Flags:D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
++                    Format:DXGI_FORMAT_R32_UINT,..d},0,None,&[]).unwrap().unwrap();
++            let uint_uav=crate::descriptor::View::Unordered(1,0,Some(uwords(D3D12_UNORDERED_ACCESS_VIEW_DESC{
++                Format:DXGI_FORMAT_R32_UINT,..fixed_uav})));
++            assert!(crate::descriptor::host::legacy_fixed_tex2d_typed(&integer,&uint_resource,false,true));
++            assert!(crate::descriptor::host::legacy_fixed_tex2d_typed_uav(&uint_uav,&uint_resource,false,true));
++            assert!(!crate::descriptor::host::legacy_fixed_tex2d_typed(&integer,&uint_resource,false,false));
++            assert!(!crate::descriptor::host::legacy_fixed_tex2d_typed_uav(&uint_uav,&uint_resource,false,false));
++            assert!(!crate::descriptor::host::legacy_fixed_tex2d_typed(&integer,&actual_a.texture,false,true));
++            assert!(!crate::descriptor::host::legacy_fixed_tex2d_typed_uav(&u,&fixed_uav_resource,false,true));
+             let actual_back=make_buffer(D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_NONE);
+             let actual_aux_back=make_buffer(D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_NONE);
+             let actual_tail_back=make_buffer(D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_NONE);
+diff --git a/crates/larp-gpu/src/descriptor/host.rs b/crates/larp-gpu/src/descriptor/host.rs
+index cec51ac..9c1ef67 100644
+--- a/crates/larp-gpu/src/descriptor/host.rs
++++ b/crates/larp-gpu/src/descriptor/host.rs
+@@ -3867,45 +3867,75 @@ pub(crate) fn legacy_srv_subresources(shape:[u32;3], d:&D3D12_RESOURCE_DESC,
+     }}
+ }
+ 
+-/// Only the fixed direct Texture2D<float4> ABI currently emitted by
+-/// ordinary shader lowering. Check the explicit native view, its actual
+-/// retained resource and a narrow set of unambiguous four-channel formats.
+-pub(crate) fn legacy_fixed_tex2d_float4(view:&View,actual:&ID3D12Resource,array:bool)->bool {
++/// Match the declared unsigned or floating component class, not just
++/// a copy-compatible native format family. One-channel R32_UINT uses
++/// the normal D3D component mapping; signed integer is not unsigned.
++fn fixed_tex2d_format(format:DXGI_FORMAT,uint:bool,uav:bool)->bool {
++    if uint {
++        matches!(format,DXGI_FORMAT_R32_UINT|DXGI_FORMAT_R8G8B8A8_UINT
++            |DXGI_FORMAT_R16G16B16A16_UINT|DXGI_FORMAT_R32G32B32A32_UINT)
++    } else {
++        matches!(format,DXGI_FORMAT_R8G8B8A8_UNORM|DXGI_FORMAT_R16G16B16A16_FLOAT
++            |DXGI_FORMAT_R32G32B32A32_FLOAT)
++            || (!uav && format==DXGI_FORMAT_R8G8B8A8_UNORM_SRGB)
++    }
++}
++
++fn fixed_tex2d_format_pair(actual:DXGI_FORMAT,view:DXGI_FORMAT)->bool {
++    actual==view || matches!((actual,view),
++        (DXGI_FORMAT_R32_TYPELESS,DXGI_FORMAT_R32_UINT)
++        |(DXGI_FORMAT_R8G8B8A8_TYPELESS,DXGI_FORMAT_R8G8B8A8_UNORM|DXGI_FORMAT_R8G8B8A8_UNORM_SRGB|DXGI_FORMAT_R8G8B8A8_UINT)
++        |(DXGI_FORMAT_R16G16B16A16_TYPELESS,DXGI_FORMAT_R16G16B16A16_FLOAT|DXGI_FORMAT_R16G16B16A16_UINT)
++        |(DXGI_FORMAT_R32G32B32A32_TYPELESS,DXGI_FORMAT_R32G32B32A32_FLOAT|DXGI_FORMAT_R32G32B32A32_UINT))
++}
++
++#[test]
++fn legacy_fixed_tex2d_formats_keep_declared_numeric_class() {
++    for fmt in [DXGI_FORMAT_R32_UINT,DXGI_FORMAT_R8G8B8A8_UINT,
++        DXGI_FORMAT_R16G16B16A16_UINT,DXGI_FORMAT_R32G32B32A32_UINT] {
++        assert!(fixed_tex2d_format(fmt,true,false));
++        assert!(fixed_tex2d_format(fmt,true,true));
++        assert!(!fixed_tex2d_format(fmt,false,false));
++    }
++    assert!(!fixed_tex2d_format(DXGI_FORMAT_R32_SINT,true,false));
++    assert!(!fixed_tex2d_format(DXGI_FORMAT_R32_FLOAT,true,true));
++    assert!(!fixed_tex2d_format(DXGI_FORMAT_R8G8B8A8_UNORM,true,true));
++    assert!(fixed_tex2d_format_pair(DXGI_FORMAT_R32_TYPELESS,DXGI_FORMAT_R32_UINT));
++    assert!(!fixed_tex2d_format_pair(DXGI_FORMAT_R32_FLOAT,DXGI_FORMAT_R32_UINT));
++}
++
++/// Check the explicit typed native view and exact retained resource range.
++pub(crate) fn legacy_fixed_tex2d_typed(view:&View,actual:&ID3D12Resource,array:bool,uint:bool)->bool {
+     let View::Shader(_,Some(words))=view else {return false;};
+     let v=srv_desc(words);
+     let d=unsafe {actual.GetDesc()};
+     let dimension=if array {D3D12_SRV_DIMENSION_TEXTURE2DARRAY}else{D3D12_SRV_DIMENSION_TEXTURE2D};
+     if v.ViewDimension!=dimension || (!array&&d.DepthOrArraySize!=1)
+-        || !matches!(v.Format,DXGI_FORMAT_R8G8B8A8_UNORM|DXGI_FORMAT_R8G8B8A8_UNORM_SRGB
+-            |DXGI_FORMAT_R16G16B16A16_FLOAT|DXGI_FORMAT_R32G32B32A32_FLOAT) {
+-        return false;
+-    }
+-    if d.Format!=v.Format && !matches!((d.Format,v.Format),
+-        (DXGI_FORMAT_R8G8B8A8_TYPELESS,DXGI_FORMAT_R8G8B8A8_UNORM|DXGI_FORMAT_R8G8B8A8_UNORM_SRGB)
+-        |(DXGI_FORMAT_R16G16B16A16_TYPELESS,DXGI_FORMAT_R16G16B16A16_FLOAT)
+-        |(DXGI_FORMAT_R32G32B32A32_TYPELESS,DXGI_FORMAT_R32G32B32A32_FLOAT)) {
++        || !fixed_tex2d_format(v.Format,uint,false) || !fixed_tex2d_format_pair(d.Format,v.Format) {
+         return false;
+     }
+     let shape=crate::resource::shape_of(actual,&d);
+     legacy_srv_subresources(shape,&d,&v).is_some()
+ }
++#[cfg(test)]
++pub(crate) fn legacy_fixed_tex2d_float4(view:&View,actual:&ID3D12Resource,array:bool)->bool {
++    legacy_fixed_tex2d_typed(view,actual,array,false)
++}
+ 
+-/// The direct ordinary read/write ABI is only a counter-free explicit
+-/// four-channel float/normalized 2D UAV; sRGB and integer typed UAVs are
+-/// not equivalent to the DXIL declaration.
+-fn fixed_tex2d_uav_desc(view:&View,array:bool)->Option<D3D12_UNORDERED_ACCESS_VIEW_DESC> {
++/// Counter-free explicit typed 2D UAV only; no signed, float or sRGB
++/// reinterpretation of an unsigned declaration, or vice versa.
++fn fixed_tex2d_uav_desc(view:&View,array:bool,uint:bool)->Option<D3D12_UNORDERED_ACCESS_VIEW_DESC> {
+     let View::Unordered(_,0,Some(words))=view else{return None;};
+     let v=uav_desc(words);
+     let dimension=if array {D3D12_UAV_DIMENSION_TEXTURE2DARRAY}else{D3D12_UAV_DIMENSION_TEXTURE2D};
+-    (v.ViewDimension==dimension && matches!(v.Format,
+-        DXGI_FORMAT_R8G8B8A8_UNORM|DXGI_FORMAT_R16G16B16A16_FLOAT|DXGI_FORMAT_R32G32B32A32_FLOAT)).then_some(v)
++    (v.ViewDimension==dimension && fixed_tex2d_format(v.Format,uint,true)).then_some(v)
+ }
+ 
+ /// Actual format-specific read AND write support on the selected host.
+ /// An old GPU may create a typed UAV but not support typed loads from it.
+ /// Cache this device's immutable report before making the native view.
+-pub(crate) fn legacy_fixed_tex2d_uav_supported(view:&View,array:bool)->bool {
+-    let Some(v)=fixed_tex2d_uav_desc(view,array) else{return false;};
++pub(crate) fn legacy_fixed_tex2d_uav_supported(view:&View,array:bool,uint:bool)->bool {
++    let Some(v)=fixed_tex2d_uav_desc(view,array,uint) else{return false;};
+     static KNOWN:Mutex<Vec<(i32,bool)>>=Mutex::new(Vec::new());
+     let mut known=KNOWN.lock().unwrap_or_else(|e|e.into_inner());
+     if let Some(&(_,ok))=known.iter().find(|(f,_)|*f==v.Format.0){return ok;}
+@@ -3920,17 +3950,18 @@ pub(crate) fn legacy_fixed_tex2d_uav_supported(view:&View,array:bool)->bool {
+ /// Exact explicit native UAV shape and class, in addition to the actual
+ /// retained owner check at bind. No format-family reinterpretation of a
+ /// typed allocation.
+-pub(crate) fn legacy_fixed_tex2d_float4_uav(view:&View,actual:&ID3D12Resource,array:bool)->bool {
+-    let Some(v)=fixed_tex2d_uav_desc(view,array) else{return false;};
++pub(crate) fn legacy_fixed_tex2d_typed_uav(view:&View,actual:&ID3D12Resource,array:bool,uint:bool)->bool {
++    let Some(v)=fixed_tex2d_uav_desc(view,array,uint) else{return false;};
+     let d=unsafe{actual.GetDesc()};
+-    if (!array&&d.DepthOrArraySize!=1) || (d.Format!=v.Format && !matches!((d.Format,v.Format),
+-        (DXGI_FORMAT_R8G8B8A8_TYPELESS,DXGI_FORMAT_R8G8B8A8_UNORM)
+-        |(DXGI_FORMAT_R16G16B16A16_TYPELESS,DXGI_FORMAT_R16G16B16A16_FLOAT)
+-        |(DXGI_FORMAT_R32G32B32A32_TYPELESS,DXGI_FORMAT_R32G32B32A32_FLOAT))) {
++    if (!array&&d.DepthOrArraySize!=1) || !fixed_tex2d_format_pair(d.Format,v.Format) {
+         return false;
+     }
+     legacy_uav_subresources(crate::resource::shape_of(actual,&d),&d,&v).is_some()
+ }
++#[cfg(test)]
++pub(crate) fn legacy_fixed_tex2d_float4_uav(view:&View,actual:&ID3D12Resource,array:bool)->bool {
++    legacy_fixed_tex2d_typed_uav(view,actual,array,false)
++}
+ 
+ /// The already resolved native UAV descriptor covers exactly one mip.
+ #[allow(dead_code)]
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 99c0b3b..a9bfa5e 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -7016,8 +7016,8 @@ impl State {
+                     }
+                 }
+                 for step in &plan.user_data_steps {
+-                    if let crate::pipeline::host::UserDataStep::FixedHeapTex2d{index,dword,uav,array}=*step {
+-                        let Some(value)=self.ordinary_fixed_tex2d(list,dword,uav,array) else {
++                    if let crate::pipeline::host::UserDataStep::FixedHeapTex2d{index,dword,uav,array,uint}=*step {
++                        let Some(value)=self.ordinary_fixed_tex2d(list,dword,uav,array,uint) else {
+                             once!("ordinary fixed direct heap texture descriptor could not be proved");
+                             return false;
+                         };
+@@ -7131,7 +7131,7 @@ impl State {
+     /// list-owned native slot. The shader reads this private index, not
+     /// the mutable mirrored title heap slot. Ordinary texture range/state
+     /// proof is committed by the same bind transaction as table reads.
+-    fn ordinary_fixed_tex2d(&mut self,list:&HostList,index:u32,uav:bool,array:bool)->Option<u32> {
++    fn ordinary_fixed_tex2d(&mut self,list:&HostList,index:u32,uav:bool,array:bool,uint:bool)->Option<u32> {
+         if !list.legacy_barriers() {return None;}
+         let key=self.heaps[0];
+         if key==0 {return None;}
+@@ -7143,12 +7143,12 @@ impl State {
+         let view=crate::descriptor::view(handle)?;
+         if !legacy_texture_descriptor(&view) {return None;}
+         if uav {
+-            if !crate::descriptor::host::legacy_fixed_tex2d_uav_supported(&view,array) {return None;}
++            if !crate::descriptor::host::legacy_fixed_tex2d_uav_supported(&view,array,uint) {return None;}
+         } else if !matches!(&view,View::Shader(_,Some(_))) {return None;}
+         let slot=self.single(key,host)?;
+         let held=host.make_held(slot,&view)?;
+-        let proved=if uav {crate::descriptor::host::legacy_fixed_tex2d_float4_uav(&view,&held.0,array)}
+-            else {crate::descriptor::host::legacy_fixed_tex2d_float4(&view,&held.0,array)};
++        let proved=if uav {crate::descriptor::host::legacy_fixed_tex2d_typed_uav(&view,&held.0,array,uint)}
++            else {crate::descriptor::host::legacy_fixed_tex2d_typed(&view,&held.0,array,uint)};
+         if !proved {return None;}
+         legacy_descriptor_owner(&view,Some(&held.0));
+         self.remember_legacy_scratch(key,host,slot,&view);
+@@ -7166,7 +7166,7 @@ impl State {
+         values: &mut [u32],
+     ) {
+         for u in entries {
+-            if matches!(u.root,RootType::Other(larp_shader::emit::USER_ORDINARY_FIXED_TEX2D|larp_shader::emit::USER_ORDINARY_FIXED_TEX2D_UAV|larp_shader::emit::USER_ORDINARY_FIXED_TEX2D_ARRAY|larp_shader::emit::USER_ORDINARY_FIXED_TEX2D_ARRAY_UAV)) {
++            if matches!(u.root,RootType::Other(k) if larp_shader::emit::ordinary_fixed_texture_kind(k).is_some()) {
+                 // Resolved with list ownership, after ordinary constant filling.
+                 continue;
+             }
+diff --git a/crates/larp-gpu/src/pipeline/host.rs b/crates/larp-gpu/src/pipeline/host.rs
+index de3c168..e456ff0 100644
+--- a/crates/larp-gpu/src/pipeline/host.rs
++++ b/crates/larp-gpu/src/pipeline/host.rs
+@@ -602,7 +602,7 @@ pub(crate) enum UserDataStep {
+     /// Constant `0` (`USER_GROUP_BASE`, `USER_ZERO`, `USER_RTAS..USER_RTAS+RTAS_VIEWS`).
+     Zero { index: u32 },
+     /// Fixed direct title heap slot lowered to a fresh ordinary private SRV or UAV.
+-    FixedHeapTex2d { index:u32, dword:u32, uav:bool, array:bool },
++    FixedHeapTex2d { index:u32, dword:u32, uav:bool, array:bool, uint:bool },
+     /// Any other `RootType::Other(kind)` (delegates to `host_word` warning + `0`).
+     UnknownHost { index: u32, kind: u32, slot: u8 },
+     /// Any remaining `RootType` (`Descriptor`, `ImmediateSampler`, `ResourceHeap`, `SamplerHeap`).
+@@ -616,7 +616,7 @@ impl UserDataStep {
+         use larp_shader::RootType;
+         use larp_shader::emit::{
+             USER_GROUP_BASE, USER_MEMORY_BASE, USER_PROMO_DELTAS, USER_PROMO_DELTAS_WIDE,
+-            USER_QUAD_MASK, USER_VIEW_ADDRESS, USER_VIEW_BIAS, USER_ZERO, USER_ORDINARY_FIXED_TEX2D, USER_ORDINARY_FIXED_TEX2D_UAV, USER_ORDINARY_FIXED_TEX2D_ARRAY, USER_ORDINARY_FIXED_TEX2D_ARRAY_UAV, sites,
++            USER_QUAD_MASK, USER_VIEW_ADDRESS, USER_VIEW_BIAS, USER_ZERO, ordinary_fixed_texture_kind, sites,
+         };
+         let index = u.index;
+         match u.root {
+@@ -629,10 +629,10 @@ impl UserDataStep {
+             RootType::ResourceHeap => Self::UnlistedRoot { index, slot: u.slot, root: UnlistedRootType::ResourceHeap },
+             RootType::SamplerHeap => Self::UnlistedRoot { index, slot: u.slot, root: UnlistedRootType::SamplerHeap },
+             RootType::Other(kind) => match kind {
+-                USER_ORDINARY_FIXED_TEX2D => Self::FixedHeapTex2d {index,dword:u.dword,uav:false,array:false},
+-                USER_ORDINARY_FIXED_TEX2D_UAV => Self::FixedHeapTex2d {index,dword:u.dword,uav:true,array:false},
+-                USER_ORDINARY_FIXED_TEX2D_ARRAY=>Self::FixedHeapTex2d{index,dword:u.dword,uav:false,array:true},
+-                USER_ORDINARY_FIXED_TEX2D_ARRAY_UAV=>Self::FixedHeapTex2d{index,dword:u.dword,uav:true,array:true},
++                k if ordinary_fixed_texture_kind(k).is_some()=>{
++                    let (uav,array,uint)=ordinary_fixed_texture_kind(k).unwrap();
++                    Self::FixedHeapTex2d{index,dword:u.dword,uav,array,uint}
++                },
+                 USER_VIEW_BIAS => Self::ViewBias { index, slot: u.slot },
+                 USER_PROMO_DELTAS => Self::PromoDeltas { index },
+                 USER_PROMO_DELTAS_WIDE => Self::PromoDeltasWide { index, dword: u.dword },
+@@ -881,7 +881,7 @@ impl Plan {
+             memory: host.root_srvs.contains(&SLOT_MEMORY),
+             structures: host.root_srvs.iter().any(|&s| sites::is_rtas_slot(s)),
+             direct_resource_heap:t.used.iter().any(|u|u.root==RootType::ResourceHeap && u.kind!=larp_shader::ResourceType::Sampler)
+-                && (t.replaced || !host.user_data.iter().any(|u|matches!(u.root,larp_shader::RootType::Other(larp_shader::emit::USER_ORDINARY_FIXED_TEX2D|larp_shader::emit::USER_ORDINARY_FIXED_TEX2D_UAV|larp_shader::emit::USER_ORDINARY_FIXED_TEX2D_ARRAY|larp_shader::emit::USER_ORDINARY_FIXED_TEX2D_ARRAY_UAV)))),
++                && (t.replaced || !host.user_data.iter().any(|u|matches!(u.root,larp_shader::RootType::Other(k) if larp_shader::emit::ordinary_fixed_texture_kind(k).is_some()))),
+             stores: t.stores,
+             stores_by_address: t.stores_by_address,
+             replaced: t.replaced,
+diff --git a/crates/larp-gpu/src/shader_cache.rs b/crates/larp-gpu/src/shader_cache.rs
+index 98e28d7..6cc8761 100644
+--- a/crates/larp-gpu/src/shader_cache.rs
++++ b/crates/larp-gpu/src/shader_cache.rs
+@@ -257,7 +257,7 @@ pub fn host_profile() -> &'static [u8; 32] {
+         // An ordinary backend's list-based binding ABI must not consume
+         // an enhanced translation/certificate even with the same GPU.
+         if larp_shader::emit::host_ordinary_bindings() {
+-            hash.update(b"ordinary-list-bindings-fixed-tex2d-array-v4");
++            hash.update(b"ordinary-list-bindings-fixed-tex2d-uint-v5");
+         }
+         let bank0 = crate::pipeline::cs_canon::cs_bank0();
+         hash.update(&[
+diff --git a/crates/larp-shader/src/emit/lower.rs b/crates/larp-shader/src/emit/lower.rs
+index b30bb02..437d5cc 100644
+--- a/crates/larp-shader/src/emit/lower.rs
++++ b/crates/larp-shader/src/emit/lower.rs
+@@ -14702,6 +14702,10 @@ impl<'a> Lower<'a> {
+                     (0x1002,0x409) if !self.s.ordered_views=>Some(super::USER_ORDINARY_FIXED_TEX2D_UAV),
+                     (7,0x409)=>Some(super::USER_ORDINARY_FIXED_TEX2D_ARRAY),
+                     (0x1007,0x409) if !self.s.ordered_views=>Some(super::USER_ORDINARY_FIXED_TEX2D_ARRAY_UAV),
++                    (2,0x405)=>Some(super::USER_ORDINARY_FIXED_UINT_TEX2D),
++                    (0x1002,0x405) if !self.s.ordered_views=>Some(super::USER_ORDINARY_FIXED_UINT_TEX2D_UAV),
++                    (7,0x405)=>Some(super::USER_ORDINARY_FIXED_UINT_TEX2D_ARRAY),
++                    (0x1007,0x405) if !self.s.ordered_views=>Some(super::USER_ORDINARY_FIXED_UINT_TEX2D_ARRAY_UAV),
+                     _=>None,
+                 };
+                 if super::host_ordinary_bindings() && !sampler && let Some(kind)=fixed_kind
+@@ -19353,6 +19357,7 @@ impl<'a> Lower<'a> {
+             .ok_or("an untracked image")?;
+         let store = name.starts_with("image_store");
+         let uav = store
++            || self.ordinary_direct_image_written(src)
+             || self
+                 .used_kind(src)
+                 .is_some_and(|u| u.kind == ResourceType::Uav);
+@@ -20493,6 +20498,28 @@ impl<'a> Lower<'a> {
+         Some(water_ray_accepted(&mut self.s, self.cur, id))
+     }
+ 
++    /// Direct heap entries have no authoritative used-resource kind. If the
++    /// same proved fixed descriptor is stored through anywhere in this
++    /// shader, its loads must use its UAV too, not a second SRV interpretation.
++    /// Do not use this heuristic in enhanced mode or for dynamic addresses.
++    fn ordinary_direct_image_written(&self,src:&Source)->bool {
++        if !super::host_ordinary_bindings() {return false;}
++        let key=|src:&Source| {
++            let Source::Loaded{load,first}=src else{return None;};
++            let a=self.scalar.get(load)?;
++            if a.dynamic.is_some() || self.x.native.layout.get(a.param)?.root!=RootType::ResourceHeap
++                || self.x.res.waterfall.loads.contains(load) {return None;}
++            let offset=a.offset.checked_add(4*u32::from(*first))?;
++            (offset%32==0).then_some(offset/32)
++        };
++        let Some(index)=key(src) else{return false;};
++        self.descriptors.iter().any(|(&(site,sampler),other)| {
++            if sampler {return false;}
++            let name=self.x.p.blocks[site.0].insts[site.1].name();
++            (name.starts_with("image_store")||name.starts_with("image_atomic_")) && key(other)==Some(index)
++        })
++    }
++
+     /// The table entry an image's descriptor is read from, when the program
+     /// reads it at a constant place: the root parameter and the byte of the
+     /// descriptor's first dword there.
+@@ -23262,6 +23289,7 @@ pub(super) mod int_image_load_tests {
+         let fixed=ordinary.user_data.iter().filter(|u|
+             u.root==RootType::Other(super::super::USER_ORDINARY_FIXED_TEX2D_UAV)).map(|u|(u.slot,u.dword)).collect::<Vec<_>>();
+         assert_eq!(fixed,[(2,0)]);
++        assert!(!ordinary.user_data.iter().any(|u|u.root==RootType::Other(super::super::USER_ORDINARY_FIXED_TEX2D)));
+         let names=dxil_names(&ordinary.dxil);
+         assert!(names.iter().any(|n|n=="dx.op.textureLoad.f32"));
+         assert!(names.iter().any(|n|n=="dx.op.textureStore.f32"));
+@@ -23269,8 +23297,13 @@ pub(super) mod int_image_load_tests {
+             lower_image_cs_with_root(load,&body,false,ResourceType::Uav,RootType::ResourceHeap)).unwrap();
+         assert!(!enhanced.user_data.iter().any(|u|u.root==RootType::Other(super::super::USER_ORDINARY_FIXED_TEX2D_UAV)));
+         let int_body=[vop1(0x006,0,256+5),store[0],store[1]];
+-        assert!(super::super::with_test_ordinary_bindings(true,||
+-            lower_image_cs_with_root(load,&int_body,false,ResourceType::Uav,RootType::ResourceHeap)).is_err());
++        let int=super::super::with_test_ordinary_bindings(true,||
++            lower_image_cs_with_root(load,&int_body,false,ResourceType::Uav,RootType::ResourceHeap)).unwrap();
++        assert!(int.user_data.iter().any(|u|u.root==RootType::Other(super::super::USER_ORDINARY_FIXED_UINT_TEX2D_UAV)));
++        assert!(!int.user_data.iter().any(|u|u.root==RootType::Other(super::super::USER_ORDINARY_FIXED_TEX2D_UAV)));
++        let names=dxil_names(&int.dxil);
++        assert!(names.iter().any(|n|n=="dx.op.textureLoad.i32"));
++        assert!(names.iter().any(|n|n=="dx.op.textureStore.i32"));
+     }
+ 
+     #[test]
+@@ -23289,6 +23322,8 @@ pub(super) mod int_image_load_tests {
+                 lower_image_cs_with_root(load,&body,false,kind,RootType::ResourceHeap)).unwrap();
+             let fixed=lowered.user_data.iter().filter(|u|u.root==RootType::Other(code)).map(|u|(u.slot,u.dword)).collect::<Vec<_>>();
+             assert_eq!(fixed,[(2,0)]);
++            if kind==ResourceType::Uav {assert!(!lowered.user_data.iter().any(|u|
++                u.root==RootType::Other(super::super::USER_ORDINARY_FIXED_TEX2D_ARRAY)));}
+             assert!(!lowered.user_data.iter().any(|u|matches!(u.root,RootType::Other(
+                 super::super::USER_ORDINARY_FIXED_TEX2D|super::super::USER_ORDINARY_FIXED_TEX2D_UAV))));
+             let names=dxil_names(&lowered.dxil);
+@@ -23297,6 +23332,32 @@ pub(super) mod int_image_load_tests {
+         }
+     }
+ 
++    #[test]
++    fn ordinary_fixed_direct_uint_srv_array_and_uav_kinds_are_distinct() {
++        let array=|mut ins:[u32;2]|{ins[0]=(ins[0]&!(7<<3))|(5<<3);ins};
++        let load=image_load_2d(5,1,16,1);
++        let array_load=array(load);
++        let mut store=array(image_load_2d(1,1,16,0xF));
++        store[0]|=0x08<<18;
++        let op=vop1(0x006,0,256+5);
++        for (ins,kind,body,code) in [
++            (load,ResourceType::Srv,vec![op],super::super::USER_ORDINARY_FIXED_UINT_TEX2D),
++            (array_load,ResourceType::Srv,vec![op],super::super::USER_ORDINARY_FIXED_UINT_TEX2D_ARRAY),
++            (array_load,ResourceType::Uav,vec![op,store[0],store[1]],super::super::USER_ORDINARY_FIXED_UINT_TEX2D_ARRAY_UAV),
++        ] {
++            let out=super::super::with_test_ordinary_bindings(true,||
++                lower_image_cs_with_root(ins,&body,false,kind,RootType::ResourceHeap)).unwrap();
++            let actual=out.user_data.iter().filter_map(|u|match u.root {
++                RootType::Other(k) if super::super::ordinary_fixed_texture_kind(k).is_some()=>Some((k,u.slot,u.dword)),
++                _=>None,
++            }).collect::<Vec<_>>();
++            assert_eq!(actual,[(code,2,0)]);
++            let names=dxil_names(&out.dxil);
++            assert!(names.iter().any(|n|n=="dx.op.textureLoad.i32"),"{names:?}");
++            if kind==ResourceType::Uav {assert!(names.iter().any(|n|n=="dx.op.textureStore.i32"));}
++        }
++    }
++
+     #[test]
+     fn image_store_matches_the_uav_load_type() {
+         let load = image_load_2d(5, 1, 16, 1);
+diff --git a/crates/larp-shader/src/emit/mod.rs b/crates/larp-shader/src/emit/mod.rs
+index 5970c6b..9a16604 100644
+--- a/crates/larp-shader/src/emit/mod.rs
++++ b/crates/larp-shader/src/emit/mod.rs
+@@ -179,7 +179,7 @@ pub use shader::{
+     FLAT_TABLE_MAX_ENTRIES, FLAT_TABLE_SPACE, MAX_FLAT_TABLES_COMPUTE, MAX_FLAT_TABLES_GRAPHICS,
+     MAX_STATIC_SRVS, MAX_STATIC_SRVS_CS, MAX_STATIC_SRVS_MAX, MAX_STATIC_SRVS_PS, MAX_STATIC_UAVS,
+     PROMO_CBV_MAX_BYTES, PROMO_CBV_SPACE, PromoCbv, STATIC_VIEW_SPACE, StaticView,
+-    TABLE_SLOT_MASK, USER_PROMO_DELTAS, USER_PROMO_DELTAS_WIDE, USER_ORDINARY_FIXED_TEX2D, USER_ORDINARY_FIXED_TEX2D_UAV, USER_ORDINARY_FIXED_TEX2D_ARRAY, USER_ORDINARY_FIXED_TEX2D_ARRAY_UAV, stage_max_promo,
++    TABLE_SLOT_MASK, USER_PROMO_DELTAS, USER_PROMO_DELTAS_WIDE, USER_ORDINARY_FIXED_TEX2D, USER_ORDINARY_FIXED_TEX2D_UAV, USER_ORDINARY_FIXED_TEX2D_ARRAY, USER_ORDINARY_FIXED_TEX2D_ARRAY_UAV, USER_ORDINARY_FIXED_UINT_TEX2D, USER_ORDINARY_FIXED_UINT_TEX2D_UAV, USER_ORDINARY_FIXED_UINT_TEX2D_ARRAY, USER_ORDINARY_FIXED_UINT_TEX2D_ARRAY_UAV, ordinary_fixed_texture_kind, stage_max_promo,
+     stage_max_static_srvs,
+     BYTES_IN_HEAP, CONSTANTS_IN_HEAP, CONSTANTS_REACH, MEMORY_FAULTS, MEMORY_PAGES, ROOT_CBV_SPACE, SAMPLER_SPACE, SLOT_FAULTS, SLOT_MEMORY, SHIFT_STRUCTURE, SLOT_SHIFTS, SLOT_STRIDES,
+     SLOT_STRIDES_COUNT, SLOT_TABLES, USER_DATA_SPACE, USER_GROUP_BASE, USER_MEMORY_BASE, USER_QUAD_MASK, USER_ZERO,
+diff --git a/crates/larp-shader/src/emit/shader.rs b/crates/larp-shader/src/emit/shader.rs
+index 95f53c5..21bdeac 100644
+--- a/crates/larp-shader/src/emit/shader.rs
++++ b/crates/larp-shader/src/emit/shader.rs
+@@ -372,6 +372,26 @@ pub const USER_ORDINARY_FIXED_TEX2D_UAV: u32 = 0x10e;
+ /// view cannot be substituted even if they happen to name the same image.
+ pub const USER_ORDINARY_FIXED_TEX2D_ARRAY: u32 = 0x120;
+ pub const USER_ORDINARY_FIXED_TEX2D_ARRAY_UAV: u32 = 0x121;
++/// Unsigned integer views must not be substituted for float/normalized views.
++pub const USER_ORDINARY_FIXED_UINT_TEX2D: u32 = 0x122;
++pub const USER_ORDINARY_FIXED_UINT_TEX2D_UAV: u32 = 0x123;
++pub const USER_ORDINARY_FIXED_UINT_TEX2D_ARRAY: u32 = 0x124;
++pub const USER_ORDINARY_FIXED_UINT_TEX2D_ARRAY_UAV: u32 = 0x125;
++
++/// (UAV, array, unsigned integer) of one explicitly supported ordinary ABI.
++pub fn ordinary_fixed_texture_kind(kind:u32)->Option<(bool,bool,bool)> {
++    Some(match kind {
++        USER_ORDINARY_FIXED_TEX2D=>(false,false,false),
++        USER_ORDINARY_FIXED_TEX2D_UAV=>(true,false,false),
++        USER_ORDINARY_FIXED_TEX2D_ARRAY=>(false,true,false),
++        USER_ORDINARY_FIXED_TEX2D_ARRAY_UAV=>(true,true,false),
++        USER_ORDINARY_FIXED_UINT_TEX2D=>(false,false,true),
++        USER_ORDINARY_FIXED_UINT_TEX2D_UAV=>(true,false,true),
++        USER_ORDINARY_FIXED_UINT_TEX2D_ARRAY=>(false,true,true),
++        USER_ORDINARY_FIXED_UINT_TEX2D_ARRAY_UAV=>(true,true,true),
++        _=>return None,
++    })
++}
+ 
+ /// `ShaderFlags` bits (metadata) and their `SFI0` feature bits.
+ pub(crate) mod flags {
