@@ -1,0 +1,229 @@
+diff --git a/crates/larp-gpu/src/barriers/legacy.rs b/crates/larp-gpu/src/barriers/legacy.rs
+index 27762bf..aeeb46e 100644
+--- a/crates/larp-gpu/src/barriers/legacy.rs
++++ b/crates/larp-gpu/src/barriers/legacy.rs
+@@ -1105,6 +1105,53 @@ impl TitleBuffers {
+         Ok(())
+     }
+ 
++    /// Prepare one fresh private CBV from a proved immutable UPLOAD source.
++    /// Plan both native copies and the CBV transition atomically before
++    /// emitting anything. No enhanced copy helper or assumed UAV state.
++    pub(crate) fn padded_upload_cbv(&mut self,list:&ID3D12GraphicsCommandList,
++        source:&ID3D12Resource,offset:u64,len:u64,zero:&ID3D12Resource,dst:&ID3D12Resource)
++        ->windows::core::Result<()> {
++        if queue(list).map_err(invalid)?!=Queue::Direct || len==0 || len>65536 {
++            return Err(invalid("ordinary padded CBV requires direct list and bounded length"));
++        }
++        let room=len.next_multiple_of(256);
++        Self::range(source,offset,len)?;
++        Self::range(dst,0,room)?;
++        if room>len {Self::range(zero,0,room-len)?;}
++        let source_key=source.as_raw() as usize;
++        let zero_key=zero.as_raw() as usize;
++        let dst_key=dst.as_raw() as usize;
++        if self.buffers.contains_key(&dst_key)||dst_key==source_key||dst_key==zero_key {
++            return Err(invalid("ordinary padded CBV destination is not fresh"));
++        }
++        // Reject any default/copy-destination source before a marker or
++        // speculative transition is made; only actual immutable upload
++        // ownership has a positively known native source state here.
++        for r in [source,zero] {
++            let mut props=D3D12_HEAP_PROPERTIES::default();
++            unsafe{r.GetHeapProperties(Some(&mut props),None)?;}
++            if props.Type!=D3D12_HEAP_TYPE_UPLOAD {
++                return Err(invalid("ordinary padded CBV source is not immutable UPLOAD"));
++            }
++        }
++        let from=self.attach(source,false)?;
++        let zeros=self.attach(zero,false)?;
++        let to=self.attach(dst,true)?;
++        let mut sim=HashMap::from([(from,self.buffers[&from].state),(zeros,self.buffers[&zeros].state),
++            (to,self.buffers[&to].state)]);
++        let mut legs=vec![Self::plan_leg(&mut sim,from,offset,to,0,len).map_err(invalid)?];
++        if room>len {legs.push(Self::plan_leg(&mut sim,zeros,0,to,len,room-len).map_err(invalid)?);}
++        let cbv=Self::plan_use(&mut sim,to,super::ACCESS_CONSTANT_BUFFER).map_err(invalid)?;
++        for leg in legs {
++            let (from,to)=(leg.source.key,leg.destination.key);
++            self.emit_use(list,leg.source);self.emit_use(list,leg.destination);
++            unsafe{list.CopyBufferRegion(self.buffers[&to].resource(),leg.destination_offset,
++                self.buffers[&from].resource(),leg.source_offset,leg.len);}
++        }
++        self.emit_use(list,cbv);
++        Ok(())
++    }
++
+     pub(crate) fn finish(&mut self,list:&ID3D12GraphicsCommandList) -> windows::core::Result<()> {
+         for tracked in self.buffers.values_mut() { tracked.finish(list).map_err(invalid)?; }
+         Ok(())
+@@ -1157,6 +1204,77 @@ mod tests {
+         assert!(plain_desc(&d,&[]).is_err());
+     }
+ 
++    #[test]
++    fn legacy_adapter_padded_upload_cbv_exact_native_bytes() {
++        let thread=std::thread::current();
++        const CHILD:&str="LMB_PADDED_CBV_CHILD";
++        if std::env::var_os(CHILD).is_none(){
++            let mut child=std::process::Command::new(std::env::current_exe().unwrap())
++                .args(["--exact",thread.name().unwrap(),"--nocapture"]).env(CHILD,"1").spawn().unwrap();
++            let deadline=std::time::Instant::now()+std::time::Duration::from_secs(60);
++            loop{
++                if let Some(status)=child.try_wait().unwrap(){assert!(status.success(),"WARP child failed: {status}");return;}
++                if std::time::Instant::now()>=deadline {let _=child.kill();let _=child.wait();panic!("WARP padded CBV timed out");}
++                std::thread::sleep(std::time::Duration::from_millis(50));
++            }
++        }
++        unsafe {
++            let mut debug:Option<ID3D12Debug>=None;
++            if D3D12GetDebugInterface(&mut debug).is_ok()&&let Some(d)=debug {d.EnableDebugLayer();}
++            let adapter:IDXGIAdapter=CreateDXGIFactory1::<IDXGIFactory4>().unwrap().EnumWarpAdapter().unwrap();
++            let mut device:Option<ID3D12Device>=None;
++            D3D12CreateDevice(&adapter,D3D_FEATURE_LEVEL_12_0,&mut device).unwrap();
++            let device=device.unwrap();let kind=D3D12_COMMAND_LIST_TYPE_DIRECT;
++            let alloc:ID3D12CommandAllocator=device.CreateCommandAllocator(kind).unwrap();
++            let list:ID3D12GraphicsCommandList=device.CreateCommandList(0,kind,&alloc,None).unwrap();
++            let queue:ID3D12CommandQueue=device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC{Type:kind,..Default::default()}).unwrap();
++            let make=|heap,initial,flags| {
++                let props=D3D12_HEAP_PROPERTIES{Type:heap,CreationNodeMask:1,VisibleNodeMask:1,..Default::default()};
++                let desc=D3D12_RESOURCE_DESC{Dimension:D3D12_RESOURCE_DIMENSION_BUFFER,Width:256,Height:1,DepthOrArraySize:1,
++                    MipLevels:1,SampleDesc:DXGI_SAMPLE_DESC{Count:1,Quality:0},Layout:D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
++                    Flags:flags,..Default::default()};
++                let mut out:Option<ID3D12Resource>=None;
++                device.CreateCommittedResource(&props,D3D12_HEAP_FLAG_NONE,&desc,initial,None,&mut out).unwrap();
++                out.unwrap()
++            };
++            let source=make(D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ,D3D12_RESOURCE_FLAG_NONE);
++            let zero=make(D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ,D3D12_RESOURCE_FLAG_NONE);
++            let dest=make(D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
++            let bad=make(D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
++            let back=make(D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_NONE);
++            for (r,v) in [(&source,0x5bu8),(&zero,0)]{
++                let mut p=std::ptr::null_mut();r.Map(0,None,Some(&mut p)).unwrap();
++                std::ptr::write_bytes(p.cast::<u8>(),v,256);r.Unmap(0,None);
++            }
++            let mut tracker=TitleBuffers::default();
++            assert!(tracker.padded_upload_cbv(&list,&bad,7,17,&zero,&dest).is_err());
++            assert!(tracker.is_empty());
++            tracker.padded_upload_cbv(&list,&source,7,17,&zero,&dest).unwrap();
++            assert_eq!(tracker.buffers[&(dest.as_raw() as usize)].state.current(),D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER.0 as u32);
++            assert!(tracker.padded_upload_cbv(&list,&source,7,17,&zero,&dest).is_err());
++            tracker.use_for_copy(&list,&dest,super::super::ACCESS_COPY_SOURCE).unwrap();
++            list.CopyBufferRegion(&back,0,&dest,0,256);
++            tracker.finish(&list).unwrap();list.Close().unwrap();
++            let command:ID3D12CommandList=list.cast().unwrap();queue.ExecuteCommandLists(&[Some(command)]);
++            let fence:ID3D12Fence=device.CreateFence(0,D3D12_FENCE_FLAG_NONE).unwrap();queue.Signal(&fence,1).unwrap();
++            let deadline=std::time::Instant::now()+std::time::Duration::from_secs(30);
++            while fence.GetCompletedValue()<1{device.GetDeviceRemovedReason().unwrap();assert!(std::time::Instant::now()<deadline);std::thread::yield_now();}
++            device.GetDeviceRemovedReason().unwrap();
++            let mut p=std::ptr::null_mut();back.Map(0,None,Some(&mut p)).unwrap();
++            let bytes=std::slice::from_raw_parts(p.cast::<u8>(),256);
++            assert_eq!(&bytes[..17],&[0x5b;17]);assert_eq!(&bytes[17..],&[0;239]);back.Unmap(0,None);
++            if let Ok(info)=device.cast::<ID3D12InfoQueue>() {
++                for i in 0..info.GetNumStoredMessages(){
++                    let mut size=0;if info.GetMessage(i,None,&mut size).is_err()||size==0{continue;}
++                    let mut storage=vec![0u64;size.div_ceil(8)];let m=storage.as_mut_ptr().cast::<D3D12_MESSAGE>();
++                    info.GetMessage(i,Some(m),&mut size).unwrap();
++                    assert!((*m).Severity.0>D3D12_MESSAGE_SEVERITY_ERROR.0,"{}",
++                        String::from_utf8_lossy(std::slice::from_raw_parts((*m).pDescription,(*m).DescriptionByteLength)));
++                }
++            }
++        }
++    }
++
+     #[test]
+     fn legacy_adapter_warp_exact_texture_and_buffer_readback() {
+         let thread=std::thread::current();
+diff --git a/crates/larp-gpu/src/descriptor/host.rs b/crates/larp-gpu/src/descriptor/host.rs
+index b0a1486..fa1468c 100644
+--- a/crates/larp-gpu/src/descriptor/host.rs
++++ b/crates/larp-gpu/src/descriptor/host.rs
+@@ -4193,7 +4193,7 @@ fn srv_buffer_view_range(base: u64, backing_len: u64, words: &[u32; 10], need: u
+ }
+ 
+ /// A deliberately narrow scalar-direct read profile. An ordinary CBV
+-/// must have a complete aligned native CBV, and raw/structured buffer SRVs
++/// must have a finite native or explicitly padded CBV, and raw/structured buffer SRVs
+ /// must name their entire finite view without clipping or typed conversion.
+ pub(crate) fn legacy_scalar_buffer_spec(view:&View)->Option<(u64,u64,bool)> {
+     legacy_scalar_buffer_spec_with(view,|r|crate::resource::buffer_bytes(r as crate::object::This)
+@@ -4204,7 +4204,7 @@ fn legacy_scalar_buffer_spec_with(view:&View,mut bytes:impl FnMut(usize)->Option
+     ->Option<(u64,u64,bool)> {
+     if let View::Constant(address,size)=*view {
+         let len=u64::from(size);
+-        if address==0 || len==0 || len>65536 || len%256!=0 {return None;}
++        if address==0 || len==0 || len>65536 {return None;}
+         address.checked_add(len)?;
+         return Some((address,len,true));
+     }
+@@ -4251,7 +4251,7 @@ pub(crate) fn legacy_scalar_buffer_window(offset:u64,len:u64,owner_start:u64,own
+ }
+ 
+ #[test]
+-fn legacy_scalar_buffer_spec_and_native_window_keep_exact_class_and_range() {
++fn legacy_adapter_scalar_buffer_spec_and_native_window_keep_exact_class_and_range() {
+     let raw=|first,count,fmt,flags,stride| {
+         let d=D3D12_SHADER_RESOURCE_VIEW_DESC{
+             Format:fmt,ViewDimension:D3D12_SRV_DIMENSION_BUFFER,
+@@ -4267,7 +4267,9 @@ fn legacy_scalar_buffer_spec_and_native_window_keep_exact_class_and_range() {
+     assert_eq!(range(&raw(0,4,DXGI_FORMAT_R32_UINT,D3D12_BUFFER_SRV_FLAG_NONE,0)),None);
+     assert_eq!(range(&raw(0,4,DXGI_FORMAT_UNKNOWN,D3D12_BUFFER_SRV_FLAG_NONE,3)),None);
+     assert_eq!(range(&View::Constant(0x1000,256)),Some((0x1000,256,true)));
+-    assert_eq!(range(&View::Constant(0x1000,32)),None);
++    assert_eq!(range(&View::Constant(0x1000,32)),Some((0x1000,32,true)));
++    assert_eq!(range(&View::Constant(0x1000,65537)),None);
++    assert_eq!(legacy_scalar_buffer_window(256,32,0,512,true),None);
+     assert_eq!(range(&View::Constant(u64::MAX-3,256)),None);
+     assert_eq!(legacy_scalar_buffer_window(20,32,16,52,false),Some((16,36,4)));
+     assert_eq!(legacy_scalar_buffer_window(20,32,20,52,false),None);
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index ada5b60..543164e 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -7234,8 +7234,26 @@ impl State {
+             || d.Flags.0&D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE.0!=0
+             || unsafe{shadow.buffer.GetGPUVirtualAddress()}==0{return None;}
+         let end=shadow.resource_width().min(d.Width);
+-        let (start,extent,shift)=crate::descriptor::host::legacy_scalar_buffer_window(offset,len,owner_start,end,cbv)?;
++        let window=crate::descriptor::host::legacy_scalar_buffer_window(offset,len,owner_start,end,cbv);
+         let slot=self.single(key,host)?;
++        if cbv && window.is_none() {
++            // Short/unaligned title CBVs need padding. This first ordinary
++            // copy route is only for an actually immutable UPLOAD buffer;
++            // unknown GPU-written default-heap state remains unsupported.
++            if offset<owner_start||offset.checked_add(len)?>end{return None;}
++            let mut props=D3D12_HEAP_PROPERTIES::default();
++            unsafe{shadow.buffer.GetHeapProperties(Some(&mut props),None).ok()?;}
++            if props.Type!=D3D12_HEAP_TYPE_UPLOAD{return None;}
++            let room=len.next_multiple_of(256);
++            let fresh=crate::host::host()?.uav_buffer(crate::hostmem::Pool::Bind,room)?;
++            let zero=&zero_cb()?.0;
++            shadow.refresh(list,address,len,Ask::sized(Who::TableCbv,len));
++            list.legacy_padded_upload_cbv(&shadow.buffer,offset,len,zero,&fresh).ok()?;
++            if !host.legacy_scalar_cbv_at(slot,&fresh,0,room){return None;}
++            self.held.push(HeldResource(fresh,None));
++            return Some([slot,0,0]);
++        }
++        let (start,extent,shift)=window?;
+         if cbv {
+             if !host.legacy_scalar_cbv_at(slot,&shadow.buffer,start,extent){return None;}
+         } else {
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index a89f51a..9f1194f 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -17503,6 +17503,14 @@ impl HostList {
+         }
+         self.rec_mut(false).legacy_title_buffers.copy(&self.list,src,src_offset,dst,dst_offset,len,scratch)
+     }
++    pub(crate) fn legacy_padded_upload_cbv(&self, source:&ID3D12Resource,offset:u64,len:u64,
++        zero:&ID3D12Resource,dst:&ID3D12Resource)->windows::core::Result<()> {
++        if !self.legacy_barriers(){return Err(windows::Win32::Foundation::E_INVALIDARG.into());}
++        crate::barriers::flush(self);
++        self.rec_mut(false).legacy_title_buffers.padded_upload_cbv(&self.list,source,offset,len,zero,dst)?;
++        self.mark_work();
++        Ok(())
++    }
+     pub(crate) fn legacy_title_footprint(&self, buffer:&ID3D12Resource, access:u32) -> windows::core::Result<()> {
+         if !self.legacy_barriers() { return Err(windows::Win32::Foundation::E_INVALIDARG.into()); }
+         self.rec_mut(false).legacy_title_buffers.use_for_copy(&self.list,buffer,access)
