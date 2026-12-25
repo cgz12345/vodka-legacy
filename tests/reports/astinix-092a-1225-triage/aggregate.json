@@ -1,0 +1,90 @@
+{
+  "sha256": "e0ed1d745eb29c16688fe978f3f5b72e328167367dfbd473c4e6d97a83bfa321",
+  "bytes": 7997191,
+  "lines": 20401,
+  "first_ambient_utc": "2026-12-25T14:09:50.264798Z",
+  "last_log_utc": "2026-12-25T14:45:16.303826Z",
+  "dense_draw_threshold_gt": 1000,
+  "dense_logged_fps": {
+    "n": 246,
+    "min": 5.3,
+    "median": 10.1,
+    "p95_nearest_lower": 16.8,
+    "max": 30.0
+  },
+  "dense_logged_hitch_timings": {
+    "dt_ms": {
+      "n": 11987,
+      "min": 65.0,
+      "median": 96.9,
+      "p95_nearest_lower": 136.3,
+      "max": 2737.5
+    },
+    "thin_wait_ms": {
+      "n": 11987,
+      "min": 0.1,
+      "median": 79.9,
+      "p95_nearest_lower": 113.2,
+      "max": 2451.7
+    },
+    "prep_ms": {
+      "n": 11987,
+      "min": 1.6,
+      "median": 8.1,
+      "p95_nearest_lower": 17.0,
+      "max": 140.3
+    },
+    "pre_prep_ms": {
+      "n": 11987,
+      "min": 0.1,
+      "median": 1.1,
+      "p95_nearest_lower": 5.5,
+      "max": 83.7
+    },
+    "present_ms": {
+      "n": 11987,
+      "min": 0.7,
+      "median": 2.2,
+      "p95_nearest_lower": 2.8,
+      "max": 99.1
+    },
+    "gpu_wait_ms": {
+      "n": 11987,
+      "min": 0.0,
+      "median": 0.0,
+      "p95_nearest_lower": 0.0,
+      "max": 55.2
+    },
+    "pso_wait_ms": {
+      "n": 11987,
+      "min": 0.0,
+      "median": 0.0,
+      "p95_nearest_lower": 0.0,
+      "max": 2667.5
+    },
+    "copies_ms": {
+      "n": 11987,
+      "min": 0.0,
+      "median": 0.2,
+      "p95_nearest_lower": 0.3,
+      "max": 14.8
+    },
+    "draws": {
+      "n": 11987,
+      "min": 1041.0,
+      "median": 6551.0,
+      "p95_nearest_lower": 11154.0,
+      "max": 21767.0
+    }
+  },
+  "largest_logged_wait_field": {
+    "pso_wait_ms": 9,
+    "thin_wait_ms": 11956,
+    "prep_ms": 12,
+    "gpu_wait_ms": 3,
+    "present_ms": 7
+  },
+  "error_or_device_loss_or_unhandled": 0,
+  "freeze_entries": 1,
+  "no_frame_stall_entries": 0
+}
