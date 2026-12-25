@@ -1,0 +1,39 @@
+name: Streaming pressure policy research
+on:
+  workflow_dispatch:
+  push:
+    branches: [vodka-dev]
+    paths:
+      - 'research/memory-pressure/**'
+      - '.github/workflows/memory-pressure-research.yml'
+permissions:
+  contents: read
+jobs:
+  source-policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reconstruct both exact tagged and candidate source trees
+        run: |
+          git config --global core.autocrlf false
+          git init vodka-base
+          git -C vodka-base fetch --depth=1 https://git.gtahub.st/github/git.vodka.build--skuza--vodka.git refs/tags/v0.9.2:refs/tags/v0.9.2
+          git -C vodka-base fetch --depth=1 https://git.gtahub.st/github/git.vodka.build--skuza--vodka.git refs/tags/v0.8.1:refs/tags/v0.8.1
+          git fetch --depth=1 origin refs/tags/v0.8.11
+          test "$(git rev-parse FETCH_HEAD)" = 30f6f9ee9aa59cc81ccf232e6c65d6b2c34ae79e
+          mkdir -p legacy0811
+          git archive FETCH_HEAD tools larp/shaders/replace | tar -x -C legacy0811
+          python legacy0811/tools/prepare-vodka081.py --vodka vodka-base --out source0811 --ledger ledger0811.json
+          git fetch --depth=1 origin 48781ba0291b5df13038c95b5fe5bb5511f4238e
+          test "$(git rev-parse FETCH_HEAD)" = 48781ba0291b5df13038c95b5fe5bb5511f4238e
+          mkdir -p fixed092
+          git archive FETCH_HEAD tools larp/shaders/replace | tar -x -C fixed092
+          python fixed092/tools/prepare-vodka092.py --vodka vodka-base --out source092 --ledger ledger092.json
+          python -c 'import json; assert json.load(open("ledger0811.json"))["source_tree"]=="3ec96f22c9cd5a36cf7ef46d810ba8e80e87e78f"; assert json.load(open("ledger092.json"))["source_tree"]=="2a0348b98be14bae03a85ac560e6e0e6fec7fd49"'
+      - name: Compare actual source policies and opt-in prototype
+        run: |
+          rustup toolchain install 1.98.1 --profile minimal
+          rustup run 1.98.1 python research/memory-pressure/early-stream-relief/check_policy.py --old source0811 --current source092

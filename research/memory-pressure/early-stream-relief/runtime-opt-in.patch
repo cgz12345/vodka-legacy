@@ -1,0 +1,87 @@
+--- a/crates/larp-gpu/src/cardmem.rs
++++ b/crates/larp-gpu/src/cardmem.rs
+@@ -428,6 +428,7 @@
+     Unknown,
+     Clear,
+     FgReserve,
++    StreamReserve,
+     Margin,
+     Sustained,
+     OverBudget,
+@@ -437,7 +438,7 @@
+     fn floor(self) -> u32 {
+         match self {
+             Self::Unknown | Self::Clear => 0,
+-            Self::FgReserve | Self::Margin => CARD_OVER,
++            Self::FgReserve | Self::StreamReserve | Self::Margin => CARD_OVER,
+             Self::Sustained => EMERGENCY,
+             Self::OverBudget => MOST_PRESSURE,
+         }
+@@ -482,6 +483,29 @@
+     f.target().min(f.budget.saturating_sub(margin))
+ }
+ 
++/// Opt-in conservative pre-margin relief for NoMesh. The 0.8.11 port
++/// actually drove the pressure state from its stream target; on 0.9.2
++/// the target restricts elastic growth but the advertised card_floor is
++/// only logged. Restore far-band relief without asking for near mips
++/// earlier than the upstream sustained/emergency logic.
++fn early_stream_pressure(
++    base: CardPressure, card: Option<Figures>, pct: u64, nomesh: bool,
++    stalled: bool, enabled: bool,
++) -> CardPressure {
++    if enabled && nomesh && pct != 0 && base == CardPressure::Clear
++        && pressure_figures(card).is_some_and(|f| f.used >= stream_target(f, pct) || stalled)
++    {
++        CardPressure::StreamReserve
++    } else {
++        base
++    }
++}
++
++fn early_stream_relief_enabled() -> bool {
++    static ENABLED: OnceLock<bool> = OnceLock::new();
++    *ENABLED.get_or_init(|| std::env::var("LARP_STREAM_EARLY_RELIEF").is_ok_and(|v| v.trim() == "1"))
++}
++
+ fn card_pressure_limit(f: Figures, pct: u64) -> u32 {
+     if f.budget == 0 {
+         0
+@@ -612,7 +636,7 @@
+         // Neither an unknown budget nor a brief dip out of sustained
+         // pressure confirms enough room to restore near mips.
+         let needs_room = self.level >= EMERGENCY || s.pool_milli >= 900;
+-        let has_room = matches!(s.card, CardPressure::Clear | CardPressure::FgReserve);
++        let has_room = matches!(s.card, CardPressure::Clear | CardPressure::FgReserve | CardPressure::StreamReserve);
+         if self.level == floor || (needs_room && !has_room) {
+             self.calm = 0;
+             return None;
+@@ -720,7 +744,8 @@
+     });
+     // An allocation the arena has no space for needs the full relief.
+     let ram_held = held && delta.space == 0;
+-    let pressure = sample.pressure();
++    let pressure = early_stream_pressure(sample.pressure(), valid_card, margin_pct,
++        larp_shader::emit::mesh_emulation(), stalled, early_stream_relief_enabled());
+     let pool_milli = if budget == 0 { 0 } else { (u128::from(used) * 1000 / u128::from(budget)) as u64 };
+     let shortage = shortage(refused, delta.space, budget, next_budget);
+     let changed = p.step(Sample { refused: shortage, ram_held, pool_milli, card: pressure });
+@@ -739,6 +764,8 @@
+             space_refused_total = space_total,
+             memory = %crate::hostmem::snapshot(),
+             cause = ?pressure,
++            requested_card_floor = pressure.floor(),
++            early_stream_relief = early_stream_relief_enabled(),
+             level,
+             pool_mb = used >> 20,
+             budget_mb = budget >> 20,
+@@ -864,7 +891,9 @@
+         budget_mb = mb(f.budget),
+         target_mb = mb(f.target()),
+         stream_target_mb = mb(stream_target(f, stream_margin_pct())),
++        // Historical pre-margin diagnostic, not the active hysteretic floor.
+         card_floor = card_pressure_limit(f, stream_margin_pct()),
++        early_stream_relief = early_stream_relief_enabled(),
+         budget_samples = interval.samples,
+         over_target_samples = interval.over_target,
+         at_budget_samples = interval.at_budget,
