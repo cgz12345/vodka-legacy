@@ -9,6 +9,7 @@ on:
       - 'tools/vodka092_candidate/nonrt-ssgi-and-runtime-capability.patch'
       - 'tools/vodka092_candidate/nonrt-software-bvh-metadata.patch'
       - 'tools/vodka092_candidate/nonrt-native-builder-probe.patch'
+      - 'tools/vodka092_candidate/nonrt-native-header-ssgi-ray-planner.patch'
       - 'tests/d3d12-repro/render_compare.cpp'
       - 'tests/d3d12-repro/frame_pipeline.inc'
       - 'tests/d3d12-repro/frame_scene.hlsl'
@@ -33,6 +34,7 @@ jobs:
           python research/nonrt-lighting/reflection-confidence/reflection_confidence.py
           OPENBLAS_NUM_THREADS=1 python research/nonrt-lighting/ssgi-bitmask/ssgi_visibility_bitmask.py --sectors 32 --out /tmp/ssgi-research.json
           python research/nonrt-lighting/ssgi-bitmask/runtime_sectors_test.py
+          python research/nonrt-lighting/ssgi-bitmask/sparse_request_fixture.py
           cd research/nonrt-lighting/software-bvh
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic test.cpp -o /tmp/bvh-test
           /tmp/bvh-test
@@ -114,7 +116,16 @@ jobs:
           $env:LARP_FIXTURE_SSGI_BITMASK = '1'
           & .\frame_pipeline.exe --ambient
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:LARP_FIXTURE_SSGI_BVH_REQUESTS = '1'
+          & .\frame_pipeline.exe --ambient
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item Env:LARP_FIXTURE_SSGI_BVH_REQUESTS
           Remove-Item Env:LARP_FIXTURE_SSGI_BITMASK
+      - name: WARP actual sparse SSGI requests into native-format synthetic BVH
+        shell: pwsh
+        run: |
+          & .\native_node_warp.exe native-node-walk.dxil --requests ssgi-bvh-requests.bin
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: WARP exact ambient path, lamp leaves the view
         shell: pwsh
         run: |
@@ -147,6 +158,7 @@ jobs:
             software_bvh_warp.exe
             native_node_warp.exe
             reflection_confidence_warp.exe
+            ssgi-bvh-requests.bin
           if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         if: always()

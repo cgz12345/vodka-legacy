@@ -1,0 +1,489 @@
+diff --git a/crates/larp-gpu/src/ambient.rs b/crates/larp-gpu/src/ambient.rs
+index ad53956..7872b2b 100644
+--- a/crates/larp-gpu/src/ambient.rs
++++ b/crates/larp-gpu/src/ambient.rs
+@@ -566,6 +566,10 @@ RWStructuredBuffer<float4> points : register(u2);
+ #define HY 180
+ #define TX 80
+ #define TY 45
++// The request tail uses only the unused high portion of points in the 80x45
++// non-RT grid. No allocation or root-signature changes. End == POINTS_READY.
++#define BVH_REQUEST_STRIDE 3
++#define BVH_REQUEST_BASE (POINTS_READY - BVH_REQUEST_STRIDE * TX * TY)
+ #define SNAP_META (SHARES + 25 * CELLS)
+ #define HIST_META (SNAP_META + 6)
+ #define SNAP_DEPTH (HIST_META + 6)
+@@ -1113,11 +1117,43 @@ float4 ssgi_history_sample(float3 surface,float3 old_right,float3 old_up,float3
+     if(!finite3(rgb))return 0;
+     return float4(max(rgb,0),1);
+ }
++#ifdef SSGI_BVH_REQUESTS
++// No traversal here. Record a candidate only for an angular sector not
++// occupied by depth geometry, even when covered radiance history was stale.
++void bvh_clear_request(uint at) {
++    points[at] = 0;
++    points[at+1] = 0;
++    points[at+2] = 0;
++}
++bool bvh_direction(float3 normal, float2 screen_dir, uint sector, out float3 world_ray) {
++    world_ray = 0;
++    // Screen y points down; camera view y points up. Project the slice's
++    // direction onto the local normal's tangent plane.
++    float3 radial=float3(screen_dir.x,-screen_dir.y,0);
++    float3 tangent=radial-normal*dot(radial,normal);
++    float len2=dot(tangent,tangent);
++    if(!finite1(len2)||len2<1e-6)return false;
++    float q=(float(sector)+.5)/32.0;
++    float3 view_ray=normalize(tangent*rsqrt(len2)*sqrt(1.0-q)+normal*sqrt(q));
++    float elevation=dot(view_ray,normal);
++    if(!finite3(view_ray)||elevation<=0||min(31u,uint(floor(elevation*elevation*32.0)))!=sector)return false;
++    float3 world=camera_right.xyz*view_ray.x+camera_up.xyz*view_ray.y+camera_forward.xyz*view_ray.z;
++    float world_len2=dot(world,world);
++    if(!finite1(world_len2)||world_len2<1e-6)return false;
++    world_ray=world*rsqrt(world_len2);
++    return finite3(world_ray);
++}
++#endif
+ float4 trace_diffuse_mask(int2 p,float3 c,float3 normal,float3 origin,
+-    float3 old_right,float3 old_up,float3 old_forward,float3 old_at,float2 projection) {
++    float3 old_right,float3 old_up,float3 old_forward,float3 old_at,float2 projection,
++    uint request_at) {
+     const float radius_m=5.0;
+     float radius_px=clamp(radius_m*float(height)/(2.0*camera_tan*c.z),2.0,160.0);
+     float4 sum=0;
++#ifdef SSGI_BVH_REQUESTS
++    uint best_count=0u, best_slice=0u, best_sector=0u;
++    float3 best_ray=0;
++#endif
+     [loop]
+     for(uint slice=0;slice<8u;slice++) {
+         float si,co;sincos(6.2831853*(float(slice)+.5)/8.0,si,co);
+@@ -1148,7 +1184,31 @@ float4 trace_diffuse_mask(int2 p,float3 c,float3 normal,float3 origin,
+             sum+=float(countbits(fresh))*hit;
+             if(occupied==0xffffffffu)break;
+         }
++#ifdef SSGI_BVH_REQUESTS
++        uint unknown=~occupied;
++        uint count=countbits(unknown);
++        if(count>best_count) {
++            // Prefer a sector near the middle of the cosine-energy domain.
++            // firstbithigh/low is called only on a nonzero mask.
++            uint mid_or_above=unknown&0xffff0000u;
++            uint sector=mid_or_above!=0u?(uint)firstbitlow(mid_or_above):(uint)firstbithigh(unknown);
++            float3 ray;
++            if((occupied&(1u<<sector))==0u && bvh_direction(normal,float2(co,si),sector,ray)) {
++                best_count=count; best_slice=slice; best_sector=sector; best_ray=ray;
++            }
++        }
++#endif
++    }
++#ifdef SSGI_BVH_REQUESTS
++    float3 world_origin=to_world(origin);
++    if(best_count!=0u && finite3(world_origin)) {
++        points[request_at+1]=float4(best_ray,radius_m);
++        points[request_at+2]=float4(asfloat(frame_lo),asfloat(frame_hi),float(best_slice),float(best_sector));
++        // Valid flag is numeric 1, and written last. Reader still requires the
++        // existing dispatch UAV barrier and an exact current frame tag.
++        points[request_at]=float4(world_origin,1.0);
+     }
++#endif
+     // 8 azimuth slices * 32 cosine-energy sectors. Unknown remains zero
+     // confidence and the caller retains its existing spatial fallback.
+     return sum/256.0;
+@@ -1159,7 +1219,14 @@ float4 trace_diffuse_mask(int2 p,float3 c,float3 normal,float3 origin,
+ [numthreads(8, 8, 1)]
+ void trace_diffuse(uint3 id : SV_DispatchThreadID) {
+     if (id.x >= TX || id.y >= TY) return;
+-    uint at = TRACE + id.y * TX + id.x;
++    uint probe = id.y * TX + id.x;
++    uint at = TRACE + probe;
++    uint request_at=BVH_REQUEST_BASE+BVH_REQUEST_STRIDE*probe;
++#ifdef SSGI_BVH_REQUESTS
++    // Every in-bounds invocation clears all of its record, before any
++    // camera/history/depth rejection. Stale data cannot survive this pass.
++    bvh_clear_request(request_at);
++#endif
+     if (!history_valid() || cells[CELLS].a == 0.0) {
+         cells[at] = 0;
+         return;
+@@ -1185,7 +1252,7 @@ void trace_diffuse(uint3 id : SV_DispatchThreadID) {
+     float3 old_at = cells[HIST_META + 5].xyz;
+     float2 old_projection = cells[HIST_META + 1].xz;
+ #ifdef SSGI_VISIBILITY_BITMASK
+-    cells[at]=trace_diffuse_mask(p,c,n,origin,old_right,old_up,old_forward,old_at,old_projection);
++    cells[at]=trace_diffuse_mask(p,c,n,origin,old_right,old_up,old_forward,old_at,old_projection,request_at);
+ #else
+     float4 sum = 0;
+     [loop]
+@@ -1891,6 +1958,16 @@ const CELLS: u64 = 64 * 36;
+ const CELL_BYTES: u64 = (2 * CELLS + 1 + 25 * CELLS + 12 + 2 * 320 * 180 + 80 * 45 + 4 + 2 * (CELLS / 4) + 2 * CELLS + 1 + 12 + 2 * CELLS + 3 + 8 + 80 * 45 + 160 * 90 + 80 * 45) * 16;
+ // Includes the readiness element at POINTS_READY in the shaders.
+ const POINT_BYTES: u64 = (160 * 90 * 3 + 1) * 16;
++#[test]
++fn sparse_bvh_requests_fit_unused_non_rt_points() {
++    const PROBES: u64 = 80*45;
++    const READY: u64 = 160*90*3;
++    const BASE: u64 = READY-3*PROBES;
++    assert!(3*PROBES <= BASE);
++    assert_eq!(BASE+3*PROBES, READY);
++    assert_eq!(POINT_BYTES, (READY+1)*16);
++    assert_eq!((BASE, READY-1), (32400, 43199));
++}
+ 
+ /// `LARP_AMBIENT_AIR_ROOM=1` (off by default; read once, when the passes are made): the air
+ /// pass (`clear_air`, after the title's local-light inscattering volume) holds the air near the
+@@ -1925,6 +2002,7 @@ struct HybridPass {
+     snapshot: ID3D12PipelineState,
+     link: ID3D12PipelineState,
+     trace: ID3D12PipelineState,
++    bvh_requests: bool,
+ }
+ 
+ struct PerfPass {
+@@ -1947,6 +2025,13 @@ pub(crate) fn ssgi_bitmask_asked() -> bool {
+     *ON.get_or_init(||std::env::var_os("LARP_AMBIENT_SSGI_BITMASK").is_some_and(|v|v=="1"))
+ }
+ 
++// Requests are an intermediate interface, not a completed BVH renderer.
++pub(crate) fn ssgi_bvh_requests_asked() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| ssgi_bitmask_asked()
++        && std::env::var_os("LARP_AMBIENT_SSGI_BVH_REQUESTS").is_some_and(|v|v=="1"))
++}
++
+ pub(crate) fn world_diffuse_asked() -> bool {
+     static ON: OnceLock<bool> = OnceLock::new();
+     *ON.get_or_init(||std::env::var_os("LARP_AMBIENT_WORLD_DIFFUSE").is_some_and(|v|v=="1"))
+@@ -2080,12 +2165,16 @@ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>) -
+         })().inspect_err(|e| tracing::warn!(error = %e, "world lighting cache unavailable; keeping neutral reflection fill")).ok()
+     } else { None };
+     let ssgi=ssgi_bitmask_asked();
++    let bvh_requests=ssgi_bvh_requests_asked();
++    if bvh_requests && !crate::rt::on() { tracing::info!("ambient SSGI: intermediate sparse BVH request planner enabled (no traversal)"); }
+     if ssgi && !crate::rt::on() { tracing::info!("ambient SSGI: experimental visibility bitmask requested (8x32 sectors)"); }
+     let hybrid = if !crate::rt::on() && (ssgi || std::env::var_os("LARP_AMBIENT_HISTORY").is_some_and(|v| v == "1")) { (|| -> windows::core::Result<HybridPass> {
+         Ok(HybridPass {
+             snapshot: pipeline("SNAPSHOT", s!("snapshot"))?,
+             link: pipeline("LINK_HISTORY", s!("link_history"))?,
+-            trace: pipeline(if ssgi {"TRACE_DIFFUSE\n#define SSGI_VISIBILITY_BITMASK"}else{"TRACE_DIFFUSE"}, s!("trace_diffuse"))?,
++            trace: pipeline(if bvh_requests {"TRACE_DIFFUSE\n#define SSGI_VISIBILITY_BITMASK\n#define SSGI_BVH_REQUESTS"}
++                else if ssgi {"TRACE_DIFFUSE\n#define SSGI_VISIBILITY_BITMASK"}else{"TRACE_DIFFUSE"}, s!("trace_diffuse"))?,
++            bvh_requests,
+         })
+     })().inspect_err(|e| tracing::warn!(error = %e, "no history-aware diffuse light; keeping the spatial estimate")).ok() } else { None };
+     let raise = pipeline("RAISE", s!("raise"))?;
+@@ -2811,7 +2900,9 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
+                     if let Some(fast) = perf {
+                         run(&fast.gather, fast.probes.div_ceil(16), (fast.probes * 9 / 16).div_ceil(8), 1);
+                     } else if words[38] != 0 { run(&pass.gather, 5, 6, 1); } else { run(&pass.gather, 10, 12, 1); }
+-                    if let Some(h) = hybrid.filter(|_| words[17] != 0) {
++                    if let Some(h) = hybrid.filter(|h| words[17] != 0 || h.bvh_requests) {
++                        // Request-enabled trace must run even with camera_valid=0:
++                        // its early exit clears every stale request.
+                         run(&h.trace, 10, 6, 1);
+                     }
+                 }
+@@ -2877,6 +2968,7 @@ mod tests {
+             ("LINK_HISTORY", s!("link_history")),
+             ("TRACE_DIFFUSE", s!("trace_diffuse")),
+             ("TRACE_DIFFUSE\n#define SSGI_VISIBILITY_BITMASK", s!("trace_diffuse")),
++            ("TRACE_DIFFUSE\n#define SSGI_VISIBILITY_BITMASK\n#define SSGI_BVH_REQUESTS", s!("trace_diffuse")),
+             ("RAISE\n#define TINTED_FILL\n#define STABLE_AMBIENT", s!("raise")),
+             ("RAISE", s!("raise")),
+             ("RAISE", s!("raise_without_depth")),
+diff --git a/crates/larp-gpu/src/bvh.rs b/crates/larp-gpu/src/bvh.rs
+index 76e38f4..71104e8 100644
+--- a/crates/larp-gpu/src/bvh.rs
++++ b/crates/larp-gpu/src/bvh.rs
+@@ -18,6 +18,7 @@
+ #[cfg(feature = "diagnostics")]
+ use crate::copystat::CommandTiming;
+ use std::sync::{Mutex, OnceLock};
++pub(crate) mod native_instances;
+ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+ 
+ /// Set once the four are in place (see [`hooked`]).
+@@ -77,6 +78,11 @@ pub fn native_builder_capture() -> bool { NATIVE_ORIGINALS.get().is_some() }
+ pub(crate) fn native_owns_span(at:u64,len:u64)->bool {
+     native_builder_capture() && NATIVE_ALLOCATIONS.lock().unwrap_or_else(|e|e.into_inner()).contains(at,len)
+ }
++pub(crate) fn native_span_epoch(at:u64,len:u64)->Option<u64> {
++    if !native_builder_capture(){return None}
++    let ledger=NATIVE_ALLOCATIONS.lock().unwrap_or_else(|e|e.into_inner());
++    ledger.contains(at,len).then_some(ledger.epoch)
++}
+ pub(crate) fn note_native_pipeline_lookup(hash:&str, ready:bool) {
+     static READY:AtomicU64=AtomicU64::new(0);
+     static UNAVAILABLE:AtomicU64=AtomicU64::new(0);
+@@ -115,14 +121,19 @@ pub extern "system" fn native_build(this:usize,list:usize,count:u32,descs:*const
+     let a=NATIVE_ORIGINALS.get().expect("native builder originals installed")[1];
+     let f:extern "system" fn(usize,usize,u32,*const u8)=unsafe{std::mem::transmute(a)};
+     crate::rt::observe_software_bvh(u64::from(count.min(4096)),descs as u64,80,false);
+-    f(this,list,count,descs);native_call_report("build",count);
++    f(this,list,count,descs);
++    crate::rt::capture_native_builder_headers(list,u64::from(count.min(4096)),descs as u64,80);
++    native_call_report("build",count);
+ }
+ pub extern "system" fn native_rehydrate(this:usize,list:usize,count:u32,descs:*const u8,cpu:*const u64)->i32 {
+     let a=NATIVE_ORIGINALS.get().expect("native builder originals installed")[2];
+     let f:extern "system" fn(usize,usize,u32,*const u8,*const u64)->i32=unsafe{std::mem::transmute(a)};
+     crate::rt::observe_software_bvh(u64::from(count.min(4096)),descs as u64,48,true);
+     let hr=f(this,list,count,descs,cpu);
+-    if hr>=0 {native_call_report("rehydrate",count)}else{tracing::warn!(hr,"native title BVH rehydrate failed");}
++    if hr>=0 {
++        crate::rt::capture_native_builder_headers(list,u64::from(count.min(4096)),descs as u64,48);
++        native_call_report("rehydrate",count)
++    }else{tracing::warn!(hr,"native title BVH rehydrate failed");}
+     hr
+ }
+ pub extern "system" fn native_copy(this:usize,list:usize,dest:u64,source:u64,mode:u32) {
+diff --git a/crates/larp-gpu/src/bvh/native_instances.rs b/crates/larp-gpu/src/bvh/native_instances.rs
+new file mode 100644
+index 0000000..6dffa18
+--- /dev/null
++++ b/crates/larp-gpu/src/bvh/native_instances.rs
+@@ -0,0 +1,88 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++//! Decoder for the title's 64-byte instance build input (rt::job / INSTANCES).
++//! This does not parse the opaque native TLAS node format. We can preserve
++//! its actual instance transforms and native BLAS keys separately; capture
++//! epochs and complete geometry coverage must still be proved.
++#[derive(Clone,Copy,Debug,PartialEq)]
++pub(crate) struct NativeInstance {
++    pub(crate) inv:[[f32;4];3],
++    pub(crate) blas:u64,
++    pub(crate) mask:u8,
++    pub(crate) flags:u8,
++}
++#[derive(Clone,Copy,Debug,PartialEq)]
++pub(crate) enum Instance {
++    Empty,
++    Candidate(NativeInstance),
++    Unknown,
++}
++
++pub(crate) fn decode_instance(words:[u32;16])->Instance {
++    let mask=(words[12]>>24) as u8;
++    if mask==0 {return Instance::Empty}
++    let blas=u64::from(words[14])|(u64::from(words[15])<<32);
++    // The title may set additional non-DXR flag bits. Keep uncertainty:
++    // do not sanitise them into an opaque visibility claim. A forced
++    // nonopaque instance requires material/alpha evaluation we don't have.
++    let flags=(words[13]>>24) as u8;
++    if blas==0 || blas%256!=0 || flags&!0x0f!=0 || flags&0x08!=0 {
++        return Instance::Unknown
++    }
++    let mut m=[[0f64;4];3];
++    for i in 0..3 {for j in 0..4 {
++        m[i][j]=f64::from(f32::from_bits(words[4*i+j]));
++        if !m[i][j].is_finite(){return Instance::Unknown}
++    }}
++    // Invert the affine transform in double precision. Relative singularity
++    // guard avoids amplification; preserve t when transforming a ray.
++    let [a,b,c,t0]=m[0];let [d,e,f,t1]=m[1];let [g,h,i,t2]=m[2];
++    let det=a*(e*i-f*h)-b*(d*i-f*g)+c*(d*h-e*g);
++    let norm=m.iter().map(|r|r[..3].iter().map(|v|v.abs()).sum::<f64>()).fold(0.0,f64::max);
++    if norm==0.0||!det.is_finite()||det.abs()<=1e-10*norm.powi(3){return Instance::Unknown}
++    let adj=[[e*i-f*h,c*h-b*i,b*f-c*e],[f*g-d*i,a*i-c*g,c*d-a*f],[d*h-e*g,b*g-a*h,a*e-b*d]];
++    let mut inv=[[0f32;4];3];
++    for row in 0..3{
++        let v=adj[row].map(|x|x/det);
++        let row4=[v[0],v[1],v[2],-(v[0]*t0+v[1]*t1+v[2]*t2)];
++        if row4.iter().any(|x|!x.is_finite()||x.abs()>f64::from(f32::MAX)){return Instance::Unknown}
++        inv[row]=row4.map(|v|v as f32);
++    }
++    // Verify that the f32 inverse actually reproduces identity to a modest
++    // tolerance, not just that double precision inversion returned finite.
++    for r in 0..3{for c in 0..3{
++        let got=(0..3).map(|k|f64::from(inv[r][k])*m[k][c]).sum::<f64>();
++        let expected=if r==c{1.0}else{0.0};
++        if (got-expected).abs()>1e-4{return Instance::Unknown}
++    }}
++    Instance::Candidate(NativeInstance{inv,blas,mask,flags})
++}
++
++#[cfg(test)]
++mod tests{
++    use super::*;
++    fn desc(m:[[f32;4];3],mask:u8,flags:u8)->[u32;16]{
++        let mut d=[0;16];for r in 0..3{for c in 0..4{d[r*4+c]=m[r][c].to_bits();}}
++        d[12]=(mask as u32)<<24;d[13]=(flags as u32)<<24;d[14]=0x1000;d
++    }
++    #[test]fn native_instance_transform_preserves_world_ray_parameter(){
++        let m=[[2.,0.,0.,5.],[0.,1.,0.,-2.],[0.,0.,0.5,3.]];
++        let Instance::Candidate(i)=decode_instance(desc(m,255,4))else{panic!("valid affine")};
++        assert_eq!(i.inv,[[0.5,0.,0.,-2.5],[0.,1.,0.,2.],[0.,0.,2.,-6.]]);
++        let point=[7.,-1.,4.];
++        let dir=[2.,1.,0.5];
++        let local_point=i.inv.map(|r|r[0]*point[0]+r[1]*point[1]+r[2]*point[2]+r[3]);
++        let local_dir=i.inv.map(|r|r[0]*dir[0]+r[1]*dir[1]+r[2]*dir[2]);
++        assert_eq!(local_point,[1.,1.,2.]);assert_eq!(local_dir,[1.,1.,1.]);
++        assert_eq!(i.blas,0x1000);
++    }
++    #[test]fn native_instance_rejects_incomplete_geometry_contract(){
++        let m=[[1.,0.,0.,0.],[0.,1.,0.,0.],[0.,0.,1.,0.]];
++        assert_eq!(decode_instance(desc(m,0,0)),Instance::Empty);
++        assert_eq!(decode_instance(desc(m,255,8)),Instance::Unknown);
++        assert_eq!(decode_instance(desc(m,255,0x80)),Instance::Unknown);
++        let mut invalid=desc(m,255,0);invalid[0]=f32::NAN.to_bits();
++        assert_eq!(decode_instance(invalid),Instance::Unknown);
++        invalid=desc(m,255,0);invalid[5]=0;assert_eq!(decode_instance(invalid),Instance::Unknown);
++        invalid=desc(m,255,0);invalid[14]=7;assert_eq!(decode_instance(invalid),Instance::Unknown);
++    }
++}
+diff --git a/crates/larp-gpu/src/rt.rs b/crates/larp-gpu/src/rt.rs
+index 153d938..9a6f39a 100644
+--- a/crates/larp-gpu/src/rt.rs
++++ b/crates/larp-gpu/src/rt.rs
+@@ -5257,6 +5257,10 @@ pub(crate) fn observe_software_bvh(count: u64, descs: u64, record_bytes: u64, re
+     let mut packed_indices = 0u64;
+     let mut nonopaque = 0u64;
+     let mut instance_claim = 0u64;
++    let mut instance_sampled=0u64;
++    let mut instance_transform_candidates=0u64;
++    let mut instance_blas_ledger_matches=0u64;
++    let mut instance_unknown=0u64;
+     let mut examined = 0u64;
+     let mut allocated_headers = 0u64;
+     let records = if descs == 0 { 0 } else { count.min(64) };
+@@ -5271,6 +5275,34 @@ pub(crate) fn observe_software_bvh(count: u64, descs: u64, record_bytes: u64, re
+         if kind == 0 {
+             top += 1;
+             instance_claim += u64::from(h.count);
++            if crate::bvh::native_builder_capture() && h.descs!=0 {
++                use crate::bvh::native_instances::{decode_instance,Instance};
++                // Bound stack size and diagnostic effort. Existing rt::job
++                // recognizes this exact CPU-authored 64-byte input layout;
++                // do not count this bounded sample as complete TLAS coverage.
++                let take=u64::from(h.count).min(16u64.saturating_sub(instance_sampled));
++                let len=take*64;
++                if len!=0 && h.descs.checked_add(len).is_some()
++                    && crate::shadow::find(h.descs,len).is_some_and(|c|c.left(h.descs)>=len)
++                {
++                    let mut sample=[[0u32;16];16];
++                    // SAFETY: exact bounded byte slice of plain u32 storage.
++                    let bytes=unsafe{std::slice::from_raw_parts_mut(sample.as_mut_ptr().cast::<u8>(),len as usize)};
++                    if crate::host::read_title(h.descs as *const u8,bytes) {
++                        instance_sampled+=take;
++                        for d in sample.into_iter().take(take as usize) {
++                            match decode_instance(d) {
++                                Instance::Candidate(i)=>{
++                                    instance_transform_candidates+=1;
++                                    if crate::bvh::native_owns_span(i.blas,64){instance_blas_ledger_matches+=1;}
++                                }
++                                Instance::Unknown=>instance_unknown+=1,
++                                Instance::Empty=>{},
++                            }
++                        }
++                    }
++                }
++            }
+             continue
+         }
+         bottom += 1;
+@@ -5298,7 +5330,7 @@ pub(crate) fn observe_software_bvh(count: u64, descs: u64, record_bytes: u64, re
+         }
+     }
+     tracing::info!(call, rehydrated, count, records, omitted_records=count-records,
+-        top, bottom, instance_claim, dynamic, examined, truncated, allocated_headers,
++        top, bottom, instance_claim, instance_sampled, instance_transform_candidates, instance_blas_ledger_matches, instance_unknown, dynamic, examined, truncated, allocated_headers,
+         invalid, claimed_triangles, plain_candidates, packed_positions, packed_indices, nonopaque,
+         "software BVH metadata sample; candidate counts are NOT captured triangles");
+ }
+@@ -5314,6 +5346,96 @@ fn software_bvh_sample_budget_is_bounded() {
+     assert_eq!((1..=20000).filter(|&i| software_bvh_sample_call(i)).count(),144);
+ }
+ 
++// Capture proof, not a renderer. The list owns this CPU destination until
++// reset, including deferred copies/replays. On an abandoned list the
++// sentinel remains and no completed GPU header is claimed.
++const NATIVE_HEADER_BYTES:usize=128;
++const NATIVE_HEADER_SENTINEL:u8=0xa5;
++fn native_header_candidate(bytes:&[u8;NATIVE_HEADER_BYTES])->Option<(usize,u64)> {
++    if bytes.iter().all(|&b|b==NATIVE_HEADER_SENTINEL){return None}
++    let nonzero=bytes.chunks_exact(4).filter(|w|w.iter().any(|&b|b!=0)).count();
++    Some((nonzero,u64::from_le_bytes(bytes[48..56].try_into().unwrap())))
++}
++
++#[test]
++fn native_header_candidate_distinguishes_abandoned_and_zeroed_readback() {
++    let sentinel=[NATIVE_HEADER_SENTINEL;NATIVE_HEADER_BYTES];
++    assert_eq!(native_header_candidate(&sentinel),None);
++    let mut empty=[0;NATIVE_HEADER_BYTES];
++    assert_eq!(native_header_candidate(&empty),Some((0,0)));
++    empty[48..56].copy_from_slice(&0x1234u64.to_le_bytes());
++    assert_eq!(native_header_candidate(&empty),Some((1,0x1234)));
++}
++
++struct NativeHeaderSnapshot {
++    bytes:[u8;NATIVE_HEADER_BYTES],
++    address:u64,
++    epoch:u64,
++}
++impl Drop for NativeHeaderSnapshot {
++    fn drop(&mut self) {
++        let Some((nonzero_words,candidate))=native_header_candidate(&self.bytes) else{return};
++        if crate::bvh::native_span_epoch(self.address,NATIVE_HEADER_BYTES as u64)!=Some(self.epoch) {
++            tracing::info!("native BVH header readback rejected: allocation generation changed");
++            return
++        }
++        // Offset 48 is the root-pointer load of the known 64-bit GI
++        // walker. This is a candidate field, not an assertion that this
++        // opaque captured structure is a complete/current TLAS.
++        let possible_absolute=(candidate>>3).checked_mul(64)
++            .is_some_and(|a|crate::bvh::native_owns_span(a,64));
++        tracing::info!(nonzero_words,root_kind=candidate&7,possible_absolute,
++            "native BVH bounded GPU header readback; complete scene coverage NOT proven");
++    }
++}
++
++pub(crate) fn capture_native_builder_headers(list:usize,count:u64,descs:u64,record_bytes:u64) {
++    static ON:OnceLock<bool>=OnceLock::new();
++    static CAPTURED:AtomicU64=AtomicU64::new(0);
++    if !*ON.get_or_init(||std::env::var_os("LARP_TITLE_BVH_HEADER_PROBE").is_some_and(|v|v=="1"))
++        || descs==0 || !crate::bvh::native_builder_capture() || CAPTURED.load(Ordering::Relaxed)>=16
++    {return}
++    let Some(host)=host() else{return};
++    for i in 0..count.min(8) {
++        let Some(d)=descs.checked_add(i*record_bytes).filter(|d|d.checked_add(32).is_some()) else{continue};
++        let Some(at)=read::<u64>(d).filter(|&at|at!=0) else{continue};
++        // This capture checks only tracked native allocator storage.
++        let Some(epoch)=crate::bvh::native_span_epoch(at,NATIVE_HEADER_BYTES as u64) else{continue};
++        let Some(shadow)=crate::shadow::find(at,NATIVE_HEADER_BYTES as u64) else{continue};
++        let Some(offset)=shadow.offset_in(at) else{continue};
++        if shadow.left(at)<NATIVE_HEADER_BYTES as u64 {continue}
++        let desc=unsafe{shadow.buffer.GetDesc()};
++        if desc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER
++            || !desc.Flags.contains(D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS)
++            || offset.checked_add(NATIVE_HEADER_BYTES as u64).is_none_or(|end|end>desc.Width)
++        {continue}
++        crate::list::with_recording(list as crate::object::This,|l,_|{
++            // A declared GPU producer on this exact recorded list is
++            // necessary. Do not refresh the buffer from CPU or guess a
++            // packed/native allocation's contents.
++            if !l.defers_gpu_write(at as usize,NATIVE_HEADER_BYTES){return}
++            if CAPTURED.fetch_update(Ordering::Relaxed,Ordering::Relaxed,|n|(n<16).then_some(n+1)).is_err(){return}
++            let Some(back)=crate::heaps::buffer(&host.device,crate::heaps::Kind::ReadBack,
++                crate::hostmem::Pool::RayTracing,256,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_NONE) else{return};
++            let mut snapshot=Box::new(NativeHeaderSnapshot {bytes:[NATIVE_HEADER_SENTINEL;NATIVE_HEADER_BYTES],address:at,epoch});
++            crate::barriers::flush(l);
++            use crate::barriers::Wait;
++            if crate::barriers::legacy::enabled() {
++                l.legacy_buffer_use(&shadow.buffer,crate::askwhy::Who::CopySource);
++            }else{crate::barriers::wait_for_copy(l,Wait::CopyBefore,&shadow.buffer,None);}
++            // Exact source extent and native readback width checked above.
++            unsafe{l.list.CopyBufferRegion(&back,0,&shadow.buffer,offset,NATIVE_HEADER_BYTES as u64);}
++            if crate::barriers::legacy::enabled() {
++                l.legacy_buffer_use(&shadow.buffer,crate::askwhy::Who::RootUav);
++            }else{crate::barriers::wait_for_copy(l,Wait::CopyAfter,&shadow.buffer,None);}
++            l.hold_copy(&shadow);
++            l.defer_read_back(back,snapshot.bytes.as_mut_ptr(),[NATIVE_HEADER_BYTES,1,NATIVE_HEADER_BYTES]);
++            l.hold(snapshot);
++            l.mark_work();
++        });
++    }
++}
++
+ /// Keep the traversal preference consistent between sizing, builds and updates.
+ /// Default promotes TLAS (`top`) only: forcing `PREFER_FAST_TRACE` on static BLASes
+ /// inflates their size by ~1.47x on NVIDIA, causing BLAS copies into the title's fixed

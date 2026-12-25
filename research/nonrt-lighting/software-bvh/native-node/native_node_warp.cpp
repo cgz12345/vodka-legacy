@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Windows SDK / D3D12 WARP end-to-end test for software_bvh.hlsl.
+// Windows SDK / D3D12 compute end-to-end native-format BLAS fixture.
 #define NOMINMAX
 #include <windows.h>
 #include <d3d12.h>
@@ -7,6 +7,7 @@
 #include <wrl/client.h>
 #include <cstddef>
 #include <cstring>
+#include <cwchar>
 #include <fstream>
 #include <iostream>
 #include <random>
@@ -37,14 +38,27 @@ struct Warp {
  ComPtr<ID3D12CommandQueue> queue;
  ComPtr<ID3D12RootSignature> root;
  ComPtr<ID3D12PipelineState> pso;
- explicit Warp(const std::vector<char>& shader){
+ explicit Warp(const std::vector<char>& shader,const wchar_t* requested=nullptr){
   ComPtr<IDXGIFactory4> factory;ComPtr<IDXGIAdapter> adapter;
   check(CreateDXGIFactory1(IID_PPV_ARGS(&factory)),"CreateDXGIFactory1");
-  check(factory->EnumWarpAdapter(IID_PPV_ARGS(&adapter)),"EnumWarpAdapter");
-  check(D3D12CreateDevice(adapter.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&device)),"WARP CreateDevice");
+  if(!requested)check(factory->EnumWarpAdapter(IID_PPV_ARGS(&adapter)),"EnumWarpAdapter");
+  else {
+   for(UINT i=0;;++i){
+    ComPtr<IDXGIAdapter1> cand;HRESULT hr=factory->EnumAdapters1(i,&cand);
+    if(hr==DXGI_ERROR_NOT_FOUND)break;check(hr,"EnumAdapters1");
+    DXGI_ADAPTER_DESC1 desc{};check(cand->GetDesc1(&desc),"GetDesc1");
+    if(!(desc.Flags&DXGI_ADAPTER_FLAG_SOFTWARE)&&std::wcsstr(desc.Description,requested)){
+     check(cand.As(&adapter),"Adapter interface");break;
+    }
+   }
+   require(adapter.Get()!=nullptr,"requested hardware adapter not found (no WARP fallback)");
+  }
+  DXGI_ADAPTER_DESC desc{};check(adapter->GetDesc(&desc),"GetDesc");
+  std::wcout<<L"Adapter: "<<desc.Description<<L"\n";
+  check(D3D12CreateDevice(adapter.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&device)),"CreateDevice");
   D3D12_FEATURE_DATA_SHADER_MODEL sm{D3D_SHADER_MODEL_6_0};
   check(device->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL,&sm,sizeof(sm)),"CheckFeatureSupport SM6");
-  require(sm.HighestShaderModel>=D3D_SHADER_MODEL_6_0,"WARP lacks Shader Model 6.0");
+  require(sm.HighestShaderModel>=D3D_SHADER_MODEL_6_0,"Selected adapter lacks Shader Model 6.0");
   D3D12_COMMAND_QUEUE_DESC q{};q.Type=D3D12_COMMAND_LIST_TYPE_COMPUTE;
   check(device->CreateCommandQueue(&q,IID_PPV_ARGS(&queue)),"CreateCommandQueue");
   // GetDimensions needs real view dimensions/strides, unavailable in root SRVs/UAVs.
@@ -106,7 +120,7 @@ struct Warp {
   check(fence->SetEventOnCompletion(1,ev.h),"SetEventOnCompletion");
   auto wait=WaitForSingleObject(ev.h,60000);
   // Do not reuse resources after a timeout; fail the fixture process instead.
-  if(wait!=WAIT_OBJECT_0){std::cerr<<"WARP fence wait failed/timeout\n";ExitProcess(2);}
+  if(wait!=WAIT_OBJECT_0){std::cerr<<"Compute fence wait failed/timeout\n";ExitProcess(2);}
   check(device->GetDeviceRemovedReason(),"GetDeviceRemovedReason");require(fence->GetCompletedValue()>=1,"fence incomplete");
   std::vector<Hit> hits(rays.size());void* ptr=nullptr;D3D12_RANGE readable{0,bytes};check(readback->Map(0,&readable,&ptr),"Map readback");
   std::memcpy(hits.data(),ptr,bytes);D3D12_RANGE notWritten{0,0};readback->Unmap(0,&notWritten);return hits;
@@ -128,10 +142,51 @@ Hit exhaustive(const std::vector<Triangle>& ts,Ray r,uint32_t skip){
 #define main native_node_cpu_fixture_main
 #include "native_node_fixture.cpp"
 #undef main
+// Binary planner export: exactly three float4s, tightly packed, per valid request.
+// Frame words are opaque bits, not floating-point values.
+struct PlannerRequest {
+ float ox,oy,oz,valid,dx,dy,dz,tmax;
+ uint32_t frameLo,frameHi;
+ float slice,sector;
+};
+static_assert(sizeof(PlannerRequest)==48 && offsetof(PlannerRequest,frameLo)==32);
+std::vector<PlannerRequest> read_requests(const char* path){
+ std::ifstream f(path,std::ios::binary|std::ios::ate);
+ require(bool(f),"cannot open SSGI requests");
+ auto n=f.tellg();
+ require(n>0&&n<=3600*48&&static_cast<std::streamoff>(n)%48==0,"SSGI request file must contain 1..3600 complete records");
+ std::vector<PlannerRequest> v(static_cast<size_t>(n)/48);
+ f.seekg(0);f.read(reinterpret_cast<char*>(v.data()),static_cast<std::streamsize>(n));
+ require(bool(f),"cannot read SSGI requests");
+ for(const auto& q:v){
+  V3 o{q.ox,q.oy,q.oz},d{q.dx,q.dy,q.dz};
+  require(finite(o)&&finite(d)&&q.valid==1.f&&q.tmax==5.f,"invalid planner origin/direction/valid/radius");
+  require(std::abs(dot(d,d)-1.f)<=1e-4f,"planner direction not normalized");
+  require(std::isfinite(q.slice)&&q.slice>=0&&q.slice<=7&&std::floor(q.slice)==q.slice,"bad planner slice");
+  require(std::isfinite(q.sector)&&q.sector>=0&&q.sector<=31&&std::floor(q.sector)==q.sector,"bad planner sector");
+  require(q.frameLo==v.front().frameLo&&q.frameHi==v.front().frameHi,"mixed frame request export");
+ }
+ return v;
+}
 int main(int argc,char** argv){
  try{
-  require(argc==2,"usage: native_node_warp.exe native_node_walk.dxil");
-  Warp warp(read_shader(argv[1])); using namespace native_node;
+  require(argc>=2,"usage: native_node_warp.exe native_node_walk.dxil [--requests file.bin] [--adapter V100]");
+  const char* requestPath=nullptr;const char* adapterName=nullptr;
+  for(int i=2;i<argc;i++){
+   std::string arg=argv[i];
+   if(arg=="--requests"){require(!requestPath&&i+1<argc,"duplicate or missing requests path");requestPath=argv[++i];}
+   else if(arg=="--adapter"){require(!adapterName&&i+1<argc,"duplicate or missing adapter name");adapterName=argv[++i];}
+   else {require(!adapterName&&!arg.empty()&&arg[0]!='-',"unknown option");adapterName=argv[i];}
+  }
+  std::vector<PlannerRequest> planner;
+  if(requestPath)planner=read_requests(requestPath);
+  std::wstring requested;
+  if(adapterName){
+   int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,adapterName,-1,nullptr,0);
+   require(n>1,"adapter name required");requested.resize(static_cast<size_t>(n));
+   require(MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,adapterName,-1,requested.data(),n)==n,"adapter name conversion");
+  }
+  Warp warp(read_shader(argv[1]),adapterName?requested.c_str():nullptr); using namespace native_node;
   auto pointer=[](uint32_t at,uint32_t kind){require(!(at&63),"unaligned fixture");return (at>>3)|kind;};
   Bytes b{std::vector<uint8_t>(256)};
   auto set_tri=[&](size_t at,float z){
@@ -178,7 +233,43 @@ int main(int argc,char** argv){
   test(NONE,{gpu(r)});
   compare(run(b,pointer(0,4),{gpu(r)},4096,static_cast<uint32_t>(b.data.size()/4+1))[0],{0,INVALID},"descriptor size mismatch");checks++;
   compare(run(b,0xfffffffdu,{gpu(r)})[0],{0,INVALID},"overflowing pointer");checks++;
-  std::cout<<"WARP native-format BLAS fixture PASS: "<<checks<<" GPU results; compressed/full boxes, bounds, cycle, malformed metadata; no TLAS or title data.\n";
+  if(!planner.empty()){
+   // Independent synthetic plane, not title geometry. The fixed large triangle
+   // avoids a shared diagonal and comfortably encloses the synthetic planner scene.
+   constexpr float S=1024.f;
+   Bytes plane{std::vector<uint8_t>(192)};
+   const float xyz[15]={-S,-S,0,3*S,-S,0,-S,3*S,0,0,0,0,0,0,0};
+   for(int i=0;i<15;i++)plane.setf(128+i*4,xyz[i]);
+   for(int i=0;i<4;i++)plane.set(i*4,i==0?pointer(128,0):NONE);
+   const float bounds[6]={-S,-S,0,3*S,3*S,0};
+   for(int i=0;i<6;i++)plane.setf(16+i*4,bounds[i]);
+   std::vector<GpuRay> incoming;incoming.reserve(planner.size()*2);
+   constexpr float minT=.001f;
+   for(const auto& q:planner){
+    Ray rr{{q.ox,q.oy,q.oz},{q.dx,q.dy,q.dz},minT,q.tmax};
+    incoming.push_back(gpu(rr));incoming.push_back(gpu(rr,true));
+   }
+   auto answers=run(plane,pointer(0,5),incoming);
+   size_t hitCount=0;
+   for(size_t i=0;i<incoming.size();i++){
+    auto r=cpu(incoming[i]);
+    auto c=trace(plane,pointer(0,5),r,incoming[i].any!=0);
+    require(c.status!=Status::Unknown,"synthetic plane CPU traversal unknown");
+    // Independent analytic double plane intersection and triangle halfspace test.
+    double d=r.d.z==0?double(r.tmax)+1:-double(r.o.z)/r.d.z;
+    double x=double(r.o.x)+d*r.d.x,y=double(r.o.y)+d*r.d.y;
+    bool expectedHit=d>=r.tmin&&d<=r.tmax&&x>=-S&&y>=-S&&x+y<=2*S;
+    require(expectedHit==(c.status==Status::Hit),"CPU native walker disagrees with analytic plane");
+    Hit expected{expectedHit?static_cast<float>(d):r.tmax,expectedHit?pointer(128,0):MISS};
+    compare(answers[i],expected,"planner request analytic/GPU");
+    if(i%2==0&&expectedHit)hitCount++;
+   }
+   require(hitCount>0,"planner export produced no hits against synthetic z=0 plane");
+   std::cout<<"SSGI request consumer PASS: "<<planner.size()<<" records, "<<hitCount<<" hits, "
+    <<planner.size()-hitCount<<" misses, "<<answers.size()<<" GPU closest/any comparisons; frame words "
+    <<planner.front().frameHi<<":"<<planner.front().frameLo<<"; synthetic z=0 BLAS, no title data.\n";
+  }
+  std::cout<<"Native-format BLAS fixture PASS: "<<checks<<" GPU results; compressed/full boxes, bounds, cycle, malformed metadata; no TLAS or title data.\n";
   return 0;
- }catch(const std::exception& e){std::cerr<<"WARP native BVH FAIL: "<<e.what()<<"\n";return 1;}
+ }catch(const std::exception& e){std::cerr<<"Native BVH FAIL: "<<e.what()<<"\n";return 1;}
 }

@@ -221,7 +221,9 @@ static int ambient_history_test(ID3D12Device* dev, ID3D12InfoQueue* info) {
     };
     auto snapshot = compile("SNAPSHOT","snapshot"), link = compile("LINK_HISTORY","link_history");
     const bool bitmask=GetEnvironmentVariableA("LARP_FIXTURE_SSGI_BITMASK",nullptr,0)!=0;
-    auto trace = compile(bitmask?"TRACE_DIFFUSE\n#define SSGI_VISIBILITY_BITMASK":"TRACE_DIFFUSE","trace_diffuse"), place = compile("PLACE","place"), gather = compile("GATHER","gather");
+    const bool requests=bitmask&&GetEnvironmentVariableA("LARP_FIXTURE_SSGI_BVH_REQUESTS",nullptr,0)!=0;
+    auto trace = compile(requests?"TRACE_DIFFUSE\n#define SSGI_VISIBILITY_BITMASK\n#define SSGI_BVH_REQUESTS":
+        bitmask?"TRACE_DIFFUSE\n#define SSGI_VISIBILITY_BITMASK":"TRACE_DIFFUSE","trace_diffuse"), place = compile("PLACE","place"), gather = compile("GATHER","gather");
     auto raise = compile("RAISE","raise");
     auto mean = compile("KEEP","mean");
     body += R"(
@@ -412,6 +414,30 @@ void trace_blend_test() {
     }
     if (hits==0) throw std::runtime_error("ambient trace no valid hit");
     std::printf("Ambient trace mode=%s valid probes=%u/%u\n",bitmask?"SSGI bitmask":"legacy trace",hits,tx*ty);
+    constexpr UINT request_base=ready-3*tx*ty;
+    if (requests) {
+        UINT valid=0;
+        std::ofstream request_dump("ssgi-bvh-requests.bin",std::ios::binary);
+        if(!request_dump)throw std::runtime_error("open synthetic SSGI request dump");
+        for (UINT i=0;i<tx*ty;++i) {
+            const float* r=ps+4*(request_base+3*i);
+            if(r[3]==0.f) {
+                for (UINT j=0;j<12;++j) if(r[j]!=0.f) throw std::runtime_error("invalid SSGI BVH request retains data");
+                continue;
+            }
+            valid++;
+            for(UINT j=0;j<8;++j) if(!std::isfinite(r[j]))throw std::runtime_error("SSGI BVH request nonfinite");
+            UINT lo=0,hi=0;std::memcpy(&lo,r+8,4);std::memcpy(&hi,r+9,4);
+            float norm=r[4]*r[4]+r[5]*r[5]+r[6]*r[6];
+            if(r[3]!=1.f||std::abs(norm-1.f)>.002f||r[7]!=5.f||lo!=11||hi!=0||
+                !(r[10]>=0&&r[10]<8&&r[11]>=0&&r[11]<32))throw std::runtime_error("SSGI BVH request contract");
+            request_dump.write(reinterpret_cast<const char*>(r),12*sizeof(float));
+        }
+        request_dump.close();
+        if(!request_dump)throw std::runtime_error("write synthetic SSGI request dump");
+        if(!valid)throw std::runtime_error("SSGI BVH planner no requests");
+        std::printf("SSGI BVH sparse request plan: %u/%u valid five-meter rays\n",valid,tx*ty);
+    }
     const float* stale=data+(bytes+pbytes)/4;
     if (stale[hist*4+2]!=0.f) throw std::runtime_error("ambient stale link");
     const float* full=data+(2*bytes+pbytes)/4;
@@ -422,6 +448,8 @@ void trace_blend_test() {
             throw std::runtime_error("ambient spatial gather has missing probes");
     for (UINT i=0;i<tx*ty*4;++i)
         if (stale[traced*4+i]!=0.f) throw std::runtime_error("ambient stale trace");
+    if(requests) for(UINT i=0;i<tx*ty*12;++i)
+        if(full[request_base*4+i]!=0.f)throw std::runtime_error("SSGI BVH stale request");
     output->Unmap(0,nullptr);
     check(mean_output->Map(0,nullptr,&mapped),"ambient mean readback");
     const auto* means=static_cast<const float*>(mapped);
