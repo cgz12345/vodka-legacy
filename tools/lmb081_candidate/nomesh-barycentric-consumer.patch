@@ -1,0 +1,584 @@
+diff --git a/crates/larp-gpu/src/pipeline.rs b/crates/larp-gpu/src/pipeline.rs
+index ed2725d..77a6424 100644
+--- a/crates/larp-gpu/src/pipeline.rs
++++ b/crates/larp-gpu/src/pipeline.rs
+@@ -1102,24 +1102,47 @@ pub(super) fn nomesh_compute_shader(source: &Shader, lean: bool, mapped: bool)
+     Ok((nomesh_private_shader(source, "compute", translated), layout))
+ }
+ 
++fn nomesh_barycentric_policy(direct:Option<&str>,bary:Option<&str>,pixel:bool)->bool {
++    pixel && direct==Some("1") && bary==Some("1")
++}
++
++#[test]
++fn nomesh_barycentric_experiment_requires_the_direct_pair() {
++    assert!(!nomesh_barycentric_policy(None,Some("1"),true));
++    assert!(!nomesh_barycentric_policy(Some("1"),None,true));
++    assert!(!nomesh_barycentric_policy(Some("1"),Some("1"),false));
++    assert!(nomesh_barycentric_policy(Some("1"),Some("1"),true));
++}
++
+ /// Use the title PS's actual translated signature, not an independently
+ /// cached replacement with a potentially different linkage. The generated
+ /// unpack VS reads only private scratch, not any title resources.
+ pub(super) fn nomesh_raster_shaders(source: &Shader, pixel: Option<&Shader>, layout: &larp_shader::emit::MeshEmu, lean: bool)
+     -> Result<Vec<Arc<Shader>>, String> {
+     use larp_shader::{Container, FourCC, emit};
++    let bary=nomesh_barycentric_policy(
++        std::env::var("LMB_NOMESH_DIRECT_EXPERIMENT").ok().as_deref(),
++        std::env::var("LMB_NOMESH_BARY_EXPERIMENT").ok().as_deref(),pixel.is_some());
+     let ps = if let Some(pixel) = pixel {
+         let c = Container::parse(&pixel.container).map_err(|e| e.to_string())?;
+         let programs = larp_shader::native_programs(c.part(FourCC::DXIL).ok_or("missing pixel DXIL")?.data)
+             .map_err(|e| e.to_string())?;
+-        let work = || emit::translate(&pixel.container);
++        // This private title PS is translated without the persistent
++        // native shader cache. Scope the synthetic input ABI only to it.
++        let work = || if bary {
++            emit::with_emulated_mesh_barycentrics(||emit::translate(&pixel.container))
++        } else {emit::translate(&pixel.container)};
+         let shader = if lean {
+             emit::with_flat_table_uldc(false, || emit::with_promo_cbv_uldc(false, work))
+         } else { work() }.map_err(|e| e.to_string())?;
+         Some((pixel, native_half(shader, programs)))
+     } else { None };
+-    let vs = emit::mesh_unpack_vertex_shader(layout, ps.as_ref().map(|(_, t)| t.host.dxil.as_slice()))
+-        .map_err(|e| e.to_string())?;
++    let vs = if bary {
++        let bytes=ps.as_ref().expect("paired mesh pixel translation").1.host.dxil.as_slice();
++        emit::mesh_unpack_vertex_shader_with_barycentrics(layout,bytes)
++    } else {
++        emit::mesh_unpack_vertex_shader(layout, ps.as_ref().map(|(_,t)|t.host.dxil.as_slice()))
++    }.map_err(|e|e.to_string())?;
+     let unpack = Translated {
+         host: emit::HostShader {
+             store_provenance: emit::StoreProvenance::no_stores(), stage: larp_shader::HwStage::Vs,
+@@ -1133,7 +1156,10 @@ pub(super) fn nomesh_raster_shaders(source: &Shader, pixel: Option<&Shader>, lay
+     };
+     // Use a non-title hash for the generated VS (it has no title bindings).
+     let mut vs = nomesh_private_shader(source, "vertex", unpack);
+-    Arc::get_mut(&mut vs).expect("new private shader").hash.push_str("-nomesh-unpack");
++    // The native PSO blob key contains the actual root and VS/PS bytes.
++    // Keep the generated stage's diagnostic identity distinct as well.
++    Arc::get_mut(&mut vs).expect("new private shader").hash.push_str(
++        if bary {"-nomesh-unpack-bary"} else {"-nomesh-unpack"});
+     let mut out = vec![vs];
+     if let Some((pixel, translated)) = ps {
+         out.push(nomesh_private_shader(pixel, "pixel", translated));
+diff --git a/crates/larp-shader/src/emit/lower.rs b/crates/larp-shader/src/emit/lower.rs
+index 9f16b2a..6008ee1 100644
+--- a/crates/larp-shader/src/emit/lower.rs
++++ b/crates/larp-shader/src/emit/lower.rs
+@@ -363,6 +363,60 @@ fn checking_retries() -> bool {
+         })
+ }
+ 
++thread_local! {
++    // Private, paired mesh-pixel translation only. The ordinary translator
++    // and its persistent cache retain the native ABI.
++    static EMULATE_MESH_BARYCENTRICS:std::cell::Cell<bool>=const{std::cell::Cell::new(false)};
++}
++
++pub fn with_emulated_mesh_barycentrics<R>(work:impl FnOnce()->R)->R {
++    struct Restore(bool);
++    impl Drop for Restore {
++        fn drop(&mut self) {EMULATE_MESH_BARYCENTRICS.set(self.0);}
++    }
++    let _restore=Restore(EMULATE_MESH_BARYCENTRICS.replace(true));
++    work()
++}
++
++fn emulate_mesh_barycentrics()->bool {EMULATE_MESH_BARYCENTRICS.get()}
++
++fn synthetic_barycentric_name(e:&SigElement)->bool {
++    e.kind==0 && (e.name==super::mesh_unpack::EMULATED_BARYCENTRICS ||
++        e.name.starts_with(super::mesh_unpack::EMULATED_CORNER))
++}
++
++/// Removing a non-tail native system signature element would shift the
++/// original IDs used for packed-half rows. Refuse rather than silently
++/// change the input identity.
++fn emulated_input_prefix(inputs:&[SigElement])->Result<usize,Why> {
++    if inputs.iter().any(synthetic_barycentric_name) {return Err("synthetic barycentric semantic collides with a title input");}
++    let prefix=inputs.iter().position(|e|e.kind==28).unwrap_or(inputs.len());
++    if inputs[prefix..].iter().any(|e|e.kind!=28) {return Err("non-tail native barycentric input cannot be reindexed");}
++    Ok(prefix)
++}
++
++fn emulated_input_row(inputs:&[SigElement])->Option<u32> {
++    let row=inputs.iter().filter_map(|e|e.row).max().map_or(Some(0),|r|r.checked_add(1))?;
++    (row<32).then_some(row)
++}
++
++fn emulated_corner_input(inputs:&mut Vec<SigElement>,id:usize,k:u8,packed:bool)->Result<usize,Why> {
++    let e=inputs.get(id).ok_or("missing original mesh pixel input")?;
++    if e.kind!=0 || e.interp!=1 || k>2 || synthetic_barycentric_name(e) ||
++        (!packed && (e.half || !matches!(e.comp,4|5|9))) {
++        return Err("unsupported full-width or packed mesh corner input");
++    }
++    if k==0 {return Ok(id);}
++    let name=format!("{}{k}_{}",super::mesh_unpack::EMULATED_CORNER,e.name);
++    if let Some(at)=inputs.iter().position(|o|o.kind==0 && o.name==name && o.index==e.index &&
++        o.comp==e.comp && o.col==e.col && o.cols==e.cols && o.half==e.half && o.interp==1) {
++        return Ok(at);
++    }
++    let row=emulated_input_row(inputs).ok_or("no input row left for emulated mesh corner")?;
++    inputs.push(SigElement{name,row:Some(row),interp:1,usage:0,..e.clone()});
++    Ok(inputs.len()-1)
++}
++
+ pub(crate) fn lower(parts: &Parts) -> Result<Lowered, ShaderError> {
+     lower_with_mesh_output(parts, None)
+ }
+@@ -370,6 +424,9 @@ pub(crate) fn lower(parts: &Parts) -> Result<Lowered, ShaderError> {
+ /// Explicit compute target only; native callers always pass None.
+ pub(super) fn lower_with_mesh_output(parts: &Parts, mesh_emu: Option<&super::MeshEmu>) -> Result<Lowered, ShaderError> {
+     let _zone = larp_tracy::zone!("shader: lower");
++    if emulate_mesh_barycentrics() && parts.native.stage==HwStage::Ps {
++        emulated_input_prefix(&parts.inputs).map_err(|what|ShaderError::Unsupported{offset:0,what})?;
++    }
+     let fixed = Fixed::new(parts);
+     let mut bad = HashMap::default();
+     let (mut ask, mut together, mut wavewise) = (HashSet::default(), HashSet::default(), HashSet::default());
+@@ -5931,6 +5988,11 @@ impl<'a> Lower<'a> {
+         let p = x.p;
+         let mut s = Shader::new(x.native.stage == HwStage::Ps);
+         s.inputs = x.inputs.clone();
++        if s.pixel && emulate_mesh_barycentrics() {
++            // Validated by lower_with_mesh_output: every preserved original
++            // input keeps its numeric signature ID and packed-half identity.
++            s.inputs.truncate(emulated_input_prefix(&x.inputs).expect("preflighted emulated pixel signature"));
++        }
+         s.outputs = x.outputs.clone();
+         let quad_mask = s.pixel && QUAD_MASK.get();
+         if quad_mask && !s.inputs.iter().any(|e| e.kind == 3) {
+@@ -6983,6 +7045,15 @@ impl<'a> Lower<'a> {
+         Ok(self.s.m.bin(c, Bin::Or, first, total))
+     }
+ 
++    fn finish_packed_signatures(&mut self) {
++        let sig=if self.s.pixel {&mut self.s.inputs} else {&mut self.s.outputs};
++        for &id in &self.packed_f16_pairs {
++            let e=&mut sig[id];
++            e.cols=e.cols.div_ceil(2);
++            e.comp=5;e.interp=1;e.half=false;
++        }
++    }
++
+     fn run(mut self) -> Result<Lowered, Stop> {
+         #[cfg(test)]
+         super::shader::HEAP_HANDLES.with(|h| h.borrow_mut().clear());
+@@ -7207,14 +7278,7 @@ impl<'a> Lower<'a> {
+         {
+             return Err(unsupported(0, "a join made after the joins were filled"));
+         }
+-        let sig = if self.s.pixel { &mut self.s.inputs } else { &mut self.s.outputs };
+-        for &id in &self.packed_f16_pairs {
+-            let e = &mut sig[id];
+-            e.cols = e.cols.div_ceil(2);
+-            e.comp = 5;
+-            e.interp = 1;
+-            e.half = false;
+-        }
++        self.finish_packed_signatures();
+         self.raw.verify()?;
+         let mesh_shape = self.mesh_shape_now();
+         if LANE_PAIRS.get() {
+@@ -7516,6 +7580,7 @@ impl<'a> Lower<'a> {
+ 
+     fn find_input(&self, row: u8, channel: u8) -> Option<(usize, u8)> {
+         self.s.inputs.iter().enumerate().find_map(|(id, e)| {
++            if self.s.pixel && emulate_mesh_barycentrics() && synthetic_barycentric_name(e) {return None;}
+             let r = e.row?;
+             // `then`, not `then_some`: the channel is only past `col` when
+             // the condition holds.
+@@ -7639,6 +7704,22 @@ impl<'a> Lower<'a> {
+         if index > 1 {
+             return Val::Missing("pull-model barycentrics");
+         }
++        if emulate_mesh_barycentrics() {
++            let ours=|e:&SigElement|e.kind==0 && e.name==super::mesh_unpack::EMULATED_BARYCENTRICS;
++            let id=match self.s.inputs.iter().position(|e|ours(e) && e.interp==mode) {
++                Some(id)=>id,
++                None=>{
++                    let index=self.s.inputs.iter().filter(|e|ours(e)).count() as u32;
++                    let Some(row)=emulated_input_row(&self.s.inputs) else {
++                        return Val::Missing("no input row left for emulated barycentrics");
++                    };
++                    self.s.inputs.push(SigElement{name:super::mesh_unpack::EMULATED_BARYCENTRICS.into(),
++                        index,kind:0,comp:9,interp:mode,row:Some(row),col:0,cols:3,usage:0,half:false});
++                    self.s.inputs.len()-1
++                }
++            };
++            return self.load_any_input(id,index+1);
++        }
+         // One element per interpolation mode (the console's own, if its
+         // signature declares one): DXIL allows two.
+         let bary = |e: &SigElement| e.kind == 28;
+@@ -18957,7 +19038,14 @@ impl<'a> Lower<'a> {
+         Ok(Eval::Weights { p0: true, i: weights[0], j: weights[1] })
+     }
+ 
+-    fn packed_input_half(&mut self, id: usize, col: u8, vertex: Option<u8>) -> V {
++    fn packed_input_half(&mut self, id: usize, col: u8, vertex: Option<u8>) -> Result<V,Why> {
++        let (id,vertex)=if let Some(k)=vertex.filter(|_|emulate_mesh_barycentrics()) {
++            let at=emulated_corner_input(&mut self.s.inputs,id,k,true)?;
++            // Each synthetic corner is a packed word pair too. It must be
++            // finalized to the same uint32 linkage as the original input.
++            self.packed_f16_pairs.insert(at);
++            (at,None)
++        } else {(id,vertex)};
+         let packed_col = col / 2;
+         let key = (id, packed_col, vertex);
+         let entry = self.s.entry;
+@@ -18984,7 +19072,7 @@ impl<'a> Lower<'a> {
+             let shift = self.s.m.i32(16);
+             self.s.m.bin(entry, Bin::LShr, word, shift)
+         };
+-        self.s.op(entry, "legacyF16ToF32", Attr::ReadNone, self.s.t.f32, 131, &[bits])
++        Ok(self.s.op(entry, "legacyF16ToF32", Attr::ReadNone, self.s.t.f32, 131, &[bits]))
+     }
+ 
+     /// Channel `ch` of input row `row` evaluated as `eval` says, as raw bits.
+@@ -18996,7 +19084,7 @@ impl<'a> Lower<'a> {
+             self.s.inputs[id].interp = 1;
+             match eval {
+                 Eval::Mode(1) => {
+-                    let f = self.packed_input_half(id, col, None);
++                    let f = self.packed_input_half(id, col, None)?;
+                     return Ok(self.as_int(f));
+                 }
+                 Eval::Mode(_) => self.barycentric_weights(bary.ok_or("missing interpolation mode")?)?,
+@@ -19020,12 +19108,12 @@ impl<'a> Lower<'a> {
+                 _ => Err("an input"),
+             };
+         };
+-        let v0 = self.vertex_input(id, col, 0);
++        let v0 = self.vertex_input(id, col, 0)?;
+         let c = self.cur;
+         let mut acc = p0.then_some(v0);
+         for (k, w) in [(1, i), (2, j)] {
+             let Some(w) = w else { continue };
+-            let vk = self.vertex_input(id, col, k);
++            let vk = self.vertex_input(id, col, k)?;
+             let d = self.s.m.bin(c, Bin::Sub, vk, v0);
+             acc = Some(match acc {
+                 Some(a) => self.fmad(w, d, a),
+@@ -19085,10 +19173,18 @@ impl<'a> Lower<'a> {
+ 
+     /// Vertex `k` (0 the provoking vertex, as `barycentric` orders them)
+     /// of a constant input element's channel, as a float.
+-    fn vertex_input(&mut self, id: usize, col: u8, k: u8) -> V {
++    fn vertex_input(&mut self, id: usize, col: u8, k: u8) -> Result<V,Why> {
+         if self.packed_f16_pairs.contains(&id) {
+             return self.packed_input_half(id, col, Some(k));
+         }
++        if emulate_mesh_barycentrics() {
++            let at=emulated_corner_input(&mut self.s.inputs,id,k,false)?;
++            return match self.load_any_input(at,col) {
++                Val::I32(x)=>Ok(self.s.m.cast(self.s.entry,Cast::Bitcast,x,self.s.t.f32)),
++                Val::Missing(why)=>Err(why),
++                Val::Bit(_)=>Err("unsupported bit mesh corner input"),
++            };
++        }
+         let comp = {
+             let e = &mut self.s.inputs[id];
+             e.usage |= 1 << col;
+@@ -19116,7 +19212,7 @@ impl<'a> Lower<'a> {
+             137,
+             &args,
+         );
+-        match comp {
++        Ok(match comp {
+             9 => v,
+             8 => self.s.m.cast(entry, Cast::FpExt, v, self.s.t.f32),
+             3 => {
+@@ -19128,7 +19224,7 @@ impl<'a> Lower<'a> {
+                 self.s.m.cast(entry, Cast::Bitcast, w, self.s.t.f32)
+             }
+             _ => self.s.m.cast(entry, Cast::Bitcast, v, self.s.t.f32),
+-        }
++        })
+     }
+ 
+     /// `x` (an f16 in the low bits) as the low half of VGPR `reg`: 16-bit
+@@ -24769,3 +24865,167 @@ mod static_view_promo_tests {
+         assert!(out.static_views.iter().any(|v| v.uav && v.table_slot == 1 && v.entry_idx == 0));
+     }
+ }
++
++#[cfg(test)]
++mod emulated_mesh_barycentric_tests {
++    use super::*;
++    use crate::{io,ir,resource,structure,Container,FourCC};
++    use super::super::{MeshEmu,MeshOutput,mesh_unpack_vertex_shader_with_barycentrics};
++
++    fn input(packed:bool)->SigElement {
++        SigElement{name:"TEXCOORD".into(),index:7,kind:0,comp:9,interp:1,
++            row:Some(1),col:0,cols:if packed{4}else{2},usage:0,half:packed}
++    }
++
++    fn native_bary()->SigElement {
++        SigElement{name:"SV_Barycentrics".into(),index:0,kind:28,comp:9,interp:2,
++            row:None,col:0,cols:3,usage:0,half:false}
++    }
++
++    fn fixture(packed:bool)->Vec<u8> {
++        let native=NativeProgram{stage:HwStage::Ps,wave64:false,vgprs:16,
++            layout:vec![],used:vec![],
++            io:StageIo::Ps{inputs:vec![],input_addr:0,db_shader_control:0,cb_shader_mask:0,patches:vec![]},
++            code:0xbf810000u32.to_le_bytes().to_vec()};
++        let p=ir::build(&native.code,native.wave64,native.vgprs).unwrap();
++        let st=structure::structure(&p).unwrap();
++        let io=io::raise(&p,&native).unwrap();
++        let res=resource::track(&p,&native.layout,native.stage,Some(&st)).unwrap();
++        let parts=Parts{native:&native,p:&p,st:&st,io:&io,res:&res,inputs:vec![input(packed),native_bary()],
++            outputs:vec![SigElement{name:"SV_Target".into(),index:0,kind:16,comp:9,interp:0,
++                row:Some(0),col:0,cols:4,usage:15,half:false}],prims:vec![],mesh_stride:0};
++        let fixed=Fixed::new(&parts);
++        let bad=HashMap::default();let ask=HashSet::default();
++        let mut l=Lower::new(&parts,&fixed,&bad,&ask,&ask,&ask,None);
++        if packed {
++            // Exercise the actual packed-half path independently of the
++            // unrelated >60 scalar heuristic, which has its own test.
++            l.packed_f16_pairs.insert(0);
++        }
++        let choose=if packed{1}else{0};
++        let i=l.barycentric(Barycentric::PerspectiveCenter,0);
++        let j=l.barycentric(Barycentric::PerspectiveCenter,1);
++        let (Val::I32(i),Val::I32(j))=(i,j) else {panic!("expected weights");};
++        let i=l.as_float(i);let j=l.as_float(j);
++        let v0=l.vertex_input(0,choose,0).unwrap();
++        let v1=l.vertex_input(0,choose,1).unwrap();
++        let v2=l.vertex_input(0,choose,2).unwrap();
++        let entry=l.s.entry;
++        let d=l.s.m.bin(entry,Bin::Sub,v1,v0);
++        let d=l.s.m.bin(entry,Bin::Mul,i,d);
++        let d=l.s.m.bin(entry,Bin::Add,v0,d);
++        let d2=l.s.m.bin(entry,Bin::Sub,v2,v0);
++        let d2=l.s.m.bin(entry,Bin::Mul,j,d2);
++        let interpolated=l.s.m.bin(entry,Bin::Add,d,d2);
++        let zero=l.s.m.i32(0);
++        for (c,value) in [interpolated,i,j,v0].into_iter().enumerate() {
++            let col=l.s.m.i8(c as u8);
++            l.s.op(entry,"storeOutput.f32",Attr::NoUnwind,l.s.t.void,5,&[zero,zero,col,value]);
++        }
++        l.s.m.terminate(entry,Term::Ret);
++        assert_eq!(l.s.flags & flags::BARYCENTRICS!=0,!emulate_mesh_barycentrics());
++        if emulate_mesh_barycentrics() {
++            assert!(!l.s.inputs.iter().any(|e|e.kind==28));
++            // Newly allocated private rows cannot match a title VGPR lookup.
++            for e in l.s.inputs.iter().filter(|e|synthetic_barycentric_name(e)) {
++                assert!(l.find_input(e.row.unwrap() as u8,e.col).is_none());
++            }
++        }
++        l.finish_packed_signatures();
++        l.s.finish()
++    }
++
++    fn validate(bytes:&[u8],name:&str) {
++        if let Some(dir)=std::env::var_os("LMB_TEST_DXIL_OUT") {
++            std::fs::write(std::path::Path::new(&dir).join(name),bytes).unwrap();
++        }
++        #[cfg(windows)]
++        {
++            use super::super::validator::Validator;
++            match Validator::load(Validator::default_path().as_deref()) {
++                Ok(mut v)=>v.validate(&mut bytes.to_vec()).expect("paired mesh barycentric DXIL validation"),
++                Err(e) if std::env::var_os("LMB_REQUIRE_DXIL_VALIDATOR").is_some()=>panic!("{e}"),
++                Err(_)=>{},
++            }
++        }
++    }
++
++    #[test]
++    fn mesh_barycentric_scope_and_tail_identity_are_fail_closed() {
++        assert!(!emulate_mesh_barycentrics());
++        assert_eq!(emulated_input_prefix(&[input(true),native_bary()]),Ok(1));
++        assert!(emulated_input_prefix(&[native_bary(),input(true)]).is_err());
++        let mut collision=input(false);collision.name=super::super::mesh_unpack::EMULATED_BARYCENTRICS.into();
++        assert!(emulated_input_prefix(&[collision]).is_err());
++        with_emulated_mesh_barycentrics(||{
++            assert!(emulate_mesh_barycentrics());
++            with_emulated_mesh_barycentrics(||assert!(emulate_mesh_barycentrics()));
++            assert!(emulate_mesh_barycentrics());
++        });
++        assert!(!emulate_mesh_barycentrics());
++    }
++
++    #[test]
++    fn actual_native_barycentric_vgprs_lower_with_the_paired_abi() {
++        let mov=|dst:u32,src:u32|0x7e00_0000u32 | (dst<<17) | (1<<9) | src;
++        let words=[mov(2,256),mov(3,257),mov(4,128),mov(5,128),0xf800_180fu32,0x05040302,0xbf810000];
++        let native=NativeProgram{stage:HwStage::Ps,wave64:false,vgprs:16,
++            layout:vec![],used:vec![],
++            io:StageIo::Ps{inputs:vec![],input_addr:0b10,db_shader_control:0,cb_shader_mask:0xf,patches:vec![]},
++            code:words.iter().flat_map(|w|w.to_le_bytes()).collect()};
++        let p=ir::build(&native.code,native.wave64,native.vgprs).unwrap();
++        let st=structure::structure(&p).unwrap();
++        let io=io::raise(&p,&native).unwrap();
++        let res=resource::track(&p,&native.layout,native.stage,Some(&st)).unwrap();
++        let parts=Parts{native:&native,p:&p,st:&st,io:&io,res:&res,inputs:vec![native_bary()],
++            outputs:vec![SigElement{name:"SV_Target".into(),index:0,kind:16,comp:9,interp:0,
++                row:Some(0),col:0,cols:4,usage:15,half:false}],prims:vec![],mesh_stride:0};
++        let native=lower(&parts).unwrap().dxil;
++        let ps=with_emulated_mesh_barycentrics(||lower(&parts)).unwrap().dxil;
++        let read=|b:&[u8]|{
++            let c=Container::parse(b).unwrap();
++            super::super::host_signature(c.part(FourCC::ISG1).unwrap().data).unwrap()
++        };
++        assert!(read(&native).iter().any(|e|e.kind==28));
++        let sig=read(&ps);
++        assert!(sig.iter().any(|e|e.name=="LARPBARY" && e.cols==3 && e.kind==0));
++        assert!(!sig.iter().any(|e|e.kind==28));
++        let emu=MeshEmu{threads:32,max_vertices:3,max_primitives:1,vertex_dwords:4,prim_dwords:0,
++            reads_group_id:false,mapped_group_id:false,vertex_outputs:vec![
++            MeshOutput{name:"SV_Position".into(),index:0,kind:3,comp:9,interp:4,row:Some(0),col:0,cols:4,dword_offset:0}],
++            prim_outputs:vec![]};
++        let vs=mesh_unpack_vertex_shader_with_barycentrics(&emu,&ps).unwrap();
++        validate(&native,"lmb-bary-real-native.ps.dxil");
++        validate(&ps,"lmb-bary-real-emulated.ps.dxil");
++        validate(&vs,"lmb-bary-real-emulated.vs.dxil");
++    }
++
++    #[test]
++    fn exact_mesh_barycentric_consumer_and_packed_corners_link_to_producer() {
++        for packed in [false,true] {
++            let native=fixture(packed);
++            let names=int_image_load_tests::dxil_names(&native);
++            assert!(names.iter().any(|n|n.contains("attributeAtVertex")));
++            let ps=with_emulated_mesh_barycentrics(||fixture(packed));
++            let names=int_image_load_tests::dxil_names(&ps);
++            assert!(!names.iter().any(|n|n.contains("attributeAtVertex")));
++            let c=Container::parse(&ps).unwrap();
++            let sig=super::super::host_signature(c.part(FourCC::ISG1).unwrap().data).unwrap();
++            assert!(!sig.iter().any(|e|e.kind==28));
++            for name in ["TEXCOORD","LARPV1_TEXCOORD","LARPV2_TEXCOORD"] {
++                assert!(sig.iter().any(|e|e.name==name && e.cols==2 && e.comp==if packed{5}else{9}));
++            }
++            assert!(sig.iter().any(|e|e.name=="LARPBARY" && e.cols==3));
++            let emu=MeshEmu{threads:32,max_vertices:3,max_primitives:1,vertex_dwords:6,prim_dwords:0,
++                reads_group_id:false,mapped_group_id:false,vertex_outputs:vec![
++                    MeshOutput{name:"SV_Position".into(),index:0,kind:3,comp:9,interp:4,row:Some(0),col:0,cols:4,dword_offset:0},
++                    MeshOutput{name:"TEXCOORD".into(),index:7,kind:0,comp:if packed{5}else{9},interp:1,
++                        row:Some(1),col:0,cols:2,dword_offset:4}],prim_outputs:vec![]};
++            let vs=mesh_unpack_vertex_shader_with_barycentrics(&emu,&ps).unwrap();
++            let prefix=if packed{"packed"}else{"float"};
++            validate(&native,&format!("lmb-bary-native-{prefix}.ps.dxil"));
++            validate(&ps,&format!("lmb-bary-emulated-{prefix}.ps.dxil"));
++            validate(&vs,&format!("lmb-bary-emulated-{prefix}.vs.dxil"));
++        }
++    }
++}
+diff --git a/crates/larp-shader/src/emit/mesh_raster_tests.rs b/crates/larp-shader/src/emit/mesh_raster_tests.rs
+index 23b7fb3..50effd5 100644
+--- a/crates/larp-shader/src/emit/mesh_raster_tests.rs
++++ b/crates/larp-shader/src/emit/mesh_raster_tests.rs
+@@ -99,7 +99,7 @@ fn direct_mesh_compute_to_raster_two_chunks() {
+                 for shader in [&mut cs, &mut vs, &mut ps] {
+                     v.validate(shader).expect("direct raster DXIL validation");
+                 }
+-                warp_render(&cs,&vs,&ps,&chunks);
++                warp_render(&cs,&vs,&ps,&chunks,false);
+             }
+             Err(error) if std::env::var_os("LMB_REQUIRE_DXIL_VALIDATOR").is_some() => panic!("{error}"),
+             Err(_) => {},
+@@ -107,8 +107,57 @@ fn direct_mesh_compute_to_raster_two_chunks() {
+     }
+ }
+ 
++#[test]
++fn direct_mesh_synthetic_barycentrics_rasterize_actual_weights() {
++    let emu=layout();
++    let chunks:Vec<_>=MeshDirectChunks::new(&emu,42,2,u64::from(emu.group_bytes())).unwrap().collect();
++    assert_eq!(chunks.len(),2);
++    let (cs,_,_)=shaders(&emu);
++    let mut ps=Shader::new(true);
++    ps.inputs=vec![
++        SigElement{name:"MATERIAL".into(),index:0,kind:0,comp:5,interp:1,
++            row:Some(0),col:0,cols:1,usage:1,half:false},
++        SigElement{name:"LARPBARY".into(),index:0,kind:0,comp:9,interp:2,
++            row:Some(1),col:0,cols:3,usage:7,half:false},
++    ];
++    ps.outputs=vec![SigElement{name:"SV_Target".into(),index:0,kind:16,comp:5,interp:0,
++        row:Some(0),col:0,cols:4,usage:15,half:false}];
++    let e=ps.entry;let zero=ps.m.i32(0);let one=ps.m.i32(1);
++    let z8=ps.m.i8(0);let undef=ps.m.undef(ps.t.i32);
++    let material=ps.op(e,"loadInput.i32",Attr::ReadNone,ps.t.i32,4,&[zero,zero,z8,undef]);
++    ps.op(e,"storeOutput.i32",Attr::NoUnwind,ps.t.void,5,&[zero,zero,z8,material]);
++    for k in 0..3u8 {
++        let col=ps.m.i8(k);
++        let f=ps.op(e,"loadInput.f32",Attr::ReadNone,ps.t.f32,4,&[one,zero,col,undef]);
++        let bits=ps.m.cast(e,super::bitcode::Cast::Bitcast,f,ps.t.i32);
++        let ch=ps.m.i8(k+1);
++        ps.op(e,"storeOutput.i32",Attr::NoUnwind,ps.t.void,5,&[zero,zero,ch,bits]);
++    }
++    ps.m.terminate(e,Term::Ret);
++    let ps=ps.finish();
++    let vs=super::mesh_unpack_vertex_shader_with_barycentrics(&emu,&ps).unwrap();
++    if let Some(dir)=std::env::var_os("LMB_TEST_DXIL_OUT") {
++        for (name,b) in [("lmb-bary-raster.cs.dxil",&cs),("lmb-bary-raster.vs.dxil",&vs),("lmb-bary-raster.ps.dxil",&ps)] {
++            std::fs::write(std::path::Path::new(&dir).join(name),b).unwrap();
++        }
++    }
++    #[cfg(windows)]
++    {
++        use super::validator::Validator;
++        match Validator::load(Validator::default_path().as_deref()) {
++            Ok(mut v)=>{
++                let (mut cs,mut vs,mut ps)=(cs,vs,ps);
++                for s in [&mut cs,&mut vs,&mut ps] {v.validate(s).expect("barycentric raster DXIL validation");}
++                warp_render(&cs,&vs,&ps,&chunks,true);
++            }
++            Err(e) if std::env::var_os("LMB_REQUIRE_DXIL_VALIDATOR").is_some()=>panic!("{e}"),
++            Err(_)=>{},
++        }
++    }
++}
++
+ #[cfg(windows)]
+-fn warp_render(cs: &[u8], vs: &[u8], ps: &[u8], chunks: &[super::MeshDirectChunk]) {
++fn warp_render(cs: &[u8], vs: &[u8], ps: &[u8], chunks: &[super::MeshDirectChunk], bary:bool) {
+     use windows::Win32::Foundation::RECT;
+     use windows::Win32::Graphics::Direct3D::*;
+     use windows::Win32::Graphics::Direct3D12::*;
+@@ -264,8 +313,24 @@ fn warp_render(cs: &[u8], vs: &[u8], ps: &[u8], chunks: &[super::MeshDirectChunk
+         let mut ptr = std::ptr::null_mut();
+         readback.Map(0,None,Some(&mut ptr)).unwrap();
+         let pixels = std::slice::from_raw_parts(ptr.cast::<[u32;4]>(),(W*H) as usize);
+-        assert_eq!(pixels[(8*W+4) as usize],[42,11,22,33],"first title group triangle");
+-        assert_eq!(pixels[(8*W+12) as usize],[43,11,22,33],"reused scratch second title group triangle");
++        if bary {
++            // At (4.5,8.5) in an 8x16 viewport, NDC is (0.125,-0.0625).
++            // Triangle corners are (-.8,-.8),(.8,-.8),(0,.8), with w=1.
++            // Their one-hot weights must interpolate accordingly, not all
++            // equal one-third or follow the preceding tile's data.
++            let expected=[0.19140625f32,0.34765625,0.4609375];
++            for (x,group) in [(4,42),(12,43)] {
++                let rgba=pixels[(8*W+x) as usize];
++                assert_eq!(rgba[0],group);
++                for k in 0..3 {
++                    let weight=f32::from_bits(rgba[k+1]);
++                    assert!((weight-expected[k]).abs()<0.005,"corner {k}: {weight} vs {}",expected[k]);
++                }
++            }
++        } else {
++            assert_eq!(pixels[(8*W+4) as usize],[42,11,22,33],"first title group triangle");
++            assert_eq!(pixels[(8*W+12) as usize],[43,11,22,33],"reused scratch second title group triangle");
++        }
+         assert_eq!(pixels[0],[0;4],"outside triangle unchanged");
+         readback.Unmap(0,None);
+     }
+diff --git a/crates/larp-shader/src/emit/mod.rs b/crates/larp-shader/src/emit/mod.rs
+index 9670093..90e31de 100644
+--- a/crates/larp-shader/src/emit/mod.rs
++++ b/crates/larp-shader/src/emit/mod.rs
+@@ -164,7 +164,7 @@ pub use mesh_unpack::{MeshDirectChunk, MeshDirectChunks, mesh_unpack_draw_limits
+ pub use mesh_layout::{INDIRECT_SLOT_MAP_FLAG, MESH_EMU_SPACE, MeshEmu, MeshOutput, packed_invalid_mask};
+ pub use meshexact::{MeshExact, mesh_exact, mesh_exact_setting, summary as mesh_exact_summary};
+ pub use lower::{
+-    host_float_bits,
++    with_emulated_mesh_barycentrics, host_float_bits,
+     bvh_fences_enabled, coherent_views_enabled, heap_first_lane, host_is_amd, host_nvidia, host_uses_wave32, set_host_amd, set_host_max_wave,
+     set_host_nvidia,
+ };
