@@ -96,7 +96,7 @@ jobs:
         run: |
           cargo test --locked -p larp-gpu --lib legacy_adapter_ -- --test-threads=1 2>&1 | Tee-Object -FilePath legacy-adapter-tests.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (-not (Select-String -LiteralPath legacy-adapter-tests.log -Pattern 'test result: ok\. 13 passed; 0 failed; 0 ignored' -Quiet)) {
+          if (-not (Select-String -LiteralPath legacy-adapter-tests.log -Pattern 'test result: ok\. 15 passed; 0 failed; 0 ignored' -Quiet)) {
             throw 'Expected twelve actual Legacy adapter tests'
           }
           if (-not (Select-String -LiteralPath legacy-adapter-tests.log -Pattern 'legacy_adapter_warp_exact_texture_and_buffer_readback.*ok' -Quiet)) {

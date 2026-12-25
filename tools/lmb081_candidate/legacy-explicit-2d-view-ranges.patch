@@ -1,0 +1,285 @@
+diff --git a/crates/larp-gpu/src/barriers.rs b/crates/larp-gpu/src/barriers.rs
+index e5f1522..d2ccfbf 100644
+--- a/crates/larp-gpu/src/barriers.rs
++++ b/crates/larp-gpu/src/barriers.rs
+@@ -102,7 +102,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
+ mod legacy_state;
+ #[allow(dead_code)]
+ mod legacy;
+-pub(crate) use legacy::{ResourceDevice, JournaledTexture as LegacyJournaledTexture, TitleBuffers as LegacyTitleBuffers, TitleTextures as LegacyTitleTextures, TitleTextureSubmission as LegacyTitleTextureSubmission, prepare_title_texture_copy_brackets as legacy_title_texture_copy_brackets, validate_texture_transfer_buffer as legacy_validate_texture_transfer_buffer, TitleTextureRequest as LegacyTitleTextureRequest, TitleBarrierRequest as LegacyTitleBarrierRequest, desc1 as texture_desc1};
++pub(crate) use legacy::{ResourceDevice, JournaledTexture as LegacyJournaledTexture, TitleBuffers as LegacyTitleBuffers, TitleTextures as LegacyTitleTextures, TitleTextureSubmission as LegacyTitleTextureSubmission, prepare_title_texture_copy_brackets as legacy_title_texture_copy_brackets, validate_texture_transfer_buffer as legacy_validate_texture_transfer_buffer, TitleTextureRequest as LegacyTitleTextureRequest, TitleTextureUse as LegacyTitleTextureUse, TitleBarrierRequest as LegacyTitleBarrierRequest, desc1 as texture_desc1};
+ 
+ use crate::host::HostList;
+ 
+diff --git a/crates/larp-gpu/src/barriers/legacy.rs b/crates/larp-gpu/src/barriers/legacy.rs
+index 1001e9c..087d9ad 100644
+--- a/crates/larp-gpu/src/barriers/legacy.rs
++++ b/crates/larp-gpu/src/barriers/legacy.rs
+@@ -1577,6 +1577,75 @@ mod tests {
+                 }
+                 back.Unmap(0,None);
+             }
++            // Real explicit array views and the ordinary use journal:
++            // write exactly slice 1, mip 0 through its UAV, read back that
++            // subresource. A neighboring mip/slice was never transitioned.
++            let array_desc=D3D12_RESOURCE_DESC1{MipLevels:3,DepthOrArraySize:3,
++                Flags:D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,..d};
++            let array=std::sync::Arc::new(crate::resource::HostTexture::new_legacy_for_test(
++                route.committed(&default_heap,D3D12_HEAP_FLAG_NONE,&array_desc,0,None,&[]).unwrap().unwrap(),
++                super::super::LAYOUT_COMMON).unwrap());
++            assert_eq!(array.shape(),[3,3,1]);
++            let native_desc=array.texture.GetDesc();
++            let array_uav=D3D12_UNORDERED_ACCESS_VIEW_DESC{Format:d.Format,ViewDimension:D3D12_UAV_DIMENSION_TEXTURE2DARRAY,
++                Anonymous:D3D12_UNORDERED_ACCESS_VIEW_DESC_0{Texture2DArray:D3D12_TEX2D_ARRAY_UAV{
++                    MipSlice:0,FirstArraySlice:1,ArraySize:1,PlaneSlice:0}}};
++            let array_srv=D3D12_SHADER_RESOURCE_VIEW_DESC{Format:d.Format,ViewDimension:D3D12_SRV_DIMENSION_TEXTURE2DARRAY,
++                Shader4ComponentMapping:D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
++                Anonymous:D3D12_SHADER_RESOURCE_VIEW_DESC_0{Texture2DArray:D3D12_TEX2D_ARRAY_SRV{
++                    MostDetailedMip:0,MipLevels:u32::MAX,FirstArraySlice:1,ArraySize:1,PlaneSlice:0,ResourceMinLODClamp:0.0}}};
++            let sub_range=crate::descriptor::host::legacy_uav_subresources(array.shape(),&native_desc,&array_uav).unwrap();
++            assert_eq!(sub_range,[0,1,1,1,0,1]);
++            assert_eq!(crate::descriptor::host::legacy_srv_subresources(array.shape(),&native_desc,&array_srv),Some([0,3,1,1,0,1]));
++            let mut unexpected=array_uav;
++            unexpected.Anonymous.Texture2DArray.ArraySize=3;
++            assert!(crate::descriptor::host::legacy_uav_subresources(array.shape(),&native_desc,&unexpected).is_none());
++            let array_cpu:ID3D12DescriptorHeap=device.CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC{
++                Type:D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,NumDescriptors:2,Flags:D3D12_DESCRIPTOR_HEAP_FLAG_NONE,NodeMask:0}).unwrap();
++            let array_gpu:ID3D12DescriptorHeap=device.CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC{
++                Type:D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,NumDescriptors:1,Flags:D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,NodeMask:0}).unwrap();
++            let cpu=array_cpu.GetCPUDescriptorHandleForHeapStart();
++            device.CreateUnorderedAccessView(&array.texture,None,Some(&array_uav),cpu);
++            device.CreateUnorderedAccessView(&array.texture,None,Some(&array_uav),array_gpu.GetCPUDescriptorHandleForHeapStart());
++            device.CreateShaderResourceView(&array.texture,Some(&array_srv),D3D12_CPU_DESCRIPTOR_HANDLE{
++                ptr:cpu.ptr+device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV) as usize});
++            let array_back=make_buffer(D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_FLAG_NONE);
++            let array_alloc:ID3D12CommandAllocator=device.CreateCommandAllocator(kind).unwrap();
++            let array_list:ID3D12GraphicsCommandList=device.CreateCommandList(0,kind,&array_alloc,None).unwrap();
++            let mut array_snapshot=TitleTextures::default();
++            let access_req=|layout,access|TitleTextureRequest{copy:array.clone(),layout,access,sub:sub_range};
++            array_snapshot.record_group(&array_list,&[access_req([0,3],[0,0x10])]).unwrap();
++            array_snapshot.require_group(&array_list,&[TitleTextureUse{copy:array.clone(),wanted:state::UAV,sub:sub_range}]).unwrap();
++            // Actual SRV spans three mips; it is incompatible with the
++            // locally written mip despite both views naming one array slice.
++            assert!(array_snapshot.require_group(&array_list,&[TitleTextureUse{copy:array.clone(),wanted:state::PIXEL|state::NON_PIXEL,
++                sub:[0,3,1,1,0,1]}]).is_err());
++            array_list.SetDescriptorHeaps(&[Some(array_gpu.clone())]);
++            array_list.ClearUnorderedAccessViewFloat(array_gpu.GetGPUDescriptorHandleForHeapStart(),cpu,&array.texture,&[1.,0.,0.,1.],&[]);
++            array_snapshot.record_group(&array_list,&[access_req([3,7],[0x10,0x800])]).unwrap();
++            array_snapshot.require_group(&array_list,&[TitleTextureUse{copy:array.clone(),wanted:state::COPY_SOURCE,sub:sub_range}]).unwrap();
++            let location=D3D12_TEXTURE_COPY_LOCATION{pResource:std::mem::transmute_copy(&array.texture),
++                Type:D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,Anonymous:D3D12_TEXTURE_COPY_LOCATION_0{SubresourceIndex:3}};
++            array_list.CopyTextureRegion(&rows(array_back.resource()),0,0,0,&location,None);
++            array_list.Close().unwrap();
++            let plan=TitleTextureSubmission::prepare(&queue,&[array_snapshot]).unwrap();
++            assert!(!plan.needs_prologue(0).unwrap());
++            queue.ExecuteCommandLists(&[Some(array_list.cast().unwrap())]);
++            queue.Signal(&fence,2).unwrap();device.GetDeviceRemovedReason().unwrap();
++            let retained=plan.commit().unwrap();assert_eq!(retained.len(),1);
++            let deadline=std::time::Instant::now()+std::time::Duration::from_secs(20);
++            while fence.GetCompletedValue()<2 {
++                device.GetDeviceRemovedReason().unwrap();assert!(std::time::Instant::now()<deadline);std::thread::yield_now();
++            }
++            p=std::ptr::null_mut();array_back.resource().Map(0,None,Some(&mut p)).unwrap();
++            for y in 0..ROWS {
++                let row=std::slice::from_raw_parts(p.cast::<u8>().add(PITCH*y),ROW_BYTES);
++                assert!(row.chunks_exact(4).all(|rgba|rgba==[255,0,0,255]),"array UAV readback row {y}");
++            }
++            array_back.resource().Unmap(0,None);
++            // The neighbor remained COMMON and still needs a private read bracket.
++            assert_eq!(array.lock_legacy_journal().unwrap().submitted.copy_bracket(3,false).unwrap().0.len(),0);
++            assert_eq!(array.lock_legacy_journal().unwrap().submitted.copy_bracket(4,false).unwrap().0.len(),1);
+             if let Ok(info)=device.cast::<ID3D12InfoQueue>() {
+                 for i in 0..info.GetNumStoredMessages() {
+                     let mut size=0;
+diff --git a/crates/larp-gpu/src/descriptor/host.rs b/crates/larp-gpu/src/descriptor/host.rs
+index b13438c..94017b1 100644
+--- a/crates/larp-gpu/src/descriptor/host.rs
++++ b/crates/larp-gpu/src/descriptor/host.rs
+@@ -3823,6 +3823,68 @@ fn uav_desc(words: &[u32; 10]) -> D3D12_UNORDERED_ACCESS_VIEW_DESC {
+     }
+ }
+ 
++/// Exact range for one declared ordinary 2D texture view. The SRV
++/// all-remaining-mips sentinel is explicit; do not clip invalid spans or
++/// guess a default subresource. Array counts must be finite.
++fn legacy_2d_view_range(shape:[u32;3], first_mip:u32, mip_count:u32,
++    first_slice:u32, slice_count:u32, plane:u32, all_remaining_mips:bool)->Option<[u32;6]> {
++    let [mips,slices,planes]=shape;
++    if mips==0 || slices==0 || planes!=1 || plane!=0 || first_mip>=mips || first_slice>=slices {return None;}
++    let n=if mip_count==u32::MAX && all_remaining_mips {mips-first_mip} else {mip_count};
++    if n==0 || n>mips-first_mip || slice_count==0 || slice_count==u32::MAX
++        || slice_count>slices-first_slice {return None;}
++    Some([first_mip,n,first_slice,slice_count,0,1])
++}
++
++fn legacy_2d_shape(shape:[u32;3], d:&D3D12_RESOURCE_DESC)->bool {
++    d.Dimension==D3D12_RESOURCE_DIMENSION_TEXTURE2D && d.SampleDesc.Count==1
++        && d.MipLevels!=0 && d.DepthOrArraySize!=0 && d.Width!=0 && d.Height!=0
++        && shape==[u32::from(d.MipLevels),u32::from(d.DepthOrArraySize),1]
++        // Depth twins, multi-plane, simultaneous and feedback paths need
++        // their own exact physical state ownership.
++        && d.Flags.0&(D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL.0|D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS.0)==0
++}
++
++/// The already resolved native SRV descriptor, interpreted through its
++/// actual typed union member, not a guessed dword offset.
++#[allow(dead_code)]
++pub(crate) fn legacy_srv_subresources(shape:[u32;3], d:&D3D12_RESOURCE_DESC,
++    view:&D3D12_SHADER_RESOURCE_VIEW_DESC)->Option<[u32;6]> {
++    if !legacy_2d_shape(shape,d) || d.Flags.0&D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE.0!=0 {return None;}
++    // SAFETY: read only the union arm selected by the descriptor's dimension.
++    unsafe {match view.ViewDimension {
++        D3D12_SRV_DIMENSION_TEXTURE2D if shape[1]==1 => {
++            let v=view.Anonymous.Texture2D;
++            if !v.ResourceMinLODClamp.is_finite() || v.ResourceMinLODClamp<0.0 {return None;}
++            legacy_2d_view_range(shape,v.MostDetailedMip,v.MipLevels,0,1,v.PlaneSlice,true)
++        }
++        D3D12_SRV_DIMENSION_TEXTURE2DARRAY => {
++            let v=view.Anonymous.Texture2DArray;
++            if !v.ResourceMinLODClamp.is_finite() || v.ResourceMinLODClamp<0.0 {return None;}
++            legacy_2d_view_range(shape,v.MostDetailedMip,v.MipLevels,v.FirstArraySlice,v.ArraySize,v.PlaneSlice,true)
++        }
++        _=>None,
++    }}
++}
++
++/// The already resolved native UAV descriptor covers exactly one mip.
++#[allow(dead_code)]
++pub(crate) fn legacy_uav_subresources(shape:[u32;3], d:&D3D12_RESOURCE_DESC,
++    view:&D3D12_UNORDERED_ACCESS_VIEW_DESC)->Option<[u32;6]> {
++    if !legacy_2d_shape(shape,d) || d.Flags.0&D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS.0==0 {return None;}
++    // SAFETY: read only the chosen union member.
++    unsafe {match view.ViewDimension {
++        D3D12_UAV_DIMENSION_TEXTURE2D if shape[1]==1 => {
++            let v=view.Anonymous.Texture2D;legacy_2d_view_range(shape,v.MipSlice,1,0,1,v.PlaneSlice,false)
++        }
++        D3D12_UAV_DIMENSION_TEXTURE2DARRAY => {
++            let v=view.Anonymous.Texture2DArray;
++            legacy_2d_view_range(shape,v.MipSlice,1,v.FirstArraySlice,v.ArraySize,v.PlaneSlice,false)
++        }
++        _=>None,
++    }}
++}
++
+ /// A buffer view of title memory at `address` on its host copy: the first
+ /// element moves by the copy's offset.
+ /// Bytes per element of a buffer view.
+@@ -5933,6 +5995,50 @@ impl TextureSide {
+         }
+     }
+ 
++    /// Private preflight for a positively resolved ordinary object view.
++    /// Its caller must establish that this is the descriptor actually
++    /// used by the command, not simply an available descriptor. This is
++    /// not wired to the title bind selector yet.
++    #[allow(dead_code)]
++    pub(crate) fn legacy_title_use(&self,view:&View,placed:bool)
++        ->Result<crate::barriers::LegacyTitleTextureUse,&'static str> {
++        if placed || self.cast || self.alias.is_some() || self.twin.is_some() {return Err("ordinary view has alias/twin/placement");}
++        let copy=self.copy.as_ref().ok_or("ordinary view unavailable")?;
++        if !copy.has_legacy_journal() || copy.in_alias_pool() || copy.rest().is_some() {
++            return Err("ordinary view has no exclusive state owner");
++        }
++        let (resource,unordered,words)=match view {
++            View::Shader(r,Some(w))=>(*r,false,w),
++            View::Unordered(r,0,Some(w))=>(*r,true,w),
++            _=>return Err("ordinary view requires explicit supported texture descriptor"),
++        };
++        if resource==0 || !crate::resource::host_copy_made(resource as crate::object::This)
++            .is_some_and(|actual|std::sync::Arc::ptr_eq(&actual,copy)) {
++            return Err("stale ordinary view resource identity");
++        }
++        // SAFETY: the actual copy is held and its description is immutable.
++        let d=unsafe {copy.texture.GetDesc()};
++        let shape=copy.shape();
++        let (wanted,sub)=if unordered {
++            let mut v=uav_desc(words);
++            let sub=legacy_uav_subresources(shape,&d,&v).ok_or("unsupported ordinary UAV range")?;
++            if !fits(&d,Some(&mut v.Format),true,&[]) || !in_texture_desc(&d,&view_words(&v),2,true) {
++                return Err("ordinary UAV does not fit native descriptor");
++            }
++            (0x8,sub)
++        } else {
++            let mut v=srv_desc(words);
++            let sub=legacy_srv_subresources(shape,&d,&v).ok_or("unsupported ordinary SRV range")?;
++            if !fits(&d,Some(&mut v.Format),false,copy.casts()) || !in_texture_desc(&d,&view_words(&v),4,false) {
++                return Err("ordinary SRV does not fit native descriptor");
++            }
++            // The ordinary mapping of title shader-resource layouts
++            // contains both pixel and non-pixel state bits.
++            (0x40|0x80,sub)
++        };
++        Ok(crate::barriers::LegacyTitleTextureUse{copy:copy.clone(),wanted,sub})
++    }
++
+     /// Whether `other` is the same host side.
+     #[cfg(feature = "diagnostics")]
+     fn same(&self, other: &TextureSide) -> bool {
+@@ -6678,6 +6784,47 @@ mod tests {
+         D3D12_CPU_DESCRIPTOR_HANDLE { ptr }
+     }
+ 
++    #[test]
++    fn legacy_adapter_2d_range_does_not_clip_or_guess() {
++        let shape=[4,3,1];
++        assert_eq!(legacy_2d_view_range(shape,1,u32::MAX,1,2,0,true),Some([1,3,1,2,0,1]));
++        assert_eq!(legacy_2d_view_range(shape,3,1,2,1,0,false),Some([3,1,2,1,0,1]));
++        for (m,n,a,b,p,rest) in [(4,1,0,1,0,false),(3,2,0,1,0,false),(0,0,0,1,0,false),
++            (0,1,2,2,0,false),(0,1,0,0,0,false),(0,1,0,u32::MAX,0,false),
++            (0,1,0,1,1,false),(0,u32::MAX,0,1,0,false)] {
++            assert_eq!(legacy_2d_view_range(shape,m,n,a,b,p,rest),None);
++        }
++        assert_eq!(legacy_2d_view_range([4,3,2],0,1,0,1,0,true),None);
++    }
++
++    #[test]
++    fn legacy_adapter_native_view_union_ranges_are_exact() {
++        let mut d=D3D12_RESOURCE_DESC{Dimension:D3D12_RESOURCE_DIMENSION_TEXTURE2D,Width:16,Height:8,
++            MipLevels:4,DepthOrArraySize:3,SampleDesc:DXGI_SAMPLE_DESC{Count:1,Quality:0},
++            Flags:D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,..Default::default()};
++        let shape=[4,3,1];
++        let mut srv=D3D12_SHADER_RESOURCE_VIEW_DESC{ViewDimension:D3D12_SRV_DIMENSION_TEXTURE2DARRAY,
++            Anonymous:D3D12_SHADER_RESOURCE_VIEW_DESC_0{Texture2DArray:D3D12_TEX2D_ARRAY_SRV{
++                MostDetailedMip:1,MipLevels:u32::MAX,FirstArraySlice:1,ArraySize:2,PlaneSlice:0,ResourceMinLODClamp:0.0}},
++            ..Default::default()};
++        let uav=D3D12_UNORDERED_ACCESS_VIEW_DESC{ViewDimension:D3D12_UAV_DIMENSION_TEXTURE2DARRAY,
++            Anonymous:D3D12_UNORDERED_ACCESS_VIEW_DESC_0{Texture2DArray:D3D12_TEX2D_ARRAY_UAV{
++                MipSlice:2,FirstArraySlice:2,ArraySize:1,PlaneSlice:0}},..Default::default()};
++        assert_eq!(legacy_srv_subresources(shape,&d,&srv),Some([1,3,1,2,0,1]));
++        assert_eq!(legacy_uav_subresources(shape,&d,&uav),Some([2,1,2,1,0,1]));
++        assert_eq!(legacy_srv_subresources([4,3,2],&d,&srv),None);
++        srv.ViewDimension=D3D12_SRV_DIMENSION_TEXTURECUBE;
++        assert_eq!(legacy_srv_subresources(shape,&d,&srv),None);
++        d.SampleDesc.Count=2;
++        assert_eq!(legacy_uav_subresources(shape,&d,&uav),None);
++        d.SampleDesc.Count=1;d.Flags=D3D12_RESOURCE_FLAG_NONE;
++        assert_eq!(legacy_uav_subresources(shape,&d,&uav),None);
++        d.DepthOrArraySize=1;srv.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;
++        srv.Anonymous=D3D12_SHADER_RESOURCE_VIEW_DESC_0{Texture2D:D3D12_TEX2D_SRV{
++            MostDetailedMip:2,MipLevels:2,PlaneSlice:0,ResourceMinLODClamp:0.0}};
++        assert_eq!(legacy_srv_subresources([4,1,1],&d,&srv),Some([2,2,0,1,0,1]));
++    }
++
+     #[test]
+     fn cube_views_require_valid_mips_and_complete_faces() {
+         const M: u32 = u32::MAX;
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 2de166c..0ea3127 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -17379,6 +17379,15 @@ impl HostList {
+         self.rec_mut(true).legacy_title_textures.record_barriers(&self.list,requests)
+     }
+ 
++    /// A caller that has resolved all actual native use ranges may
++    /// preflight them atomically before recording a title command. The
++    /// existing uses() Boolean is unchanged; it is not a success result.
++    #[allow(dead_code)]
++    pub(crate) fn legacy_title_use_group(&self,requests:&[crate::barriers::LegacyTitleTextureUse])->windows::core::Result<()> {
++        if !self.legacy_barriers() {return Err(windows::Win32::Foundation::E_INVALIDARG.into());}
++        self.rec_mut(true).legacy_title_textures.require_group(&self.list,requests)
++    }
++
+     /// Copy the immutable per-list journal before taking any actual
+     /// submitted-texture mutex. The real submit lock owns ordering.
+     fn legacy_texture_snapshot(&self)->crate::barriers::LegacyTitleTextures {
