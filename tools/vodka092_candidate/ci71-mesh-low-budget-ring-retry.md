@@ -1,0 +1,5 @@
+# CI71: mesh scratch startup under small VRAM budgets
+
+- Fix an allocation-policy bug: previously arena selection tested the nominal requested ring even when the actual supported ring would be smaller; no feasible arena at 64 slots returned failure before trying the 32/16/8 native slots. Try the same preferred arena ordering at each actual compatible ring in descending order. Explicit ring values below eight select the supported minimum instead of generating no candidates. Every attempted configuration satisfies its actual budget and slot allocation cannot exceed the selected ring. Default abundant-VRAM candidate is unchanged.
+- Production pure test 1/1 passed: 256 MiB budget with 2 MiB compact slots now finds 16 slots and two 8 MiB arenas (50 MiB within 64 MiB allowance), plentiful and impossible budgets and noncanonical overrides covered. Scoped Windows normal 27.52s / diagnostics 25.96s typechecks passed. Windows runtime and low-VRAM hardware behavior pending.
+- Base 671dadae3656ebf47770ce8bec9ba18b207d13d5, output 92c3f84431d9e139796b1717d157d8abd2fcc076.

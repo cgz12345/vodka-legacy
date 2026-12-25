@@ -1,0 +1,131 @@
+diff --git a/crates/larp-gpu/src/mesh_emu.rs b/crates/larp-gpu/src/mesh_emu.rs
+index 3611c8c..8316b55 100644
+--- a/crates/larp-gpu/src/mesh_emu.rs
++++ b/crates/larp-gpu/src/mesh_emu.rs
+@@ -2500,6 +2500,9 @@ fn mesh_ring_size(memory: u64) -> usize {
+ }
+ 
+ fn mesh_ring_candidates(preferred: usize) -> impl Iterator<Item = usize> {
++    // The native replay/ring policy supports at least eight slots. A
++    // smaller accepted override must not yield an empty candidate list.
++    let preferred = preferred.clamp(8, RING);
+     [RING, 32, 16, 8].into_iter().filter(move |&count| count <= preferred)
+ }
+ 
+@@ -2528,6 +2531,47 @@ fn arena_pool_allowed(arena_size: u64, arena_count: usize, compact_size: u64, sl
+     arena_pool_bytes(arena_size, arena_count, compact_size, slots) <= allowance
+ }
+ 
++// Try the original arena preference order at the largest feasible
++// actual ring first, then the same choices for smaller rings. Previously
++// an impossible 64-slot budget could reject all arenas before a 32/16/8
++// slot retry was ever attempted.
++fn arena_pool_candidates<'a>(
++    sizes: &'a [u64], counts: &'a [usize], compact_size: u64,
++    preferred: usize, memory: u64,
++) -> impl Iterator<Item = (usize, u64, usize)> + 'a {
++    mesh_ring_candidates(preferred).flat_map(move |ring| {
++        sizes.iter().copied().flat_map(move |size| {
++            counts.iter().copied().filter_map(move |count| {
++                arena_pool_allowed(size, count, compact_size, ring, memory).then_some((ring, size, count))
++            })
++        })
++    })
++}
++
++#[test]
++fn mesh_arena_budget_retries_actual_smaller_ring() {
++    assert_eq!(mesh_ring_candidates(1).collect::<Vec<_>>(), [8]);
++    assert_eq!(mesh_ring_candidates(7).collect::<Vec<_>>(), [8]);
++    assert_eq!(mesh_ring_candidates(63).collect::<Vec<_>>(), [32,16,8]);
++    let sizes = [32 << 20, 16 << 20, 8 << 20];
++    let counts = [4, 2];
++    let compact = 2 << 20;
++    let plentiful = arena_pool_candidates(&sizes,&counts,compact,64,8 << 30).next();
++    assert_eq!(plentiful, Some((64,32 << 20,4)));
++    // 256 MiB local budget (64 MiB scratch allowance): 64 and 32
++    // slots alone exceed the allowance, but 16 slots and two 8 MiB
++    // arenas fit. Do not return None before trying that ring.
++    let constrained = arena_pool_candidates(&sizes,&counts,compact,64,256 << 20).next();
++    assert_eq!(constrained, Some((16,8 << 20,2)));
++    let candidates = arena_pool_candidates(&sizes,&counts,compact,63,512 << 20).collect::<Vec<_>>();
++    assert!(!candidates.is_empty());
++    for &(ring,size,count) in &candidates {
++        assert!(ring <= 32);
++        assert!(arena_pool_allowed(size,count,compact,ring,512 << 20));
++    }
++    assert!(arena_pool_candidates(&sizes,&counts,compact,64,32 << 20).next().is_none());
++}
++
+ fn create_buffers(h: &Host) -> Option<Buffers> {
+     let custom_bytes = mesh_output_size_for(std::env::var("LARP_MESH_EMU_MB").ok().as_deref());
+ 
+@@ -2580,39 +2624,40 @@ fn create_buffers(h: &Host) -> Option<Buffers> {
+     let target_ring = custom_ring.unwrap_or(RING);
+ 
+     let mut chosen_arenas = None;
+-    'arenas: for arena_size in arena_candidates {
+-        for &arena_count in preferred_arenas {
+-            if !arena_pool_allowed(arena_size, arena_count, compact_size, target_ring, memory) {
+-                continue;
+-            }
+-            let mut made = Vec::with_capacity(arena_count);
+-            let mut ok = true;
+-            for _ in 0..arena_count {
+-                let Some(output) = h.uav_buffer_now(arena_size) else {
+-                    ok = false;
+-                    break;
+-                };
+-                let Some(indirect) = h.uav_buffer_now((RING as u64) * ARENA_INDIRECT_STRIDE) else {
+-                    ok = false;
+-                    break;
+-                };
+-                // SAFETY: valid GPU buffers.
+-                let (output_va, indirect_va) = unsafe {
+-                    (output.GetGPUVirtualAddress(), indirect.GetGPUVirtualAddress())
+-                };
+-                made.push(Arena { output, output_va, indirect, indirect_va });
+-            }
+-            if ok && made.len() == arena_count {
+-                chosen_arenas = Some((arena_size, made));
+-                break 'arenas;
+-            }
++    for (ring_budget, arena_size, arena_count) in arena_pool_candidates(
++        &arena_candidates, preferred_arenas, compact_size, target_ring, memory,
++    ) {
++        let mut made = Vec::with_capacity(arena_count);
++        let mut ok = true;
++        for _ in 0..arena_count {
++            let Some(output) = h.uav_buffer_now(arena_size) else {
++                ok = false;
++                break;
++            };
++            let Some(indirect) = h.uav_buffer_now((RING as u64) * ARENA_INDIRECT_STRIDE) else {
++                ok = false;
++                break;
++            };
++            // SAFETY: valid GPU buffers.
++            let (output_va, indirect_va) = unsafe {
++                (output.GetGPUVirtualAddress(), indirect.GetGPUVirtualAddress())
++            };
++            made.push(Arena { output, output_va, indirect, indirect_va });
+         }
++        if ok && made.len() == arena_count {
++            chosen_arenas = Some((ring_budget, arena_size, made));
++            break;
++        }
++    }
++    let (ring_budget, arena_bytes, arenas) = chosen_arenas?;
++    if ring_budget != target_ring {
++        tracing::warn!(requested_ring = target_ring, actual_ring_budget = ring_budget,
++            "mesh scratch budget adjusted to supported ring size");
+     }
+-    let (arena_bytes, arenas) = chosen_arenas?;
+     let output_bytes = custom_bytes.unwrap_or(32 << 20).min(arena_bytes);
+ 
+     let mut chosen_slots = None;
+-    for count in mesh_ring_candidates(target_ring) {
++    for count in mesh_ring_candidates(ring_budget) {
+         let mut made = Vec::with_capacity(count);
+         let mut ok = true;
+         for idx in 0..count {
