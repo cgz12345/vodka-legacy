@@ -314,3 +314,9 @@ The existing WARP depth fixture extends actual DSV creation to a read-only targe
 The ordinary draw/dispatch binding route collects explicit native SRV/UAV title texture requests in a per-thread scope tied to the actual command list. Only a successful bind may finish the scope, validate the exact retained native owners and transactionally apply requirements before native use. An abandoned or unwinding bind discards the pending proofs; an unresolved placed texture is refused. Ordinary explicit texture reads do not claim the old Steady cache result, and ordinary fast-bind is disabled. Enhanced binding is unchanged.
 
 An owner/discard fixture checks scope lifetime and identity. This is not complete proof coverage of dynamically indexed, static-view and reused descriptor-table paths; those remain to be audited. The ordinary game/compatibility selector remains closed and this is not a playable package.
+
+### Stage 21: keep ordinary texture proofs fresh across binding caches
+
+Ordinary texture slots cannot report an old Seen ready result. Disable stage-elision, transient table memo and fast carry across fills, own derived-table caching and byte-view cached reuse for ordinary binding only. Standing tables retain their existing owed-entry machinery so explicit texture reads remain owed per use. Static-view alias bindings, heap structures and directly indexed ResourceHeap user-data paths are conservatively refused until the actual descriptors and state requirements are accounted for. Enhanced mode retains its existing cache behavior.
+
+This is a conservative coverage guard, not a performance optimization or an assertion that all descriptor access is proved. Further work must cover static/dynamic views, actual null/unsupported descriptor handling, non-table shader access and native integration. The ordinary runtime selector remains closed.

@@ -1,0 +1,88 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 0f2178d..f6e7013 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -3010,6 +3010,8 @@ impl Seen {
+     /// `texture`: it views a texture.
+     fn ready(&mut self, list: &HostList, n: usize, kind: ResourceType, texture: bool) -> Option<Lasts> {
+         if texture {
++            // An ordinary texture proof is for this use, not a previous bind.
++            if list.legacy_barriers() { return None; }
+             (kind == ResourceType::Srv && {
+                 self.textures_now(list);
+                 self.texture.test(n)
+@@ -6482,6 +6484,19 @@ impl State {
+     }
+ 
+     fn bind_at_impl(&mut self, list: &HostList, p: &HostPipeline, compute: bool, title_compute: bool, resource_free: bool) -> bool {
++        // Static view aliases and directly indexed resource heaps can bypass
++        // readable() and therefore the ordinary per-bind proof. Refuse these
++        // until their actual descriptor identities/ranges are covered.
++        if list.legacy_barriers() && p.stages.iter().any(|stage| {
++            stage.static_views_param.is_some() || stage.heap_structures || stage.plan.structures
++                || stage.plan.user_data_steps.iter().any(|step| matches!(step,
++                    crate::pipeline::host::UserDataStep::UnlistedRoot {
++                        root: crate::pipeline::host::UnlistedRootType::ResourceHeap, ..
++                    }))
++        }) {
++            once!("ordinary binding refused an unproved static/heap texture access");
++            return false;
++        }
+         let use_provenance = crate::perf_flags::store_provenance();
+         let use_bind_plan = bind_plan_enabled();
+         if crate::uber_guard::enabled() && p.stages.iter().any(|stage| {
+@@ -11036,7 +11051,7 @@ impl State {
+         if inputs.has_half_views {
+             crate::halves::add(crate::halves::N::Binds, 1);
+         }
+-        let cache_on = draw_byte_views_cache_on() && !has_flat;
++        let cache_on = !list.legacy_barriers() && draw_byte_views_cache_on() && !has_flat;
+         let list_id = list.id();
+         if cache_on && self.own_cache_list != list_id {
+             self.own_cache_list = list_id;
+@@ -11093,7 +11108,7 @@ impl State {
+             let reads = Reads { named: &table_plan.named, bits: &table_plan.named_bits, picks, writes };
+             let flat_min = plan.flat_tables.iter().find(|&&(s, _)| s == slot).map(|&(_, m)| m);
+             let table_tail = if flat_min.is_some() { FLAT_CBV_BYTES } else { 0 };
+-            if !(crate::w4::stage_elide() && self.stand_idle(list_id, heap_key, compute, at, described, now, reads, table_tail)) {
++            if !(!list.legacy_barriers() && crate::w4::stage_elide() && self.stand_idle(list_id, heap_key, compute, at, described, now, reads, table_tail)) {
+                 let lent = self.lent.take().unwrap_or_default();
+                 let mut built = std::mem::replace(self.built_mut(compute, at), lent);
+                 let stood = self.stand(
+@@ -12027,6 +12042,7 @@ impl State {
+             _ => 0,
+         };
+         let from_before = std::mem::take(&mut built.prior)
++            && !list.legacy_barriers()
+             && layout != 0
+             && built.layout == layout
+             && built.part == self.part
+@@ -12098,7 +12114,8 @@ impl State {
+                 Err(p) => prefetched = p,
+             }
+         }
+-        let try_memo_v2 = single_read
++        let try_memo_v2 = !list.legacy_barriers()
++            && single_read
+             && table_memo_v2_enabled()
+             && !table_memo_probe_enabled()
+             && (!from_before
+@@ -12124,7 +12141,8 @@ impl State {
+         } else {
+             None
+         };
+-        if !from_before
++        if !list.legacy_barriers()
++            && !from_before
+             && single_read
+             && table_memo_enabled()
+             && !table_memo_probe_enabled()
+@@ -13242,7 +13260,7 @@ impl State {
+         kind: ResourceType,
+         writes: Option<bool>,
+     ) -> Option<u32> {
+-        let cache_on = draw_byte_views_cache_on();
++        let cache_on = !list.legacy_barriers() && draw_byte_views_cache_on();
+         let (view, cache_key) = if cache_on {
+             let Some((i, generation)) = crate::descriptor::read_view_record_key(handle) else {
+                 return Some(host.title_null());
