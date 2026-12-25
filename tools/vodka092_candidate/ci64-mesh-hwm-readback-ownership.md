@@ -1,0 +1,6 @@
+# CI64: exact mesh high-water feedback readback ownership
+
+- Previously, claiming a slot at list close cleared the request but left its fence zero until submission. A subsequent poll could hand out the same destination while the first recording remained unsent. A compute-queue copy could also be compared against graphics completion; synchronous submissions never registered feedback.
+- Own each of the two destinations through the exact native recording (including repeat submissions). Record the actual queue and final successful fence. Retired submitted slots remain unavailable until the feedback has been read. Poll and consume mapped data under the slot lock and the host submission lock; no removed-device sentinel is accepted. Abandoned recordings release their reservation. Adaptive-disabled mode does not request a copy; impossible feedback outside 1–65535 is ignored.
+- Production pure state tests 6/6; scoped Windows runtime/diagnostics tests typechecked successfully (27.40s / 28.37s). A native WARP regression covering distinct direct/compute fence completion with two exact readback values is included, NOT executed locally. Real hardware and FPS remain unverified.
+- Base b45a0c9f84b1bd8b93932c5d07fb28b19eed8ded, output 30d1505266f3fbe41a6134d0c0424ac67902fce3.

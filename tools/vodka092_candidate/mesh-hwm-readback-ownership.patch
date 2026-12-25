@@ -1,0 +1,485 @@
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index bb9d7fc..896e95c 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -18943,15 +18943,14 @@ impl Host {
+                 self.mesh_emu_fence[queue].store(fence, Ordering::Relaxed);
+                 if let Some(bufs) = crate::mesh_emu::buffers() {
+                     for run in runs {
+-                        let slot = run.mesh_emu_hwm_copy.swap(u8::MAX, Ordering::Relaxed);
++                        // Keep the slot owned by that recording until clear/drop;
++                        // repeated native lists in this submission share its final signal.
++                        let slot = run.mesh_emu_hwm_copy.load(Ordering::Relaxed);
+                         if slot != u8::MAX {
+-                            bufs.mark_hwm_copied(slot, fence);
++                            bufs.mark_hwm_copied(slot, run.id(), queue, fence);
+                         }
+                     }
+-                    if queue == crate::queues::GRAPHICS {
+-                        // SAFETY: valid D3D12 fence on the graphics queue.
+-                        bufs.poll_hwm(unsafe { self.fences[queue].GetCompletedValue() });
+-                    }
++                    bufs.poll_hwm(|owner_queue| self.completed_fence(owner_queue));
+                 }
+             }
+             if ambient_used {
+@@ -19198,6 +19197,19 @@ impl Host {
+             let flights = ("the submission at the removal", vec![sent]);
+             finish_failure(claim, Some(self), Failure { flights, ..failure_details(text, Some(reason), runs) });
+         }
++        if runs.iter().any(|r| r.mesh_emu_used.load(Ordering::Relaxed)) {
++            if let Some(bufs) = crate::mesh_emu::buffers() {
++                let queue = crate::queues::GRAPHICS;
++                let fence = self.signalled[queue].load(Ordering::Acquire);
++                for run in runs {
++                    let slot = run.mesh_emu_hwm_copy.load(Ordering::Relaxed);
++                    if slot != u8::MAX {
++                        bufs.mark_hwm_copied(slot, run.id(), queue, fence);
++                    }
++                }
++                bufs.poll_hwm(|owner_queue| self.completed_fence(owner_queue));
++            }
++        }
+         submitting(3, runs.len());
+         crate::vmcalls::set(crate::vmcalls::Phase::Back);
+         // What shaders wrote goes back before the bottom-of-pipe writes,
+@@ -19628,6 +19640,7 @@ impl Host {
+ impl Drop for HostList {
+     fn drop(&mut self) {
+         self.finish_pending_close();
++        self.release_mesh_hwm_copy();
+         #[cfg(feature = "diagnostics")]
+         crate::texlevels::reset(std::ptr::from_ref(self) as usize);
+         return_card_constants(&self.record);
+@@ -20263,7 +20276,7 @@ impl HostList {
+             }
+         }
+         let hwm_copy_slot = if hwm_uav {
+-            bufs.claim_hwm_copy()
++            bufs.claim_hwm_copy(self.id())
+         } else {
+             None
+         };
+@@ -20429,9 +20442,20 @@ impl HostList {
+         self.dirty.load(Ordering::Relaxed) & bit != 0
+     }
+ 
++    /// Release the exact readback destination of this destroyed recording.
++    fn release_mesh_hwm_copy(&self) {
++        let slot = self.mesh_emu_hwm_copy.swap(u8::MAX, Ordering::Relaxed);
++        if slot != u8::MAX {
++            if let Some(bufs) = crate::mesh_emu::buffers() {
++                bufs.release_hwm_copy(slot, self.id());
++            }
++        }
++    }
++
+     /// What the list kept for its last recording goes. Only after the
+     /// list's last submission finished.
+     fn clear(&self) {
++        self.release_mesh_hwm_copy();
+         self.legacy_buffers.lock().unwrap_or_else(|e| e.into_inner()).clear();
+         if crate::barriers::legacy::enabled() && crate::barriers::legacy_copy_proofs_enabled() { self.legacy_copy_proofs.lock().unwrap_or_else(|e| e.into_inner()).clear(); }
+         if Self::close_trace_enabled() {
+@@ -20444,7 +20468,6 @@ impl HostList {
+         self.segments.store(0, Ordering::Relaxed);
+         self.writing.store(false, Ordering::Relaxed);
+         self.mesh_emu_used.store(false, Ordering::Relaxed);
+-        self.mesh_emu_hwm_copy.store(u8::MAX, Ordering::Relaxed);
+         self.ambient_used.store(false, Ordering::Relaxed);
+         self.mesh_emu_holding.store(false, Ordering::Relaxed);
+         self.mesh_emu_flush_gen.store(0, Ordering::Relaxed);
+diff --git a/crates/larp-gpu/src/mesh_emu.rs b/crates/larp-gpu/src/mesh_emu.rs
+index 9e5fb16..b6dd45a 100644
+--- a/crates/larp-gpu/src/mesh_emu.rs
++++ b/crates/larp-gpu/src/mesh_emu.rs
+@@ -10,10 +10,11 @@
+ //!    dispatches).
+ 
+ mod record;
++mod hwm;
+ 
+ use record::{PrepBindings, unchanged_extra};
+-use std::sync::OnceLock;
+-use std::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
++use std::sync::{Mutex, OnceLock};
++use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
+ 
+ /// Lightweight per-interval counters for `LARP_LOG=info` profiling.
+ pub(crate) static STAT_DIRECT_BATCH: AtomicU64 = AtomicU64::new(0);
+@@ -220,9 +221,7 @@ pub(crate) struct Buffers {
+     pub(crate) hwm_gpu_va: u64,
+     pub(crate) hwm_readback: [ID3D12Resource; 2],
+     hwm_ptrs: [*const u32; 2],
+-    hwm_fences: [AtomicU64; 2],
+-    hwm_copy_due: AtomicU8,
+-    hwm_next_slot: AtomicU8,
++    hwm_slots: Mutex<hwm::Slots>,
+     pub(crate) prep_root: ID3D12RootSignature,
+     pub(crate) prep_pso: ID3D12PipelineState,
+     pub(crate) prep_fast_root: ID3D12RootSignature,
+@@ -308,49 +307,33 @@ impl Buffers {
+         adaptive_indirect_budget(self.output_bytes, group_bytes, hwm, adaptive_wide_enabled())
+     }
+ 
+-    pub(crate) fn claim_hwm_copy(&self) -> Option<u8> {
+-        let cur = self.hwm_copy_due.load(Ordering::Relaxed);
+-        if cur == u8::MAX {
+-            return None;
+-        }
+-        self.hwm_copy_due
+-            .compare_exchange(cur, u8::MAX, Ordering::AcqRel, Ordering::Relaxed)
+-            .ok()
++    pub(crate) fn claim_hwm_copy(&self, recording: u64) -> Option<u8> {
++        if !adaptive_wide_enabled() { return None; }
++        self.hwm_slots.lock().unwrap_or_else(|e| e.into_inner()).claim(recording)
+     }
+ 
+-    pub(crate) fn mark_hwm_copied(&self, slot: u8, fence: u64) {
+-        if (slot as usize) < 2 {
+-            self.hwm_fences[slot as usize].store(fence, Ordering::Release);
+-        }
++    pub(crate) fn mark_hwm_copied(&self, slot: u8, recording: u64, queue: usize, fence: u64) {
++        self.hwm_slots.lock().unwrap_or_else(|e| e.into_inner()).submitted(slot, recording, queue, fence);
+     }
+ 
+-    pub(crate) fn poll_hwm(&self, completed: u64) {
+-        if !adaptive_wide_enabled() {
+-            return;
+-        }
++    pub(crate) fn release_hwm_copy(&self, slot: u8, recording: u64) {
++        self.hwm_slots.lock().unwrap_or_else(|e| e.into_inner()).release(slot, recording);
++    }
++
++    pub(crate) fn poll_hwm(&self, completed: impl Fn(usize) -> u64) {
++        if !adaptive_wide_enabled() { return; }
+         let active = (NEXT_EMU_ID.load(Ordering::Relaxed) as usize).min(MAX_EMU_PIPELINES);
+-        for s in 0..2 {
+-            let f = self.hwm_fences[s].load(Ordering::Acquire);
+-            if f != 0 && completed >= f {
+-                // SAFETY: `hwm_ptrs[s]` is persistently mapped for `MAX_EMU_PIPELINES` u32s
+-                // and the GPU copy for this slot completed before `completed`.
+-                let slice = unsafe { std::slice::from_raw_parts(self.hwm_ptrs[s], active) };
+-                for (id, &val) in slice.iter().enumerate() {
+-                    if val != 0 {
+-                        PIPELINE_HWM[id].fetch_max(val, Ordering::Relaxed);
+-                    }
++        self.hwm_slots.lock().unwrap_or_else(|e| e.into_inner()).poll(completed, |s| {
++            // SAFETY: the exact owning queue's successful copy signal has
++            // completed, the persistent mapping is live, and the slot is
++            // not available for another recording during this CPU read.
++            let slice = unsafe { std::slice::from_raw_parts(self.hwm_ptrs[s], active) };
++            for (id, &val) in slice.iter().enumerate() {
++                if (1..=65535).contains(&val) {
++                    PIPELINE_HWM[id].fetch_max(val, Ordering::Relaxed);
+                 }
+-                self.hwm_fences[s].store(0, Ordering::Release);
+-            }
+-        }
+-        // Request one new async copy if none is queued and a readback slot is free.
+-        if self.hwm_copy_due.load(Ordering::Relaxed) == u8::MAX {
+-            let s = self.hwm_next_slot.load(Ordering::Relaxed) & 1;
+-            if self.hwm_fences[s as usize].load(Ordering::Acquire) == 0 {
+-                self.hwm_next_slot.store(s ^ 1, Ordering::Relaxed);
+-                let _ = self.hwm_copy_due.compare_exchange(u8::MAX, s, Ordering::AcqRel, Ordering::Relaxed);
+             }
+-        }
++        });
+     }
+ 
+     pub(crate) fn fast_group_cap(&self, info: &larp_shader::emit::MeshEmu) -> u32 {
+@@ -2481,9 +2464,7 @@ fn create_buffers(h: &Host) -> Option<Buffers> {
+         hwm_gpu_va,
+         hwm_readback: [hwm_rb0, hwm_rb1],
+         hwm_ptrs,
+-        hwm_fences: [AtomicU64::new(0), AtomicU64::new(0)],
+-        hwm_copy_due: AtomicU8::new(0),
+-        hwm_next_slot: AtomicU8::new(1),
++        hwm_slots: Mutex::new(hwm::Slots::new()),
+         prep_root,
+         prep_pso,
+         prep_fast_root,
+@@ -3114,6 +3095,100 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn warp_hwm_readback_waits_for_each_native_queue_and_recording() {
++        use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_12_0;
++        use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIAdapter, IDXGIFactory4};
++        use windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC;
++        use windows::core::Interface;
++        unsafe {
++            let adapter: IDXGIAdapter = CreateDXGIFactory1::<IDXGIFactory4>().unwrap().EnumWarpAdapter().unwrap();
++            let mut device: Option<ID3D12Device> = None;
++            D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_12_0, &mut device).unwrap();
++            let device = device.unwrap();
++            let make = |heap_type, state| {
++                let heap = D3D12_HEAP_PROPERTIES { Type: heap_type, CreationNodeMask: 1, VisibleNodeMask: 1, ..Default::default() };
++                let desc = D3D12_RESOURCE_DESC {
++                    Dimension: D3D12_RESOURCE_DIMENSION_BUFFER, Width: 256, Height: 1,
++                    DepthOrArraySize: 1, MipLevels: 1, SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
++                    Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR, ..Default::default()
++                };
++                let mut resource: Option<ID3D12Resource> = None;
++                device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, state, None, &mut resource).unwrap();
++                resource.unwrap()
++            };
++            let queues = [D3D12_COMMAND_LIST_TYPE_DIRECT, D3D12_COMMAND_LIST_TYPE_COMPUTE].map(|kind| {
++                let q: ID3D12CommandQueue = device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC { Type:kind, ..Default::default() }).unwrap();
++                q
++            });
++            let fences = [0,1].map(|_| {
++                let f: ID3D12Fence = device.CreateFence(0,D3D12_FENCE_FLAG_NONE).unwrap();
++                f
++            });
++            let gate: ID3D12Fence = device.CreateFence(0,D3D12_FENCE_FLAG_NONE).unwrap();
++            let allocs = [D3D12_COMMAND_LIST_TYPE_DIRECT,D3D12_COMMAND_LIST_TYPE_COMPUTE].map(|kind| {
++                let a: ID3D12CommandAllocator = device.CreateCommandAllocator(kind).unwrap();
++                a
++            });
++            let backs = [0,1].map(|_| make(D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST));
++            let uploads = [111u32,222].map(|v| {
++                let u = make(D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
++                let mut ptr = std::ptr::null_mut();
++                u.Map(0,None,Some(&mut ptr)).unwrap();
++                ptr.cast::<u32>().write(v);
++                u.Unmap(0,None);
++                u
++            });
++            let mut slots=hwm::Slots::new();
++            assert_eq!(slots.claim(10),Some(0));
++            slots.poll(|_|0, |_| unreachable!());
++            assert_eq!(slots.claim(20),Some(1));
++            let lists = [D3D12_COMMAND_LIST_TYPE_DIRECT,D3D12_COMMAND_LIST_TYPE_COMPUTE].into_iter().enumerate().map(|(i,kind)| {
++                let list: ID3D12GraphicsCommandList=device.CreateCommandList(0,kind,&allocs[i],None).unwrap();
++                list.CopyBufferRegion(&backs[i],0,&uploads[i],0,4);
++                list.Close().unwrap();
++                list
++            }).collect::<Vec<_>>();
++            let wait = |q:usize,value:u64| {
++                let deadline=std::time::Instant::now()+std::time::Duration::from_secs(30);
++                while fences[q].GetCompletedValue()<value {
++                    device.GetDeviceRemovedReason().unwrap();
++                    assert!(std::time::Instant::now()<deadline);
++                    std::thread::yield_now();
++                }
++                device.GetDeviceRemovedReason().unwrap();
++            };
++            let submit=|q:usize,value:u64| {
++                queues[q].ExecuteCommandLists(&[Some(lists[q].cast::<ID3D12CommandList>().unwrap())]);
++                queues[q].Signal(&fences[q],value).unwrap();
++            };
++            submit(0,9);
++            slots.submitted(0,10,0,9);
++            wait(0,9);
++            queues[1].Wait(&gate,1).unwrap();
++            submit(1,1);
++            slots.submitted(1,20,1,1);
++            let mut read=Vec::new();
++            let consume=|read:&mut Vec<(usize,u32)>,i:usize| {
++                let mut ptr=std::ptr::null_mut();
++                backs[i].Map(0,None,Some(&mut ptr)).unwrap();
++                read.push((i,ptr.cast::<u32>().read()));
++                backs[i].Unmap(0,None);
++            };
++            slots.poll(|q|fences[q].GetCompletedValue(),|i|consume(&mut read,i));
++            // Unblock the second queue before assertions, even if the
++            // ownership regression would otherwise leave its GPU wait hung.
++            gate.Signal(1).unwrap();
++            wait(1,1);
++            assert_eq!(read,vec![(0,111)]);
++            slots.poll(|q|fences[q].GetCompletedValue(),|i|consume(&mut read,i));
++            assert_eq!(read,vec![(0,111),(1,222)]);
++            assert_eq!(slots.claim(30),None); // native recordings still own both
++            slots.release(0,10);
++            assert_eq!(slots.claim(30),Some(0));
++        }
++    }
++
+     #[test]
+     fn mesh_root_binding_comparison_requires_exact_match() {
+         let mut a = ResolvedStage { user_data: Some((0, InlineList::with_zeros(2))), views: InlineList::new() };
+diff --git a/crates/larp-gpu/src/mesh_emu/hwm.rs b/crates/larp-gpu/src/mesh_emu/hwm.rs
+new file mode 100644
+index 0000000..7cc0325
+--- /dev/null
++++ b/crates/larp-gpu/src/mesh_emu/hwm.rs
+@@ -0,0 +1,177 @@
++//! Ownership of the two asynchronous Mesh high-water-mark readback buffers.
++//! A closed but not submitted recording owns its destination just as firmly
++//! as submitted GPU work. The same native recording can be used again by a
++//! synchronous submission, so its ownership lasts through clear/release.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++struct Flight {
++    queue: usize,
++    fence: u64,
++}
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++enum Slot {
++    Free,
++    Requested,
++    Owned { recording: u64, flight: Option<Flight> },
++    Retired(Flight),
++}
++
++pub(super) struct Slots {
++    slots: [Slot; 2],
++    next: usize,
++}
++
++impl Slots {
++    pub(super) fn new() -> Self {
++        Self { slots: [Slot::Requested, Slot::Free], next: 1 }
++    }
++
++    pub(super) fn claim(&mut self, recording: u64) -> Option<u8> {
++        if self.slots.iter().any(|s| matches!(s, Slot::Owned { recording: owner, .. } if *owner == recording)) {
++            return None;
++        }
++        let slot = self.slots.iter().position(|&s| s == Slot::Requested)?;
++        self.slots[slot] = Slot::Owned { recording, flight: None };
++        Some(slot as u8)
++    }
++
++    // Called behind the actual successful signal, under the submission lock.
++    // A repeated native recording can only replace its own earlier receipt.
++    pub(super) fn submitted(&mut self, slot: u8, recording: u64, queue: usize, fence: u64) {
++        let Some(Slot::Owned { recording: owner, flight }) = self.slots.get_mut(slot as usize) else { return };
++        if *owner == recording && fence != 0 && fence != u64::MAX {
++            *flight = Some(Flight { queue, fence });
++        }
++    }
++
++    // A recording that was abandoned never gets a fence. A submitted
++    // recording can be retired before feedback has been consumed, but its
++    // buffer cannot be reused until the exact queue's fence has completed.
++    pub(super) fn release(&mut self, slot: u8, recording: u64) {
++        let Some(state) = self.slots.get_mut(slot as usize) else { return };
++        if let Slot::Owned { recording: owner, flight } = *state {
++            if owner == recording {
++                *state = flight.map_or(Slot::Free, Slot::Retired);
++                self.request();
++            }
++        }
++    }
++
++    fn request(&mut self) {
++        if self.slots.contains(&Slot::Requested) { return; }
++        for i in [self.next, self.next ^ 1] {
++            if self.slots[i] == Slot::Free {
++                self.slots[i] = Slot::Requested;
++                self.next = i ^ 1;
++                return;
++            }
++        }
++    }
++
++    // The caller serializes polling with queue submission and holds the
++    // slot mutex throughout consume(), including the CPU reads of mapped
++    // memory. No recording can claim the destination while it is read.
++    pub(super) fn poll(&mut self, completed: impl Fn(usize) -> u64, mut consume: impl FnMut(usize)) {
++        for (i, slot) in self.slots.iter_mut().enumerate() {
++            let flight = match *slot {
++                Slot::Owned { flight: Some(flight), .. } | Slot::Retired(flight) => flight,
++                _ => continue,
++            };
++            let done = completed(flight.queue);
++            if done == u64::MAX || done < flight.fence { continue; }
++            consume(i);
++            *slot = match *slot {
++                Slot::Owned { recording, .. } => Slot::Owned { recording, flight: None },
++                _ => Slot::Free,
++            };
++        }
++        self.request();
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    #[test]
++    fn two_recorded_but_unsent_copies_cannot_share_a_destination() {
++        let mut s = Slots::new();
++        assert_eq!(s.claim(10), Some(0));
++        s.poll(|_| 100, |_| panic!("no submitted copy"));
++        assert_eq!(s.claim(10), None);
++        assert_eq!(s.claim(20), Some(1));
++        s.poll(|_| 100, |_| panic!("no submitted copy"));
++        assert_eq!(s.claim(30), None);
++        s.release(0, 10);
++        assert_eq!(s.claim(30), Some(0));
++    }
++
++    #[test]
++    fn waits_for_actual_queue_and_rejects_device_removed() {
++        let mut s = Slots::new();
++        let slot=s.claim(10).unwrap();
++        s.submitted(slot,10,1,57);
++        s.release(slot,10);
++        for compute in [0,56,u64::MAX] {
++            s.poll(|q| if q==0 {999} else {compute}, |_| panic!("premature CPU read"));
++        }
++        let mut read=Vec::new();
++        s.poll(|q| if q==1 {57} else {0}, |i| read.push(i));
++        assert_eq!(read,vec![0]);
++        s.poll(|_| 100, |_| panic!("consumed twice"));
++    }
++
++    #[test]
++    fn consumed_copy_is_still_owned_until_recording_is_destroyed() {
++        let mut s=Slots::new();
++        let a=s.claim(10).unwrap();
++        s.submitted(a,10,0,1);
++        s.poll(|_|1, |i| assert_eq!(i,0));
++        let b=s.claim(20).unwrap();
++        assert_eq!(b,1);
++        assert_eq!(s.claim(30),None);
++        s.submitted(a,10,0,2); // repeated synchronous native list
++        s.poll(|_|1, |_| panic!("new write not completed"));
++        s.poll(|_|2, |i| assert_eq!(i,0));
++        assert_eq!(s.claim(30),None);
++        s.release(a,10);
++        assert_eq!(s.claim(30),Some(0));
++    }
++
++    #[test]
++    fn closing_and_releasing_wrong_recording_does_not_release_live_slot() {
++        let mut s=Slots::new();
++        let a=s.claim(10).unwrap();
++        s.release(a,9);
++        s.submitted(a,9,0,10);
++        s.poll(|_|10, |_| panic!("wrong recording"));
++        assert_eq!(s.claim(20),Some(1));
++        assert_eq!(s.claim(30),None);
++        s.release(a,10);
++        assert_eq!(s.claim(30),Some(0));
++    }
++
++    #[test]
++    fn retiring_pending_copy_keeps_it_until_consumed() {
++        let mut s=Slots::new();
++        let a=s.claim(10).unwrap();
++        s.submitted(a,10,0,10);
++        s.release(a,10);
++        assert_eq!(s.claim(20),Some(1));
++        s.poll(|_|9, |_| panic!("premature"));
++        assert_eq!(s.claim(30),None);
++        s.poll(|_|10, |i| assert_eq!(i,0));
++        assert_eq!(s.claim(30),Some(0));
++    }
++
++    #[test]
++    fn duplicate_list_receipt_preserves_last_signal() {
++        let mut s=Slots::new();
++        let a=s.claim(10).unwrap();
++        s.submitted(a,10,0,9);
++        s.submitted(a,10,0,9);
++        s.submitted(a,10,1,11);
++        s.release(a,10);
++        s.poll(|q| if q==0 {100} else {10}, |_| panic!("old fence"));
++        s.poll(|q| if q==0 {100} else {11}, |i| assert_eq!(i,0));
++    }
++}
