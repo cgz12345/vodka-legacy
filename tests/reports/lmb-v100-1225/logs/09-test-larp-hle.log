@@ -1,0 +1,1853 @@
+   Compiling windows-sys v0.61.2
+   Compiling windows-result v0.4.1
+   Compiling memchr v2.8.3
+   Compiling iced-x86 v1.22.0
+   Compiling scoped-tls v1.0.1
+   Compiling opus-pure v0.2.4
+   Compiling larp-gpu v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\lmb-dev\lmb-candidate\crates\larp-gpu)
+   Compiling larp-deflate v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\lmb-dev\lmb-candidate\crates\larp-deflate)
+warning: larp-hle@0.1.0: libopus: clang-cl is not clang-cl; the pure-Rust Opus decoder is used
+   Compiling larp-shader v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\lmb-dev\lmb-candidate\crates\larp-shader)
+   Compiling windows-core v0.62.2
+   Compiling generator v0.8.11
+   Compiling object v0.41.0
+   Compiling windows-numerics v0.3.1
+   Compiling windows-collections v0.3.2
+   Compiling windows-future v0.3.2
+   Compiling windows v0.62.2
+   Compiling larp-pe v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\lmb-dev\lmb-candidate\crates\larp-pe)
+   Compiling nu-ansi-term v0.50.3
+   Compiling tracing-subscriber v0.3.23
+   Compiling larp-core v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\lmb-dev\lmb-candidate\crates\larp-core)
+   Compiling loom v0.7.3
+   Compiling larp-pipeline v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\lmb-dev\lmb-candidate\crates\larp-pipeline)
+   Compiling larp-loader v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\lmb-dev\lmb-candidate\crates\larp-loader)
+   Compiling larp-game v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\lmb-dev\lmb-candidate\crates\larp-game)
+   Compiling larp-ui-d3d12 v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\lmb-dev\lmb-candidate\crates\larp-ui-d3d12)
+warning: function `packed_indices` is never used
+  --> crates\larp-shader\src\emit\mesh_compute.rs:21:4
+   |
+21 | fn packed_indices(packed: u32, capacity: u32, corner_mask: u32) -> u32 {
+   |    ^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `larp-shader` (lib) generated 1 warning
+warning: value assigned to `*scratch.state` is never read
+    --> crates\larp-gpu\src\draw.rs:9847:21
+     |
+9847 |                     scratch.state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+     |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+9864 |                 scratch.state = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+     |                 -------------------------------------------------------------- `*scratch.state` is overwritten here before the previous value is read
+     |
+     = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `*scratch.state` is never read
+    --> crates\larp-gpu\src\draw.rs:9973:25
+     |
+9973 |                         scratch.state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+     |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+9989 |                     scratch.state = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+     |                     -------------------------------------------------------------- `*scratch.state` is overwritten here before the previous value is read
+
+warning: function `record` is never used
+  --> crates\larp-gpu\src\rrraw\distance.rs:27:15
+   |
+27 | pub(crate) fn record(
+   |               ^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: fields `reflector` and `motion` are never read
+  --> crates\larp-gpu\src\rrraw\guides\mod.rs:51:9
+   |
+50 | pub(crate) struct ChainOutput<'a> {
+   |                   ----------- fields in this struct
+51 |     pub reflector: Option<ID3D12Resource>,
+   |         ^^^^^^^^^
+52 |     pub motion: Option<specular_motion::Bindings<'a>>,
+   |         ^^^^^^
+
+warning: function `record` is never used
+  --> crates\larp-gpu\src\rrraw\guides\glass.rs:62:15
+   |
+62 | pub(crate) fn record(
+   |               ^^^^^^
+
+warning: variant `Null` is never constructed
+  --> crates\larp-gpu\src\rrraw\guides\specular_motion.rs:29:5
+   |
+26 | pub(crate) enum HitBinding {
+   |                 ---------- variant in this enum
+...
+29 |     Null,
+   |     ^^^^
+   |
+   = note: `HitBinding` has a derived impl for the trait `Clone`, but this is intentionally ignored during dead code analysis
+
+warning: field `hit_binding` is never read
+  --> crates\larp-gpu\src\rrraw\guides\specular_motion.rs:44:9
+   |
+40 | pub(crate) struct Params<'a> {
+   |                   ------ field in this struct
+...
+44 |     pub hit_binding: HitBinding,
+   |         ^^^^^^^^^^^
+
+warning: fields `motion` and `hit_distance` are never read
+  --> crates\larp-gpu\src\rrraw\guides\specular_motion.rs:48:9
+   |
+47 | pub(crate) struct Bindings<'a> {
+   |                   -------- fields in this struct
+48 |     pub motion: ID3D12Resource,
+   |         ^^^^^^
+49 |     pub hit_distance: Option<&'a ID3D12Resource>,
+   |         ^^^^^^^^^^^^
+
+warning: function `prepare` is never used
+  --> crates\larp-gpu\src\rrraw\guides\specular_motion.rs:52:15
+   |
+52 | pub(crate) fn prepare() -> Result<(), &'static str> {
+   |               ^^^^^^^
+
+warning: function `record` is never used
+  --> crates\larp-gpu\src\rrraw\guides\specular_motion.rs:65:15
+   |
+65 | pub(crate) fn record<'a>(
+   |               ^^^^^^
+
+warning: associated items `of_copy` and `kind` are never used
+   --> crates\larp-gpu\src\rrraw\guides\surfaces.rs:123:19
+    |
+ 95 | impl TitleView {
+    | -------------- associated items in this implementation
+...
+123 |     pub(crate) fn of_copy(copy: Arc<HostTexture>, kind: Kind) -> Self {
+    |                   ^^^^^^^
+...
+137 |     pub(crate) fn kind(&self) -> Kind {
+    |                   ^^^^
+
+warning: method `transitions` is never used
+   --> crates\larp-gpu\src\rrraw\guides\surfaces.rs:368:19
+    |
+367 | impl Access<'_> {
+    | --------------- method in this implementation
+368 |     pub(crate) fn transitions(&self) -> usize {
+    |                   ^^^^^^^^^^^
+
+warning: function `access` is never used
+   --> crates\larp-gpu\src\rrraw\guides\surfaces.rs:411:15
+    |
+411 | pub(crate) fn access<'a>(
+    |               ^^^^^^
+
+warning: field `access` is never read
+   --> crates\larp-gpu\src\rrraw\guides\surfaces.rs:898:5
+    |
+895 | pub(crate) struct Layers<'a> {
+    |                   ------ field in this struct
+...
+898 |     access: Access<'a>,
+    |     ^^^^^^
+
+warning: method `transitions` is never used
+   --> crates\larp-gpu\src\rrraw\guides\surfaces.rs:910:19
+    |
+901 | impl<'a> Layers<'a> {
+    | ------------------- method in this implementation
+...
+910 |     pub(crate) fn transitions(&self) -> usize {
+    |                   ^^^^^^^^^^^
+
+warning: function `jitter_retained` is never used
+    --> crates\larp-gpu\src\rrraw\guides\surfaces.rs:1088:15
+     |
+1088 | pub(crate) fn jitter_retained(camera: &Camera, render: [u32; 2], title_jitter: [f32; 2]) -> bool {
+     |               ^^^^^^^^^^^^^^^
+
+warning: function `record` is never used
+  --> crates\larp-gpu\src\rrraw\guides\water.rs:39:15
+   |
+39 | pub(crate) fn record(
+   |               ^^^^^^
+
+warning: function `gpu_stamp_mismatches` is never used
+   --> crates\larp-gpu\src\rrraw\hit.rs:422:15
+    |
+422 | pub(crate) fn gpu_stamp_mismatches() -> u64 {
+    |               ^^^^^^^^^^^^^^^^^^^^
+
+warning: function `stamp_mismatches` is never used
+   --> crates\larp-gpu\src\rrraw\hit.rs:720:15
+    |
+720 | pub(crate) fn stamp_mismatches() -> u64 {
+    |               ^^^^^^^^^^^^^^^^
+
+warning: struct `ColorPass` is never constructed
+  --> crates\larp-gpu\src\rrraw\layers.rs:49:19
+   |
+49 | pub(crate) struct ColorPass<'a> {
+   |                   ^^^^^^^^^
+
+warning: struct `ColorPlan` is never constructed
+  --> crates\larp-gpu\src\rrraw\layers.rs:55:19
+   |
+55 | pub(crate) struct ColorPlan<'a> {
+   |                   ^^^^^^^^^
+
+warning: function `plan_color` is never used
+  --> crates\larp-gpu\src\rrraw\layers.rs:62:15
+   |
+62 | pub(crate) fn plan_color<'a>(
+   |               ^^^^^^^^^^
+
+warning: method `used` is never used
+     --> crates\larp-gpu\src\host.rs:20094:19
+      |
+17370 | impl HostList {
+      | ------------- method in this implementation
+...
+20094 |     pub(crate) fn used(&self, key: usize) -> bool {
+      |                   ^^^^
+
+warning: constant `CS_CANON_ROOT_OPT` is never used
+  --> crates\larp-gpu\src\pipeline\cs_canon.rs:27:18
+   |
+27 | pub(crate) const CS_CANON_ROOT_OPT: &str = "W11-CS-CANON-ROOT";
+   |                  ^^^^^^^^^^^^^^^^^
+
+warning: constant `CS_ROOT_STD` is never used
+  --> crates\larp-gpu\src\pipeline\cs_canon.rs:31:18
+   |
+31 | pub(crate) const CS_ROOT_STD: u8 = 1;
+   |                  ^^^^^^^^^^^
+
+warning: constant `CS_ROOT_RT` is never used
+  --> crates\larp-gpu\src\pipeline\cs_canon.rs:32:18
+   |
+32 | pub(crate) const CS_ROOT_RT: u8 = 2;
+   |                  ^^^^^^^^^^
+
+warning: constant `CS_ROOT_KINDS` is never used
+  --> crates\larp-gpu\src\pipeline\cs_canon.rs:33:18
+   |
+33 | pub(crate) const CS_ROOT_KINDS: u8 = CS_ROOT_STD | CS_ROOT_RT;
+   |                  ^^^^^^^^^^^^^
+
+warning: constant `CS_ROOT_REPLACED` is never used
+  --> crates\larp-gpu\src\pipeline\cs_canon.rs:34:18
+   |
+34 | pub(crate) const CS_ROOT_REPLACED: u8 = 4;
+   |                  ^^^^^^^^^^^^^^^^
+
+warning: function `cs_root_class` is never used
+   --> crates\larp-gpu\src\pipeline\cs_canon.rs:252:15
+    |
+252 | pub(crate) fn cs_root_class(root: Option<&CsCanonRootKey>, replaced: bool) -> u8 {
+    |               ^^^^^^^^^^^^^
+
+warning: function `stats_snapshot` is never used
+   --> crates\larp-gpu\src\pipeline\cs_canon.rs:860:15
+    |
+860 | pub(crate) fn stats_snapshot() -> (u64, u64, u64, u64) {
+    |               ^^^^^^^^^^^^^^
+
+warning: function `take_run_own` is never used
+   --> crates\larp-gpu\src\pipeline\samplers.rs:171:15
+    |
+171 | pub(crate) fn take_run_own() -> bool {
+    |               ^^^^^^^^^^^^
+
+warning: function `identity` is never used
+   --> crates\larp-gpu\src\pipeline\samplers.rs:179:15
+    |
+179 | pub(crate) fn identity() -> &'static [u8] {
+    |               ^^^^^^^^
+
+warning: `larp-gpu` (lib) generated 32 warnings
+   Compiling larp-hle v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\lmb-dev\lmb-candidate\crates\larp-hle)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 50s
+     Running unittests src\lib.rs (D:\GTA6.CYBERLEEK\test-1225\lmb-dev\target-cache\debug\deps\larp_hle-085f79e8246bee3e.exe)
+
+running 870 tests
+test achievements::catalog::tests::builtin_catalog_has_55_entries_1000g_and_verified_max_values ... ok
+test achievements::catalog::tests::canonical_catalog_parity_fingerprint_and_tier_sums ... ok
+test achievements::catalog::tests::unknown_title_falls_back_and_tsv_overrides_apply ... ok
+test achievements::sound::tests::override_wav_scales_in_place ... ok
+test achievements::sound::tests::synthesized_standard_and_rare_wav_have_valid_headers_and_volume_scaling ... ok
+test achievements::sound::tests::validate_wav_bounds_rejects_lying_riff_and_data_sizes ... ok
+test achievements::tests::civil_date_conversion_handles_leap_years_and_offsets ... ok
+test achievements::tests::corrupt_or_future_schema_json_is_backed_up_before_starting_clean ... ok
+test achievements::tests::disabled_master_kill_switch_skips_tracking_and_disk_writes ... ok
+test achievements::tests::external_mod_yields_under_auto_but_not_under_on ... ok
+test achievements::tests::larpcity_achievements_txt_auto_imports_quietly ... ok
+test achievements::tests::parse_env_enabled_handles_all_bool_forms ... ok
+test achievements::tests::quiet_import_monotonic_dedup_and_platinum_auto_unlock ... ok
+test achievements::tests::serialize_txt_writes_only_base_1_to_54_and_skips_platinum ... ok
+test achievements::tests::strict_json_parser_handles_progress_updates_and_clamping ... ok
+test achievements::tests::strip_ascii_prefix_handles_multibyte_utf8_without_panic ... ok
+test achievements::tests::test_toast_sample_matches_catalog_silver_tier_for_id_14 ... ok
+test achievements::tests::url_gate_accepts_valid_and_rejects_malformed_urls ... ok
+test crashguard::tests::child_guard_defaults_on_and_disables_only_on_zero ... ok
+test crashguard::tests::site_expectations_exceed_call_instruction_length ... ok
+test firstperson::tests::holds_first_person_and_gives_the_titles_mode_back ... ok
+test joinwake::tests::cached_identity_tracks_each_thread_and_late_learning ... ok
+test joinwake::tests::descriptor_requires_whole_body_and_wait_thunk ... ok
+test joinwake::tests::descriptor_wait_acts_only_on_the_learned_main_thread ... ok
+test joinwake::tests::descriptor_wait_call_is_inside_the_verified_body ... ok
+test joinwake::tests::descriptor_wait_flag_defaults_on_and_zero_turns_it_off ... ok
+test joinwake::tests::lean_cursor_limits_preserve_capacity_and_spill ... ok
+test joinwake::tests::lean_requires_explicit_wake_mode_and_one ... ok
+test joinwake::tests::main_priority_defaults_to_above_normal_and_only_raises ... ok
+test joinwake::tests::report_mode_raises_main_only_when_asked_explicitly ... ok
+test mapmouse::tests::a_button_let_go_outside_the_window_ends_its_drag_at_the_next_move ... ok
+test mapmouse::tests::a_long_move_drags_from_the_origin_then_steps ... ok
+test mapmouse::tests::a_map_that_opens_or_closes_forgets_where_the_pointer_was ... ok
+test mapmouse::tests::a_short_press_is_no_drag ... ok
+test mapmouse::tests::a_wheel_message_presses_one_trigger_by_the_way_it_turns ... ok
+test mapmouse::tests::map_cursor_ignores_stationary_motion_and_handles_coordinate_extremes ... ok
+test mapmouse::tests::map_mouse_is_full_unless_set_to_0_or_wheel ... ok
+test mapmouse::tests::map_stage_to_canvas_centers_16_10_vertical_stage ... ok
+test mapmouse::tests::on_pad_stick_clears_mouse_cursor_ownership ... ok
+test mapmouse::tests::only_a_live_map_handlers_cursor_is_moved ... ok
+test mapmouse::tests::the_camera_spans_the_picture_and_the_interface_its_stage ... ok
+test mapmouse::tests::the_drag_turns_with_the_map ... ok
+test mapmouse::tests::the_ring_is_under_the_pointer ... ok
+test mapmouse::tests::virtual_hud_map_reticle_uses_canvas_coordinates ... ok
+test modules::apu::abi::layouts_match_the_console ... ok
+test modules::apu::tests::converter_compacts_input_lazily_and_reuses_capacity ... ok
+test modules::apu::tests::decode_into_scratch_reuses_buffer_without_shrinking ... ok
+test modules::apu::tests::decoded_opus_converts_at_its_pitch ... ok
+test modules::apu::tests::decodes_into_unaligned_output_interleaved_and_deinterleaved ... ok
+test modules::apu::tests::decodes_opus_as_the_title_drives_it ... ok
+test modules::apu::tests::pcm_converts_in_whole_outputs ... ok
+test modules::apu::tests::the_converter_follows_its_pitch ... ok
+test modules::apu::workers::tests::both_modes_route_by_stream_and_return_unsent_job ... ok
+test modules::apu::workers::tests::pool_sizes_follow_host_unless_capped ... ok
+test modules::audio::abi::layouts_match_the_console ... ok
+test modules::audio::deadline_priority_tests::context_set_field_cas_preserves_concurrent_disjoint_bits ... ok
+test modules::audio::deadline_priority_tests::deadline_workers_default_to_pro_audio ... ok
+test modules::audio::deadline_priority_tests::disabling_audio_priority_restores_the_previous_baseline ... ok
+test modules::audio::deadline_priority_tests::explicit_priority_is_preserved ... ok
+test modules::audio::deadline_priority_tests::voice_buffers_pool_reuses_allocations_within_capacity ... ok
+test modules::audio::device::spatial::tests::endpoint_51_back_detection_matches_only_6ch_0x3f_extensible ... ok
+test modules::audio::device::spatial::tests::spatial_period_comes_from_the_stream_format_and_frames ... ok
+test modules::audio::device::spatial::tests::static_mask_and_object_remap_preserve_stereo_51_side_and_71 ... ok
+test modules::audio::device::tests::device_ms_parses_numeric_aliases_and_clamps ... ok
+test modules::audio::device::tests::installing_an_already_hooked_copy_never_records_the_hook_as_an_original ... ok
+test modules::audio::device::tests::only_a_shorter_shared_buffer_is_raised ... ok
+test modules::audio::device::tests::unrecorded_com_vtable_requires_an_unambiguous_original ... ok
+test modules::audio::no_endpoint_skip_tests::no_endpoint_skip_defaults_off_and_parses_values ... ok
+test modules::audio::residency_tests::a_large_apu_block_is_zeroed_and_its_residency_probe_reads_a_counter ... ok
+test modules::audio::residency_tests::a_residency_delta_needs_two_samples_of_one_counter ... ok
+test modules::audio::scheduling::tests::mixer_override_precedes_demotion_and_leaves_mmcss_off ... ok
+test modules::audio::scheduling::tests::only_the_title_mixer_keeps_time_critical_and_requests_mmcss ... ok
+test modules::audio::tests::a_dry_voice_is_held_then_ends_then_resumes ... ok
+test modules::audio::tests::a_loop_skips_subframes_of_its_first_frame ... ok
+test modules::audio::tests::advance_read_refills_freed_blocks_from_decoded_ahead_pcm ... ok
+test modules::audio::tests::audio_lock_is_off_until_asked ... ok
+test modules::audio::tests::consecutive_contexts_go_on_through_the_overlap_buffer ... ok
+test modules::audio::tests::decoded_ahead_refills_the_ring_in_whole_blocks ... ok
+test modules::audio::tests::full_message_queues_count_drops ... ok
+test modules::audio::tests::heap_maps_every_byte_of_a_block ... ok
+test modules::audio::tests::heap_range_check_rejects_overflow_and_out_of_bounds ... ok
+test modules::audio::tests::heap_reuses_freed_addresses ... ok
+test modules::audio::tests::heap_state_counts_each_heap ... ok
+test modules::audio::tests::releasing_the_contexts_drops_the_carries ... ok
+test modules::audio::tests::retained_audio_range_outlives_unmapping_and_notifications_stay_in_bounds ... ok
+test modules::audio::tests::ring_keeping_switches_parse_and_clamp ... ok
+test modules::audio::tests::startup_as_fmod_does_it ... ok
+test modules::audio::tests::step_copies_wrapped_pcm_ring_via_as_slices ... ok
+test modules::audio::tests::step_decodes_ahead_while_ring_is_full ... ok
+test modules::audio::tests::the_coprocessor_table_has_room_after_its_last_method ... ok
+test modules::audio::tests::the_oldest_carry_is_dropped_and_its_marker_fails_closed ... ok
+test modules::audio::tests::xma_adaptive_wait_uses_the_lowest_published_lead ... ok
+test modules::audio::tests::xma_contexts_decode_into_their_output_rings ... ok
+test modules::audio::tests::xma_decode_and_mixer_reads_share_context_safely ... ok
+test modules::audio::tests::xma_dry_overlap_is_consumed_once_by_local_or_chained_refill ... ok
+test modules::audio::tests::xma_idle_worker_polling_vs_park ... ignored, idle worker CPU timing
+test modules::audio::tests::xma_idle_worker_wakes_at_the_scan_to_park_boundary ... ok
+test modules::audio::tests::xma_inactive_partition_parks_but_drained_context_polls_guest_refills ... ok
+test modules::audio::tests::xma_publication_uses_the_live_read_position ... ok
+test modules::audio::tests::xma_read_blocks_past_the_ring_end_wrap ... ok
+test modules::audio::tests::xma_read_commands_do_not_wait_for_decoder_state ... ok
+test modules::audio::tests::xma_snapshot_keeps_format_and_merges_only_changed_fields ... ok
+test modules::audio::tests::xma_visits_the_next_voice_before_refilling_the_first ... ok
+test modules::audio::tests::xma_write_blocks_past_the_ring_end_wrap ... ok
+test modules::audio::virtual_clock::bounded_device_buffer_absorbs_scripted_mixer_preemption ... ok
+test modules::audio::virtual_clock::discontinuity_detector_has_step_and_dropout_positive_controls ... ok
+test modules::audio::virtual_clock::high_resolution_pacing_preserves_device_frame_continuity ... ok
+test modules::audio::virtual_clock::opus_queue_preserves_packet_order_when_a_deadline_poll_is_pending ... ok
+test modules::audio::virtual_clock::two_dsp_workers_keep_four_reverb_streams_within_the_next_block ... ok
+test modules::bink::tests::every_movies_setting_reaches_the_wrapper_as_the_launcher_means_it ... ok
+test modules::bink::tests::mode_values ... ok
+test modules::bink::tests::not_looping_never_skips_in_world_tvs_and_yuv_black_decodes_non_green ... ok
+test modules::bink::tests::skips_movies_and_passes_the_rest_through ... ok
+test modules::dsp::tests::avx2_gain_ramp_matches_scalar_bit_exact ... ok
+test modules::dsp::tests::bench_convolution_ab_release ... ignored, manual release microbenchmark: cargo test --release -p larp-hle bench_convolution_ab_release -- --ignored --nocapture
+test modules::dsp::tests::convolution_bin_scale_and_gain_ramp ... ok
+test modules::dsp::tests::dsp_fast_and_silence_skip_are_on_unless_switched_off ... ok
+test modules::dsp::tests::exact_reference_parity_across_short_medium_long_irs_and_120_blocks ... ok
+test modules::dsp::tests::fast_lags_skip_dead_ir_partitions_and_silent_ring_slots_in_lag_order ... ok
+test modules::dsp::tests::fast_mode_matches_default_bit_exact_across_sparse_irs_silence_and_kernels ... ok
+test modules::dsp::tests::fft_roundtrip_and_multi_partition_wrap_match_reference ... ok
+test modules::dsp::tests::folded_fft_head_matches_bit_reversed_stages_bit_exact ... ok
+test modules::dsp::tests::ir_sentinel_skips_final_partition ... ok
+test modules::dsp::tests::non_finite_samples_are_silenced_without_poisoning_ring_and_panics_disable_reverb ... ok
+test modules::dsp::tests::scalar_tiled_fallback_matches_original_scalar_and_avx2 ... ok
+test modules::dsp::tests::silence_skip_matches_full_convolution_across_avx2_and_scalar ... ok
+test modules::dsp::tests::spectrum_ring_delays_by_partition ... ok
+test modules::dsp::tests::subnormals_signed_zeros_trailing_floats_and_multi_partition_sentinel_match_reference ... ok
+test modules::dsp::tests::unsupported_modes_output_silence_and_publish_completion ... ok
+test modules::dstorage::destinations::tests::a_block_is_reusable_only_after_its_last_overlapping_read_lands_or_is_cancelled ... ok
+test modules::dstorage::destinations::tests::compare_chase_sized_stream_batches ... ignored, single-thread CPU timing, no title or GPU
+test modules::dstorage::destinations::tests::indexed_pager_queries_match_scanning_a_mixed_storage_batch ... ok
+test modules::dstorage::inflate_cache::tests::allocation_purges_once_and_retries_once_or_gives_up ... ok
+test modules::dstorage::inflate_cache::tests::budget_tiers_match_the_launcher_at_every_reported_size ... ok
+test modules::dstorage::inflate_cache::tests::clock_keeps_hot_entries_and_active_copies_survive_eviction ... ok
+test modules::dstorage::inflate_cache::tests::closing_a_file_purges_its_generation_from_every_shard ... ok
+test modules::dstorage::inflate_cache::tests::concurrent_misses_cannot_double_charge_or_override_a_value ... ok
+test modules::dstorage::inflate_cache::tests::decoding_into_spare_capacity_exposes_only_the_written_bytes ... ok
+test modules::dstorage::inflate_cache::tests::dropping_a_file_purges_its_generation ... ok
+test modules::dstorage::inflate_cache::tests::full_referenced_sweep_releases_last_arcs_after_unlock_and_charges_capacity ... ok
+test modules::dstorage::inflate_cache::tests::inflate_errors_return_none_and_never_poison_cache ... ok
+test modules::dstorage::inflate_cache::tests::promoting_stored_bytes_serves_them_from_ram_and_ignores_oversized_copies ... ok
+test modules::dstorage::inflate_cache::tests::purging_a_closed_generation_reclaims_its_bytes_and_keeps_live_ones ... ok
+test modules::dstorage::inflate_cache::tests::purging_the_cache_releases_ownership_but_keeps_active_copies ... ok
+test modules::dstorage::inflate_cache::tests::racing_decodes_publish_only_one_value ... ok
+test modules::dstorage::inflate_cache::tests::repeated_decode_matches_bytes_and_never_reuses_a_mutated_memory_source ... ok
+test modules::dstorage::inflate_cache::tests::source_ranges_and_output_limits_distinguish_entries ... ok
+test modules::dstorage::queue_tests::a_file_that_cannot_be_reopened_reads_through_its_own_handle ... ok
+test modules::dstorage::queue_tests::archive_pressure_is_bounded_and_other_errors_pass_through ... ok
+test modules::dstorage::queue_tests::archive_pressure_reclaims_once_and_resumes_at_the_unread_suffix ... ok
+test modules::dstorage::queue_tests::archive_reads_keep_retrying_interrupts_without_spending_the_reclaim ... ok
+test modules::dstorage::queue_tests::bulk_priority_defaults_on_only_on_native_windows ... ok
+test modules::dstorage::queue_tests::bulk_priority_hint_has_an_aligned_four_byte_payload ... ok
+test modules::dstorage::queue_tests::cancelling_a_queue_leaves_an_overlapping_running_read_protected ... ok
+test modules::dstorage::queue_tests::close_lane_releases_submitted_unstarted_mip_destinations ... ok
+test modules::dstorage::queue_tests::close_lane_releases_unsubmitted_mip_destinations ... ok
+test modules::dstorage::queue_tests::concurrent_reads_of_a_file_take_handles_of_their_own ... ok
+test modules::dstorage::queue_tests::dstorage_default_workers_require_both_cpu_and_ram_headroom ... ok
+test modules::dstorage::queue_tests::dstorage_mip_normal_priority_defaults_on_and_can_be_disabled ... ok
+test modules::dstorage::queue_tests::dstorage_retained_scratch_is_bounded_at_both_default_worker_counts ... ok
+test modules::dstorage::queue_tests::dstorage_worker_override_keeps_precedence_and_clamping ... ok
+test modules::dstorage::queue_tests::effective_staging_raises_the_title_request_to_the_ram_floor ... ok
+test modules::dstorage::queue_tests::empty_probe_bypasses_lanes_only_after_the_last_destination_leaves ... ok
+test modules::dstorage::queue_tests::empty_submit_wakes_only_with_the_optimization_disabled ... ok
+test modules::dstorage::queue_tests::enqueue_on_closed_queue_releases_mip_destination ... ok
+test modules::dstorage::queue_tests::explicit_staging_override_wins_over_the_ram_floor ... ok
+test modules::dstorage::queue_tests::native_windows_accepts_the_bulk_priority_hint ... ok
+test modules::dstorage::queue_tests::nvtex_intercept_default_off_and_dstorage_encoding_mapping ... ok
+test modules::dstorage::queue_tests::only_a_drive_known_not_to_seek_reads_side_by_side ... ok
+test modules::dstorage::queue_tests::queue_priority_preserves_all_four_console_classes ... ok
+test modules::dstorage::queue_tests::realtime_lane_has_its_own_virtual_clock_after_high_starts ... ok
+test modules::dstorage::queue_tests::rejected_priority_still_pools_a_readable_handle ... ok
+test modules::dstorage::queue_tests::staging_floor_follows_installed_ram_tiers ... ok
+test modules::dstorage::queue_tests::start_bypasses_head_of_line_blocking_across_lanes_and_allows_first_large_request ... ok
+test modules::dstorage::queue_tests::start_prevents_hol_starvation_under_sustained_small_requests ... ok
+test modules::dstorage::queue_tests::the_queue_table_has_room_after_its_last_method ... ok
+test modules::dstorage::queue_tests::the_rest_of_a_buffer_destination_is_zeroed ... ok
+test modules::dstorage::queue_tests::the_staging_gate_charges_plain_files_and_the_overlapping_decode_buffers ... ok
+test modules::dstorage::queue_tests::wine_disables_bulk_priority ... ignored, run only under Wine
+test modules::dstorage::scratch_tests::a_large_intermediate_keeps_the_large_buffer_and_a_small_source_settles_in_the_spare ... ok
+test modules::dstorage::scratch_tests::a_source_reads_through_to_its_bytes ... ok
+test modules::dstorage::scratch_tests::a_truncated_source_with_a_cold_pool_fails_eof_before_any_intermediate_allocation ... ok
+test modules::dstorage::scratch_tests::a_worker_keeps_one_large_buffer_and_one_small_spare ... ok
+test modules::dstorage::scratch_tests::an_intermediate_refused_after_a_good_read_reports_out_of_memory ... ok
+test modules::dstorage::scratch_tests::another_thread_keeps_at_most_one_small_buffer ... ok
+test modules::dstorage::scratch_tests::file_range_and_short_reads_report_eof_before_publishing_source ... ok
+test modules::dstorage::scratch_tests::growing_requests_near_the_cap_never_keep_more_than_it ... ok
+test modules::dstorage::scratch_tests::original_handle_recovers_a_short_stream_in_a_small_rpf_page ... ok
+test modules::dstorage::scratch_tests::original_handle_recovers_only_a_valid_exact_64k_rpf_trailer ... ok
+test modules::dstorage::scratch_tests::scratch_is_reused_on_its_thread_up_to_the_cap ... ok
+test modules::dstorage::store::tests::a_bcpack_compaction_keeps_newer_plain_zlib_out_of_the_bcpack_budget ... ok
+test modules::dstorage::store::tests::a_lowered_zlib_cap_alone_trims_only_plain_zlib ... ok
+test modules::dstorage::store::tests::admission_switches_at_sixty_percent_and_keeps_64k_on_first_hit ... ok
+test modules::dstorage::store::tests::batches_deduplicate_within_and_against_the_index ... ok
+test modules::dstorage::store::tests::batches_take_32_entries_and_stop_before_crossing_16_mib ... ok
+test modules::dstorage::store::tests::bcpack_key_layout_is_pinned_and_plain_zlib_keys_drop_the_intermediate ... ok
+test modules::dstorage::store::tests::benchmark_read_and_write_throughput ... ignored, benchmark
+test modules::dstorage::store::tests::cap_parsing_saturates_without_overflow ... ok
+test modules::dstorage::store::tests::compaction_cannot_publish_over_an_existing_generation ... ok
+test modules::dstorage::store::tests::compaction_failures_leave_an_intact_generation_at_every_checkpoint ... ok
+test modules::dstorage::store::tests::corrupt_record_evicted_without_affecting_other_keys ... ok
+test modules::dstorage::store::tests::free_space_floor_skips_records_it_cannot_cover_and_is_never_sampled_without_it ... ok
+test modules::dstorage::store::tests::grouped_records_match_single_v1_writes_across_flushes ... ok
+test modules::dstorage::store::tests::partial_data_and_torn_index_writes_publish_nothing_and_reopen_only_complete_records ... ok
+test modules::dstorage::store::tests::pending_writer_bytes_are_capped_at_64_mib ... ok
+test modules::dstorage::store::tests::plain_zlib_has_its_own_cap_that_survives_reload_and_leaves_bcpack_room ... ok
+test modules::dstorage::store::tests::plain_zlib_is_eligible_only_when_persisting_and_at_least_16_kib ... ok
+test modules::dstorage::store::tests::queue_reservations_never_wrap_or_overshoot_and_kept_bytes_return_their_room ... ok
+test modules::dstorage::store::tests::reader_recovers_after_transient_open_failure ... ok
+test modules::dstorage::store::tests::reader_scratch_buffer_reused_and_outlier_not_retained ... ok
+test modules::dstorage::store::tests::roundtrip_write_reload_and_read_small_and_large_entries ... ok
+test modules::dstorage::store::tests::shard_writes_leave_other_shards_readable_and_stale_evictions_keep_replacements ... ok
+test modules::dstorage::store::tests::stale_generations_are_collected_under_the_writer_lock ... ok
+test modules::dstorage::store::tests::streaming_index_load_spans_multiple_chunks ... ok
+test modules::files::extent_tests::ansi_and_extended_opens_use_effective_flags ... ok
+test modules::files::extent_tests::duplicate_retires_both_sides_of_shared_cursor ... ok
+test modules::files::extent_tests::event_and_eof_match_the_host ... ok
+test modules::files::extent_tests::fallback_preserves_cursor_if_guarded_copy_fails ... ok
+test modules::files::extent_tests::only_ordinary_immutable_synchronous_reads ... ok
+test modules::files::extent_tests::positioned_without_count_pointer ... ok
+test modules::files::extent_tests::recycled_handle_cannot_reuse_data ... ok
+test modules::files::extent_tests::seek_and_read_keep_the_native_last_error ... ok
+test modules::files::extent_tests::shared_byte_range_locks_always_defer_to_native ... ok
+test modules::files::extent_tests::shared_cursor_advances_once_per_thread ... ok
+test modules::files::extent_tests::switch_controls_registration_and_lifetime_hooks ... ok
+test modules::files::extent_tests::synchronous_positioned_then_plain_and_native ... ok
+test modules::files::extent_tests::unaligned_scratch_body_tail_and_short_reads ... ok
+test modules::files::extents::extent_cache_switch_requires_explicit_opt_in ... ok
+test modules::files::opens::tests::only_reads_lose_no_buffering_and_only_with_the_switch ... ok
+test modules::files::opens::tests::the_switch_is_on_unless_0_or_off ... ok
+test modules::files::tests::a_tail_never_climbs_above_the_mount_root ... ok
+test modules::gameinput::band::tests::lows_pass_and_tones_that_would_fold_back_do_not ... ok
+test modules::gameinput::band::tests::out_of_range_and_non_finite_input_is_clamped ... ok
+test modules::gameinput::bench_lock_tests::disabling_mnk_immediately_releases_held_forward_key_and_stops_keyboard_controls ... ok
+test modules::gameinput::bench_lock_tests::disabling_mnk_in_f10_releases_held_input_and_leaves_physical_pad_live ... ok
+test modules::gameinput::bench_lock_tests::isolated_poll_quarantines_hotplugged_slots_held_buttons_and_keys_while_normal_play_passes ... ok
+test modules::gameinput::bench_lock_tests::mixed_input_env_deadzone_and_auto_switching_contract ... ok
+test modules::gameinput::bench_lock_tests::mixed_input_merges_held_pad_stick_with_kbm ... ok
+test modules::gameinput::bench_lock_tests::mixed_input_pad_handoff_keeps_capture_and_held_ptt_does_not_flap_while_mnk_disable_releases ... ok
+test modules::gameinput::bench_lock_tests::truekeys_preserves_interaction_keys_on_title_keyboard_with_mnk_on_and_off ... ok
+test modules::gameinput::feedback::tests::nonzero_strength_preserves_title_levels_and_invalid_values_do_nothing ... ok
+test modules::gameinput::feedback::tests::queued_and_held_requests_cannot_replay_after_mute ... ok
+test modules::gameinput::feedback::tests::worker_sends_one_stop_even_without_another_title_request ... ok
+test modules::gameinput::feel::tests::an_entry_jump_covers_exactly_the_compared_bytes ... ok
+test modules::gameinput::feel::tests::auto_requires_a_playstation_pad_and_explicit_modes_skip_the_probe ... ok
+test modules::gameinput::feel::tests::engine_keys_prefer_the_ps5_settings_only_with_a_playstation_pad ... ok
+test modules::gameinput::feel::tests::install_hooks_the_engine_lookup_it_recognizes ... ok
+test modules::gameinput::feel::tests::install_places_nothing_in_an_image_with_other_code ... ok
+test modules::gameinput::feel::tests::playstation_shake_clamps_and_zero_stops_both_motors ... ok
+test modules::gameinput::feel::tests::stock_shake_trampolines_preserve_both_rip_relative_scalars ... ok
+test modules::gameinput::haptics::tests::bluetooth_samples_are_band_limited_signed_bytes_every_sixteenth_frame ... ok
+test modules::gameinput::haptics::tests::disabling_and_reenabling_haptics_updates_mixer_capture ... ok
+test modules::gameinput::haptics::tests::dualsense_off_disables_even_explicit_ps5_feel ... ok
+test modules::gameinput::haptics::tests::each_emitter_restarts_once_per_change ... ok
+test modules::gameinput::haptics::tests::each_link_streams_on_its_own_flag ... ok
+test modules::gameinput::haptics::tests::endpoint_names ... ok
+test modules::gameinput::haptics::tests::endpoint_selection_skips_failing_and_stereo_endpoints_to_reach_usb_4ch ... ok
+test modules::gameinput::haptics::tests::gain_from_text_clamps_to_safe_range_and_falls_back_on_invalid_input ... ok
+test modules::gameinput::haptics::tests::haptics_env_parser_trims_whitespace ... ok
+test modules::gameinput::haptics::tests::haptics_yield_to_the_mod_once_it_is_planned ... ok
+test modules::gameinput::haptics::tests::interleaves_on_channels_3_and_4 ... ok
+test modules::gameinput::haptics::tests::pad_route_starts_unset_and_follows_the_pad_group ... ok
+test modules::gameinput::haptics::tests::pad_take_sends_channel_zero_to_both_sides_whatever_the_width ... ok
+test modules::gameinput::haptics::tests::pad_take_skips_an_empty_group ... ok
+test modules::gameinput::haptics::tests::radio_stub_is_laid_out_as_written ... ok
+test modules::gameinput::haptics::tests::ring_keeps_order_and_drops_oldest ... ok
+test modules::gameinput::haptics::tests::route_rewrite_and_jump_table_are_the_build_s ... ok
+test modules::gameinput::haptics::tests::route_six_branch_reaches_only_within_rel32 ... ok
+test modules::gameinput::haptics::tests::selector_six_is_the_exact_send_sequence ... ok
+test modules::gameinput::haptics::tests::selector_six_keeps_the_stack_and_registers_whole ... ok
+test modules::gameinput::haptics::tests::selector_six_runs::selector_six_sends_twice_the_gain_on_channel_zero_and_resumes_the_case ... ok
+test modules::gameinput::haptics::tests::set_motors_keeps_the_high_bytes_heavy_first ... ok
+test modules::gameinput::haptics::tests::speaker_gain_defaults_to_unity_and_clamps ... ok
+test modules::gameinput::haptics::tests::speaker_off_skips_pad_speaker_hook_and_mutes_radio_and_supports_plus_12db ... ok
+test modules::gameinput::haptics::tests::speaker_plays_on_channels_1_and_2_beside_the_haptics ... ok
+test modules::gameinput::haptics::tests::the_mod_is_known_by_both_of_its_file_names ... ok
+test modules::gameinput::haptics::tests::the_motors_hum_on_the_actuators_only_while_they_run ... ok
+test modules::gameinput::haptics::tests::the_saved_haptics_gain_reaches_the_pad_in_decibels ... ok
+test modules::gameinput::haptics::tests::title_slider_mutes_all_feedback_and_discards_pending_data ... ok
+test modules::gameinput::haptics::tests::wake_player_interrupts_reconnect_wait_promptly ... ok
+test modules::gameinput::haptics::tests::with_the_ps5_gain_in_the_title_ours_defaults_to_unity ... ok
+test modules::gameinput::hotplug_tests::a_backend_replacement_between_polls_notifies_disconnect_before_connect ... ok
+test modules::gameinput::hotplug_tests::controller_reconnect_retires_the_standin_and_starts_a_fresh_stream ... ok
+test modules::gameinput::hotplug_tests::every_backend_reconnect_goes_neutral_then_resumes_readings ... ok
+test modules::gameinput::hotplug_tests::the_xinput_host_keeps_a_surviving_playstation_pad_in_its_slot ... ok
+test modules::gameinput::idle_or_disconnected_pads_hand_mapped_input_back_without_stealing_it_from_another_pad ... ok
+test modules::gameinput::mouse::tests::a_classic_file_from_before_the_flight_keys_stays_classic_and_takes_them ... ok
+test modules::gameinput::mouse::tests::a_controls_ini_that_is_not_utf8_is_read ... ok
+test modules::gameinput::mouse::tests::a_handbrake_off_space_keeps_its_key_over_dual_use_binds ... ok
+test modules::gameinput::mouse::tests::a_key_bound_twice_to_one_control_is_listed_once ... ok
+test modules::gameinput::mouse::tests::a_partial_trigger_reaches_the_title_at_its_level_through_the_tap_keeper ... ok
+test modules::gameinput::mouse::tests::ads_sensitivity_scales_only_while_aiming_armed ... ok
+test modules::gameinput::mouse::tests::an_explicit_handbrake_yields_space_to_a_vehicle_action_bound_to_it ... ok
+test modules::gameinput::mouse::tests::an_observed_analog_trigger_disables_auto_pressure_only_on_that_pad ... ok
+test modules::gameinput::mouse::tests::auto_center_mode_parses_all_aliases_and_normalizes_right_stick ... ok
+test modules::gameinput::mouse::tests::auto_pad_pressure_does_not_swallow_ads_focus_mode ... ok
+test modules::gameinput::mouse::tests::binding_watch_debounces_external_edits_and_ignores_in_process_f10_saves ... ok
+test modules::gameinput::mouse::tests::bindings_ini_maps_rockstar_input_actions_without_clobbering_pad_buttons ... ok
+test modules::gameinput::mouse::tests::bindings_ini_parses_merges_with_controls_ini_and_suppresses_double_fires ... ok
+test modules::gameinput::mouse::tests::bindings_ini_standalone_rockstar_input_actions_work_without_pad_rows ... ok
+test modules::gameinput::mouse::tests::car_phone_ctrl_presses_b_even_while_driving_gameplay ... ok
+test modules::gameinput::mouse::tests::car_specific_ini_pedals_work_without_generic_rows_and_yield_to_f10 ... ok
+test modules::gameinput::mouse::tests::classic_preset_flies_with_upstream_keys_and_the_numpad ... ok
+test modules::gameinput::mouse::tests::classic_preset_keys_emit_the_games_default_pad_actions ... ok
+test modules::gameinput::mouse::tests::classic_preset_only_uses_known_binding_keys_and_valid_keys ... ok
+test modules::gameinput::mouse::tests::controls_ini_aliases_keep_their_binding_precedence_when_merged ... ok
+test modules::gameinput::mouse::tests::digital_pad_can_hold_and_step_partial_pressure_without_firing_dpad_actions ... ok
+test modules::gameinput::mouse::tests::disabling_live_mnk_saves_and_clears_latched_input_immediately ... ok
+test modules::gameinput::mouse::tests::discard_motion_clears_armed_aiming_so_look_sensitivity_stays_at_the_base ... ok
+test modules::gameinput::mouse::tests::driving_handbrake_sends_a_normally_and_yields_to_x_in_cinematic_mode ... ok
+test modules::gameinput::mouse::tests::driving_keys_reach_the_title_keyboard_unless_keyboard_driving_has_the_wheel ... ok
+test modules::gameinput::mouse::tests::driving_preserves_gas_brake_and_motorcycle_lean ... ok
+test modules::gameinput::mouse::tests::driving_rmb_does_not_strobe_lb_while_lmb_fires_rb ... ok
+test modules::gameinput::mouse::tests::driving_space_maps_to_a_handbrake_without_on_foot_binding ... ok
+test modules::gameinput::mouse::tests::f10_modern_profile_in_controls_ini_is_not_clobbered_by_shipped_bindings_ini ... ok
+test modules::gameinput::mouse::tests::f6_on_the_map_keeps_the_mouse_free_after_the_map_closes ... ok
+test modules::gameinput::mouse::tests::first_f10_edit_of_builtin_layout_does_not_restore_ini_bindings_on_reload ... ok
+test modules::gameinput::mouse::tests::flight_keys_accept_the_compact_spelling_of_upstream_pr_794 ... ok
+test modules::gameinput::mouse::tests::flight_keys_are_swallowed_only_in_the_pilots_seat ... ok
+test modules::gameinput::mouse::tests::flight_keys_win_over_their_on_foot_button_and_free_move_keys_still_steer ... ok
+test modules::gameinput::mouse::tests::focus_presses_ls_and_rs_and_mouse4_override_suppresses_default_lb ... ok
+test modules::gameinput::mouse::tests::forced_pad_pressure_still_engages_after_an_analog_trigger_sample ... ok
+test modules::gameinput::mouse::tests::gamepad_cursor_hides_only_over_foreground_client_area ... ok
+test modules::gameinput::mouse::tests::gas_brake_and_lean_keys_stay_off_the_title_keyboard_only_at_the_wheel ... ok
+test modules::gameinput::mouse::tests::horn_and_radio_keys_act_only_in_a_vehicle ... ok
+test modules::gameinput::mouse::tests::ini_parses_with_utf8_bom_comments_and_sections ... ok
+test modules::gameinput::mouse::tests::keyboard_drill_pressure_steps_also_work_without_a_mouse ... ok
+test modules::gameinput::mouse::tests::keyboard_driving_persists_across_save_reload_and_profile_switches ... ok
+test modules::gameinput::mouse::tests::keys_the_virtual_pad_presses_are_not_forwarded_to_the_title_keyboard ... ok
+test modules::gameinput::mouse::tests::lmb_melee_only_on_foot_unarmed_and_when_on ... ok
+test modules::gameinput::mouse::tests::lmb_toml_controls_bindings_survive_builtin_presets_and_vodka_aliases ... ok
+test modules::gameinput::mouse::tests::map_cursor_keeps_its_hide_count_until_the_client_releases_it ... ok
+test modules::gameinput::mouse::tests::map_hides_the_windows_arrow_and_recaptures_on_a_client_cursor_message ... ok
+test modules::gameinput::mouse::tests::melee_adds_a_key_for_x_beside_jump ... ok
+test modules::gameinput::mouse::tests::melee_alias_and_mouse_button_trigger_binds ... ok
+test modules::gameinput::mouse::tests::modern_default_binds_no_flight_or_drag_keys ... ok
+test modules::gameinput::mouse::tests::modifier_vks_match_left_and_right_host_keys ... ok
+test modules::gameinput::mouse::tests::on_the_map_the_wheel_mode_keeps_the_mouse_and_gives_the_map_the_wheel_alone ... ok
+test modules::gameinput::mouse::tests::pad_pressure_environment_selects_auto_forced_or_off ... ok
+test modules::gameinput::mouse::tests::pad_pressure_latch_survives_trigger_jitter_until_both_clicks_release ... ok
+test modules::gameinput::mouse::tests::parse_vk_supports_extended_keys ... ok
+test modules::gameinput::mouse::tests::partial_trigger_holds_a_pressed_trigger_at_its_level ... ok
+test modules::gameinput::mouse::tests::pilot_seat_keys_map_to_pad_flight_controls ... ok
+test modules::gameinput::mouse::tests::profile_key_is_believed_only_while_bindings_match ... ok
+test modules::gameinput::mouse::tests::profile_of_a_file_without_the_key_keeps_existing_files_working ... ok
+test modules::gameinput::mouse::tests::prompts_get_the_keys_that_drive_each_control ... ok
+test modules::gameinput::mouse::tests::puzzle_drag_holds_its_place_and_turns_round_the_rim ... ok
+test modules::gameinput::mouse::tests::puzzle_drag_recenters_on_release_and_starts_from_the_center ... ok
+test modules::gameinput::mouse::tests::reload_from_disk_texts_parses_lmb_toml_without_leaking_non_control_sections ... ok
+test modules::gameinput::mouse::tests::saved_f10_disable_is_honored_in_auto_and_forced_mnk_modes ... ok
+test modules::gameinput::mouse::tests::shift_sprint_toggle_latches_and_clears_when_stopping ... ok
+test modules::gameinput::mouse::tests::shipped_bindings_leave_wasd_on_the_left_stick_in_the_pilot_seat ... ok
+test modules::gameinput::mouse::tests::side_buttons_bound_to_a_drag_do_not_press_lb_rb_or_show_in_prompts ... ok
+test modules::gameinput::mouse::tests::spacebar_yields_in_vehicle_ui_and_custom_context_binds_work_in_vehicles ... ok
+test modules::gameinput::mouse::tests::switching_profile_replaces_bindings_and_keeps_options ... ok
+test modules::gameinput::mouse::tests::switching_to_modern_removes_flight_and_drag_keys ... ok
+test modules::gameinput::mouse::tests::the_map_hides_the_arrow_only_over_itself_while_focused_and_not_released ... ok
+test modules::gameinput::mouse::tests::the_open_quick_sheet_takes_the_wheel_even_when_the_mouse_is_off_and_drops_a_part_notch_on_close ... ok
+test modules::gameinput::mouse::tests::truekeys_can_be_detected_after_gameinput_starts_polling ... ok
+test modules::gameinput::mouse::tests::truekeys_env_and_marker_detection_identifies_mod_without_false_positives ... ok
+test modules::gameinput::mouse::tests::truekeys_permanently_caches_absence_after_the_module_retry_window ... ok
+test modules::gameinput::mouse::tests::unbound_value_clears_control_binding ... ok
+test modules::gameinput::mouse::tests::upsert_ini_key_preserves_comments_and_deduplicates_aliases ... ok
+test modules::gameinput::mouse::tests::vehicle_keys_reach_the_title_with_in_car_ui_open ... ok
+test modules::gameinput::mouse::tests::vehicle_pedals_preserve_passenger_and_in_car_ui_buttons ... ok
+test modules::gameinput::mouse::tests::vehicle_pedals_use_merged_f10_bindings_in_the_driver_seat ... ok
+test modules::gameinput::mouse::tests::vk_name_round_trips_with_parse_vk ... ok
+test modules::gameinput::mouse::tests::vodka_preset_binds_enter_vehicle_to_f_interact_to_e_and_half_trigger_to_alt ... ok
+test modules::gameinput::mouse::tests::walk_key_is_unbound_by_default_and_read_from_controls_ini ... ok
+test modules::gameinput::mouse::tests::walk_stick_keeps_direction_and_shortens ... ok
+test modules::gameinput::mouse::tests::wheel_steps_the_partial_level_within_0_and_1_while_held_and_the_d_pad_otherwise ... ok
+test modules::gameinput::overlay::tests::a_bench_run_passes_start_untouched ... ok
+test modules::gameinput::overlay::tests::a_bridge_made_while_input_is_held_fires_nothing_until_it_is_let_go ... ok
+test modules::gameinput::overlay::tests::a_lone_start_while_playing_passes_immediately_and_select_replays_after_window ... ok
+test modules::gameinput::overlay::tests::a_second_pad_dropping_out_keeps_the_first_pads_select_waiting_and_then_delivered ... ok
+test modules::gameinput::overlay::tests::either_shift_key_modifies_f9 ... ok
+test modules::gameinput::overlay::tests::f10_toggles_the_sheet_and_keys_held_into_a_close_stay_masked_until_released ... ok
+test modules::gameinput::overlay::tests::focus_sampling_is_idle_until_an_open_sheet_or_input_needs_it ... ok
+test modules::gameinput::overlay::tests::frontend_f10_opens_the_drawer_and_passes_start_through_when_closed ... ok
+test modules::gameinput::overlay::tests::frontend_start_select_opens_the_sheet_and_f9_cycles_the_hud ... ok
+test modules::gameinput::overlay::tests::pause_then_sheet_then_a_lone_start_goes_straight_back_to_the_pause_menu ... ok
+test modules::gameinput::overlay::tests::start_held_while_the_chord_is_turned_off_is_released_and_never_sticks ... ok
+test modules::gameinput::overlay::tests::the_chord_while_playing_opens_the_sheet_and_the_game_sees_neither_button ... ok
+test modules::gameinput::overlay::tests::the_controls_toggle_turns_the_chord_on_and_off_live ... ok
+test modules::gameinput::overlay::tests::two_pads_never_make_one_chord ... ok
+test modules::gameinput::overlay::tests::with_the_chord_off_by_default_start_and_select_reach_the_game_in_the_same_poll ... ok
+test modules::gameinput::overlay::tests::with_the_chord_off_f10_opens_the_sheet_and_the_pad_still_drives_it ... ok
+test modules::gameinput::pad_camera::tests::square_dpad_down_does_not_fire_while_trigger_is_fully_held ... ok
+test modules::gameinput::pad_camera::tests::square_dpad_down_toggles_once_suppresses_chord_and_leaves_focus_untouched ... ok
+test modules::gameinput::pad_camera::tests::stick_clicks_does_not_fire_while_trigger_is_fully_held ... ok
+test modules::gameinput::pad_camera::tests::the_camera_bind_follows_the_menu_without_a_restart ... ok
+test modules::gameinput::pad_camera::tests::view_and_pause_go_through_immediately_and_only_the_separate_bind_toggles ... ok
+test modules::gameinput::playstation::tests::a_bluetooth_serial_number_holds_the_address_last_byte_first ... ok
+test modules::gameinput::playstation::tests::a_dualsense_on_bluetooth_reads_in_both_report_forms ... ok
+test modules::gameinput::playstation::tests::a_dualsense_on_usb_reads_as_a_console_pad ... ok
+test modules::gameinput::playstation::tests::a_dualshock_4_reads_on_usb_and_bluetooth ... ok
+test modules::gameinput::playstation::tests::a_playstation_pad_is_found_by_its_device_path ... ok
+test modules::gameinput::playstation::tests::a_surviving_hid_pad_keeps_its_slot_through_disconnect_and_reconnect ... ok
+test modules::gameinput::playstation::tests::a_usb_report_reads_as_a_pad ... ok
+test modules::gameinput::playstation::tests::an_effect_on_one_trigger_leaves_the_other_to_its_level ... ok
+test modules::gameinput::playstation::tests::automatic_input_prefers_the_remapper_in_any_slot_and_falls_back_to_hid ... ok
+test modules::gameinput::playstation::tests::bluetooth_reports_read_one_byte_further_in ... ok
+test modules::gameinput::playstation::tests::connected_playstation_pads ... ignored, needs a pad: cargo test -p larp-hle connected_playstation_pads -- --ignored --nocapture
+test modules::gameinput::playstation::tests::connected_playstation_triggers ... ignored, needs a pad: cargo test -p larp-hle connected_playstation_triggers -- --ignored --nocapture
+test modules::gameinput::playstation::tests::dualsense_contacts_decode_on_usb_and_bluetooth_without_clicks ... ok
+test modules::gameinput::playstation::tests::dualsense_menu_rows_reach_the_pad_as_saved ... ok
+test modules::gameinput::playstation::tests::dualsense_reports_carry_trigger_effects ... ok
+test modules::gameinput::playstation::tests::dualshock4_lightbar_report_sets_rgb_over_usb_and_bluetooth_and_resets_on_exit ... ok
+test modules::gameinput::playstation::tests::env_parsers_trim_cmd_trailing_spaces ... ok
+test modules::gameinput::playstation::tests::exit_release_report_releases_both_triggers_and_stops_motors ... ok
+test modules::gameinput::playstation::tests::haptics_mode_reports_leave_rumble_emulation_and_keep_triggers_and_lightbar ... ok
+test modules::gameinput::playstation::tests::headphones_in_the_pad_keep_its_jack ... ok
+test modules::gameinput::playstation::tests::lightbar_color_parser_supports_off_and_named_presets ... ok
+test modules::gameinput::playstation::tests::only_a_wired_dualsense_report_gets_an_audio_path ... ok
+test modules::gameinput::playstation::tests::psvr2_sense_pids_are_rejected_on_usb_and_bluetooth ... ok
+test modules::gameinput::playstation::tests::rumble_reports_put_the_motors_where_sony_reads_them ... ok
+test modules::gameinput::playstation::tests::runtime_trigger_choice_can_go_from_off_to_standby ... ok
+test modules::gameinput::playstation::tests::shutdown_is_idempotent_uninitialized_and_through_disconnect_with_active_trigger ... ok
+test modules::gameinput::playstation::tests::sony_pads_are_known_by_vendor_and_product ... ok
+test modules::gameinput::playstation::tests::the_adapter_without_a_pad_reads_as_no_pad ... ok
+test modules::gameinput::playstation::tests::the_bluetooth_haptics_report_frames_its_samples_and_crc ... ok
+test modules::gameinput::playstation::tests::the_crc_is_ieee_crc_32 ... ok
+test modules::gameinput::playstation::tests::the_jack_path_report_puts_the_pad_back_to_its_default ... ok
+test modules::gameinput::playstation::tests::the_pairing_report_holds_the_address ... ok
+test modules::gameinput::playstation::tests::the_short_bluetooth_report_reads_too ... ok
+test modules::gameinput::playstation::tests::the_speaker_path_report_selects_the_pad_speaker_like_linux ... ok
+test modules::gameinput::playstation::tests::title_presets_encode_multi_position_and_lightbar ... ok
+test modules::gameinput::playstation::tests::trigger_levels_use_the_vibration_form_and_release_cleanly ... ok
+test modules::gameinput::playstation::tests::wired_dualsense_always_sends_initial_jack_audio_path_when_speaker_is_off ... ok
+test modules::gameinput::playstation::tests::zero_strength_vibration_releases_trigger_off ... ok
+test modules::gameinput::ps5_trigger::tests::title_kinds_decode ... ok
+test modules::gameinput::ps5_trigger::tests::trigger_encodings ... ok
+test modules::gameinput::ps5_trigger::tests::trigger_intensity_scales_resistance_and_vibration_without_changing_zones ... ok
+test modules::gameinput::ps5_trigger::tests::trigger_strength_accepts_the_launcher_percentages ... ok
+test modules::gameinput::script::parse_tests::a_byte_order_mark_does_not_refuse_the_script ... ok
+test modules::gameinput::script::tests::a_held_button_outlasts_an_earlier_press_of_it ... ok
+test modules::gameinput::script::tests::bench_lock_neutralizes_physical_input_even_without_script ... ok
+test modules::gameinput::script::tests::isolated_script_never_polls_host_and_holds_explicit_neutral_on_zero ... ok
+test modules::gameinput::script::tests::post_compile_anchor_holds_until_gameplay_ready_and_defaults_to_process_start ... ok
+test modules::gameinput::sdl::tests::a_pad_sdl_failed_to_open_is_tried_again_after_a_growing_wait ... ok
+test modules::gameinput::sdl::tests::a_replugged_pad_is_forgotten_and_a_sony_pad_stays_with_native_hid ... ok
+test modules::gameinput::sdl::tests::native_pads_share_slots_with_sdl_and_keep_their_slot ... ok
+test modules::gameinput::sdl::tests::native_valve_and_sdl_steam_devices_choose_steam_prompts ... ok
+test modules::gameinput::sdl::tests::sdl_leaves_supported_sony_pads_to_native_hid ... ok
+test modules::gameinput::sdl::tests::the_reopen_wait_doubles_up_to_its_cap ... ok
+test modules::gameinput::stats::tests::debug_level_collects_stats_and_emits_report_lines ... ok
+test modules::gameinput::stats::tests::info_level_skips_stats_collection_and_report_without_panicking ... ok
+test modules::gameinput::taps::tests::a_16ms_press_reaches_a_30fps_reader_once_on_its_own_device ... ok
+test modules::gameinput::taps::tests::a_partial_trigger_is_kept_at_its_level_and_outranks_an_unread_full_tap ... ok
+test modules::gameinput::taps::tests::unread_edges_expire_independently_and_capture_changes_discard_them ... ok
+test modules::gameinput::touchpad::tests::pinch_uses_distance_regardless_of_slot_order_and_direction ... ok
+test modules::gameinput::touchpad::tests::swipe_uses_only_a_continuing_single_contact ... ok
+test modules::lifecycle::exit_summary_tests::every_registered_summary_is_logged_once_per_exit_report_in_the_order_registered ... ok
+test modules::lifecycle::exit_summary_tests::the_registered_summary_is_logged_on_every_exit_report ... ok
+test modules::lifecycle::pgo_noop_tests::a_build_without_counters_links_and_has_none_to_write_or_reset ... ok
+test modules::lifecycle::suspend_tests::constrain_precedes_quiesce_and_can_cancel_a_later_callback ... ok
+test modules::lifecycle::wndproc_tests::subclassed_ansi_window_forwards_paint_and_cleans_up_without_window_props ... ok
+test modules::placement::dpc_shield_tests::auto_mode_protects_intel_hybrids_and_preserves_amd_zen ... ok
+test modules::placement::dpc_shield_tests::cores_mode_defaults_to_auto_and_parses_no_lpe_and_explicit_modes ... ok
+test modules::placement::dpc_shield_tests::dpc_shield_defaults_off_and_parses_values ... ok
+test modules::placement::dpc_shield_tests::dpc_shield_excludes_core0_smt_pair_on_8c16t_zen5 ... ok
+test modules::placement::dpc_shield_tests::dpc_shield_refuses_fewer_than_4_cores_or_core0_outside_better ... ok
+test modules::placement::dpc_shield_tests::fast_hybrid_placement_counts_only_allowed_processors ... ok
+test modules::placement::dpc_shield_tests::fast_placement_matches_shipping_cpu_topologies ... ok
+test modules::placement::dpc_shield_tests::only_tiers_excludes_lpe_on_an_undersized_hybrid ... ok
+test modules::placement::dpc_shield_tests::render_and_recorders_use_the_frame_cpu_set ... ok
+test modules::placement::relay_priority_tests::named_submission_threads_run_above_normal_without_mmcss ... ok
+test modules::placement::relay_priority_tests::only_relay_and_land_are_raised_and_never_lowered ... ok
+test modules::placement::tests::a_single_largest_l3_domain_keeps_existing_selection ... ok
+test modules::placement::tests::ftz_daz_flushes_denormals ... ok
+test modules::placement::tests::no_l3_cache_data_returns_an_empty_mask ... ok
+test modules::placement::tests::selected_l3_mask_is_limited_to_the_fastest_class ... ok
+test modules::placement::tests::symmetric_l3_domains_choose_one_console_sized_domain ... ok
+test modules::placement::tests::symmetric_l3_domains_smaller_than_console_keep_the_union ... ok
+test modules::placement::tests::symmetric_l3_tie_uses_the_exact_console_processor_threshold ... ok
+test modules::placement::tests::title_threads_start_with_ftz_daz ... ok
+test modules::placement::tests::unequal_l3_sizes_keep_the_largest_domain ... ok
+test modules::the_trainer_switch_ignores_surrounding_whitespace ... ok
+test modules::waits::only_short_audio_pacer_calls_use_the_precise_wait ... ok
+test modules::waits::tests::abandoned_mutex_result_is_returned_and_ownership_is_granted_once ... ok
+test modules::waits::tests::alertable_waits_bypass_polling ... ok
+test modules::waits::tests::auto_reset_event_poll_consumes_the_signal_exactly_once ... ok
+test modules::waits::tests::disabled_spin_uses_the_original_timeout_once ... ok
+test modules::waits::tests::final_wait_keeps_the_callers_original_timeout ... ok
+test modules::waits::tests::non_timeout_statuses_are_returned_without_retrying ... ok
+test modules::waits::tests::signal_after_the_spin_window_is_seen_by_the_final_wait ... ok
+test modules::waits::tests::signaled_poll_result_is_returned_without_a_second_wait ... ok
+test modules::waits::tests::spin_setting_is_off_by_default_and_bounded ... ok
+test modules::waits::tests::zero_timeout_is_not_extended_by_the_spin_window ... ok
+test modules::xasync::tests::closing_last_handle_with_queued_work_does_not_leak_queue ... ok
+test modules::xasync::tests::deferred_cancel_ignores_late_completion_after_reuse_or_free ... ok
+test modules::xasync::tests::deferred_completion_publishes_the_status_and_rejects_null_blocks ... ok
+test modules::xasync::tests::deferred_immediate_callback_can_wait_for_next_fifo_job ... ok
+test modules::xasync::tests::delayed_callback_on_terminated_queue_runs_canceled_and_is_not_enqueued ... ok
+test modules::xasync::tests::get_result_claims_call_exclusively_under_concurrent_callers ... ok
+test modules::xasync::tests::get_status_wait_concurrent_stress_never_returns_e_pending ... ok
+test modules::xasync::tests::get_status_wait_never_returns_e_pending_during_cleanup_window_and_allows_reuse ... ok
+test modules::xasync::tests::pending_with_cancel_before_worker_finishes_does_not_uaf_or_corrupt_reused_block ... ok
+test modules::xasync::tests::terminate_composite_queue_only_cancels_terminating_queues_tasks ... ok
+test modules::xasync::tests::terminate_wait_false_returns_promptly_and_runs_callback_asynchronously ... ok
+test modules::xasync::tests::terminate_wait_false_then_close_still_runs_callback_and_frees_state ... ok
+test modules::xasync::tests::terminate_wait_true_blocks_until_in_flight_manual_and_immediate_callbacks_finish ... ok
+test modules::xasync::tests::terminate_wait_true_cancels_long_delayed_callback_before_termination_callback ... ok
+test modules::xasync::tests::terminate_wait_true_tracks_thread_pool_and_serialized_ports ... ok
+test modules::xg::tests::row_major_volume_mips_keep_the_layout_offset ... ok
+test modules::xg::tests::thick_mips_are_reported_packed_like_addrlib ... ok
+test modules::xg::tests::thick_mips_without_a_tail_pack_from_zero ... ok
+test modules::xg::tests::thick_tail_reserves_its_rounded_up_depth ... ok
+test modules::xg::tests::thin_mips_keep_the_layout_offset ... ok
+test modules::xgamesave::a_bad_newer_version_does_not_displace_the_last_complete_save ... ok
+test modules::xgamesave::async_gamesave_defaults_on_and_has_a_kill_switch ... ok
+test modules::xgamesave::cancelling_a_queued_submit_skips_the_write_and_releases_its_turn ... ok
+test modules::xgamesave::container_queries_wait_for_queued_submits ... ok
+test modules::xgamesave::drain_on_exit_writes_every_queued_save_before_returning ... ok
+test modules::xgamesave::drain_times_out_even_with_the_queue_locked ... ok
+test modules::xgamesave::panicking_jobs_complete_and_do_not_stop_the_worker ... ok
+test modules::xgamesave::queued_submits_own_their_data_and_precede_reads_and_deletes ... ok
+test modules::xgamesave::spawn_failure_allows_immediate_callback_to_reenter_saves ... ok
+test modules::xmem::guest_page_tests::allocate_with_cushion_skips_pinned_non32_and_non_oom_errors ... ok
+test modules::xmem::guest_page_tests::guest_large_pages_fall_back_to_the_regular_allocator ... ok
+test modules::xmem::guest_page_tests::guest_large_pages_live_probe_and_release ... ok
+test modules::xmem::guest_page_tests::placeholders_track_known_starts_and_ends_and_map_lifted_restores_neighbours ... ok
+test modules::xmem::physical_page_tests::empty_clears_exclude_adjacent_views_but_never_skip_an_intersection ... ok
+test modules::xmem::physical_page_tests::physical_pages_commit_on_map_and_survive_remapping ... ok
+test modules::xmem::physical_page_tests::physical_section_commit_policy ... ok
+test modules::xmem::physical_page_tests::placeholder_reservations_prune_overlaps_and_remove_on_release ... ok
+test modules::xmem::physical_page_tests::repeated_empty_clears_and_scattered_zero_pages_succeed ... ok
+test modules::xstore::tests::a_wildcard_entry_grants_nothing ... ok
+test modules::xstore::tests::each_store_id_is_reported_once ... ok
+test modules::xstore::tests::licence_is_valid_only_for_an_exactly_listed_store_id ... ok
+test modules::xstore::tests::owned_ids_are_trimmed_upper_case_and_alphanumeric ... ok
+test modules::xstore::tests::owned_ids_default_to_none ... ok
+test mousehook::tests::atomic_pair_accumulates_and_drains_signed_deltas_without_carry_leak ... ok
+test mousehook::tests::direct_camera_defaults_on_with_stick_opt_out ... ok
+test mousehook::tests::engine_tick_latch_shares_across_cameras_beyond_1_5ms ... ok
+test mousehook::tests::frame_warp_boots_direct_mouse_before_live_auto_controls_are_loaded ... ok
+test mousehook::tests::smoother_conserves_exact_total_displacement_and_stops_cleanly ... ok
+test mousehook::tests::smoother_snaps_immediately_on_direction_reversal_and_fast_flicks ... ok
+test native_pause::exitgame::tests::confirmed_exit_invokes_the_title_shutdown_once ... ok
+test native_pause::exitgame::tests::every_other_event_reaches_the_title ... ok
+test native_pause::exitgame::tests::larp_exit_game_0_leaves_the_title_alone ... ok
+test native_pause::offsets::tests::exit_and_pause_hashes_match_their_resource_text ... ok
+test native_pause::offsets::tests::pause_open_always_sets_exit_even_when_save_is_unavailable ... ok
+test recguard::tests::broken_walk_is_refused ... ok
+test recguard::tests::modes ... ok
+test recguard::tests::walk_and_oldest_half ... ok
+test rrtitle::tests::a_beer_boot_is_asked_on_every_frame_and_a_hooked_boot_only_when_its_frame_asks ... ok
+test rrtitle::tests::a_callback_flip_waits_while_a_tune_holds_the_spatial_lock ... ok
+test rrtitle::tests::a_failed_placement_puts_back_every_site_already_placed ... ok
+test rrtitle::tests::a_failed_placement_whose_undo_also_fails_is_a_startup_error ... ok
+test rrtitle::tests::a_full_boot_asks_once_per_callback_and_stays_stood_down_on_a_raw_answer ... ok
+test rrtitle::tests::a_full_callback_answered_true_leaves_every_field_stood_down_and_counts_one ... ok
+test rrtitle::tests::a_pick_that_is_not_fidelityfx_disarms_the_hosts_raw_chain_for_the_rest_of_the_boot ... ok
+test rrtitle::tests::a_raw_then_stock_answer_puts_every_field_back_and_lets_the_tune_land ... ok
+test rrtitle::tests::a_reset_between_two_callbacks_cannot_resurrect_a_stale_value ... ok
+test rrtitle::tests::a_rollback_puts_every_site_back_to_its_saved_bytes_and_frees_the_reset_stub_page ... ok
+test rrtitle::tests::a_shared_pool_refuses_the_raw_title_mode_with_its_reason ... ok
+test rrtitle::tests::a_stalled_counter_is_logged_on_every_call ... ok
+test rrtitle::tests::a_stock_image_is_armed_at_every_site ... ok
+test rrtitle::tests::a_stood_down_callback_leaves_every_field_at_its_unarmed_value ... ok
+test rrtitle::tests::a_title_mode_without_rr_raw_refuses_before_any_settings_read_and_the_settings_callback_stays_silent ... ok
+test rrtitle::tests::a_tune_restored_while_asked_leaves_every_reflection_field_at_stock_once_the_title_stands_down ... ok
+test rrtitle::tests::an_armed_boot_notes_its_pick_and_disarms_the_host_once_on_the_first_pick_that_is_not_fidelityfx ... ok
+test rrtitle::tests::an_asked_callback_writes_every_raw_field ... ok
+test rrtitle::tests::an_rr_boot_upscaler_the_backend_cannot_answer_places_nothing_and_says_rr_not_there ... ok
+test rrtitle::tests::an_rr_raw_boot_arms_hooks_or_beer_and_hands_a_complete_report_of_that_mode_on ... ok
+test rrtitle::tests::an_unarmed_boot_hands_the_host_nothing_for_any_pick ... ok
+test rrtitle::tests::an_unarmed_boot_places_nothing ... ok
+test rrtitle::tests::an_unset_boot_neither_locks_nor_samples ... ok
+test rrtitle::tests::an_unset_boot_touches_no_title_memory ... ok
+test rrtitle::tests::an_unset_rr_raw_or_a_non_rr_boot_places_nothing_and_only_a_requested_boot_reports ... ok
+test rrtitle::tests::each_callback_asks_once_for_the_frame_the_title_will_publish ... ok
+test rrtitle::tests::each_probe_row_carries_the_epoch_the_host_returned_even_when_the_answer_repeats ... ok
+test rrtitle::tests::every_plan_checks_the_title_bytes_that_route_its_upscaler_pick_to_fidelityfx ... ok
+test rrtitle::tests::nothing_is_placed_without_the_settings_hook_the_reset_hook_or_an_image_base ... ok
+test rrtitle::tests::one_flipped_byte_at_any_site_writes_nothing ... ok
+test rrtitle::tests::rr_raw_arms_beer_unless_the_title_mode_names_another_and_only_on_an_rr_boot ... ok
+test rrtitle::tests::the_arm_line_names_the_three_values_an_armed_boot_holds ... ok
+test rrtitle::tests::the_arm_report_is_complete_only_when_every_site_and_the_modes_hooks_are_in ... ok
+test rrtitle::tests::the_backend_requires_an_active_dlss_rr_upscaler ... ok
+test rrtitle::tests::the_boot_entries_read_the_environment_and_hand_the_host_their_report ... ok
+test rrtitle::tests::the_frame_mask_guard_holds_every_branch_of_the_getter ... ok
+test rrtitle::tests::the_frame_publish_guard_ends_on_the_store_the_trace_stub_reads ... ok
+test rrtitle::tests::the_grid_row_follows_the_gi_tier ... ok
+test rrtitle::tests::the_hooked_modes_check_all_seven_sites_and_write_the_upscale_store_grid_hooks_and_stubs ... ok
+test rrtitle::tests::the_mode_is_off_unless_beer_hooks_or_full_is_asked ... ok
+test rrtitle::tests::the_probe_line_names_every_field ... ok
+test rrtitle::tests::the_probe_starts_on_the_first_frame_after_boot ... ok
+test rrtitle::tests::the_probe_starts_when_the_counter_wraps ... ok
+test rrtitle::tests::the_probe_stops_after_its_frames ... ok
+test rrtitle::tests::the_probe_stops_locking_and_sampling_after_its_last_line ... ok
+test rrtitle::tests::the_probe_switch_is_off_unless_1_or_sparse_is_asked ... ok
+test rrtitle::tests::the_probe_takes_any_counter_sequence ... ok
+test rrtitle::tests::the_route_guard_holds_on_a_title_whose_tls_loads_the_loader_redirected_and_refuses_any_other_change ... ok
+test rrtitle::tests::the_settings_line_names_both_qualities_and_the_title_word ... ok
+test rrtitle::tests::the_site_table_is_beers_byte_for_byte ... ok
+test rrtitle::tests::the_sparse_probe_logs_one_row_every_256_frames_and_never_stops ... ok
+test rrtitle::tests::the_stub_encodes_the_two_loads_setae_and_the_conditional_clear ... ok
+test rrtitle::tests::the_stub_reads_what_the_title_region_reads ... ok
+test rrtitle::tests::the_stub_runs_and_clears_the_screen_space_pick_only_when_the_flag_is_set ... ok
+test rrtitle::tests::the_upscale_switch_keeps_the_titles_value_until_the_patched_loader_store_runs ... ok
+test rrtitle::tests::undo_puts_back_only_the_bytes_it_placed ... ok
+test rtultra::tests::an_armed_boot_leaves_the_upscale_switch_to_the_title ... ok
+test rtultra::tests::an_asked_frame_skips_the_reflection_tune_and_a_stood_down_one_tunes_and_restores_them ... ok
+test rtultra::tests::an_unset_boot_with_a_tune_live_takes_no_lock_publishes_nothing_and_runs_the_release_writes ... ok
+test rtultra::tests::experimental_q2_and_q3_keep_probe_atlas_16_by_default_and_preserve_32_ssr_steps ... ok
+test rtultra::tests::experimental_rt_defaults_off_unless_explicitly_opted_in ... ok
+test rtultra::tests::install_on_an_unset_boot_touches_nothing_on_the_raw_switch_page ... ok
+test rtultra::tests::mode_selection_defaults_off_and_supports_all_modes ... ok
+test rtultra::tests::probe_atlas_32_defaults_off_to_protect_interior_mirrors ... ok
+test rtultra::tests::rr_denoiser_defaults_to_stock_and_parses_light_and_raw ... ok
+test rtultra::tests::rr_keeps_the_stock_reflection_denoiser_unless_an_rr_denoiser_or_preset_is_asked ... ok
+test rtultra::tests::rr_light_keeps_the_reflection_resolve_running_over_stock_gi_and_local_shadows ... ok
+test rtultra::tests::the_frame_update_entry_is_three_whole_instructions_of_the_retail_build ... ok
+test rtultra::tests::the_frame_update_hook_is_refused_on_code_that_is_not_the_retail_entry ... ok
+test rtultra::tests::the_frame_update_hook_puts_the_resolve_back_after_the_time_of_day_update_flips_it ... ok
+test rtultra::tests::the_presets_keep_the_values_in_range ... ok
+test rtultra::tests::the_safe_vectors_are_finite_and_the_stock_one_is_not ... ok
+test rtultra::tests::the_tune_and_the_restore_each_act_on_one_reading_of_the_decision_under_the_spatial_lock ... ok
+test rtultra::tests::ultra_gi_opt_in_installs_q3_safety_clamps_without_experimental_rt ... ok
+test rtultra::tests::writes_only_what_differs_and_reads_back ... ok
+test runtime::power_policy_tests::console_timing_and_execution_speed_opt_out ... ok
+test scriptevents::tests::a_mismatch_or_failed_write_leaves_nothing_installed ... ok
+test scriptevents::tests::a_receiver_takes_only_its_own_event ... ok
+test scriptevents::tests::an_unhandled_event_reaches_every_receiver_in_order ... ok
+test scriptevents::tests::registration_stops_when_every_place_is_taken ... ok
+test scriptevents::tests::the_hook_goes_in_once_and_refuses_a_second_installer ... ok
+test settings::audit::tests::a_blocked_request_shows_what_was_asked_what_runs_and_why ... ok
+test settings::audit::tests::a_dense_file_is_cut_to_the_byte_cap_and_the_total_still_counts_every_key ... ok
+test settings::audit::tests::an_empty_audit_still_names_every_section_with_nulls ... ok
+test settings::audit::tests::each_write_replaces_the_whole_file_and_leaves_no_temporary_behind ... ok
+test settings::audit::tests::quotes_backslashes_and_control_characters_are_escaped ... ok
+test settings::audit::tests::raw_block_counts_track_accepted_and_refused_entries ... ok
+test settings::audit::tests::sparse_keys_are_exactly_the_rows_the_file_names ... ok
+test settings::audit::tests::the_audit_path_follows_the_variable_then_skips_benchmarks ... ok
+test settings::audit::tests::the_guarded_block_reports_what_the_title_holds_not_what_was_asked ... ok
+test settings::audit::tests::the_render_scale_maps_back_to_its_mode_only_when_it_is_one ... ok
+test settings::audit::tests::the_rendered_audit_matches_the_golden_the_verifier_reads_byte_for_byte ... ok
+test settings::boot::contract::law3_engine_and_launcher_overrides_build_the_same_pipeline_intent ... ok
+test settings::boot::contract::law3_machine_facts_caps_equal_the_launcher_caps_on_every_gpu_layout_and_refresh ... ok
+test settings::boot::contract::law3_resolve_pipeline_matches_on_both_sides_except_where_a_pinned_caps_divergence_moves_it ... ok
+test settings::boot::contract::law4_a_dead_pid_lock_recovers_and_a_live_pid_lock_blocks_every_write ... 
+running 1 test
+test settings::boot::contract::law4_a_dead_pid_lock_recovers_and_a_live_pid_lock_blocks_every_write ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.02s
+
+ok
+test settings::boot::contract::law4_legacy_files_migrate_once_keep_overrides_and_never_boot_contradictory_env ... ok
+test settings::boot::contract::law4_poisoned_display_rows_boot_without_a_zero_sync_interval_and_keep_the_cap ... ok
+test settings::boot::tests::a_live_larp_owner_keeps_the_file_and_this_session_cannot_write_it ... ok
+test settings::boot::tests::a_live_process_counts_only_with_a_larp_image_and_its_own_start_time ... ok
+test settings::boot::tests::a_marker_whose_pid_was_reused_or_died_is_taken_over ... ok
+test settings::boot::tests::a_second_claimer_meets_the_open_claim_even_when_the_marker_looks_dead ... ok
+test settings::boot::tests::ampere_2x_arms_the_external_unlocker ... ok
+test settings::boot::tests::an_amd_card_blocks_dlss_and_the_runtime_starts_without_it ... ok
+test settings::boot::tests::an_environment_override_replaces_the_saved_choice_before_resolving ... ok
+test settings::boot::tests::beer_rr_presets_arm_only_with_resolved_dlss_rr ... ok
+test settings::boot::tests::blocked_and_adjusted_features_reach_the_runtime_and_the_model_folder_is_found ... ok
+test settings::boot::tests::every_raw_choice_becomes_its_engine_number_and_unknown_entries_are_skipped ... ok
+test settings::boot::tests::every_resolved_backend_and_multiplier_reaches_the_runtime_variables ... ok
+test settings::boot::tests::migration_backs_up_the_original_once_and_rewrites_canonical_keys ... ok
+test settings::boot::tests::probing_the_machine_never_starts_the_d3d12_host ... 
+running 1 test
+test settings::boot::tests::probing_the_machine_never_starts_the_d3d12_host ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.03s
+
+ok
+test settings::boot::tests::streamline_layouts_and_the_selected_refresh_resolve_frame_generation_as_the_launcher_does ... ok
+test settings::boot::tests::the_machine_probe_reads_files_and_display_facts_and_fails_open ... ok
+test settings::canonical::tests::a_legacy_file_is_read_through_its_canonical_form ... ok
+test settings::canonical::tests::a_new_backend_choice_replaces_the_canonical_backend ... ok
+test settings::canonical::tests::an_engine_edit_of_a_game_key_lands_on_its_canonical_key_and_leaves_no_game_copy ... ok
+test settings::canonical::tests::engine_edits_fold_back_into_canonical_keys_without_legacy_leftovers ... ok
+test settings::canonical::tests::mvfg_round_trips_as_a_native_generator ... ok
+test settings::canonical::tests::saving_an_unchanged_view_keeps_the_canonical_document_value_for_value ... ok
+test settings::canonical::tests::the_engine_view_carries_every_legacy_key_the_engine_reads ... ok
+test settings::contract::law2_every_raw_block_bool_the_launcher_writes_reaches_the_block_and_only_the_pinned_ones_are_refused ... ok
+test settings::contract::law2_lossy_observers_are_each_caught_on_exactly_their_row ... ok
+test settings::contract::law2_no_raw_block_bool_the_launcher_writes_is_ever_refused ... ok
+test settings::contract::law2_the_launcher_ui_allowlist_holds_no_runtime_row ... ok
+test settings::contract::law3_raw_block_writes_never_bypass_the_guarded_clamps ... 
+running 1 test
+test settings::contract::law3_raw_block_writes_never_bypass_the_guarded_clamps ... settings       tree_tessellation_enabled defaulted to off (can cause flickering trees; set LARP_ALLOW_TREE_TESSELLATION=1 and tree_tessellation_enabled = on to enable)
+settings       the title's first settings apply: ours put in: global_illumination_quality low (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: global_illumination_quality low (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: global_illumination_quality low (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: global_illumination_quality low (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: global_illumination_quality medium (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: global_illumination_quality medium (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: global_illumination_quality medium (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: global_illumination_quality medium (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: global_illumination_quality high (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: global_illumination_quality high (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: global_illumination_quality high (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: global_illumination_quality high (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       Ultra GI held at High (enable Ultra Ray-Traced GI and restart to use it)
+settings       the title's first settings apply: ours put in: global_illumination_quality high (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: global_illumination_quality high (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: global_illumination_quality high (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: global_illumination_quality high (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_directional_shadows low (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_directional_shadows low (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_directional_shadows low (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_directional_shadows low (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       rt_directional_shadows held at Low: above it hair glows in sunlight (LARP_RT_SUN_ABOVE_LOW=1 lets it run)
+settings       the title's first settings apply: ours put in: rt_directional_shadows low (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_directional_shadows low (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_directional_shadows low (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_directional_shadows low (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_directional_shadows low (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_directional_shadows low (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_directional_shadows low (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_directional_shadows low (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_directional_shadows low (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_directional_shadows low (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_directional_shadows low (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_directional_shadows low (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_local_shadows low (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_local_shadows low (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_local_shadows low (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_local_shadows low (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       rt_local_shadows held at the title's own (0): local lights cast blocky tiles above it (LARP_RT_LOCAL_SHADOWS_ABOVE_RETAIL=1 lets it run)
+settings       the title's first settings apply: ours put in: rt_local_shadows low (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_local_shadows medium (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_local_shadows medium (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_local_shadows medium (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_local_shadows low (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_local_shadows medium (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_local_shadows high (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_local_shadows high (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_local_shadows low (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_local_shadows medium (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_local_shadows high (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_local_shadows ultra (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: tree_quality low (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: tree_quality low (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: tree_quality low (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: tree_quality low (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       tree_quality held at the title's own (0): trees vanish above it (LARP_TREES_ABOVE_RETAIL=1 lets it run)
+settings       the title's first settings apply: ours put in: tree_quality low (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: tree_quality medium (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: tree_quality medium (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: tree_quality medium (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: tree_quality low (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: tree_quality medium (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: tree_quality high (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: tree_quality high (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: tree_quality low (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: tree_quality medium (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: tree_quality high (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: tree_quality ultra (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: tree_tessellation_enabled off (the title's off), imposter_quality low (the title's low)
+settings       the title's first settings apply: ours put in: tree_tessellation_enabled off (the title's off), imposter_quality low (the title's medium)
+settings       the title's first settings apply: ours put in: tree_tessellation_enabled off (the title's off), imposter_quality low (the title's high)
+settings       the title's first settings apply: ours put in: tree_tessellation_enabled off (the title's off), imposter_quality low (the title's ultra)
+settings       the title's first settings apply: ours put in: tree_tessellation_enabled off (the title's off), imposter_quality low (the title's low)
+settings       the title's first settings apply: ours put in: tree_tessellation_enabled off (the title's off), imposter_quality medium (the title's medium)
+settings       the title's first settings apply: ours put in: tree_tessellation_enabled off (the title's off), imposter_quality medium (the title's high)
+settings       the title's first settings apply: ours put in: tree_tessellation_enabled off (the title's off), imposter_quality medium (the title's ultra)
+settings       the title's first settings apply: ours put in: tree_tessellation_enabled off (the title's off), imposter_quality low (the title's low)
+settings       the title's first settings apply: ours put in: tree_tessellation_enabled off (the title's off), imposter_quality medium (the title's medium)
+settings       the title's first settings apply: ours put in: tree_tessellation_enabled off (the title's off), imposter_quality high (the title's high)
+settings       the title's first settings apply: ours put in: tree_tessellation_enabled off (the title's off), imposter_quality high (the title's ultra)
+settings       the title's first settings apply: ours put in: tree_tessellation_enabled off (the title's off), imposter_quality low (the title's low)
+settings       the title's first settings apply: ours put in: tree_tessellation_enabled off (the title's off), imposter_quality medium (the title's medium)
+settings       the title's first settings apply: ours put in: tree_tessellation_enabled off (the title's off), imposter_quality high (the title's high)
+settings       the title's first settings apply: ours put in: tree_tessellation_enabled off (the title's off), imposter_quality ultra (the title's ultra)
+settings       the title's first settings apply: ours put in: alpha_transmission low (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: alpha_transmission low (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: alpha_transmission low (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: alpha_transmission low (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       alpha_transmission held at the title's own (0): faces fill with coloured noise above it (LARP_THIN_LIGHT_ABOVE_RETAIL=1 lets it run)
+settings       the title's first settings apply: ours put in: alpha_transmission low (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: alpha_transmission medium (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: alpha_transmission medium (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: alpha_transmission medium (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: alpha_transmission low (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: alpha_transmission medium (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: alpha_transmission high (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: alpha_transmission high (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: alpha_transmission low (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: alpha_transmission medium (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: alpha_transmission high (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: alpha_transmission ultra (the title's ultra), tree_tessellation_enabled off (the title's off)
+law3 clamps: 96 raw writes, guarded keys {"alpha_transmission", "global_illumination_quality", "imposter_quality", "rt_directional_shadows", "rt_local_shadows", "tree_quality"}
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.39s
+
+
+running 1 test
+test settings::contract::law3_raw_block_writes_never_bypass_the_guarded_clamps ... settings       tree_tessellation_enabled defaulted to off (can cause flickering trees; set LARP_ALLOW_TREE_TESSELLATION=1 and tree_tessellation_enabled = on to enable)
+settings       the title's first settings apply: ours put in: global_illumination_quality low (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: global_illumination_quality low (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: global_illumination_quality low (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: global_illumination_quality low (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: global_illumination_quality medium (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: global_illumination_quality medium (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: global_illumination_quality medium (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: global_illumination_quality medium (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: global_illumination_quality high (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: global_illumination_quality high (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: global_illumination_quality high (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: global_illumination_quality high (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       Ultra GI held at High (enable Ultra Ray-Traced GI and restart to use it)
+settings       the title's first settings apply: ours put in: global_illumination_quality high (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: global_illumination_quality high (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: global_illumination_quality high (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: global_illumination_quality high (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_directional_shadows low (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_directional_shadows low (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_directional_shadows low (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_directional_shadows low (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       rt_directional_shadows held at Low: above it hair glows in sunlight (LARP_RT_SUN_ABOVE_LOW=1 lets it run)
+settings       the title's first settings apply: ours put in: rt_directional_shadows low (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_directional_shadows low (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_directional_shadows low (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_directional_shadows low (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_directional_shadows low (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_directional_shadows low (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_directional_shadows low (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_directional_shadows low (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_directional_shadows low (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_directional_shadows low (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_directional_shadows low (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_directional_shadows low (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_local_shadows low (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_local_shadows low (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_local_shadows low (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_local_shadows low (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       rt_local_shadows held at the title's own (0): local lights cast blocky tiles above it (LARP_RT_LOCAL_SHADOWS_ABOVE_RETAIL=1 lets it run)
+settings       the title's first settings apply: ours put in: rt_local_shadows low (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_local_shadows medium (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_local_shadows medium (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_local_shadows medium (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_local_shadows low (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_local_shadows medium (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_local_shadows high (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_local_shadows high (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_local_shadows low (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_local_shadows medium (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_local_shadows high (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: rt_local_shadows ultra (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: tree_quality low (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: tree_quality low (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: tree_quality low (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: tree_quality low (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       tree_quality held at the title's own (0): trees vanish above it (LARP_TREES_ABOVE_RETAIL=1 lets it run)
+settings       the title's first settings apply: ours put in: tree_quality low (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: tree_quality medium (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: tree_quality medium (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: tree_quality medium (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: tree_quality low (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: tree_quality medium (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: tree_quality high (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: tree_quality high (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: tree_quality low (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: tree_quality medium (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: tree_quality high (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: tree_quality ultra (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: tree_tessellation_enabled off (the title's off), imposter_quality low (the title's low)
+settings       the title's first settings apply: ours put in: tree_tessellation_enabled off (the title's off), imposter_quality low (the title's medium)
+settings       the title's first settings apply: ours put in: tree_tessellation_enabled off (the title's off), imposter_quality low (the title's high)
+settings       the title's first settings apply: ours put in: tree_tessellation_enabled off (the title's off), imposter_quality low (the title's ultra)
+settings       the title's first settings apply: ours put in: tree_tessellation_enabled off (the title's off), imposter_quality low (the title's low)
+settings       the title's first settings apply: ours put in: tree_tessellation_enabled off (the title's off), imposter_quality medium (the title's medium)
+settings       the title's first settings apply: ours put in: tree_tessellation_enabled off (the title's off), imposter_quality medium (the title's high)
+settings       the title's first settings apply: ours put in: tree_tessellation_enabled off (the title's off), imposter_quality medium (the title's ultra)
+settings       the title's first settings apply: ours put in: tree_tessellation_enabled off (the title's off), imposter_quality low (the title's low)
+settings       the title's first settings apply: ours put in: tree_tessellation_enabled off (the title's off), imposter_quality medium (the title's medium)
+settings       the title's first settings apply: ours put in: tree_tessellation_enabled off (the title's off), imposter_quality high (the title's high)
+settings       the title's first settings apply: ours put in: tree_tessellation_enabled off (the title's off), imposter_quality high (the title's ultra)
+settings       the title's first settings apply: ours put in: tree_tessellation_enabled off (the title's off), imposter_quality low (the title's low)
+settings       the title's first settings apply: ours put in: tree_tessellation_enabled off (the title's off), imposter_quality medium (the title's medium)
+settings       the title's first settings apply: ours put in: tree_tessellation_enabled off (the title's off), imposter_quality high (the title's high)
+settings       the title's first settings apply: ours put in: tree_tessellation_enabled off (the title's off), imposter_quality ultra (the title's ultra)
+settings       the title's first settings apply: ours put in: alpha_transmission low (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: alpha_transmission low (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: alpha_transmission low (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: alpha_transmission low (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       alpha_transmission held at the title's own (0): faces fill with coloured noise above it (LARP_THIN_LIGHT_ABOVE_RETAIL=1 lets it run)
+settings       the title's first settings apply: ours put in: alpha_transmission low (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: alpha_transmission medium (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: alpha_transmission medium (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: alpha_transmission medium (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: alpha_transmission low (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: alpha_transmission medium (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: alpha_transmission high (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: alpha_transmission high (the title's ultra), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: alpha_transmission low (the title's low), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: alpha_transmission medium (the title's medium), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: alpha_transmission high (the title's high), tree_tessellation_enabled off (the title's off)
+settings       the title's first settings apply: ours put in: alpha_transmission ultra (the title's ultra), tree_tessellation_enabled off (the title's off)
+law3 clamps: 96 raw writes, guarded keys {"alpha_transmission", "global_illumination_quality", "imposter_quality", "rt_directional_shadows", "rt_local_shadows", "tree_quality"}
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.31s
+
+ok
+test settings::contract::law3_saved_ultra_rt_rows_never_bypass_the_guards_either ... 
+running 1 test
+test settings::contract::law3_saved_ultra_rt_rows_never_bypass_the_guards_either ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.40s
+
+
+running 1 test
+test settings::contract::law3_saved_ultra_rt_rows_never_bypass_the_guards_either ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.37s
+
+ok
+test settings::extra::tests::a_controls_ini_that_cannot_be_read_is_not_written_over ... ok
+test settings::extra::tests::a_toggle_in_a_utf16_controls_ini_keeps_its_other_lines ... ok
+test settings::extra::tests::alt_enter_keeps_the_display_mode_for_the_next_start ... ok
+test settings::extra::tests::every_start_option_has_a_default_first_and_distinct_values ... ok
+test settings::file::tests::a_byte_order_mark_does_not_hide_the_first_line ... ok
+test settings::file::tests::a_value_changed_from_the_menu_keeps_its_lines_comment ... ok
+test settings::inbox::tests::all_46_live_and_reset_settings_plus_diag_apply_cleanly ... ok
+test settings::inbox::tests::atomic_claim_renames_and_prevents_double_processing ... ok
+test settings::inbox::tests::atomic_file_round_trip_deletes_inbox_and_writes_done_json ... ok
+test settings::inbox::tests::classification_live_reset_start_frame_warp_and_bad ... ok
+test settings::inbox::tests::env_locked_setting_returns_bad_with_clear_error ... ok
+test settings::inbox::tests::ephemeral_controls_menu_and_blur_scale_do_not_leak_on_subsequent_persisted_write ... ok
+test settings::inbox::tests::parser_defaults_persist_false_and_timeout_6000 ... ok
+test settings::inbox::tests::parser_handles_directives_comments_aliases_and_errors ... ok
+test settings::inbox::tests::persist_false_never_touches_lmb_toml_or_settings_files ... ok
+test settings::inbox::tests::pre_init_batch_defers_until_overlay_state_ready_and_succeeds ... ok
+test settings::inbox::tests::registry_counts_and_unambiguous_resolution_cover_all_settings_and_diagnostics ... ok
+test settings::inbox::tests::reset_batch_waits_for_settle_barrier_and_reports_timeout ... ok
+test settings::inbox::tests::settings_inbox_never_triggers_bench_mode ... ok
+test settings::inbox::tests::unified_inbox_supports_rr_raw_preset_scope_and_ephemeral_isolation ... ok
+test settings::layer_tests::a_layer_key_is_read_as_written_whatever_its_section ... ok
+test settings::layer_tests::layer_keys_are_no_menu_options_and_the_default_file_has_each ... ok
+test settings::layer_tests::skodar_at_start_follows_the_generator_variable_then_the_files_last_valid_line ... ok
+test settings::layer_tests::the_last_line_of_a_layer_key_counts_and_a_missing_key_is_none ... ok
+test settings::lmb_config::tests::a_canonical_edit_keeps_every_other_key_overrides_and_raw_block_entries ... ok
+test settings::lmb_config::tests::a_canonical_fg_backend_survives_a_later_legacy_frame_generation_edit ... ok
+test settings::lmb_config::tests::a_canonical_upscaler_and_ray_reconstruction_edit_is_written_as_given ... ok
+test settings::lmb_config::tests::a_dirty_flush_keeps_what_another_writer_saved_and_writes_only_this_sessions_edits ... ok
+test settings::lmb_config::tests::a_missing_window_mode_starts_borderless_like_the_launcher ... ok
+test settings::lmb_config::tests::a_saved_sync_interval_of_one_or_more_and_an_explicit_override_still_reach_the_runtime ... ok
+test settings::lmb_config::tests::a_sparse_file_starts_at_the_registry_upscaler_mode_and_saved_modes_and_overrides_still_win ... ok
+test settings::lmb_config::tests::a_sparse_file_starts_exactly_like_one_that_spells_out_every_registry_default ... ok
+test settings::lmb_config::tests::achievements_section_round_trips_and_clamps_values ... ok
+test settings::lmb_config::tests::aim_vignette_round_trips_and_leaves_var_unset_when_absent_so_vignette_off_disables_it ... ok
+test settings::lmb_config::tests::an_atomic_update_over_pending_edits_keeps_what_another_writer_saved ... ok
+test settings::lmb_config::tests::an_empty_override_keeps_its_variable_unset_through_every_startup_export ... ok
+test settings::lmb_config::tests::an_unlimited_frame_rate_survives_saving_other_f10_rows_and_saves_as_zero ... ok
+test settings::lmb_config::tests::async_writer_backs_off_on_persistent_error_and_recovers_on_success ... ok
+test settings::lmb_config::tests::async_writer_coalesces_burst_edits_and_flushes_synchronously_without_loss ... ok
+test settings::lmb_config::tests::atomic_update_preserves_unknowns_and_canonical_game_keys ... ok
+test settings::lmb_config::tests::auto_vrr_pacing_never_joins_an_effective_frame_rate ... ok
+test settings::lmb_config::tests::background_cap_uses_the_frame_clock_variable ... ok
+test settings::lmb_config::tests::boot_hint_and_low_memory_off_emit_expected_startup_vars ... ok
+test settings::lmb_config::tests::cleared_pc_port_keys_fall_back_to_their_defaults ... ok
+test settings::lmb_config::tests::dlss_auto_leaves_startup_unset_and_preset_m_stays_explicit ... ok
+test settings::lmb_config::tests::dlss_nr_accepts_bool_int_and_string_switches ... ok
+test settings::lmb_config::tests::dualsense_rows_export_what_the_pad_code_reads ... ok
+test settings::lmb_config::tests::dualsense_speaker_off_and_plus_12db_gain_export_cleanly ... ok
+test settings::lmb_config::tests::explicit_values_and_overrides_still_win_over_registry_defaults ... ok
+test settings::lmb_config::tests::first_person_fov_round_trips_through_controls_and_defaults_to_off ... ok
+test settings::lmb_config::tests::low_memory_applies_the_launcher_bundle_and_prewarm_off_is_kept ... ok
+test settings::lmb_config::tests::native_pc_port_keys_roundtrip_and_reach_startup ... ok
+test settings::lmb_config::tests::neural_rendering_percentages_reach_the_runtime_as_fractions ... ok
+test settings::lmb_config::tests::numeric_hdr_vignette_survives_unrelated_native_and_f10_writes ... ok
+test settings::lmb_config::tests::overrides_reach_the_runtime_verbatim_after_a_canonical_rewrite_and_the_boot_migration ... ok
+test settings::lmb_config::tests::parses_bom_comments_windows_paths_and_roundtrips_losslessly ... ok
+test settings::lmb_config::tests::perf_overlay_aliases_map_detailed_detail_full_and_compact_consistently ... ok
+test settings::lmb_config::tests::perf_overlay_style_corner_and_shader_toast_round_trip ... ok
+test settings::lmb_config::tests::preset_parity_ps5_pro_applies_and_boots_expected_settings ... ok
+test settings::lmb_config::tests::registry_defaults_stay_out_of_the_saved_file ... ok
+test settings::lmb_config::tests::rr_rt_blend_accepts_legacy_values_without_enabling_them ... ok
+test settings::lmb_config::tests::saved_ui_half_defaults_unless_explicitly_overridden ... ok
+test settings::lmb_config::tests::startup_plan_separates_overrides_and_keeps_mfg_off_for_skodar_and_frame_warp ... ok
+test settings::lmb_config::tests::startup_plan_turns_the_water_disturber_order_off_only_when_saved_off ... ok
+test settings::lmb_config::tests::sync_interval_reads_display_or_game_table_and_clamps_to_dxgi_range ... ok
+test settings::lmb_config::tests::the_legacy_blend_is_off_unless_the_file_overrides_it ... ok
+test settings::lmb_config::tests::the_startup_plan_takes_the_canonical_fg_backend_names ... ok
+test settings::lmb_config::tests::the_startup_plan_uses_the_saved_fg_camera_and_honors_overrides ... ok
+test settings::lmb_config::tests::update_atomic_preserves_concurrent_async_update_during_fsync_window ... ok
+test settings::lmb_config::tests::vram_limit_exports_a_percentage_and_respects_startup_priority ... ok
+test settings::lmb_config::tests::vram_limit_off_or_outside_bounds_does_not_export_a_percentage ... ok
+test settings::lmb_config::tests::vsync_on_stays_on_when_the_saved_sync_interval_is_unset_zero_or_auto ... ok
+test settings::lmb_config::tests::weather_fix_and_rain_fix_round_trip_and_export_startup_env ... ok
+test settings::lmb_config::tests::xess_fg_emits_multiplier_two_to_four_and_respects_frame_generation_off ... ok
+test settings::overlay::contract::law1_a_sparse_file_behaves_exactly_like_its_dense_defaults ... 
+running 1 test
+test settings::overlay::contract::law1_a_sparse_file_behaves_exactly_like_its_dense_defaults ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.89s
+
+ok
+test settings::overlay::contract::law2_an_unrelated_f10_save_keeps_every_saved_value_and_the_overrides_verbatim ... 
+running 1 test
+test settings::overlay::contract::law2_an_unrelated_f10_save_keeps_every_saved_value_and_the_overrides_verbatim ... 
+running 1 test
+test settings::overlay::contract::law2_an_unrelated_f10_save_keeps_every_saved_value_and_the_overrides_verbatim ... 
+running 1 test
+test settings::overlay::contract::law2_an_unrelated_f10_save_keeps_every_saved_value_and_the_overrides_verbatim ... f10 saves: 252 unrelated saves in 1.0480766s
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 1.08s
+
+
+running 1 test
+test settings::overlay::contract::law2_an_unrelated_f10_save_keeps_every_saved_value_and_the_overrides_verbatim ... 
+running 1 test
+test settings::overlay::contract::law2_an_unrelated_f10_save_keeps_every_saved_value_and_the_overrides_verbatim ... f10 saves: 252 unrelated saves in 1.2134271s
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 1.23s
+
+
+running 1 test
+test settings::overlay::contract::law2_an_unrelated_f10_save_keeps_every_saved_value_and_the_overrides_verbatim ... f10 saves: 255 unrelated saves in 788.9581ms
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.82s
+
+
+running 1 test
+test settings::overlay::contract::law2_an_unrelated_f10_save_keeps_every_saved_value_and_the_overrides_verbatim ... f10 saves: 312 unrelated saves in 1.4095597s
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 1.43s
+
+
+running 1 test
+test settings::overlay::contract::law2_an_unrelated_f10_save_keeps_every_saved_value_and_the_overrides_verbatim ... f10 saves: 348 unrelated saves in 1.08916s
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 1.15s
+
+f10 saves: 243 unrelated saves in 809.407ms
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.83s
+
+f10 saves: 303 unrelated saves in 911.9725ms
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.92s
+
+f10 saves: 243 unrelated saves in 690.2381ms
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.71s
+
+ok
+test settings::overlay::contract::law2_every_row_both_surfaces_share_has_an_f10_row ... ok
+test settings::overlay::contract::law2_every_value_off_its_default_has_a_distinct_effect_through_boot_and_f10 ... 
+running 1 test
+test settings::overlay::contract::law2_every_value_off_its_default_has_a_distinct_effect_through_boot_and_f10 ... 
+running 1 test
+test settings::overlay::contract::law2_every_value_off_its_default_has_a_distinct_effect_through_boot_and_f10 ... 
+running 1 test
+test settings::overlay::contract::law2_every_value_off_its_default_has_a_distinct_effect_through_boot_and_f10 ... law2: 84 cases over 183 rows in 805.4298ms
+law2 channels controls.ds_trigger_strength: env,f10
+law2 channels controls.prompts: env,f10,menu
+law2 channels display.hdr_auto: env,f10
+law2 channels display.window_mode: env,f10,menu
+law2 channels graphics.card_budget: f10,menu,plan
+law2 channels graphics.depth_of_field: env,f10,load,menu
+law2 channels graphics.dlss_nr: env,f10,menu,pipeline
+law2 channels graphics.fg_multiplier: apply,env,f10,game,pipeline
+law2 channels graphics.frame_warp_with_fg: env,f10
+law2 channels graphics.hair_tile_shadows: env,f10
+law2 channels graphics.movies: env
+law2 channels graphics.ui_half: env
+law2 channels raw_block.damage_models_enabled: apply,f10,game,raw
+law2 channels raw_block.hair_simulation_quality: apply,f10,game,raw
+law2 channels raw_block.mirror_quality: apply,f10,game,raw
+law2 channels raw_block.rt_lod_light_shadows: apply,f10,game,raw
+law2 channels raw_block.ssro_sample_count: apply,f10,game,raw
+law2 channels raw_block.tex_lod_scale_orphan_hd: apply,f10,game,raw
+law2 channels raw_block.texture_streaming_quality: apply,f10,game,raw
+law2 channels raw_block.volumetrics_raymarch_quality: apply,f10,game,raw
+law2 channels raw_block.water_tessellation_quality: apply,f10,game,raw
+law2 channels ui.perf_overlay_style: env,f10,menu
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.82s
+
+
+running 1 test
+test settings::overlay::contract::law2_every_value_off_its_default_has_a_distinct_effect_through_boot_and_f10 ... 
+running 1 test
+test settings::overlay::contract::law2_every_value_off_its_default_has_a_distinct_effect_through_boot_and_f10 ... law2: 84 cases over 183 rows in 850.0369ms
+law2 channels addons.ultimate_edition: env
+law2 channels controls.ds_trigger_rumble: env,f10
+law2 channels controls.preset: controls,f10,menu
+law2 channels display.frame_pacing: env,f10
+law2 channels display.hdr_tonemap: apply,env,f10,game
+law2 channels graphics.dlss_nr_intensity: env,f10
+law2 channels graphics.latency_mode: apply,env,f10,game,menu,pipeline
+law2 channels graphics.mfg_unlocker: env,f10,menu
+law2 channels graphics.scaling_mode: apply,f10,game
+law2 channels graphics.tree_tessellation: apply,f10,game
+law2 channels graphics.upscaler: apply,env,f10,game,pipeline
+law2 channels graphics.vignette: env,f10,menu
+law2 channels raw_block.decal_quality: apply,f10,game,raw
+law2 channels raw_block.lens_flares_screen_res_div_exponent: apply,f10,game,raw
+law2 channels raw_block.particle_quality: apply,f10,game,raw
+law2 channels raw_block.rt_dynamic_shadows: apply,f10,game,raw
+law2 channels raw_block.tex_lod_scale_global: apply,f10,game,raw
+law2 channels raw_block.tex_lod_scale_lod: apply,f10,game,raw
+law2 channels raw_block.transfer_queues_enabled: apply,f10,game,raw
+law2 channels raw_block.volumetrics_raymarch_resolution_unclamped: apply,f10,game,raw
+law2 channels raw_block.weapon_max_texture_quality: apply,f10,game,raw
+law2 channels ui.panel_corner: env,f10,menu
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.86s
+
+law2: 104 cases over 183 rows in 893.7878ms
+law2 channels addons.vice_city_pack: env
+law2 channels controls.ds_speaker: env,f10
+law2 channels controls.first_person: apply,f10,game
+law2 channels controls.first_person_fov: apply,f10,game
+law2 channels display.frame_rate: apply,f10,game
+law2 channels display.hdr_peak_nits: apply,env,f10,game
+law2 channels graphics.aim_vignette: env,f10,menu
+law2 channels graphics.dlss_nr_structure: env,f10
+law2 channels graphics.sharpening: apply,env,f10,game
+law2 channels graphics.taa: apply,f10,game
+law2 channels graphics.upscaler_mode: apply,env,f10,game
+law2 channels raw_block.decoration_resolution_shift: apply,f10,game,raw
+law2 channels raw_block.particle_lighting_quality: apply,f10,game,raw
+law2 channels raw_block.shadow_alpha_shadow_quality: apply,f10,game,raw
+law2 channels raw_block.subsurface_scatter_quality: apply,f10,game,raw
+law2 channels raw_block.tex_lod_scale_mat_high: apply,f10,game,raw
+law2 channels raw_block.tex_lod_scale_slod1: apply,f10,game,raw
+law2 channels raw_block.tree_quality: apply,f10,game,raw
+law2 channels raw_block.water_lighting_quality: apply,f10,game,raw
+law2 channels raw_block.world_height_shadow_quality: apply,f10,game,raw
+law2 channels ui.hud_specs: env,f10,menu
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.90s
+
+
+running 1 test
+test settings::overlay::contract::law2_every_value_off_its_default_has_a_distinct_effect_through_boot_and_f10 ... law2: 85 cases over 183 rows in 716.1381ms
+law2 channels addons.extra_ids: env
+law2 channels controls.ds_speaker_gain: env,f10
+law2 channels controls.pad_first_person: env,f10,menu
+law2 channels display.gamma: apply,f10,game
+law2 channels display.hdr_paper_white: apply,env,f10,game
+law2 channels display.vsync: env,f10,menu
+law2 channels graphics.directional_shadow_quality: apply,f10,game
+law2 channels graphics.dlss_nr_tone: env,f10
+law2 channels graphics.dlss_preset: env,f10,menu
+law2 channels graphics.heatwave: f10,menu,plan
+law2 channels graphics.sharpen_mode: env,f10,menu
+law2 channels graphics.weather_fix: env,f10,menu
+law2 channels raw_block.ambient_lighting_quality: apply,f10,game,raw
+law2 channels raw_block.deepsurface_quality: apply,f10,game,raw
+law2 channels raw_block.imposter_quality: apply,f10,game,raw
+law2 channels raw_block.map_msaa: apply,f10,game,raw
+law2 channels raw_block.ped_max_texture_quality: apply,f10,game,raw
+law2 channels raw_block.shadow_alpha_tinted_shadows: apply,f10,game,raw
+law2 channels raw_block.tessellation: apply,f10,game,raw
+law2 channels raw_block.tex_lod_scale_mat_med: apply,f10,game,raw
+law2 channels raw_block.tex_lod_scale_slod2: apply,f10,game,raw
+law2 channels raw_block.water_reflection_res_x: apply,f10,game,raw
+law2 channels ui.shader_toast: env,f10,menu
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.72s
+
+
+running 1 test
+test settings::overlay::contract::law2_every_value_off_its_default_has_a_distinct_effect_through_boot_and_f10 ... law2: 116 cases over 183 rows in 1.1208165s
+law2 channels controls.ds_haptics: env,f10,menu
+law2 channels controls.ds_police_radio: env,f10
+law2 channels display.hdr_brightness: env,f10,menu
+law2 channels display.no_tearing: env,f10
+law2 channels graphics.dlss_nr_skin: env,f10
+law2 channels graphics.local_shadow_quality: apply,f10,game
+law2 channels graphics.low_memory: env
+law2 channels graphics.rain_fix: env,f10,load,menu
+law2 channels graphics.ray_reconstruction: apply,env,f10,game,pipeline
+law2 channels graphics.stream_budget: f10,menu,plan
+law2 channels graphics.texture_detail: apply,f10,game
+law2 channels graphics.view_distance: env,f10
+law2 channels raw_block.desired_fps: apply,f10,game,raw
+law2 channels raw_block.directional_screen_space_shadow_quality: apply,f10,game,raw
+law2 channels raw_block.ped_prop_max_texture_quality: apply,f10,game,raw
+law2 channels raw_block.shadow_grass_shadows: apply,f10,game,raw
+law2 channels raw_block.tex_lod_scale_mat_low: apply,f10,game,raw
+law2 channels raw_block.tex_lod_scale_slod3: apply,f10,game,raw
+law2 channels raw_block.texture_quality: apply,f10,game,raw
+law2 channels raw_block.vehicle_lod_bias: apply,f10,game,raw
+law2 channels raw_block.vrs_enabled: apply,f10,game,raw
+law2 channels raw_block.water_reflection_res_y: apply,f10,game,raw
+law2 channels ui.reduce_motion: f10,menu
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 1.12s
+
+
+running 1 test
+test settings::overlay::contract::law2_every_value_off_its_default_has_a_distinct_effect_through_boot_and_f10 ... law2: 81 cases over 183 rows in 882.0138ms
+law2 channels controls.ds_lightbar: env,f10
+law2 channels controls.ds_ps5_feel: env,f10,menu
+law2 channels controls.kbm_enabled: controls
+law2 channels display.sync_interval: apply,env,f10,game
+law2 channels graphics.dlss_nr_build: env,f10,pipeline
+law2 channels graphics.motion_blur_scale: apply,f10,game
+law2 channels graphics.prewarm_tier: env
+law2 channels graphics.rr_mode: apply,env,f10,game
+law2 channels graphics.soft_shadows: apply,f10,game
+law2 channels graphics.texture_bias: apply,f10,game
+law2 channels graphics.volumetrics_quality: apply,f10,game
+law2 channels graphics.water_disturber_order: env,f10
+law2 channels raw_block.async_compute_enabled: apply,f10,game,raw
+law2 channels raw_block.fur_display_quality: apply,f10,game,raw
+law2 channels raw_block.global_illumination_quality: apply,f10,game,raw
+law2 channels raw_block.pom_quality: apply,f10,game,raw
+law2 channels raw_block.shadow_long_shadows: apply,f10,game,raw
+law2 channels raw_block.tex_lod_scale_buildings: apply,f10,game,raw
+law2 channels raw_block.tex_lod_scale_slod4: apply,f10,game,raw
+law2 channels raw_block.timecycle_quality: apply,f10,game,raw
+law2 channels raw_block.vehicle_max_texture_quality: apply,f10,game,raw
+law2 channels raw_block.water_reflection_ssr: apply,f10,game,raw
+law2 channels ui.boot_hint: env,f10,menu
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.89s
+
+law2: 101 cases over 183 rows in 746.1902ms
+law2 channels controls.ds_haptics_gain: env,f10
+law2 channels controls.ds_touchpad_map: env,f10,menu
+law2 channels controls.keyboard_driving: controls
+law2 channels display.background_fps: env,f10
+law2 channels graphics.fg_camera: env,f10
+law2 channels graphics.lod_scale: apply,f10,game
+law2 channels graphics.motion_blur_limit: apply,f10,game
+law2 channels graphics.reflection_quality: apply,f10,game
+law2 channels graphics.rt_gi_ultra: env,f10,menu
+law2 channels graphics.rt_ultra: env,f10,menu
+law2 channels graphics.vram_limit: apply,env,f10,game
+law2 channels meta.console: menu
+law2 channels raw_block.alpha_transmission: apply,f10,game,raw
+law2 channels raw_block.graphics_quality_preset: apply,f10,game,raw
+law2 channels raw_block.grass_lod: apply,f10,game,raw
+law2 channels raw_block.manual_mip_bias: apply,f10,game,raw
+law2 channels raw_block.rt_directional_shadows: apply,f10,game,raw
+law2 channels raw_block.shadow_particle_shadows: apply,f10,game,raw
+law2 channels raw_block.small_cull_threshold: apply,f10,game,raw
+law2 channels raw_block.tex_lod_scale_objects: apply,f10,game,raw
+law2 channels raw_block.vehicle_hd_count: apply,f10,game,raw
+law2 channels raw_block.water_simulation_quality: apply,f10,game,raw
+law2 channels ui.pad_chord: env,f10,menu
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.75s
+
+law2: 81 cases over 183 rows in 537.1368ms
+law2 channels achievements.enabled: achievements
+law2 channels controls.ds_triggers: env,f10,menu
+law2 channels controls.mixed_input: env,f10,menu
+law2 channels display.hdr: env,f10,menu,pipeline
+law2 channels display.monitor: env
+law2 channels display.resolution: apply,f10,game
+law2 channels graphics.aniso_16: env,f10
+law2 channels graphics.fg_backend: apply,env,f10,game,menu
+law2 channels graphics.motion_blur: apply,f10,game
+law2 channels graphics.rr_raw: f10
+law2 channels graphics.shader_replace: env
+law2 channels graphics.water_quality: apply,f10,game
+law2 channels raw_block.bvh_quality: apply,f10,game,raw
+law2 channels raw_block.hair_gpu_memory_budget: apply,f10,game,raw
+law2 channels raw_block.lighting_quality: apply,f10,game,raw
+law2 channels raw_block.max_tex_upgrades_per_frame: apply,f10,game,raw
+law2 channels raw_block.rt_local_shadows: apply,f10,game,raw
+law2 channels raw_block.sharpen_intensity: apply,f10,game,raw
+law2 channels raw_block.tex_lod_scale_hd: apply,f10,game,raw
+law2 channels raw_block.volumetrics_lighting_quality: apply,f10,game,raw
+law2 channels raw_block.water_surface_wave_sim_quality: apply,f10,game,raw
+law2 channels ui.perf_overlay: env,f10,menu
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.55s
+
+ok
+test settings::overlay::contract::law2_f10_shows_exactly_the_saved_value_of_every_row_it_offers ... 
+running 1 test
+test settings::overlay::contract::law2_f10_shows_exactly_the_saved_value_of_every_row_it_offers ... f10 display: 73 checks; shown from the running game instead: {"GraphicsPreset"}
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.19s
+
+
+running 1 test
+test settings::overlay::contract::law2_f10_shows_exactly_the_saved_value_of_every_row_it_offers ... f10 display: 85 checks; shown from the running game instead: {}
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.18s
+
+
+running 1 test
+test settings::overlay::contract::law2_f10_shows_exactly_the_saved_value_of_every_row_it_offers ... 
+running 1 test
+test settings::overlay::contract::law2_f10_shows_exactly_the_saved_value_of_every_row_it_offers ... f10 display: 101 checks; shown from the running game instead: {}
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.31s
+
+
+running 1 test
+test settings::overlay::contract::law2_f10_shows_exactly_the_saved_value_of_every_row_it_offers ... f10 display: 83 checks; shown from the running game instead: {}
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.29s
+
+
+running 1 test
+test settings::overlay::contract::law2_f10_shows_exactly_the_saved_value_of_every_row_it_offers ... f10 display: 114 checks; shown from the running game instead: {}
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.39s
+
+f10 display: 77 checks; shown from the running game instead: {"KbmEnabled"}
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.19s
+
+
+running 1 test
+test settings::overlay::contract::law2_f10_shows_exactly_the_saved_value_of_every_row_it_offers ... f10 display: 89 checks; shown from the running game instead: {"KeyboardDriving"}
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.20s
+
+
+running 1 test
+test settings::overlay::contract::law2_f10_shows_exactly_the_saved_value_of_every_row_it_offers ... f10 display: 76 checks; shown from the running game instead: {"Achievements"}
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.15s
+
+ok
+test settings::overlay::contract::law2_lossy_saves_are_each_caught_as_exactly_their_one_loss ... 
+running 1 test
+test settings::overlay::contract::law2_lossy_saves_are_each_caught_as_exactly_their_one_loss ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.24s
+
+ok
+test settings::overlay::tests::a_change_is_applied_kept_in_the_files_and_read_back_at_the_next_start ... ok
+test settings::overlay::tests::a_generator_edit_across_the_streamline_proxy_waits_for_the_restart_with_its_multiplier ... 
+running 1 test
+test settings::overlay::tests::a_generator_edit_across_the_streamline_proxy_waits_for_the_restart_with_its_multiplier ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.03s
+
+ok
+test settings::overlay::tests::a_pending_upscaler_choice_survives_reopening_until_it_is_taken_back ... ok
+test settings::overlay::tests::a_sparse_unified_file_shows_quality_and_saved_modes_show_their_rows ... ok
+test settings::overlay::tests::aim_vignette_waits_for_restart_in_overlay ... ok
+test settings::overlay::tests::an_option_the_environment_fixes_is_refused_and_left_alone ... ok
+test settings::overlay::tests::an_out_of_range_value_is_refused_and_a_failed_write_is_reported ... ok
+test settings::overlay::tests::an_unlisted_launcher_fps_cap_shows_custom_and_survives_an_unrelated_f10_edit ... ok
+test settings::overlay::tests::an_unset_upscaler_shows_the_effective_backend_and_a_configured_choice_stays_editable ... ok
+test settings::overlay::tests::beer_rr_enables_and_saves_dlss_prerequisites_together ... 
+running 1 test
+test settings::overlay::tests::beer_rr_enables_and_saves_dlss_prerequisites_together ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.05s
+
+ok
+test settings::overlay::tests::clean_boot_has_no_pending_restarts_or_experimental_features ... 
+running 1 test
+test settings::overlay::tests::clean_boot_has_no_pending_restarts_or_experimental_features ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.29s
+
+ok
+test settings::overlay::tests::controls_rows_map_every_choice_onto_a_kept_start_value_and_refuse_the_rest ... ok
+test settings::overlay::tests::dlss5_stays_off_the_quick_panel_while_its_kept_setting_still_round_trips ... ok
+test settings::overlay::tests::dlss_auto_and_all_four_presets_round_trip_through_menu_style ... ok
+test settings::overlay::tests::ds_ps5_feel_round_trips_registry_f10_and_startup_environment ... ok
+test settings::overlay::tests::every_frame_generation_multiplier_has_a_quick_row_and_is_kept ... ok
+test settings::overlay::tests::experimental_frame_warp_and_dlss5_persist_in_menu_style_and_normalize_env_aliases ... ok
+test settings::overlay::tests::f10_edits_of_preset_settings_make_a_named_preset_custom_and_other_edits_keep_it ... ok
+test settings::overlay::tests::f10_sync_interval_reaches_the_live_present_interval ... ok
+test settings::overlay::tests::first_person_fov_applies_live_persists_and_is_never_locked_by_the_launcher ... ok
+test settings::overlay::tests::going_back_to_a_default_takes_the_key_out_of_the_menu_file ... ok
+test settings::overlay::tests::hdr_peak_offers_100_nit_steps_and_keeps_a_custom_peak_until_the_row_is_moved ... ok
+test settings::overlay::tests::launch_seeds_allow_live_edits_and_only_configured_locks_refuse_them ... 
+running 1 test
+test settings::overlay::tests::launch_seeds_allow_live_edits_and_only_configured_locks_refuse_them ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.01s
+
+
+running 1 test
+test settings::overlay::tests::launch_seeds_allow_live_edits_and_only_configured_locks_refuse_them ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.01s
+
+
+running 1 test
+test settings::overlay::tests::launch_seeds_allow_live_edits_and_only_configured_locks_refuse_them ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.02s
+
+
+running 1 test
+test settings::overlay::tests::launch_seeds_allow_live_edits_and_only_configured_locks_refuse_them ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.00s
+
+ok
+test settings::overlay::tests::launcher_values_outside_the_old_lists_still_seed_their_rows ... ok
+test settings::overlay::tests::motion_blur_preserves_strength_when_off_and_replaces_a_seeded_scale ... ok
+test settings::overlay::tests::rain_fix_applies_live_and_weather_fix_waits_for_restart_in_overlay ... ok
+test settings::overlay::tests::raw_rows_templates_and_exports_round_trip_through_lmb_toml ... 
+running 1 test
+test settings::overlay::tests::raw_rows_templates_and_exports_round_trip_through_lmb_toml ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.05s
+
+ok
+test settings::overlay::tests::ray_reconstruction_rides_on_dlss_and_is_refused_without_it ... ok
+test settings::overlay::tests::restored_advanced_rows_use_the_engine_options_and_full_ranges ... ok
+test settings::overlay::tests::rows_the_environment_fixes_are_reported_fixed ... ok
+test settings::overlay::tests::sl_in_the_environment_reads_as_streamline_and_a_saved_sl_stays_custom ... ok
+test settings::overlay::tests::steam_prompt_aliases_save_the_same_launcher_value_and_startup_flag ... ok
+test settings::overlay::tests::texture_detail_and_the_rr_mode_fixed_by_the_environment_are_refused ... ok
+test settings::overlay::tests::texture_detail_motion_blur_and_the_rr_mode_round_trip_through_settings_ini ... ok
+test settings::overlay::tests::the_pad_chord_starts_on_round_trips_live_and_the_environment_overrides_it ... ok
+test settings::overlay::tests::the_streamline_row_keeps_fg_backend_and_leaves_the_frame_generator_alone ... ok
+test settings::overlay::tests::thirty_and_240_fps_have_rows_and_unlisted_caps_stay_custom ... ok
+test settings::overlay::tests::unified_boot_and_sheet_use_the_same_choices_despite_legacy_files ... 
+running 1 test
+test settings::overlay::tests::unified_boot_and_sheet_use_the_same_choices_despite_legacy_files ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.04s
+
+
+running 1 test
+test settings::overlay::tests::unified_boot_and_sheet_use_the_same_choices_despite_legacy_files ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.03s
+
+
+running 1 test
+test settings::overlay::tests::unified_boot_and_sheet_use_the_same_choices_despite_legacy_files ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.03s
+
+
+running 1 test
+test settings::overlay::tests::unified_boot_and_sheet_use_the_same_choices_despite_legacy_files ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.03s
+
+
+running 1 test
+test settings::overlay::tests::unified_boot_and_sheet_use_the_same_choices_despite_legacy_files ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.03s
+
+ok
+test settings::overlay::tests::unset_hud_starts_compact_unless_a_counter_size_was_selected ... ok
+test settings::overlay::tests::v070_2560x1080_preset_m_dlss_rr_paper_white_and_lmb_unlock_semantics ... ok
+test settings::overlay::tests::values_the_sheet_cannot_show_stay_custom_and_layer_defaults_show_at_boot ... ok
+test settings::store::tests::mixed_input_persists_explicit_on_in_pad_mode_and_off_in_auto_mnk ... ok
+test settings::store::tests::pad_first_person_toggle_is_session_only_and_does_not_persist ... ok
+test settings::tests::a_carried_over_tree_tessellation_on_is_clamped_off_unless_allowed ... ok
+test settings::tests::a_launcher_file_with_frame_generation_off_starts_without_a_refused_option ... ok
+test settings::tests::a_saved_raw_block_value_is_stamped_when_the_title_applies_after_the_boot_pipeline ... 
+running 1 test
+test settings::tests::a_saved_raw_block_value_is_stamped_when_the_title_applies_after_the_boot_pipeline ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.29s
+
+ok
+test settings::tests::an_active_tree_hook_releases_only_the_tree_and_imposter_clamps ... ok
+test settings::tests::bvh_quality_parses_ultra_plus_and_lod_hold_restores_clobbered_value ... ok
+test settings::tests::depth_of_field_parsing_and_change_hook ... ok
+test settings::tests::every_choice_reaches_its_readers ... ok
+test settings::tests::every_raw_block_switch_saved_as_a_toml_bool_reaches_its_option_in_both_polarities ... ok
+test settings::tests::every_saved_raw_value_lands_at_its_block_offset_as_its_engine_number ... ok
+test settings::tests::every_saved_raw_value_within_its_guards_lands_through_the_option_that_owns_its_offset ... 
+running 1 test
+test settings::tests::every_saved_raw_value_within_its_guards_lands_through_the_option_that_owns_its_offset ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.28s
+
+ok
+test settings::tests::fg_backend_names_the_generator_only_for_xess_and_fsr ... ok
+test settings::tests::first_person_fov_in_lmb_toml_reaches_the_layer_at_boot ... ok
+test settings::tests::gi_ultra_stays_clamped_at_high_even_when_q3_ready_unless_opted_in ... ok
+test settings::tests::hdr_tonemap_env_seeds_unset_options_while_preserving_saved_ini_and_f10_unlock ... ok
+test settings::tests::keep_game_taa_defaults_on_and_honors_bypass ... ok
+test settings::tests::launcher_fps_caps_in_lmb_toml_apply_exactly_at_startup_and_out_of_range_caps_are_rejected ... ok
+test settings::tests::legacy_ui_size_only_uses_active_virtual_hud ... ok
+test settings::tests::native_24_by_10_and_16_by_10_output_sizes_are_accepted ... ok
+test settings::tests::only_a_generator_other_than_dlss_waits_for_the_restart_under_the_streamline_proxy ... ok
+test settings::tests::only_an_allowed_explicit_tree_tessellation_on_is_flagged_as_a_flicker_risk ... ok
+test settings::tests::output_size_parses_exact_and_shorthand_presets ... ok
+test settings::tests::reflection_quality_is_held_only_on_a_raw_armed_boot ... ok
+test settings::tests::reflex_takes_the_lmb_toml_latency_mode_names ... ok
+test settings::tests::saved_raw_values_go_through_the_guards_and_the_telemetry_reports_what_was_written ... 
+running 1 test
+test settings::tests::saved_raw_values_go_through_the_guards_and_the_telemetry_reports_what_was_written ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.29s
+
+
+running 1 test
+test settings::tests::saved_raw_values_go_through_the_guards_and_the_telemetry_reports_what_was_written ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 869 filtered out; finished in 0.28s
+
+ok
+test settings::tests::shadow_clamp_env_helpers_default_pass_through_and_honor_opt_ins ... ok
+test settings::tests::skodar_frame_generator_applies_before_upscaler_and_texture_bias ... ok
+test settings::tests::start_rows_reach_their_readers ... ok
+test settings::tests::taa_at_default_leaves_the_titles_value_untouched ... ok
+test settings::tests::tessellation_options_require_restart_and_block_writes_reject_non_finite_values ... ok
+test settings::tests::texture_bias_auto_env_preserves_saved_ini_and_default ... ok
+test settings::tests::texture_bias_explicit_env_seeds_startup_and_stays_f10_editable ... ok
+test settings::tests::the_resolved_pipeline_value_starts_the_title_while_the_saved_choice_is_kept ... ok
+test settings::tests::the_upscaler_mode_saved_or_left_out_of_lmb_toml_reaches_the_startup_scale ... ok
+test settings::tests::tree_tessellation_requires_an_explicit_opt_in ... ok
+test settings::tests::ultra_safety_clamps_hold_broken_tiers_and_honor_opt_outs ... ok
+test settings::tests::ultrawide_output_size_is_accepted_from_ini_and_env ... ok
+test settings::tests::upscaler_scale_env_takes_the_choice_names ... ok
+test spin_floor::tests::floor_respects_guest_setting_and_recorder_headroom ... ok
+test vehicle::tests::auto_center_mode_delays_for_1_5s_and_cycles ... ok
+test vehicle::tests::cinematic_camera_active_matches_dominant_director_pointer ... ok
+test vehicle::tests::equipped_weapon_hash_detects_unarmed_and_pistol ... ok
+test vehicle::tests::keyboard_driving_toggles_live_once_the_build_is_known ... ok
+test water_order::tests::a_branch_decodes_to_where_its_displacement_points ... ok
+test water_order::tests::a_late_pass_appends_now_and_owns_the_generation ... ok
+test water_order::tests::a_late_rotation_replays_the_waiting_set_instead_of_dropping_it ... ok
+test water_order::tests::a_rotation_by_someone_else_flushes_the_waiting_set_without_owning_it ... ok
+test water_order::tests::a_second_locked_read_replaces_the_first ... ok
+test water_order::tests::a_second_waiting_set_takes_the_title_order ... ok
+test water_order::tests::a_split_pass_does_not_skew_generation_anomalies ... ok
+test water_order::tests::a_torn_read_gets_the_locked_count_when_on_and_the_live_one_when_probing ... ok
+test water_order::tests::an_early_pass_waits_for_the_rotation_and_then_owns_it ... ok
+test water_order::tests::an_overflowing_set_is_appended_at_once_and_owns_the_generation ... ok
+test water_order::tests::before_the_first_rotation_the_title_order_is_kept ... ok
+test water_order::tests::checks_accept_the_locks_tls_load_before_and_after_redirection ... ok
+test water_order::tests::every_early_late_history_gives_one_set_per_generation ... ok
+test water_order::tests::every_hooked_branch_reaches_the_function_it_is_said_to ... ok
+test water_order::tests::hooks_keep_their_title_target_signatures ... ok
+test water_order::tests::image_bytes_stay_inside_the_image ... ok
+test water_order::tests::loom_shared_gate_active_check_and_latch_off_agree_on_drop_count ... ok
+test water_order::tests::loom_shared_gate_drop_and_latch_off_counts_waiting_set_once ... ok
+test water_order::tests::loom_shared_gate_forbids_concurrent_guards_and_latches_off ... ok
+test water_order::tests::loom_shared_gate_handoff_under_guest_lock_publishes_state ... ok
+test water_order::tests::loom_shared_gate_unowned_lock_latches_off_and_counts_dropped_waiter ... ok
+test water_order::tests::outside_a_pass_the_live_count_is_returned ... ok
+test water_order::tests::overflow_followed_by_rotation_before_close_leaves_new_generation_open ... ok
+test water_order::tests::shared_gate_poisoned_mutex_latches_off_and_rejects_reentry ... ok
+test water_order::tests::stalled_waiter_keeps_its_slot_on_both_sides_of_set_cap ... ok
+test water_order::tests::stopped_rotations_flush_the_waiting_set_before_the_new_one ... ok
+test water_order::tests::the_probe_counts_a_pass_a_rotation_ran_inside ... ok
+test water_order::tests::the_probe_counts_the_titles_own_doubled_and_empty_generations ... ok
+test water_order::tests::the_reader_cache_keeps_each_managers_count_apart ... ok
+test water_order::tests::the_reader_scope_clears_on_exit_and_restores_an_outer_pass ... ok
+test water_order::tests::the_switch_reads_off_on_and_probe ... ok
+test water_order::tests::the_titles_own_order_breaks_mixed_histories ... ok
+test water_order::tests::try_lock_probe_skips_when_held_and_recovers_after_poison ... ok
+
+test result: ok. 863 passed; 0 failed; 7 ignored; 0 measured; 0 filtered out; finished in 37.28s
+
+rc=0

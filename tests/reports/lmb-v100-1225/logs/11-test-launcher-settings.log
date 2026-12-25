@@ -1,0 +1,113 @@
+   Compiling typenum v1.20.1
+   Compiling semver v1.0.28
+   Compiling cpufeatures v0.2.17
+   Compiling cfg-if v1.0.5
+   Compiling signature v2.2.0
+   Compiling zeroize v1.9.2
+   Compiling itoa v1.0.19
+   Compiling subtle v2.6.1
+   Compiling num-traits v0.2.19
+   Compiling memchr v2.8.4
+   Compiling serde_core v1.0.230
+   Compiling zmij v1.0.23
+   Compiling dyn-clone v1.0.20
+   Compiling arrayvec v0.7.9
+   Compiling anyhow v1.0.105
+   Compiling larp-settings-core v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\lmb-dev\lmb-candidate\launcher\crates\larp-settings-core)
+   Compiling ref-cast v1.0.27
+   Compiling rustc_version v0.4.1
+   Compiling ed25519 v2.2.3
+   Compiling generic-array v0.14.7
+   Compiling curve25519-dalek v4.1.3
+   Compiling block-buffer v0.10.4
+   Compiling crypto-common v0.1.7
+   Compiling digest v0.10.7
+   Compiling serde_json v1.0.157
+   Compiling serde v1.0.230
+   Compiling rust_decimal v1.43.0
+   Compiling sha2 v0.10.9
+   Compiling schemars v1.2.3
+   Compiling ed25519-dalek v2.2.0
+   Compiling larp-settings v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\lmb-dev\lmb-candidate\launcher\crates\larp-settings)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.65s
+     Running unittests src\lib.rs (D:\GTA6.CYBERLEEK\test-1225\lmb-dev\target-cache\debug\deps\larp_settings-14a231c61c0b72ea.exe)
+
+running 57 tests
+test conflicts::precedence_bands ... ok
+test conflicts::tests::cycle ... ok
+test conflicts::tests::inventory ... ok
+test conflicts::tests::undo_and_pin ... ok
+test legacy::tests::cinematic_to_low_end_resets_both_layers ... ok
+test legacy::tests::quality_targets ... ok
+test legacy::tests::semver_engine_compat_unlocks_v07_and_keeps_v06_while_rejecting_v05 ... ok
+test legacy::tests::v08_runtimes_are_native_while_v07_and_v06_stay_supported ... ok
+test lmb_config::tests::achievements_section_defaults_omission_and_round_trip ... ok
+test lmb_config::tests::auto_vrr_restores_vsync_on_leave_and_preset_switch ... ok
+test lmb_config::tests::controller_polish_defaults_match_the_engine ... ok
+test lmb_config::tests::controller_polish_keys_round_trip_with_unknown_keys ... ok
+test lmb_config::tests::default_and_presets_keep_rr_mode_default_so_it_follows_upscaler_mode ... ok
+test lmb_config::tests::first_person_fov_defaults_to_the_games_own_and_keeps_only_60_to_120 ... ok
+test lmb_config::tests::fresh_install_defaults_to_quality_upscaling ... ok
+test lmb_config::tests::hdr_defaults_match_engine_vanilla_edid_peak_and_203_paper_white ... ok
+test lmb_config::tests::high_end_profile_has_no_sync_interval_or_clamped_alpha_transmission ... ok
+test lmb_config::tests::legacy_pad_chord_and_game_first_person_move_to_their_canonical_keys ... ok
+test lmb_config::tests::low_spec_preset_applies_8gb_16gb_recipe_and_round_trips ... ok
+test lmb_config::tests::mods_section_defaults_omission_and_round_trip ... ok
+test lmb_config::tests::override_edits_replace_every_spelling_the_file_used ... ok
+test lmb_config::tests::pad_chord_is_on_unless_a_file_turns_it_off ... ok
+test lmb_config::tests::perf_overlay_aliases_and_panel_corner_normalize_on_parse ... ok
+test lmb_config::tests::presets_match_the_shipped_launcher_presets ... ok
+test lmb_config::tests::prompt_aliases_fold_to_the_engine_choices ... ok
+test lmb_config::tests::ps5_pro_sets_expected_shadows_textures_volumetrics_and_keeps_the_risky_features_off ... ok
+test lmb_config::tests::rc1_display_and_graphics_round_trip ... ok
+test lmb_config::tests::resolutions_16_10_and_ultra_quality_round_trip_without_downgrade ... ok
+test lmb_config::tests::retired_skodar_frame_generator_migrates_to_dlss_on_parse ... ok
+test lmb_config::tests::roundtrip_and_windows_paths ... ok
+test lmb_config::tests::rr_rt_blend_defaults_off_and_overrides_include_commented_guide ... ok
+test lmb_config::tests::saved_half_resolution_ui_loads_as_default_and_off_stays_off ... ok
+test lmb_config::tests::saved_upscaler_modes_survive_the_quality_default ... ok
+test lmb_config::tests::sparse_lmb_toml_resolves_the_quality_default_and_keeps_preset_modes ... ok
+test lmb_config::tests::switching_presets_leaves_nothing_behind_from_the_previous_preset ... ok
+test lmb_config::tests::sync_interval_overlay_schema_hdr_and_dualsense_gain_round_trip ... ok
+test lmb_config::tests::tolerant_reader_bom_comments_backslashes_and_unknown_preservation ... ok
+test lmb_config::tests::typed_defaults_follow_the_shared_registry ... ok
+test lmb_config::tests::update_tracking_meta_round_trips_and_stays_out_of_untouched_files ... ok
+test lmb_config::tests::updates_section_defaults_omission_sync_and_round_trip ... ok
+test lmb_config::tests::vodka_controls_preset_and_addons ... ok
+test lmb_config::tests::vsync_round_trips_without_a_zero_sync_interval_and_keeps_an_explicit_two ... ok
+test pacing::tests::fractions_and_floor ... ok
+test pacing::tests::invalid ... ok
+test pacing::tests::manual_confirmed ... ok
+test pacing::tests::refresh_table ... ok
+test preset_io::tests::export_and_reimport_toml_preset_is_shareable_and_strips_personal_paths ... ok
+test preset_io::tests::import_community_ini_preset_preserves_1_to_1_graphics_and_personal_fields ... ok
+test preset_io::tests::toml_presets_remove_the_entire_overrides_table ... ok
+test resolve::precedence ... ok
+test restart::later_exact ... ok
+test restart::two_press ... ok
+test store::comment_boundaries ... ok
+test store::tests::all_encodings ... ok
+test store::tests::empty_and_invalid ... ok
+test store::tests::migration_idempotent ... ok
+test verdict::receipt_only ... ok
+
+test result: ok. 57 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.39s
+
+     Running unittests src\lib.rs (D:\GTA6.CYBERLEEK\test-1225\lmb-dev\target-cache\debug\deps\larp_settings_core-dfe4894ba9dfd6f0.exe)
+
+running 11 tests
+test lock::tests::dead_pid_is_stale ... ok
+test lock::tests::empty_or_corrupt_markers_are_stale ... ok
+test lock::tests::live_owner_is_held ... ok
+test lock::tests::marker_round_trips_and_legacy_markers_parse ... ok
+test lock::tests::reused_pid_is_stale ... ok
+test pipeline::tests::absent_hags_uses_the_windows_default ... ok
+test pipeline::tests::ada_has_builtin_mfg ... ok
+test pipeline::tests::dlss5_standard_folder_counts_as_fp16 ... ok
+test pipeline::tests::rtx_20_and_30_need_the_external_unlocker_even_at_2x ... ok
+test pipeline::tests::streamline_requires_its_interposer_and_dlssg_plugin ... ok
+test pipeline::tests::unknown_display_caps_fail_open ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+rc=0

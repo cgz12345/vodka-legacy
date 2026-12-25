@@ -1,0 +1,398 @@
+    Checking windows-result v0.4.1
+    Checking windows-sys v0.61.2
+   Compiling larp-gpu v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\lmb-dev\lmb-candidate\crates\larp-gpu)
+   Compiling syn v3.0.10
+    Checking windows-core v0.62.2
+    Checking windows-numerics v0.3.1
+    Checking windows-future v0.3.2
+    Checking windows-collections v0.3.2
+    Checking windows v0.62.2
+   Compiling thiserror-impl v2.0.21
+   Compiling bytemuck_derive v1.12.1
+    Checking thiserror v2.0.21
+    Checking bytemuck v1.25.2
+    Checking larp-ui v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\lmb-dev\lmb-candidate\crates\larp-ui)
+    Checking larp-ingame-ui v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\lmb-dev\lmb-candidate\crates\larp-ingame-ui)
+    Checking nu-ansi-term v0.50.3
+    Checking tracing-subscriber v0.3.23
+    Checking larp-core v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\lmb-dev\lmb-candidate\crates\larp-core)
+    Checking larp-pipeline v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\lmb-dev\lmb-candidate\crates\larp-pipeline)
+    Checking larp-ui-d3d12 v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\lmb-dev\lmb-candidate\crates\larp-ui-d3d12)
+    Checking larp-shader v0.1.0 (D:\GTA6.CYBERLEEK\test-1225\lmb-dev\lmb-candidate\crates\larp-shader)
+warning: function `packed_indices` is never used
+  --> crates\larp-shader\src\emit\mesh_compute.rs:21:4
+   |
+21 | fn packed_indices(packed: u32, capacity: u32, corner_mask: u32) -> u32 {
+   |    ^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `larp-shader` (lib) generated 1 warning
+warning: value assigned to `*scratch.state` is never read
+    --> crates\larp-gpu\src\draw.rs:9847:21
+     |
+9847 |                     scratch.state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+     |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+9864 |                 scratch.state = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+     |                 -------------------------------------------------------------- `*scratch.state` is overwritten here before the previous value is read
+     |
+     = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `*scratch.state` is never read
+    --> crates\larp-gpu\src\draw.rs:9973:25
+     |
+9973 |                         scratch.state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+     |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+9989 |                     scratch.state = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+     |                     -------------------------------------------------------------- `*scratch.state` is overwritten here before the previous value is read
+
+warning: field `cacheable` is never read
+   --> crates\larp-gpu\src\pieces.rs:385:5
+    |
+378 | struct ShadowSlot<T = Shadow> {
+    |        ---------- field in this struct
+...
+385 |     cacheable: bool,
+    |     ^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `record` is never used
+  --> crates\larp-gpu\src\rrraw\distance.rs:27:15
+   |
+27 | pub(crate) fn record(
+   |               ^^^^^^
+
+warning: fields `reflector` and `motion` are never read
+  --> crates\larp-gpu\src\rrraw\guides\mod.rs:51:9
+   |
+50 | pub(crate) struct ChainOutput<'a> {
+   |                   ----------- fields in this struct
+51 |     pub reflector: Option<ID3D12Resource>,
+   |         ^^^^^^^^^
+52 |     pub motion: Option<specular_motion::Bindings<'a>>,
+   |         ^^^^^^
+
+warning: function `record` is never used
+  --> crates\larp-gpu\src\rrraw\guides\glass.rs:62:15
+   |
+62 | pub(crate) fn record(
+   |               ^^^^^^
+
+warning: variant `Null` is never constructed
+  --> crates\larp-gpu\src\rrraw\guides\specular_motion.rs:29:5
+   |
+26 | pub(crate) enum HitBinding {
+   |                 ---------- variant in this enum
+...
+29 |     Null,
+   |     ^^^^
+   |
+   = note: `HitBinding` has a derived impl for the trait `Clone`, but this is intentionally ignored during dead code analysis
+
+warning: field `hit_binding` is never read
+  --> crates\larp-gpu\src\rrraw\guides\specular_motion.rs:44:9
+   |
+40 | pub(crate) struct Params<'a> {
+   |                   ------ field in this struct
+...
+44 |     pub hit_binding: HitBinding,
+   |         ^^^^^^^^^^^
+
+warning: fields `motion` and `hit_distance` are never read
+  --> crates\larp-gpu\src\rrraw\guides\specular_motion.rs:48:9
+   |
+47 | pub(crate) struct Bindings<'a> {
+   |                   -------- fields in this struct
+48 |     pub motion: ID3D12Resource,
+   |         ^^^^^^
+49 |     pub hit_distance: Option<&'a ID3D12Resource>,
+   |         ^^^^^^^^^^^^
+
+warning: function `prepare` is never used
+  --> crates\larp-gpu\src\rrraw\guides\specular_motion.rs:52:15
+   |
+52 | pub(crate) fn prepare() -> Result<(), &'static str> {
+   |               ^^^^^^^
+
+warning: function `record` is never used
+  --> crates\larp-gpu\src\rrraw\guides\specular_motion.rs:65:15
+   |
+65 | pub(crate) fn record<'a>(
+   |               ^^^^^^
+
+warning: associated items `of_copy` and `kind` are never used
+   --> crates\larp-gpu\src\rrraw\guides\surfaces.rs:123:19
+    |
+ 95 | impl TitleView {
+    | -------------- associated items in this implementation
+...
+123 |     pub(crate) fn of_copy(copy: Arc<HostTexture>, kind: Kind) -> Self {
+    |                   ^^^^^^^
+...
+137 |     pub(crate) fn kind(&self) -> Kind {
+    |                   ^^^^
+
+warning: method `transitions` is never used
+   --> crates\larp-gpu\src\rrraw\guides\surfaces.rs:368:19
+    |
+367 | impl Access<'_> {
+    | --------------- method in this implementation
+368 |     pub(crate) fn transitions(&self) -> usize {
+    |                   ^^^^^^^^^^^
+
+warning: function `access` is never used
+   --> crates\larp-gpu\src\rrraw\guides\surfaces.rs:411:15
+    |
+411 | pub(crate) fn access<'a>(
+    |               ^^^^^^
+
+warning: field `access` is never read
+   --> crates\larp-gpu\src\rrraw\guides\surfaces.rs:898:5
+    |
+895 | pub(crate) struct Layers<'a> {
+    |                   ------ field in this struct
+...
+898 |     access: Access<'a>,
+    |     ^^^^^^
+
+warning: method `transitions` is never used
+   --> crates\larp-gpu\src\rrraw\guides\surfaces.rs:910:19
+    |
+901 | impl<'a> Layers<'a> {
+    | ------------------- method in this implementation
+...
+910 |     pub(crate) fn transitions(&self) -> usize {
+    |                   ^^^^^^^^^^^
+
+warning: function `jitter_retained` is never used
+    --> crates\larp-gpu\src\rrraw\guides\surfaces.rs:1088:15
+     |
+1088 | pub(crate) fn jitter_retained(camera: &Camera, render: [u32; 2], title_jitter: [f32; 2]) -> bool {
+     |               ^^^^^^^^^^^^^^^
+
+warning: function `record` is never used
+  --> crates\larp-gpu\src\rrraw\guides\water.rs:39:15
+   |
+39 | pub(crate) fn record(
+   |               ^^^^^^
+
+warning: function `gpu_stamp_mismatches` is never used
+   --> crates\larp-gpu\src\rrraw\hit.rs:422:15
+    |
+422 | pub(crate) fn gpu_stamp_mismatches() -> u64 {
+    |               ^^^^^^^^^^^^^^^^^^^^
+
+warning: function `stamp_mismatches` is never used
+   --> crates\larp-gpu\src\rrraw\hit.rs:720:15
+    |
+720 | pub(crate) fn stamp_mismatches() -> u64 {
+    |               ^^^^^^^^^^^^^^^^
+
+warning: struct `ColorPass` is never constructed
+  --> crates\larp-gpu\src\rrraw\layers.rs:49:19
+   |
+49 | pub(crate) struct ColorPass<'a> {
+   |                   ^^^^^^^^^
+
+warning: struct `ColorPlan` is never constructed
+  --> crates\larp-gpu\src\rrraw\layers.rs:55:19
+   |
+55 | pub(crate) struct ColorPlan<'a> {
+   |                   ^^^^^^^^^
+
+warning: function `plan_color` is never used
+  --> crates\larp-gpu\src\rrraw\layers.rs:62:15
+   |
+62 | pub(crate) fn plan_color<'a>(
+   |               ^^^^^^^^^^
+
+warning: function `report` is never used
+   --> crates\larp-gpu\src\xess.rs:652:15
+    |
+652 | pub(crate) fn report(frames: f64) -> String {
+    |               ^^^^^^
+
+warning: multiple fields are never read
+    --> crates\larp-gpu\src\draw.rs:1087:5
+     |
+1085 | struct BindCache {
+     |        --------- fields in this struct
+1086 |     valid: bool,
+1087 |     pso: usize,
+     |     ^^^
+1088 |     root: usize,
+     |     ^^^^
+1089 |     heaps: [usize; 2],
+     |     ^^^^^
+1090 |     quad_bits: u32,
+     |     ^^^^^^^^^
+1091 |     list_id: u64,
+     |     ^^^^^^^
+1092 |     refresh_key: (u64, u64),
+     |     ^^^^^^^^^^^
+1093 |     texture_writes: u64,
+     |     ^^^^^^^^^^^^^^
+1094 |     live_serial: u64,
+     |     ^^^^^^^^^^^
+1095 |     moved: u64,
+     |     ^^^^^
+1096 |     opened: u64,
+     |     ^^^^^^
+1097 |     seq: u64,
+     |     ^^^
+1098 |     table_writes: u64,
+     |     ^^^^^^^^^^^^
+1099 |     frame: u64,
+     |     ^^^^^
+1100 |     consts_gen: u64,
+     |     ^^^^^^^^^^
+1101 |     stage_values: [Vec<u32>; 2],
+     |     ^^^^^^^^^^^^
+
+warning: function `fast_bind_enabled` is never used
+    --> crates\larp-gpu\src\draw.rs:1104:4
+     |
+1104 | fn fast_bind_enabled() -> bool {
+     |    ^^^^^^^^^^^^^^^^^
+
+warning: method `used` is never used
+     --> crates\larp-gpu\src\host.rs:20094:19
+      |
+17370 | impl HostList {
+      | ------------- method in this implementation
+...
+20094 |     pub(crate) fn used(&self, key: usize) -> bool {
+      |                   ^^^^
+
+warning: enum `Mode` is never used
+ --> crates\larp-gpu\src\host\cardwait.rs:8:17
+  |
+8 | pub(super) enum Mode {
+  |                 ^^^^
+
+warning: function `mode` is never used
+  --> crates\larp-gpu\src\host\cardwait.rs:14:15
+   |
+14 | pub(super) fn mode() -> Mode {
+   |               ^^^^
+
+warning: function `bound` is never used
+  --> crates\larp-gpu\src\host\cardwait.rs:25:4
+   |
+25 | fn bound() -> Option<Duration> {
+   |    ^^^^^
+
+warning: function `wait` is never used
+  --> crates\larp-gpu\src\host\cardwait.rs:38:15
+   |
+38 | pub(super) fn wait(event: HANDLE, what: &str, on_slow: impl FnOnce()) {
+   |               ^^^^
+
+warning: field `fast_bind_const_only` is never read
+    --> crates\larp-gpu\src\pipeline\host.rs:1171:16
+     |
+1120 | pub(crate) struct HostPipeline {
+     |                   ------------ field in this struct
+...
+1171 |     pub(crate) fast_bind_const_only: bool,
+     |                ^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `CS_CANON_ROOT_OPT` is never used
+  --> crates\larp-gpu\src\pipeline\cs_canon.rs:27:18
+   |
+27 | pub(crate) const CS_CANON_ROOT_OPT: &str = "W11-CS-CANON-ROOT";
+   |                  ^^^^^^^^^^^^^^^^^
+
+warning: constant `CS_ROOT_STD` is never used
+  --> crates\larp-gpu\src\pipeline\cs_canon.rs:31:18
+   |
+31 | pub(crate) const CS_ROOT_STD: u8 = 1;
+   |                  ^^^^^^^^^^^
+
+warning: constant `CS_ROOT_RT` is never used
+  --> crates\larp-gpu\src\pipeline\cs_canon.rs:32:18
+   |
+32 | pub(crate) const CS_ROOT_RT: u8 = 2;
+   |                  ^^^^^^^^^^
+
+warning: constant `CS_ROOT_KINDS` is never used
+  --> crates\larp-gpu\src\pipeline\cs_canon.rs:33:18
+   |
+33 | pub(crate) const CS_ROOT_KINDS: u8 = CS_ROOT_STD | CS_ROOT_RT;
+   |                  ^^^^^^^^^^^^^
+
+warning: constant `CS_ROOT_REPLACED` is never used
+  --> crates\larp-gpu\src\pipeline\cs_canon.rs:34:18
+   |
+34 | pub(crate) const CS_ROOT_REPLACED: u8 = 4;
+   |                  ^^^^^^^^^^^^^^^^
+
+warning: function `cs_root_class` is never used
+   --> crates\larp-gpu\src\pipeline\cs_canon.rs:252:15
+    |
+252 | pub(crate) fn cs_root_class(root: Option<&CsCanonRootKey>, replaced: bool) -> u8 {
+    |               ^^^^^^^^^^^^^
+
+warning: function `stats_snapshot` is never used
+   --> crates\larp-gpu\src\pipeline\cs_canon.rs:860:15
+    |
+860 | pub(crate) fn stats_snapshot() -> (u64, u64, u64, u64) {
+    |               ^^^^^^^^^^^^^^
+
+warning: function `take_run_own` is never used
+   --> crates\larp-gpu\src\pipeline\samplers.rs:171:15
+    |
+171 | pub(crate) fn take_run_own() -> bool {
+    |               ^^^^^^^^^^^^
+
+warning: function `identity` is never used
+   --> crates\larp-gpu\src\pipeline\samplers.rs:179:15
+    |
+179 | pub(crate) fn identity() -> &'static [u8] {
+    |               ^^^^^^^^
+
+warning: field `bufobj_asked` is never read
+   --> crates\larp-gpu\src\shadow.rs:140:5
+    |
+ 56 | pub(crate) struct Shadow {
+    |                   ------ field in this struct
+...
+140 |     bufobj_asked: AtomicU64,
+    |     ^^^^^^^^^^^^
+
+warning: function `any_writes` is never used
+   --> crates\larp-gpu\src\tablefill.rs:278:15
+    |
+278 | pub(crate) fn any_writes() -> u64 {
+    |               ^^^^^^^^^^
+
+warning: function `dirty_4k_spans` is never used
+   --> crates\larp-gpu\src\watch.rs:491:15
+    |
+491 | pub(crate) fn dirty_4k_spans(start: usize, len: usize, since: u64) -> Option<(u64, Vec<(usize, usize)>)> {
+    |               ^^^^^^^^^^^^^^
+
+warning: `larp-gpu` (lib) generated 44 warnings
+warning: function `record` is never used
+  --> crates\larp-gpu\src\rrraw\distance.rs:27:15
+   |
+27 | pub(crate) fn record(
+   |               ^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: method `kind` is never used
+   --> crates\larp-gpu\src\rrraw\guides\surfaces.rs:137:19
+    |
+ 95 | impl TitleView {
+    | -------------- method in this implementation
+...
+137 |     pub(crate) fn kind(&self) -> Kind {
+    |                   ^^^^
+
+warning: `larp-gpu` (lib test) generated 30 warnings (28 duplicates)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 05s
+rc=0
