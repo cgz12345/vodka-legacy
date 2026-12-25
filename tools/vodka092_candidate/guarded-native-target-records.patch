@@ -1,0 +1,107 @@
+diff --git a/crates/larp-gpu/src/descriptor.rs b/crates/larp-gpu/src/descriptor.rs
+index c873aca..ea22335 100644
+--- a/crates/larp-gpu/src/descriptor.rs
++++ b/crates/larp-gpu/src/descriptor.rs
+@@ -230,6 +230,18 @@ static SHADER_HEAPS: ShaderHeaps = ShaderHeaps {
+     generation: std::sync::atomic::AtomicU64::new(0),
+ };
+ 
++/// CPU RTV/DSV heaps allocated by this layer. Unlike a shader-visible
++/// heap, their memory is not named in SHADER_HEAPS. Hold the read lock over
++/// the actual record read so destruction cannot free that allocation.
++/// Externally placed title heaps are not asserted readable here.
++#[derive(Clone,Copy)]
++struct TargetHeapRange {start:u64,end:u64,owner:usize,tag:u32}
++static OWNED_TARGET_HEAPS:std::sync::RwLock<Vec<TargetHeapRange>>=std::sync::RwLock::new(Vec::new());
++
++fn target_heap_tag(kind:u32)->Option<u32> {
++    match kind {2=>Some(RTV_TAG),3=>Some(DSV_TAG),_=>None}
++}
++
+ type HeapRanges = Vec<(u64, u64, usize)>;
+ 
+ #[derive(Default)]
+@@ -620,6 +632,10 @@ impl Drop for Heap {
+             let at = std::ptr::from_ref::<Heap>(self) as usize;
+             SHADER_HEAPS.change(|heaps| heaps.retain(|&(_, _, h)| h != at));
+         }
++        if self.memory.is_some() && target_heap_tag(self.desc.kind).is_some() {
++            let at=std::ptr::from_ref(self) as usize;
++            OWNED_TARGET_HEAPS.write().unwrap_or_else(|e|e.into_inner()).retain(|r|r.owner!=at);
++        }
+         // Both caches are keyed by the HostHeap's address, which a later
+         // Box<Heap> may reuse. Drop them before this heap's fields go.
+         if let Some(host) = self.host.get() {
+@@ -2739,9 +2755,57 @@ fn tagged_record(handle: u64, tag: u32) -> Option<RtvRecord> {
+     if handle == 0 {
+         return None;
+     }
+-    // SAFETY: the handle is a descriptor slot the title passes back.
+-    let record = unsafe { (handle as *const RtvRecord).read_unaligned() };
+-    (record.tag == tag).then_some(record)
++    let end=handle.checked_add(size_of::<RtvRecord>() as u64)?;
++    {
++        let ranges=OWNED_TARGET_HEAPS.read().unwrap_or_else(|e|e.into_inner());
++        if let Some(r)=ranges.iter().find(|r|(r.start..r.end).contains(&handle)) {
++            if end>r.end || (handle-r.start)%128!=0 || tag!=r.tag {return None;}
++            // SAFETY: owned registered heap memory is readable throughout
++            // this lock. Heap::drop removes it before freeing the allocation.
++            // Descriptor writes are externally synchronized by the title.
++            let record=unsafe{(handle as *const RtvRecord).read_unaligned()};
++            return (record.tag==tag).then_some(record);
++        }
++    }
++    // Title-placed descriptors or unusual external CPU slots do not have
++    // an owned-memory lifetime receipt. Read them through the established
++    // safe title-memory path; never raw-dereference an unknown address.
++    let mut bytes=[0u8;size_of::<RtvRecord>()];
++    if !crate::host::read_into(handle as *const u8,&mut bytes){return None;}
++    let record=unsafe{bytes.as_ptr().cast::<RtvRecord>().read_unaligned()};
++    (record.tag==tag).then_some(record)
++}
++
++#[test]
++fn compat_rtv_record_read_checks_owned_slot_kind_and_lifetime() {
++    #[repr(C)]
++    struct Request {desc:HeapDesc,placement:Placement}
++    let req=Request{desc:HeapDesc{kind:2,count:1,flags:0,nodes:0},placement:Placement{address:0,size:0}};
++    let mut out=std::ptr::null();
++    assert_eq!(create_heap(std::ptr::null(),&req.desc,&HEAP_IIDS[0],&mut out),0);
++    let handle=heap(out).start;
++    let owner=out as usize;
++    create_rtv(std::ptr::null(),std::ptr::null(),std::ptr::null(),handle);
++    assert!(rtv_record(handle).is_some_and(|r|r.resource.is_null()));
++    assert!(dsv_record(handle).is_none());
++    assert!(rtv_record(handle+4).is_none());
++    assert!(OWNED_TARGET_HEAPS.read().unwrap().iter().any(|r|r.owner==owner));
++    release(out);
++    assert!(!OWNED_TARGET_HEAPS.read().unwrap().iter().any(|r|r.owner==owner));
++}
++
++#[test]
++fn compat_rtv_record_read_refuses_inaccessible_unregistered_memory() {
++    use windows_sys::Win32::System::Memory::{VirtualAlloc,VirtualFree,MEM_COMMIT,MEM_RESERVE,MEM_RELEASE,PAGE_NOACCESS};
++    let page=unsafe{VirtualAlloc(std::ptr::null(),4096,MEM_COMMIT|MEM_RESERVE,PAGE_NOACCESS)};
++    assert!(!page.is_null());
++    assert!(rtv_record(page as u64).is_none());
++    assert!(dsv_record(page as u64).is_none());
++    assert_ne!(unsafe{VirtualFree(page,0,MEM_RELEASE)},0);
++    assert!(rtv_record(u64::MAX-8).is_none());
++    // Preserve valid non-owned records, including a title-placed null RTV.
++    let external=RtvRecord::unbound();
++    assert!(rtv_record(std::ptr::from_ref(&external) as u64).is_some_and(|r|r.resource.is_null()));
+ }
+ 
+ /// Device method.
+@@ -2789,6 +2853,11 @@ pub(crate) extern "system" fn create_heap(
+         let at = std::ptr::from_ref::<Heap>(&heap) as usize;
+         SHADER_HEAPS.change(|heaps| heaps.push((start, start + size, at)));
+     }
++    if heap.memory.is_some() && let Some(tag)=target_heap_tag(desc.kind)
++        && let Some(end)=start.checked_add(size) {
++        let owner=std::ptr::from_ref::<Heap>(&heap) as usize;
++        OWNED_TARGET_HEAPS.write().unwrap_or_else(|e|e.into_inner()).push(TargetHeapRange{start,end,owner,tag});
++    }
+     object::hand_out(DESCRIPTOR_HEAP, heap, iid, &HEAP_IIDS, out)
+ }
+ 
