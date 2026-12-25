@@ -2,7 +2,8 @@
 
 static int frame_pipeline_test(ID3D12Device* dev, ID3D12InfoQueue* info, const char* source, const char* output, UINT w, UINT h) {
     if (w<64 || h<36 || w%2 || h%2 || w>3840 || h>2160) throw std::runtime_error("fixture dimensions");
-    constexpr UINT count=2*64*36+1+25*64*36+12+2*320*180+80*45+4+2*(64*36/4)+2*64*36+1+12+2*64*36+3+8+80*45+160*90+80*45;
+    constexpr UINT legacy_count=2*64*36+1+25*64*36+12+2*320*180+80*45+4+2*(64*36/4)+2*64*36+1+12+2*64*36+3+8+80*45+160*90+80*45;
+    constexpr UINT count=legacy_count+7;
     constexpr UINT packed_count=2*64*36+1+25*64*36+12+2*320*180+80*45+4+2*(64*36/4)+2*64*36;
     constexpr UINT64 cb=UINT64(count)*16, pb=UINT64(160*90*3+1)*16;
     auto raw=read(source), scene=read("tests/d3d12-repro/frame_scene.hlsl");
@@ -27,6 +28,8 @@ static int frame_pipeline_test(ID3D12Device* dev, ID3D12InfoQueue* info, const c
     bool coherent=GetEnvironmentVariableA("LARP_FIXTURE_COHERENT",nullptr,0)!=0;
     bool fast=GetEnvironmentVariableA("LARP_FIXTURE_FAST_RESOLVE",nullptr,0)!=0;
     bool complex_scene=GetEnvironmentVariableA("LARP_FIXTURE_COMPLEX",nullptr,0)!=0;
+    bool feedback=GetEnvironmentVariableA("LARP_FIXTURE_FEEDBACK",nullptr,0)!=0;
+    if(feedback&&(w<320||h<180||world||fast||coherent))throw std::runtime_error("feedback fixture geometry/profile");
     char grid_text[16]{};
     GetEnvironmentVariableA("LARP_FIXTURE_PROBES",grid_text,sizeof(grid_text));
     UINT probes=std::strcmp(grid_text,"48")==0?48:std::strcmp(grid_text,"64")==0?64:80;
@@ -36,6 +39,7 @@ static int frame_pipeline_test(ID3D12Device* dev, ID3D12InfoQueue* info, const c
     std::string raise_def="RAISE\n#define AO_TAPS "+std::to_string(taps);
     if(fast)raise_def+="\n#define PROBE_Z_CACHE\n#define FAST_RESOLVE";
     if(world_diffuse)raise_def+="\n#define WORLD_DIFFUSE_RAISE";
+    if(feedback)raise_def+="\n#define FEEDBACK_GUARD";
     std::string bound_def=world?"BOUND\n#define WORLD_BOUND":"BOUND";
     if(world_visibility)bound_def+="\n#define WORLD_VISIBILITY";
     if(complex_scene)fixture="#define COMPLEX_SCENE\n"+fixture;
@@ -54,12 +58,14 @@ static int frame_pipeline_test(ID3D12Device* dev, ID3D12InfoQueue* info, const c
     std::string place_def="PLACE";
     if(world)place_def+="\n#define WORLD_CACHE";
     if(coherent)place_def+="\n#define COHERENT_GATHER";
-    auto keep=compile(ambient,world?"KEEP\n#define WORLD_CACHE":"KEEP","keep",root), mean=compile(ambient,"KEEP","mean",root),
+    auto keep=compile(ambient,feedback?"KEEP\n#define FEEDBACK_GUARD":world?"KEEP\n#define WORLD_CACHE":"KEEP","keep",root), mean=compile(ambient,"KEEP","mean",root),
          place=compile(ambient,place_def.c_str(),"place",root), gather=compile(ambient,gather_def.c_str(),"gather",root),
          raise=compile(ambient,raise_def.c_str(),"raise",root), bound=compile(ambient,bound_def.c_str(),"bound_light",root),
          depth_pso=compile(fixture,"SCENE_DEPTH","main",root), rad_pso=compile(fixture,"SCENE_RADIANCE","main",root),
          final_pso=compile(fixture,"SCENE_COMPOSITE","main",finish_root);
     ComPtr<ID3D12PipelineState> world_update, world_reflect, world_diffuse_pso, compact;
+    ComPtr<ID3D12PipelineState> depth_free;
+    if(feedback)depth_free=compile(ambient,"RAISE\n#define FEEDBACK_GUARD","raise_without_depth",root);
     if(coherent)compact=compile(ambient,"COMPACT_CELLS","compact_cells",root);
     if(world){
         world_update=compile(ambient,world_diffuse?"WORLD_UPDATE\n#define WORLD_NEUTRAL_ANCHORS":"WORLD_UPDATE","world_update",root);
@@ -111,6 +117,9 @@ static int frame_pipeline_test(ID3D12Device* dev, ID3D12InfoQueue* info, const c
     auto packed_read=make(dev,D3D12_HEAP_TYPE_READBACK,buffer(32),D3D12_RESOURCE_STATE_COPY_DEST);
     ComPtr<ID3D12Resource> diffuse_read;
     if(world_diffuse)diffuse_read=make(dev,D3D12_HEAP_TYPE_READBACK,buffer(80*45*16),D3D12_RESOURCE_STATE_COPY_DEST);
+    constexpr UINT64 feedback_stride=64*36*16;
+    ComPtr<ID3D12Resource> feedback_read;
+    if(feedback)feedback_read=make(dev,D3D12_HEAP_TYPE_READBACK,buffer(10*feedback_stride),D3D12_RESOURCE_STATE_COPY_DEST);
     auto copy=[&](ID3D12Resource* r,UINT64 offset){trans(r,U,C);D3D12_TEXTURE_COPY_LOCATION src{},dst{};src.pResource=r;src.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;dst.pResource=images.Get();dst.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;dst.PlacedFootprint=fp;dst.PlacedFootprint.Offset=offset;list->CopyTextureRegion(&dst,0,0,0,&src,nullptr);trans(r,C,U);};
     std::ofstream csv(std::string(output)+".csv");if(!csv)throw std::runtime_error("fixture csv");
     bool raw_images=GetEnvironmentVariableA("LARP_FIXTURE_METRICS_ONLY",nullptr,0)==0;
@@ -128,6 +137,7 @@ static int frame_pipeline_test(ID3D12Device* dev, ID3D12InfoQueue* info, const c
         UINT words[40]{};auto f=[&](UINT n,float v){std::memcpy(words+n,&v,4);};
         f(0,.72f);f(2,1.f);f(3,.6f);f(4,.1f);f(5,.45f);words[6]=w;words[7]=h;f(8,.04f);f(9,4.f);f(13,1.f);
         words[15]=i+1+(GetEnvironmentVariableA("LARP_FIXTURE_CUT",nullptr,0)!=0 && i>=17?5:0);words[17]=1;f(18,.1f);f(19,.45f);f(20,co);f(22,-si);f(24,-si*sp);f(25,cp);f(26,-co*sp);f(28,si*cp);f(29,sp);f(30,co*cp);f(33,1.5f);f(35,1);f(36,1000);f(37,float(w)/h);words[38]=1;words[39]=i*100;
+        if(feedback) f(11,1.f);
         auto start=std::chrono::steady_clock::now();
         check(alloc->Reset(),"fixture reset allocator");check(list->Reset(alloc.Get(),nullptr),"fixture reset list");ID3D12DescriptorHeap* hs[]={heap.Get()};list->SetDescriptorHeaps(1,hs);
         list->SetComputeRootSignature(root.Get());list->SetComputeRoot32BitConstants(0,40,words,0);
@@ -136,11 +146,59 @@ static int frame_pipeline_test(ID3D12Device* dev, ID3D12InfoQueue* info, const c
         auto run=[&](ID3D12PipelineState* p,UINT target,UINT x,UINT y){list->SetComputeRootDescriptorTable(2,gpu(target));list->SetPipelineState(p);list->Dispatch(x,y,1);barrier();};
         auto dx=(w+7)/8,dy=(h+7)/8;
         mark(0);run(depth_pso.Get(),1,dx,dy);trans(depth.Get(),U,S);run(rad_pso.Get(),2,dx,dy);mark(1);
+        if(feedback) {
+            const float flat[4]={.5f,.5f,.5f,0.f};
+            list->ClearUnorderedAccessViewFloat(gpu(2),cpu(2,false),radiance.Get(),flat,0,nullptr);barrier();
+        }
         run(keep.Get(),2,8,9);run(mean.Get(),2,1,1);if(world)run(world_update.Get(),2,1,1);mark(2);
         run(place.Get(),3,8,9);if(world)run(world_update.Get(),3,1,1);if(coherent)run(compact.Get(),3,1,1);run(gather.Get(),3,(probes+15)/16,(probes*9/16+7)/8);mark(3);
         UINT clear[4]{};list->ClearUnorderedAccessViewUint(gpu(3),cpu(3,false),light.Get(),clear,0,nullptr);barrier();
         if(world_diffuse)run(world_diffuse_pso.Get(),3,10,6);
         run(raise.Get(),3,dx,dy);mark(4);
+        if(feedback) {
+            // Actual production RAISE wrote all receipts from black input.
+            // KEEP reads a constant half-intensity image: only fresh matching
+            // receipts can reduce the source to .25. Other cases preserve .5.
+            auto sample=[&](UINT slot) {
+                list->SetComputeRoot32BitConstants(0,40,words,0);
+                run(keep.Get(),2,8,9);
+                trans(cells.Get(),U,C);
+                list->CopyBufferRegion(feedback_read.Get(),slot*feedback_stride,cells.Get(),0,feedback_stride);
+                trans(cells.Get(),C,U);
+            };
+            sample(0);
+            words[15]++; sample(1); words[15]--;
+            words[16]++; sample(2); words[16]--;
+            f(32,1.f); sample(3); f(32,0.f);
+            words[39]+=251; sample(4); words[39]-=251;
+            words[17]=0; sample(5); words[17]=1;
+            f(11,0.f); sample(6); f(11,1.f);
+            // Corrupt just one per-pixel receipt. Other receipts stay valid.
+            trans(cells.Get(),U,D3D12_RESOURCE_STATE_COPY_DEST);
+            list->CopyBufferRegion(cells.Get(),UINT64(2*64*36+1)*16,zeros.Get(),0,16);
+            trans(cells.Get(),D3D12_RESOURCE_STATE_COPY_DEST,U);sample(7);
+            trans(cells.Get(),U,D3D12_RESOURCE_STATE_COPY_DEST);
+            list->CopyBufferRegion(cells.Get(),UINT64(legacy_count+6)*16,zeros.Get(),0,16);
+            trans(cells.Get(),D3D12_RESOURCE_STATE_COPY_DEST,U);sample(8);
+            // Recreate a valid receipt, then use the real depth-free resolve.
+            list->ClearUnorderedAccessViewUint(gpu(3),cpu(3,false),light.Get(),clear,0,nullptr);barrier();
+            list->SetComputeRoot32BitConstants(0,40,words,0);
+            run(raise.Get(),3,dx,dy);
+            list->SetComputeRoot32BitConstants(0,40,words,0);
+            run(depth_free.Get(),3,dx,dy);sample(9);
+            execute();
+            check(feedback_read->Map(0,nullptr,&map),"feedback readback");
+            const auto* values=static_cast<const float*>(map);
+            for(UINT slot=0;slot<10;slot++)for(UINT cell=0;cell<64*36;cell++)for(UINT c=0;c<3;c++){
+                float expected=slot==0||slot==7?.25f:.5f;
+                if(slot==7&&cell==0)expected=.26f; // one of 25 samples unattenuated
+                float got=values[(slot*64*36+cell)*4+c];
+                if(!std::isfinite(got)||std::abs(got-expected)>1e-5f)throw std::runtime_error("feedback receipt/energy bounds");
+            }
+            feedback_read->Unmap(0,nullptr);
+            std::puts("WARP exact RAISE/KEEP feedback receipts: 69120 channel checks, including stale, mismatched and depth-free fallback");
+            break;
+        }
         f(0,.75f);list->SetComputeRoot32BitConstants(0,40,words,0);if(world)run(world_reflect.Get(),4,10,6);run(bound.Get(),4,(w/2+7)/8,(h/2+7)/8);mark(5);
         trans(light.Get(),U,S);trans(miss.Get(),U,S);
         list->SetComputeRootSignature(finish_root.Get());list->SetComputeRoot32BitConstants(0,40,words,0);list->SetComputeRootDescriptorTable(1,gpu(5));list->SetComputeRootDescriptorTable(2,gpu(7));list->SetPipelineState(final_pso.Get());list->Dispatch(dx,dy,1);barrier();mark(6);
@@ -150,7 +208,7 @@ static int frame_pipeline_test(ID3D12Device* dev, ID3D12InfoQueue* info, const c
         check(times->Map(0,nullptr,&map),"fixture timestamps");auto t=static_cast<UINT64*>(map);double ms[6];for(UINT j=0;j<6;++j){if(t[j+1]<t[j])throw std::runtime_error("fixture timestamp order");ms[j]=(t[j+1]-t[j])*1000.0/freq;}double total=(t[6]-t[0])*1000.0/freq;times->Unmap(0,nullptr);
         check(alloc->Reset(),"fixture readback allocator");check(list->Reset(alloc.Get(),nullptr),"fixture readback list");copy(actual.Get(),0);copy(truth.Get(),image_bytes);
         if(coherent){trans(cells.Get(),U,C);list->CopyBufferRegion(packed_read.Get(),0,cells.Get(),UINT64(packed_count)*16,16);trans(cells.Get(),C,U);}
-        if(world_diffuse){trans(cells.Get(),U,C);list->CopyBufferRegion(diffuse_read.Get(),0,cells.Get(),UINT64(count-80*45)*16,80*45*16);trans(cells.Get(),C,U);}
+        if(world_diffuse){trans(cells.Get(),U,C);list->CopyBufferRegion(diffuse_read.Get(),0,cells.Get(),UINT64(legacy_count-80*45)*16,80*45*16);trans(cells.Get(),C,U);}
         trans(points.Get(),U,C);list->CopyBufferRegion(packed_read.Get(),16,points.Get(),UINT64(160*90*3)*16,16);trans(points.Get(),C,U);
         execute();
         float diffuse_max=0;UINT diffuse_nonzero=0;

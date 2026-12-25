@@ -37,3 +37,34 @@ translates shader containers, checks compute and previously drawn graphics
 pipelines, and avoids generic checks of every other graphics stage.
 Existing user-selected modes are preserved. Fast is translate-only;
 Full remains available for diagnostic or longer pre-warm sessions.
+
+## Follow-up: daylight and wet-material artifacts
+
+At 15:30 UTC Astinix reported that evening and dry conditions appear normal
+([Issue #18](https://github.com/cgz12345/vodka-legacy/issues/18)). The new
+[#320](https://github.com/cgz12345/vodka-legacy/issues/320) from a GTX 1080 Ti
+11 GB user (582.66, reported 0.9.2) has two daytime screenshots and reports
+unusual lighting. Overlays show 1120x624 to 1920x1080, MVFG 2x, 18-20 real
+FPS. The executable build identity is not known; the log upload failed.
+The screenshots are different views, not a controlled before/after test.
+Rain is therefore not a necessary condition for all reported lighting
+symptoms, but neither report alone identifies a shader or causal change.
+
+Audit found a concrete weakness in optional `LARP_AMBIENT_ONCE=1`: its
+source-radiance feedback mask formerly had no frame, camera, or extent
+identity and could suppress an unrelated/stale pixel, including emissive
+surfaces. The revised optional non-RT path requires validated same-frame
+camera/extent and per-sample receipts, uniquely addressable samples,
+and at most 50% attenuation. Unproven depth, camera, skipped/depth-free
+resolve, stale receipts and small dimensions fall back to unmodified
+radiance. DXR and the default non-RT profile remain unchanged. The
+default-off switch is still experimental: the ratio estimates indirect
+feedback, not actual material emissivity, and the change is not proof
+that #320 or rain shimmer is fixed. No player retest is requested.
+
+The CPU mapping fixture and native WARP test are developer-only:
+`python research/nonrt-lighting/feedback-receipt/receipt_grid.py`, and
+the research CI's exact RAISE/KEEP test for matching vs stale camera,
+two-part frame token, extent, age, missing individual receipt, disabled
+switch and depth-free invalidation. Windows and hardware results are
+tracked separately.

@@ -34,6 +34,7 @@ jobs:
           python research/nonrt-lighting/world-cache/world_visibility_fixture.py
           python research/nonrt-lighting/reflection-confidence/reflection_confidence.py
           python research/nonrt-lighting/reflection-confidence/neutral_depth_fixture.py
+          python research/nonrt-lighting/feedback-receipt/receipt_grid.py
           OPENBLAS_NUM_THREADS=1 python research/nonrt-lighting/ssgi-bitmask/ssgi_visibility_bitmask.py --sectors 32 --out /tmp/ssgi-research.json
           python research/nonrt-lighting/ssgi-bitmask/runtime_sectors_test.py
           python research/nonrt-lighting/ssgi-bitmask/sparse_request_fixture.py
@@ -142,6 +143,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & .\runtime_native_warp.exe vodka-candidate/crates/larp-gpu/src/ambient_native_bvh.hlsl --requests ssgi-bvh-requests.bin
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: WARP exact bounded diffuse feedback receipts
+        shell: pwsh
+        run: |
+          $env:LARP_FIXTURE_FEEDBACK = '1'
+          & .\frame_pipeline.exe --frame candidate.hlsl feedback-guard 320 180 warp
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item Env:LARP_FIXTURE_FEEDBACK
       - name: WARP exact ambient path, lamp leaves the view
         shell: pwsh
         run: |

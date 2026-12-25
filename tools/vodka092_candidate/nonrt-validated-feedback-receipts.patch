@@ -1,0 +1,197 @@
+diff --git a/crates/larp-gpu/src/ambient.rs b/crates/larp-gpu/src/ambient.rs
+index 259a70d21c05c9be41e0314ee6fd3c1cda39e077..504a88367548833ebbd0a2d8cbedb79dfec20ef0 100644
+--- a/crates/larp-gpu/src/ambient.rs
++++ b/crates/larp-gpu/src/ambient.rs
+@@ -465,12 +465,18 @@ fn specular() -> Option<Specular> {
+ /// next keep reads, which share of the light there is the title's own; the
+ /// keep counts each place's light by that share. Light that is the
+ /// surface's own (lamps) is counted down as well where the stand-in raised
+-/// it: shortcut, no albedo to tell the two apart.
++/// it: shortcut, no albedo to tell the two apart. For non-RT, require a
++/// same-frame camera and extent match, and retain at least half of the
++/// source radiance. Unknown receipts keep it all.
+ fn once() -> bool {
+     static ON: OnceLock<bool> = OnceLock::new();
+     *ON.get_or_init(|| std::env::var_os("LARP_AMBIENT_ONCE").is_some_and(|v| v == "1"))
+ }
+ 
++pub(crate) fn feedback_asked() -> bool {
++    once() && !crate::rt::on()
++}
++
+ /// The most the air scatters, as a multiple of the light around
+ /// (`LARP_AMBIENT_AIR=<multiple>`; unset or 0: what the title has).
+ fn air() -> f32 {
+@@ -556,7 +562,8 @@ cbuffer Set : register(b0) {
+ Texture2D<float> depth : register(t0);
+ // Cells: the light they send out (then, at CELLS, the slow mean), from
+ // CELLS + 1 on where they are, from SHARES on the share of the title's own
+-// light at each of the 25 places of a cell the keep reads (x; y: written).
++// light at each of the 25 places of a cell the keep reads (x: ratio,
++// y: written, zw: exact frame token for validated non-RT feedback).
+ #define SHARES (2 * CELLS + 1)
+ RWStructuredBuffer<float4> cells : register(u1);
+ // Three a point: red, green and blue, each a mean and a direction.
+@@ -754,6 +761,9 @@ float3 blend_trace(float3 found, float4 traced, float scale) {
+ #define WORLD_RESULT (WORLD_ANCHORS + 8)
+ #define PROBE_DEPTH (WORLD_RESULT + TX * TY)
+ #define WORLD_DIFFUSE_RESULT (PROBE_DEPTH + PX * PY)
++// Independent of the optional screen-history/world caches.
++#define SHARE_META (WORLD_DIFFUSE_RESULT + TX * TY)
++#define SHARE_EXTENT (SHARE_META + 6)
+ 
+ float3 to_world(float3 p) {
+     return camera_at.xyz + camera_right.xyz*p.x + camera_up.xyz*p.y + camera_forward.xyz*p.z;
+@@ -778,6 +788,29 @@ bool frame_matches(uint idx) {
+         dot(cells[idx+3].xyz,camera_up.xyz)>.9999 && dot(cells[idx+4].xyz,camera_forward.xyz)>.9999 &&
+         length(cells[idx+5].xyz-camera_at.xyz)<.05;
+ }
++// Same-frame identity is intentional: LINK_HISTORY has the same contract.
++// Skipped resolves, stale receipts, unknown cameras and different extents
++// must not attenuate an unrelated surface's radiance.
++bool feedback_match(uint2 extent) {
++    if (no_ray == 0 || once <= 0.0 || camera_valid == 0 ||
++        !all(extent >= uint2(CX * 5, CY * 5))) return false;
++    float4 meta = cells[SHARE_META], pr = cells[SHARE_META + 1];
++    return meta.z == 1.0 && asuint(meta.x) == frame_lo && asuint(meta.y) == frame_hi &&
++        time_ms - asuint(meta.w) <= 250u &&
++        all(asuint(cells[SHARE_EXTENT].xy) == extent) &&
++        abs(pr.x - camera_near) < 1e-4 &&
++        all(abs(pr.yzw - float3(camera_tan, camera_aspect, camera_far)) < 1e-3) &&
++        all(abs(cells[SHARE_META + 2].xyz - camera_right.xyz) < 1e-4) &&
++        all(abs(cells[SHARE_META + 3].xyz - camera_up.xyz) < 1e-4) &&
++        all(abs(cells[SHARE_META + 4].xyz - camera_forward.xyz) < 1e-4) &&
++        all(abs(cells[SHARE_META + 5].xyz - camera_at.xyz) < 1e-3);
++}
++float feedback_factor(float4 receipt, bool matched) {
++    if (!matched || receipt.y != 1.0 || !finite1(receipt.x) ||
++        asuint(receipt.z) != frame_lo || asuint(receipt.w) != frame_hi) return 1.0;
++    // The ratio is estimated from diffuse probes, not material emissivity.
++    return clamp(receipt.x, 0.5, 1.0);
++}
+ float world_edge(float3 p) {
+     float3 v=to_view_vector(p-camera_at.xyz);
+     if (v.z<=0.01) return 4.0;
+@@ -1298,6 +1331,9 @@ RWTexture2D<float3> radiance : register(u0);
+ void keep(uint3 at : SV_DispatchThreadID) {
+     uint w, h;
+     radiance.GetDimensions(w, h);
++#ifdef FEEDBACK_GUARD
++    bool matched_feedback = feedback_match(uint2(w, h));
++#endif
+ #ifdef STABLE_AMBIENT
+     float peak = 0.0;
+     float3 brightest = 0.0;
+@@ -1311,7 +1347,11 @@ void keep(uint3 at : SV_DispatchThreadID) {
+         c /= max(1.0, dot(c, LUMA) / 20.0);
+         // Not the stand-in's own light, reflected (`once`).
+         float4 share = cells[SHARES + (at.y * CX + at.x) * 25 + y * 5 + x];
++#ifdef FEEDBACK_GUARD
++        float3 sample_rgb = c * feedback_factor(share, matched_feedback);
++#else
+         float3 sample_rgb = once > 0.0 && share.y > 0.0 ? c * saturate(share.x) : c;
++#endif
+         sum += sample_rgb;
+ #ifdef STABLE_AMBIENT
+         float y_sample = dot(sample_rgb, LUMA);
+@@ -1821,6 +1861,9 @@ uint pack(float3 c) {
+ [numthreads(8, 8, 1)]
+ void raise_without_depth(uint3 at : SV_DispatchThreadID) {
+     if (at.x >= width || at.y >= height || no_ray == 0) return;
++#ifdef FEEDBACK_GUARD
++    if (at.x == 0 && at.y == 0) cells[SHARE_META] = 0.0;
++#endif
+     float4 room = cells[CELLS], recent = cells[MEAN_META + 2];
+     float4 meta = cells[MEAN_META];
+     uint lo = asuint(meta.x), hi = asuint(meta.y);
+@@ -1843,6 +1886,17 @@ void raise_without_depth(uint3 at : SV_DispatchThreadID) {
+ void raise(uint3 at : SV_DispatchThreadID) {
+     float2 size = float2(width, height);
+     if (at.x >= width || at.y >= height) return;
++#ifdef FEEDBACK_GUARD
++    bool feedback_receipt = once > 0.0 && no_ray != 0 && camera_valid != 0 &&
++        all(uint2(width, height) >= uint2(CX * 5, CY * 5)) && constant == 0.0 &&
++        cells[CELLS].a > 0.0 && points[POINTS_READY].x > 0.0;
++    if (once > 0.0 && no_ray != 0 && at.x == 0 && at.y == 0) {
++        if (feedback_receipt) {
++            world_meta(SHARE_META);
++            cells[SHARE_EXTENT] = float4(asfloat(width), asfloat(height), 0.0, 0.0);
++        } else cells[SHARE_META] = 0.0;
++    }
++#endif
+     int2 p = int2(at.xy);
+     float3 c = seen(p, size);
+     float3 l = seen(p + int2(-1, 0), size), r = seen(p + int2(1, 0), size);
+@@ -2003,7 +2057,11 @@ void raise(uint3 at : SV_DispatchThreadID) {
+     // Never under `least` times the estimate (1 without rays; the band's with them).
+     float3 now = max(was, found * least);
+     light[p] = pack(now);
++#ifdef FEEDBACK_GUARD
++    if (feedback_receipt) {
++#else
+     if (once > 0.0) {
++#endif
+         // At the places the next keep reads, the share of the light that is
+         // the title's own.
+         float2 gc = (float2(p) + 0.5) / size * float2(CX, CY);
+@@ -2012,7 +2070,8 @@ void raise(uint3 at : SV_DispatchThreadID) {
+         uint2 q = uint2((float2(cell) + (float2(k) + 0.5) / 5.0) * size / float2(CX, CY));
+         if (q.x == uint(p.x) && q.y == uint(p.y)) {
+             float share = dot(was, LUMA) / max(dot(now, LUMA), 1e-6);
+-            cells[SHARES + (cell.y * CX + cell.x) * 25 + k.y * 5 + k.x] = float4(share, 1.0, 0.0, 0.0);
++            cells[SHARES + (cell.y * CX + cell.x) * 25 + k.y * 5 + k.x] =
++                float4(share, 1.0, asfloat(frame_lo), asfloat(frame_hi));
+         }
+     }
+ }
+@@ -2027,7 +2086,7 @@ const LEAST: usize = 13;
+ 
+ /// Bytes of the cells' buffer and of the points'.
+ const CELLS: u64 = 64 * 36;
+-const CELL_BYTES: u64 = (2 * CELLS + 1 + 25 * CELLS + 12 + 2 * 320 * 180 + 80 * 45 + 4 + 2 * (CELLS / 4) + 2 * CELLS + 1 + 12 + 2 * CELLS + 3 + 8 + 80 * 45 + 160 * 90 + 80 * 45) * 16;
++const CELL_BYTES: u64 = (2 * CELLS + 1 + 25 * CELLS + 12 + 2 * 320 * 180 + 80 * 45 + 4 + 2 * (CELLS / 4) + 2 * CELLS + 1 + 12 + 2 * CELLS + 3 + 8 + 80 * 45 + 160 * 90 + 80 * 45 + 7) * 16;
+ // Includes the readiness element at POINTS_READY in the shaders.
+ const POINT_BYTES: u64 = (160 * 90 * 3 + 1) * 16;
+ #[test]
+@@ -2297,9 +2356,10 @@ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>) -
+         "#define STABLE_AMBIENT\n"
+     } else { "" };
+     let turn_hold_def = if turn_hold_enabled() { "#define TURN_HOLD\n" } else { "" };
++    let feedback_def = if feedback_asked() { "#define FEEDBACK_GUARD\n" } else { "" };
+     let mut pipeline = |part: &str, entry| -> windows::core::Result<ID3D12PipelineState> {
+         let code = crate::host::compile(
+-            &format!("#define {part}\n{stable}{tint}{turn_hold_def}#define HOLD {:?}\n#define FLOOR {:?}\n{SOURCE}", hold(), floor_level()),
++            &format!("#define {part}\n{stable}{tint}{turn_hold_def}{feedback_def}#define HOLD {:?}\n#define FLOOR {:?}\n{SOURCE}", hold(), floor_level()),
+             entry,
+             s!("cs_5_1"),
+         )?;
+@@ -2978,6 +3038,7 @@ pub(crate) fn resolve_without_depth(list: &HostList, image: D3D12_GPU_DESCRIPTOR
+     words[0] = level.to_bits();
+     words[6] = size[0];
+     words[7] = size[1];
++    words[11] = if once() { 1.0f32 } else { 0.0 }.to_bits();
+     words[38] = 1;
+     camera_words(&mut words, size, crate::frame::current(), None);
+     list.ambient_used();
+@@ -3180,6 +3241,9 @@ mod tests {
+     fn the_passes_compile() {
+         let passes = [
+             ("KEEP", s!("keep")),
++            ("KEEP\n#define FEEDBACK_GUARD", s!("keep")),
++            ("RAISE\n#define FEEDBACK_GUARD", s!("raise")),
++            ("RAISE\n#define FEEDBACK_GUARD", s!("raise_without_depth")),
+             ("KEEP", s!("mean")),
+             ("PLACE", s!("place")),
+             ("GATHER", s!("gather")),
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 7d7dc73b3f8e0be99a28fa2067665f5f0877c2b4..943ea8993711fe77aaf95f67703384d6c7031831 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -11551,6 +11551,7 @@ impl State {
+             }));
+         }
+         let strict_depth=crate::ambient::ssgi_bitmask_asked() || crate::ambient::exact_depth_asked()
++            || crate::ambient::feedback_asked()
+             || crate::ambient::world_visibility_asked() || crate::ambient::world_diffuse_asked();
+         let mut depth_proven=false;
+         let depth = match role {
