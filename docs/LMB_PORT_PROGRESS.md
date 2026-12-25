@@ -454,3 +454,13 @@ The local report 687e8632 logged 8-bit UNORM 3/255 returning 0x3c40c0c2 rather t
 Actual CPU targeted 2/2, full shader 791 passed / 9 ignored, scoped Windows normal 39.17s diagnostics 24.01s passed. Native hardware and WARP execution await CI/retest; no claim of physical fix yet. Source digest invalidates the affected shader cache. No release.
 
 Base eb570ae19c6344d3fb41a70ef18b9483e14c77e2, output 6d1a4d9758598ab26f96dff53e7f1f5a3b8d1e37.
+
+### Stage 41: real enhanced-device NoMesh selection and byte-reverse workaround
+
+The local V100 runtime logs prove Enhanced Barriers were already available (copy enhanced batching enabled, native D3D12 host created); the missing native Mesh Shader gate, not the ordinary barrier migration, blocked title mesh. Select the implemented direct compute/raster route automatically when the actual enhanced device lacks native mesh; use its bounded packed sibling on the automatic compatibility route. Native mesh hosts retain their original default, explicit developer switches remain respected, and the unfinished ordinary backend remains closed. Query real D3D12_OPTIONS3 barycentric capability; only where necessary automatically use the existing emulated mesh pixel linkage, preserving a positive native capability. The actual hardware mesh feature bit is never falsified. Unsupported quad, title stores, resource bindings and native pipeline refusals still refuse rather than pretend to draw. These are development changes, not a claim the world renders on V100 yet. Existing native WARP direct/packed fixtures remain mandatory. Added a separate exact policy fixture and lowered queue contention by using per-commit CI concurrency (never cancel existing builds).
+
+For hardware permutation failure on literal 0x04050607: reproduced actual emitted DXIL via the original fixture and disassembled it; the four shift/or operations were mathematically correct (including lshr by 24), while reported hardware returned low byte 0x04 instead of 0x81. Replace the exact two byte-reverse selector idioms with explicit DXIL Ubfe byte extracts, preserving all other selectors and unchanged bit-exact hardware tests. CPU actual shader lowering fixture passed; physical hardware driver behavior still unverified.
+
+Local route policy pure 2/2, actual reverse literal shader fixture 1/1, scoped Windows normal 34.80s / diagnostics 28.88s passed. Native WARP and actual game validation pending. No release; retaining user's V100 reports.
+
+Base 6d1a4d9758598ab26f96dff53e7f1f5a3b8d1e37, output 4b863d2063202f433da9562c2b8867e6fc76dc2d.
