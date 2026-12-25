@@ -1,0 +1,195 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index cdecbf1..fb93722 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -18408,6 +18408,13 @@ impl State {
+                         list.list.SetComputeRoot32BitConstant(param, part * crate::indirect::PART, dword);
+                     }
+                     let at = at + u64::from(part) * crate::indirect::PART_BYTES;
++                    if crate::host::dred_on() {
++                        crate::mesh_emu::note_dred(list, || {
++                            let argument_va = bounded.GetGPUVirtualAddress();
++                            format!("compute ExecuteIndirect split: {} part={part}/{active_parts} group_base={} arg_va={:#x} arg_offset={} bytes={} max=1",
++                                p.name, part * crate::indirect::PART, argument_va, at, crate::indirect::PART_BYTES)
++                        });
++                    }
+                     list.list.ExecuteIndirect(signature, 1, bounded, at, None, 0);
+                 }
+                 list.list.SetComputeRoot32BitConstant(param, 0, dword);
+diff --git a/crates/larp-gpu/src/indirect.rs b/crates/larp-gpu/src/indirect.rs
+index 4403392..831348b 100644
+--- a/crates/larp-gpu/src/indirect.rs
++++ b/crates/larp-gpu/src/indirect.rs
+@@ -522,6 +522,30 @@ fn validate_layout(
+     (bytes <= u64::from(u32::MAX) && spec.2.div_ceil(RECORDS_PER_GROUP) <= PART).then_some(bytes)
+ }
+ 
++/// Validate the actual native buffer range before an unbounded root
++/// SRV/UAV load or store. Title resource-relative validation is separate.
++fn native_buffer_range(base:u64, width:u64, offset:u64, bytes:u64)->Option<u64> {
++    if base==0 || !base.is_multiple_of(4) || !offset.is_multiple_of(4) || bytes==0 {
++        return None;
++    }
++    let end=offset.checked_add(bytes)?;
++    if end>width {return None;}
++    base.checked_add(end)?;
++    base.checked_add(offset)
++}
++
++/// The buffer must really be a buffer, with a checked GPU-address interval.
++fn native_buffer_base(buffer:&ID3D12Resource, offset:u64, bytes:u64, writable:bool)->Option<u64> {
++    // SAFETY: the caller holds a live native resource.
++    let desc=unsafe {buffer.GetDesc()};
++    if desc.Dimension!=D3D12_RESOURCE_DIMENSION_BUFFER
++        || (writable && desc.Flags.0&D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS.0==0)
++        || (!writable && desc.Flags.0&D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE.0!=0) {return None;}
++    let base=unsafe {buffer.GetGPUVirtualAddress()};
++    native_buffer_range(base,desc.Width,offset,bytes)?;
++    Some(base)
++}
++
+ /// A title buffer before a shadow lookup can widen it to an alias or an
+ /// entire allocation. Offsets are relative to this particular resource.
+ #[derive(Clone, Copy)]
+@@ -1113,13 +1137,12 @@ pub(crate) fn bounded(hash: &str) -> Option<Bound> {
+ pub(crate) fn record_check(list: &HostList, (src, src_offset): (&ID3D12Resource, u64), tag: u32) -> bool {
+     let Some(bytes) = validate_layout((2, 12, 1), src_offset, None) else { return false };
+     let (Some(c), Some(budget)) = (clamp(), list.budget()) else { return false };
+-    // SAFETY: a live D3D12 buffer resource.
+-    let base = unsafe { src.GetGPUVirtualAddress() };
++    let Some(base)=native_buffer_base(src,src_offset,bytes,false) else {return false;};
+     let (src_gpu, args_offset) = match src_offset.checked_add(bytes).filter(|&end| end <= u64::from(u32::MAX)) {
+         Some(_) => (base, src_offset as u32),
+         None => (base + src_offset, 0),
+     };
+-    if !src_gpu.is_multiple_of(4) || !budget.is_multiple_of(4) {
++    if !src_gpu.is_multiple_of(4) || budget==0 || !budget.is_multiple_of(4) {
+         return false;
+     }
+     list.note_op(|| "check (ours, the group counts of a record executed as made by its count's bound)".to_owned());
+@@ -1178,6 +1201,21 @@ fn clamp_into_at(
+     recorded
+ }
+ 
++/// Maximum native output interval of the actual clamp mode. Split and
++/// repeat are deliberately limited to the one-dispatch ABI used by their
++/// callers. The private repeated count can grow to RUN only.
++fn clamp_output_bytes(spec:(u32,u32,u32), how:u32, has_count:bool)->Option<u64> {
++    let bytes=record_bytes(spec,0,None)?;
++    if bytes==0 || how & !(IN_PARTS|REPEAT_RECORD|FINAL_GATHER)!=0 {return None;}
++    let split=how&IN_PARTS!=0;
++    let repeat=how&REPEAT_RECORD!=0;
++    if (split||repeat) && spec!=(2,PART_BYTES as u32,1) {return None;}
++    if repeat && !has_count {return None;}
++    if how&FINAL_GATHER!=0 && !split {return None;}
++    let one=if split {SPLIT_BYTES} else {bytes};
++    one.checked_mul(if repeat {u64::from(RUN)} else {1})
++}
++
+ /// Records the clamp, the records written from `dst_at` bytes into `dst`,
+ /// with no barrier and no transition ([`record_passes`]). `how`:
+ /// [`IN_PARTS`], one dispatch in parts ([`bound_split`]); 0, not. False,
+@@ -1201,9 +1239,10 @@ fn record_clamp_at(
+     ) else {
+         return false;
+     };
+-    // SAFETY: live D3D12 buffer resources.
+-    let (src_base, dst_gpu) = unsafe { (src.GetGPUVirtualAddress(), dst.GetGPUVirtualAddress() + dst_at) };
+-    if !src_base.is_multiple_of(4) || !dst_gpu.is_multiple_of(4) || !budget.is_multiple_of(4) {
++    let Some(output)=clamp_output_bytes((kind,stride,records),how,count.is_some()) else {return false;};
++    let Some(src_base)=native_buffer_base(src,src_offset,bytes,false) else {return false;};
++    let Some(dst_gpu)=native_buffer_base(dst,dst_at,output,true).and_then(|b| b.checked_add(dst_at)) else {return false;};
++    if budget==0 || !budget.is_multiple_of(4) {
+         return false;
+     }
+     let (src_gpu, args_offset) = match src_offset
+@@ -1220,11 +1259,7 @@ fn record_clamp_at(
+     };
+     let (count_gpu, has_count, count_offset) = match count {
+         Some((buf, off)) => {
+-            // SAFETY: a live D3D12 buffer resource.
+-            let base = unsafe { buf.GetGPUVirtualAddress() };
+-            if !base.is_multiple_of(4) {
+-                return false;
+-            }
++            let Some(base)=native_buffer_base(buf,off,4,false) else {return false;};
+             match off.checked_add(4).filter(|&end| end <= u64::from(u32::MAX)) {
+                 Some(_) => (base, 1u32, off as u32),
+                 None => {
+@@ -1281,6 +1316,29 @@ fn record_passes(c: &Clamp, l: &ID3D12GraphicsCommandList, budget: u64, passes:
+ mod guarded_tests {
+     use super::*;
+ 
++    #[test]
++    fn clamp_native_ranges_and_full_split_repeat_outputs_are_checked() {
++        assert_eq!(native_buffer_range(0x1000,72,60,12),Some(0x103c));
++        assert_eq!(native_buffer_range(0x1000,72,64,12),None);
++        assert_eq!(native_buffer_range(0x1000,72,0,0),None);
++        assert_eq!(native_buffer_range(0,72,0,12),None);
++        assert_eq!(native_buffer_range(0x1001,72,0,12),None);
++        assert_eq!(native_buffer_range(0x1000,72,1,12),None);
++        assert_eq!(native_buffer_range(0x1000,u64::MAX,u64::MAX-3,12),None);
++        assert_eq!(native_buffer_range(u64::MAX-3,72,0,12),None);
++        let one=(2,12,1);
++        assert_eq!(clamp_output_bytes(one,0,false),Some(12));
++        assert_eq!(clamp_output_bytes(one,IN_PARTS,false),Some(72));
++        assert_eq!(clamp_output_bytes(one,REPEAT_RECORD,true),Some(48));
++        assert_eq!(clamp_output_bytes(one,IN_PARTS|REPEAT_RECORD,true),Some(288));
++        assert_eq!(clamp_output_bytes((2,16,7),0,true),Some(112));
++        assert_eq!(clamp_output_bytes(one,REPEAT_RECORD,false),None);
++        assert_eq!(clamp_output_bytes((2,12,2),IN_PARTS,false),None);
++        assert_eq!(clamp_output_bytes((2,16,1),IN_PARTS,false),None);
++        assert_eq!(clamp_output_bytes((1,20,1),IN_PARTS,false),None);
++        assert_eq!(clamp_output_bytes(one,8,false),None);
++    }
++
+     #[test]
+     fn clamp_hoist_off_keeps_legacy_recording() {
+         assert!(!hoist_setting(None));
+@@ -1693,6 +1751,27 @@ mod tests {
+         Ok(())
+     }
+ 
++    #[cfg(windows)]
++    #[test]
++    fn clamp_native_range_readback_warp() -> windows::core::Result<()> {
++        if crate::descriptor::stage::run_isolated(
++            "indirect::tests::clamp_native_range_readback_warp",
++        ) {return Ok(());}
++        let host=crate::host::isolated_resource_test_host();
++        let clamp=make_for(&host.device)?;
++        let (single,_)=clamp_readback::<1>(&host.device,&clamp,123,0,0,None)?;
++        assert_eq!(single,[[123,1,1]]);
++        let (split,_)=clamp_readback::<{SPLIT as usize}>(&host.device,&clamp,PART+9,0,IN_PARTS,None)?;
++        assert_eq!(split[0],[PART,1,1]);assert_eq!(split[1],[9,1,1]);
++        let (repeated,_)=clamp_readback::<{(RUN*SPLIT) as usize}>(&host.device,&clamp,PART+9,0,IN_PARTS|REPEAT_RECORD,Some(2))?;
++        for lane in 0..2 {
++            assert_eq!(repeated[lane*SPLIT as usize],[PART,1,1]);
++            assert_eq!(repeated[lane*SPLIT as usize+1],[9,1,1]);
++        }
++        assert_eq!(repeated[(2*SPLIT) as usize],[u32::MAX;3]);
++        Ok(())
++    }
++
+     #[cfg(windows)]
+     fn clamp_readback<const N: usize>(
+         device: &ID3D12Device,
+@@ -1784,6 +1863,18 @@ mod tests {
+                 transition(&budget, D3D12_RESOURCE_STATE_COPY_DEST, uav),
+                 transition(&dst, D3D12_RESOURCE_STATE_COPY_DEST, uav),
+             ]);
++            // The native extent check must refuse without recording a
++            // dispatch. Each range is aligned but exceeds the real resource.
++            let spec=(2,PART_BYTES as u32,1);
++            assert!(!record_clamp_at(clamp,&list,(&dst,split_bytes),budget.GetGPUVirtualAddress(),(&upload,0),
++                lanes.map(|_|(&upload,COUNT_AT)),spec,flags));
++            // A native readback buffer has ample bytes but no UAV permission.
++            assert!(!record_clamp_at(clamp,&list,(&back,0),budget.GetGPUVirtualAddress(),(&upload,0),
++                lanes.map(|_|(&upload,COUNT_AT)),spec,flags));
++            assert!(!record_clamp_at(clamp,&list,(&dst,0),budget.GetGPUVirtualAddress(),(&upload,SENTINEL_AT+split_bytes),
++                lanes.map(|_|(&upload,COUNT_AT)),spec,flags));
++            assert!(!record_clamp_at(clamp,&list,(&dst,0),budget.GetGPUVirtualAddress(),(&upload,0),
++                Some((&upload,SENTINEL_AT+split_bytes)),spec,flags));
+             // One clamp group only. The generated indirect records are never executed.
+             assert!(record_clamp_at(
+                 clamp,
