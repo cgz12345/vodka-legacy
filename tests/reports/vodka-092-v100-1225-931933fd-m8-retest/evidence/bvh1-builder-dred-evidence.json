@@ -1,0 +1,1011 @@
+{
+ "log": "C:\\v100-work-m8\\err_clean.txt",
+ "builder": {
+  "probe_line": true,
+  "dred_on_line": true,
+  "dred_indexed_requested": true,
+  "spilled_lines": 53,
+  "spilled_unique": 52,
+  "spilled_hashes": [
+   "0dd520d405264736",
+   "0ddab4b63b1394e0",
+   "14394a322f6dd5c2",
+   "162216b9cfd91aaf",
+   "190fbf0ebe040169",
+   "198f6dfd2b81bcea",
+   "28918b7150a7aad5",
+   "35e51bb27a463294",
+   "39321a95223001ed",
+   "3b90165a77d95cdf",
+   "3cea4534bbc15632",
+   "3df629ffc3d0a2a6",
+   "4b5aedc0e96b0770",
+   "4ddd6f9702fab2a7",
+   "4f3227f524514cd8",
+   "5062bc7a48e842f8",
+   "5279ae36796c31fc",
+   "5326ef52f27f5a41",
+   "54b3e5465215e92e",
+   "5552dac6a2b7a1fd",
+   "5c09eb42b7a3c362",
+   "5e19e7c728d956df",
+   "5e68767498c57eb6",
+   "6b7cb8a6572efff1",
+   "6f6a359d1166bb27",
+   "77360df21e12ea43",
+   "7bb5b1b91d283a28",
+   "894c91654720595f",
+   "8bb4592836034757",
+   "9205d2655bf8cc88",
+   "93be497edd442293",
+   "9fc111d3be79364f",
+   "a197f50cd8481541",
+   "a63e2dfc25ba3155",
+   "b0fc38d36f25b863",
+   "bb55c842c391589f",
+   "be6862bb8ce8d9e9",
+   "c42a31951201f9a0",
+   "c85822de2e41cfaa",
+   "caa78b8ca62bc3d6",
+   "cb9647e77864cb3a",
+   "ce2fc10ab6471ab8",
+   "db36ed4ffef76056",
+   "e63d22c4def9ba6a",
+   "e95858837a9aa22d",
+   "eaaf3a4f6c87b080",
+   "eb89347fa4f5dc34",
+   "f28a33a89eaa2caa",
+   "f6e47efa50226beb",
+   "f6eb6498409ca974",
+   "f94e5d8bf4e1cf05",
+   "ffd93c8a029ff016"
+  ],
+  "lookup_lines": 18,
+  "lookup_unique": 7,
+  "lookup_hashes": [
+   "162216b9cfd91aaf",
+   "28918b7150a7aad5",
+   "3b90165a77d95cdf",
+   "3cea4534bbc15632",
+   "caa78b8ca62bc3d6",
+   "cb9647e77864cb3a",
+   "f6e47efa50226beb"
+  ],
+  "lookup_ready_values": [
+   "true"
+  ],
+  "lookup_counts": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   16,
+   32,
+   64,
+   128,
+   256,
+   512,
+   1024,
+   2048,
+   4096,
+   8192
+  ],
+  "rawmem_lines": 21,
+  "rawmem_unique": 21,
+  "rawmem_hashes": [
+   "162216b9cfd91aaf",
+   "190fbf0ebe040169",
+   "198f6dfd2b81bcea",
+   "35e51bb27a463294",
+   "3cea4534bbc15632",
+   "3df629ffc3d0a2a6",
+   "4b5aedc0e96b0770",
+   "5062bc7a48e842f8",
+   "5279ae36796c31fc",
+   "5e68767498c57eb6",
+   "6f6a359d1166bb27",
+   "7bb5b1b91d283a28",
+   "894c91654720595f",
+   "9205d2655bf8cc88",
+   "a197f50cd8481541",
+   "a63e2dfc25ba3155",
+   "c85822de2e41cfaa",
+   "cb9647e77864cb3a",
+   "f28a33a89eaa2caa",
+   "f6e47efa50226beb",
+   "ffd93c8a029ff016"
+  ],
+  "rawmem_subset_of_spilled": true,
+  "lookup_subset_of_spilled": true,
+  "rawmem_not_in_lookup": [
+   "190fbf0ebe040169",
+   "198f6dfd2b81bcea",
+   "35e51bb27a463294",
+   "3df629ffc3d0a2a6",
+   "4b5aedc0e96b0770",
+   "5062bc7a48e842f8",
+   "5279ae36796c31fc",
+   "5e68767498c57eb6",
+   "6f6a359d1166bb27",
+   "7bb5b1b91d283a28",
+   "894c91654720595f",
+   "9205d2655bf8cc88",
+   "a197f50cd8481541",
+   "a63e2dfc25ba3155",
+   "c85822de2e41cfaa",
+   "f28a33a89eaa2caa",
+   "ffd93c8a029ff016"
+  ],
+  "lookup_not_in_rawmem": [
+   "28918b7150a7aad5",
+   "3b90165a77d95cdf",
+   "caa78b8ca62bc3d6"
+  ],
+  "dispatch_recorded_lines": 18,
+  "dispatch_reasons": [
+   "recorded"
+  ],
+  "dispatch_counts": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   16,
+   32,
+   64,
+   128,
+   256,
+   512,
+   1024,
+   2048,
+   4096,
+   8192
+  ],
+  "cpu_call_lines": 17,
+  "cpu_calls": [
+   {
+    "kind": "build",
+    "count": 16,
+    "call": 1,
+    "allocation_count": 8,
+    "allocation_epoch": 8,
+    "ledger_invalid": false
+   },
+   {
+    "kind": "build",
+    "count": 16,
+    "call": 2,
+    "allocation_count": 8,
+    "allocation_epoch": 8,
+    "ledger_invalid": false
+   },
+   {
+    "kind": "build",
+    "count": 16,
+    "call": 3,
+    "allocation_count": 8,
+    "allocation_epoch": 8,
+    "ledger_invalid": false
+   },
+   {
+    "kind": "build",
+    "count": 16,
+    "call": 4,
+    "allocation_count": 8,
+    "allocation_epoch": 8,
+    "ledger_invalid": false
+   },
+   {
+    "kind": "build",
+    "count": 16,
+    "call": 5,
+    "allocation_count": 8,
+    "allocation_epoch": 8,
+    "ledger_invalid": false
+   },
+   {
+    "kind": "build",
+    "count": 16,
+    "call": 6,
+    "allocation_count": 8,
+    "allocation_epoch": 8,
+    "ledger_invalid": false
+   },
+   {
+    "kind": "build",
+    "count": 16,
+    "call": 7,
+    "allocation_count": 8,
+    "allocation_epoch": 8,
+    "ledger_invalid": false
+   },
+   {
+    "kind": "build",
+    "count": 16,
+    "call": 8,
+    "allocation_count": 8,
+    "allocation_epoch": 8,
+    "ledger_invalid": false
+   },
+   {
+    "kind": "build",
+    "count": 16,
+    "call": 9,
+    "allocation_count": 8,
+    "allocation_epoch": 8,
+    "ledger_invalid": false
+   },
+   {
+    "kind": "build",
+    "count": 16,
+    "call": 10,
+    "allocation_count": 8,
+    "allocation_epoch": 8,
+    "ledger_invalid": false
+   },
+   {
+    "kind": "build",
+    "count": 16,
+    "call": 11,
+    "allocation_count": 8,
+    "allocation_epoch": 8,
+    "ledger_invalid": false
+   },
+   {
+    "kind": "build",
+    "count": 16,
+    "call": 12,
+    "allocation_count": 8,
+    "allocation_epoch": 8,
+    "ledger_invalid": false
+   },
+   {
+    "kind": "build",
+    "count": 16,
+    "call": 13,
+    "allocation_count": 8,
+    "allocation_epoch": 8,
+    "ledger_invalid": false
+   },
+   {
+    "kind": "build",
+    "count": 16,
+    "call": 14,
+    "allocation_count": 8,
+    "allocation_epoch": 8,
+    "ledger_invalid": false
+   },
+   {
+    "kind": "build",
+    "count": 16,
+    "call": 15,
+    "allocation_count": 8,
+    "allocation_epoch": 8,
+    "ledger_invalid": false
+   },
+   {
+    "kind": "build",
+    "count": 5,
+    "call": 16,
+    "allocation_count": 8,
+    "allocation_epoch": 8,
+    "ledger_invalid": false
+   },
+   {
+    "kind": "rehydrate",
+    "count": 16,
+    "call": 32,
+    "allocation_count": 8,
+    "allocation_epoch": 8,
+    "ledger_invalid": false
+   }
+  ],
+  "cpu_call_kinds": {
+   "build": 16,
+   "rehydrate": 1
+  },
+  "cpu_call_counts": {
+   "('build', 16)": 15,
+   "('build', 5)": 1,
+   "('rehydrate', 16)": 1
+  },
+  "sendprep_refused": 1,
+  "tlas_receipt": 0,
+  "submission_landed": 0,
+  "diffuse_receipts": 0,
+  "scene_ready": 0,
+  "known_opaque_hits": 0,
+  "ssgi_dispatch": 0,
+  "query_readback": 0
+ },
+ "dred": {
+  "breadcrumb_nodes": 87,
+  "stopped": {
+   "command_done": 11423,
+   "command_count": 15360,
+   "op": 6,
+   "op_name": "Dispatch",
+   "list_index": 13,
+   "list_id": 8785,
+   "pipelines_count": 33,
+   "pipelines": [
+    "ced45910ad577dcb",
+    "e06a21f3cea46973",
+    "3cf39f4495b908d0",
+    "8f9eb68d0c6dd5cf",
+    "dd24ff46af3ae6ee",
+    "3cea4534bbc15632",
+    "f6e47efa50226beb",
+    "3b90165a77d95cdf",
+    "6f6a359d1166bb27",
+    "4b5aedc0e96b0770",
+    "198f6dfd2b81bcea",
+    "cb9647e77864cb3a",
+    "3df629ffc3d0a2a6",
+    "f28a33a89eaa2caa",
+    "ffd93c8a029ff016",
+    "5552dac6a2b7a1fd",
+    "162216b9cfd91aaf",
+    "4ddd6f9702fab2a7",
+    "5e68767498c57eb6",
+    "caa78b8ca62bc3d6",
+    "28918b7150a7aad5",
+    "f94e5d8bf4e1cf05",
+    "190fbf0ebe040169",
+    "a63e2dfc25ba3155",
+    "9205d2655bf8cc88",
+    "894c91654720595f",
+    "5c09eb42b7a3c362",
+    "35e51bb27a463294",
+    "c85822de2e41cfaa",
+    "7bb5b1b91d283a28",
+    "a197f50cd8481541",
+    "969c1cef8b783b39",
+    "e30970f1727063fd"
+   ],
+   "pipelines_in_spilled": 26,
+   "pipelines_in_rawmem": 19,
+   "not_spilled": [
+    "3cf39f4495b908d0",
+    "8f9eb68d0c6dd5cf",
+    "969c1cef8b783b39",
+    "ced45910ad577dcb",
+    "dd24ff46af3ae6ee",
+    "e06a21f3cea46973",
+    "e30970f1727063fd"
+   ],
+   "rawmem_not_in_pipelines": [
+    "5062bc7a48e842f8",
+    "5279ae36796c31fc"
+   ],
+   "markers_runtime_history": 6965,
+   "markers_recorded_notes": 7546,
+   "marker_delta": 581,
+   "indexed_contexts_matched": 0,
+   "commands_range": [
+    11360,
+    11424
+   ],
+   "commands_listed": "command 11419 (op 6 Dispatch): no marker; command 11421 (op 6 Dispatch): no marker; command 11423 (op 6 Dispatch): no marker"
+  },
+  "lists_after_stop": 30,
+  "lists_after_stop_detail": [
+   {
+    "done": 0,
+    "count": 2,
+    "first_op": 46,
+    "first_op_name": "BeginCommandList",
+    "list_index": 14,
+    "list_id": 8928
+   },
+   {
+    "done": 0,
+    "count": 5,
+    "first_op": 46,
+    "first_op_name": "BeginCommandList",
+    "list_index": 15,
+    "list_id": 8876
+   },
+   {
+    "done": 0,
+    "count": 2,
+    "first_op": 46,
+    "first_op_name": "BeginCommandList",
+    "list_index": 16,
+    "list_id": 8929
+   },
+   {
+    "done": 0,
+    "count": 21,
+    "first_op": 46,
+    "first_op_name": "BeginCommandList",
+    "list_index": 17,
+    "list_id": 8877
+   },
+   {
+    "done": 0,
+    "count": 2,
+    "first_op": 46,
+    "first_op_name": "BeginCommandList",
+    "list_index": 18,
+    "list_id": 8930
+   },
+   {
+    "done": 0,
+    "count": 4,
+    "first_op": 46,
+    "first_op_name": "BeginCommandList",
+    "list_index": 19,
+    "list_id": 8878
+   },
+   {
+    "done": 0,
+    "count": 2,
+    "first_op": 46,
+    "first_op_name": "BeginCommandList",
+    "list_index": 20,
+    "list_id": 8931
+   },
+   {
+    "done": 0,
+    "count": 45,
+    "first_op": 46,
+    "first_op_name": "BeginCommandList",
+    "list_index": 21,
+    "list_id": 8880
+   },
+   {
+    "done": 0,
+    "count": 3,
+    "first_op": 46,
+    "first_op_name": "BeginCommandList",
+    "list_index": null,
+    "list_id": null
+   },
+   {
+    "done": 0,
+    "count": 61,
+    "first_op": 46,
+    "first_op_name": "BeginCommandList",
+    "list_index": 24,
+    "list_id": 8882
+   },
+   {
+    "done": 0,
+    "count": 2,
+    "first_op": 46,
+    "first_op_name": "BeginCommandList",
+    "list_index": 25,
+    "list_id": 8933
+   },
+   {
+    "done": 0,
+    "count": 399,
+    "first_op": 46,
+    "first_op_name": "BeginCommandList",
+    "list_index": 26,
+    "list_id": 8868
+   },
+   {
+    "done": 0,
+    "count": 2,
+    "first_op": 46,
+    "first_op_name": "BeginCommandList",
+    "list_index": 27,
+    "list_id": 8934
+   },
+   {
+    "done": 0,
+    "count": 999,
+    "first_op": 46,
+    "first_op_name": "BeginCommandList",
+    "list_index": 28,
+    "list_id": 8787
+   },
+   {
+    "done": 0,
+    "count": 2,
+    "first_op": 46,
+    "first_op_name": "BeginCommandList",
+    "list_index": 29,
+    "list_id": 8935
+   },
+   {
+    "done": 0,
+    "count": 2,
+    "first_op": 46,
+    "first_op_name": "BeginCommandList",
+    "list_index": 14,
+    "list_id": 8928
+   },
+   {
+    "done": 0,
+    "count": 5,
+    "first_op": 46,
+    "first_op_name": "BeginCommandList",
+    "list_index": 15,
+    "list_id": 8876
+   },
+   {
+    "done": 0,
+    "count": 2,
+    "first_op": 46,
+    "first_op_name": "BeginCommandList",
+    "list_index": 16,
+    "list_id": 8929
+   },
+   {
+    "done": 0,
+    "count": 21,
+    "first_op": 46,
+    "first_op_name": "BeginCommandList",
+    "list_index": 17,
+    "list_id": 8877
+   },
+   {
+    "done": 0,
+    "count": 2,
+    "first_op": 46,
+    "first_op_name": "BeginCommandList",
+    "list_index": 18,
+    "list_id": 8930
+   },
+   {
+    "done": 0,
+    "count": 4,
+    "first_op": 46,
+    "first_op_name": "BeginCommandList",
+    "list_index": 19,
+    "list_id": 8878
+   },
+   {
+    "done": 0,
+    "count": 2,
+    "first_op": 46,
+    "first_op_name": "BeginCommandList",
+    "list_index": 20,
+    "list_id": 8931
+   },
+   {
+    "done": 0,
+    "count": 45,
+    "first_op": 46,
+    "first_op_name": "BeginCommandList",
+    "list_index": 21,
+    "list_id": 8880
+   },
+   {
+    "done": 0,
+    "count": 3,
+    "first_op": 46,
+    "first_op_name": "BeginCommandList",
+    "list_index": null,
+    "list_id": null
+   },
+   {
+    "done": 0,
+    "count": 61,
+    "first_op": 46,
+    "first_op_name": "BeginCommandList",
+    "list_index": 24,
+    "list_id": 8882
+   },
+   {
+    "done": 0,
+    "count": 2,
+    "first_op": 46,
+    "first_op_name": "BeginCommandList",
+    "list_index": 25,
+    "list_id": 8933
+   },
+   {
+    "done": 0,
+    "count": 399,
+    "first_op": 46,
+    "first_op_name": "BeginCommandList",
+    "list_index": 26,
+    "list_id": 8868
+   },
+   {
+    "done": 0,
+    "count": 2,
+    "first_op": 46,
+    "first_op_name": "BeginCommandList",
+    "list_index": 27,
+    "list_id": 8934
+   },
+   {
+    "done": 0,
+    "count": 999,
+    "first_op": 46,
+    "first_op_name": "BeginCommandList",
+    "list_index": 28,
+    "list_id": 8787
+   },
+   {
+    "done": 0,
+    "count": 2,
+    "first_op": 46,
+    "first_op_name": "BeginCommandList",
+    "list_index": 29,
+    "list_id": 8935
+   }
+  ],
+  "in_line_at_failure": [
+   {
+    "submission": 5238,
+    "fence": 5529,
+    "list": 0,
+    "ordinal": 1,
+    "of": 30,
+    "pipeline_count": 0
+   },
+   {
+    "submission": 5238,
+    "fence": 5529,
+    "list": 1,
+    "ordinal": 2,
+    "of": 30,
+    "pipeline_count": 0
+   },
+   {
+    "submission": 5238,
+    "fence": 5529,
+    "list": 2,
+    "ordinal": 3,
+    "of": 30,
+    "pipeline_count": 0
+   },
+   {
+    "submission": 5238,
+    "fence": 5529,
+    "list": 3,
+    "ordinal": 4,
+    "of": 30,
+    "pipeline_count": 0
+   },
+   {
+    "submission": 5238,
+    "fence": 5529,
+    "list": 4,
+    "ordinal": 5,
+    "of": 30,
+    "pipeline_count": 0
+   },
+   {
+    "submission": 5238,
+    "fence": 5529,
+    "list": 5,
+    "ordinal": 6,
+    "of": 30,
+    "pipeline_count": 0
+   },
+   {
+    "submission": 5238,
+    "fence": 5529,
+    "list": 6,
+    "ordinal": 7,
+    "of": 30,
+    "pipeline_count": 0
+   },
+   {
+    "submission": 5238,
+    "fence": 5529,
+    "list": 7,
+    "ordinal": 8,
+    "of": 30,
+    "pipeline_count": 0
+   },
+   {
+    "submission": 5238,
+    "fence": 5529,
+    "list": 8,
+    "ordinal": 9,
+    "of": 30,
+    "pipeline_count": 0
+   },
+   {
+    "submission": 5238,
+    "fence": 5529,
+    "list": 9,
+    "ordinal": 10,
+    "of": 30,
+    "pipeline_count": 0
+   },
+   {
+    "submission": 5238,
+    "fence": 5529,
+    "list": 10,
+    "ordinal": 11,
+    "of": 30,
+    "pipeline_count": 0
+   },
+   {
+    "submission": 5238,
+    "fence": 5529,
+    "list": 11,
+    "ordinal": 12,
+    "of": 30,
+    "pipeline_count": 0
+   },
+   {
+    "submission": 5238,
+    "fence": 5529,
+    "list": 12,
+    "ordinal": 13,
+    "of": 30,
+    "pipeline_count": 0
+   },
+   {
+    "submission": 5238,
+    "fence": 5529,
+    "list": 13,
+    "ordinal": 14,
+    "of": 30,
+    "pipeline_count": 0
+   },
+   {
+    "submission": 5238,
+    "fence": 5529,
+    "list": 14,
+    "ordinal": 15,
+    "of": 30,
+    "pipeline_count": 0
+   },
+   {
+    "submission": 5238,
+    "fence": 5529,
+    "list": 15,
+    "ordinal": 16,
+    "of": 30,
+    "pipeline_count": 0
+   },
+   {
+    "submission": 5238,
+    "fence": 5529,
+    "list": 16,
+    "ordinal": 17,
+    "of": 30,
+    "pipeline_count": 0
+   },
+   {
+    "submission": 5238,
+    "fence": 5529,
+    "list": 17,
+    "ordinal": 18,
+    "of": 30,
+    "pipeline_count": 0
+   },
+   {
+    "submission": 5238,
+    "fence": 5529,
+    "list": 18,
+    "ordinal": 19,
+    "of": 30,
+    "pipeline_count": 0
+   },
+   {
+    "submission": 5238,
+    "fence": 5529,
+    "list": 19,
+    "ordinal": 20,
+    "of": 30,
+    "pipeline_count": 0
+   },
+   {
+    "submission": 5238,
+    "fence": 5529,
+    "list": 20,
+    "ordinal": 21,
+    "of": 30,
+    "pipeline_count": 0
+   },
+   {
+    "submission": 5238,
+    "fence": 5529,
+    "list": 21,
+    "ordinal": 22,
+    "of": 30,
+    "pipeline_count": 0
+   },
+   {
+    "submission": 5238,
+    "fence": 5529,
+    "list": 22,
+    "ordinal": 23,
+    "of": 30,
+    "pipeline_count": 0
+   },
+   {
+    "submission": 5238,
+    "fence": 5529,
+    "list": 23,
+    "ordinal": 24,
+    "of": 30,
+    "pipeline_count": 0
+   },
+   {
+    "submission": 5238,
+    "fence": 5529,
+    "list": 24,
+    "ordinal": 25,
+    "of": 30,
+    "pipeline_count": 0
+   },
+   {
+    "submission": 5238,
+    "fence": 5529,
+    "list": 25,
+    "ordinal": 26,
+    "of": 30,
+    "pipeline_count": 0
+   },
+   {
+    "submission": 5238,
+    "fence": 5529,
+    "list": 26,
+    "ordinal": 27,
+    "of": 30,
+    "pipeline_count": 0
+   },
+   {
+    "submission": 5238,
+    "fence": 5529,
+    "list": 27,
+    "ordinal": 28,
+    "of": 30,
+    "pipeline_count": 0
+   },
+   {
+    "submission": 5238,
+    "fence": 5529,
+    "list": 28,
+    "ordinal": 29,
+    "of": 30,
+    "pipeline_count": 0
+   },
+   {
+    "submission": 5238,
+    "fence": 5529,
+    "list": 29,
+    "ordinal": 30,
+    "of": 30,
+    "pipeline_count": 0
+   }
+  ],
+  "cardwait": [
+   "5529",
+   "5528",
+   "5529",
+   "0",
+   "0",
+   "1666",
+   "1666",
+   "5238",
+   "5237"
+  ],
+  "cardwait_copy_dep": true,
+  "cardwait_copy_dep_detail": {
+   "fence": 1666,
+   "reached": 1666
+  },
+  "page_fault_lines": 0,
+  "host_gpu_failure": true,
+  "breadcrumbs": [
+   "10/10 None",
+   "2/2 None",
+   "11/11 None",
+   "6/6 None",
+   "2/2 None",
+   "100/100 None",
+   "3/3 None",
+   "99/99 None",
+   "6/6 None",
+   "100/100 None",
+   "2/2 None",
+   "4/4 None",
+   "99/99 None",
+   "4/4 None",
+   "5/5 None",
+   "112/112 None",
+   "83/83 None",
+   "3/3 None",
+   "2/2 None",
+   "1950/1950 None",
+   "2/2 None",
+   "29/29 None",
+   "12/12 None",
+   "3/3 None",
+   "156/156 None",
+   "2/2 None",
+   "91/91 None",
+   "2/2 None",
+   "191/191 None",
+   "2/2 None",
+   "12/12 None",
+   "2/2 None",
+   "5/5 None",
+   "2/2 None",
+   "3/3 None",
+   "2/2 None",
+   "42/42 None",
+   "5/5 None",
+   "42/42 None",
+   "2/2 None",
+   "17/17 None",
+   "2/2 None",
+   "28/28 None",
+   "2/2 None",
+   "4/4 None",
+   "2/2 None",
+   "61/61 None",
+   "2/2 None",
+   "76/76 None",
+   "2/2 None",
+   "269/269 None",
+   "2/2 None",
+   "34/34 None",
+   "10/10 None",
+   "24/24 None",
+   "2/2 None",
+   "18/18 None",
+   "2/2 None",
+   "10/10 None",
+   "2/2 None",
+   "2/2 None",
+   "7/7 None",
+   "2/2 Some(1)",
+   "526/526 Some(2)",
+   "2/2 Some(3)",
+   "10/10 Some(4)",
+   "2/2 Some(5)",
+   "66/66 Some(6)",
+   "2/2 Some(7)",
+   "10/10 Some(8)",
+   "3/3 None",
+   "11423/15360 Some(13)",
+   "0/2 Some(14)",
+   "0/5 Some(15)",
+   "0/2 Some(16)",
+   "0/21 Some(17)",
+   "0/2 Some(18)",
+   "0/4 Some(19)",
+   "0/2 Some(20)",
+   "0/45 Some(21)",
+   "0/3 None",
+   "0/61 Some(24)",
+   "0/2 Some(25)",
+   "0/399 Some(26)",
+   "0/2 Some(27)",
+   "0/999 Some(28)",
+   "0/2 Some(29)"
+  ]
+ },
+ "timeline": {
+  "probe_line": "2026-12-26T10:17:33.284135Z",
+  "dred_on": "2026-12-26T10:17:33.292543Z",
+  "dred_indexed": "2026-12-26T10:17:33.292533Z",
+  "first_builder_lookup": "2026-12-26T10:18:14.947332Z",
+  "last_builder_call": "2026-12-26T10:18:15.127677Z",
+  "sendprep_refused": "2026-12-26T10:18:23.539334Z",
+  "stall_no_frame": "2026-12-26T10:18:34.974554Z",
+  "freeze": "2026-12-26T10:18:34.974815Z",
+  "card_wait": "2026-12-26T10:18:36.363939Z",
+  "collect_dred": "2026-12-26T10:18:46.929943Z",
+  "device_removed": "2026-12-26T10:18:46.931534Z",
+  "stall_20s": "stall: no frame begun for 20 s (frame 1309); probing_driver_cache=false; the submitting thread is between submissions (of 0 lists) for 3613.1 ms; 2 threads of ours noted a wait (10 more idle); guards' lock free (last taken by thread 36108 \"\" 11438 ms ago), journal's free (last taken by thread 36108 \"\" 11337 ms ago); reads in place 0 (+0 in threads' slots; first []), changes of mapping [], threads waiting 0",
+  "freeze_line": "freeze: frame 1309 has not ended after 20065 ms; longest waits: CardWait 3612 ms (thread 36164 \"larp-relay\"), LineWait 3612 ms (thread 36108 \"\"), PipelineWait 2607 ms (thread 14508 \"larp-list-6\"), PipelineWait 2607 ms (thread 27232 \"larp-list-5\"), PipelineWait 2607 ms (thread 31916 \"larp-list-1\"), PipelineWait 2607 ms (thread 35888 \"larp-list-0\"), PipelineWait 2607 ms (thread 28376 \"larp-list-7\"), PipelineWait 2607 ms (thread 28448 \"larp-list-3\"), 5 more; storage requests waiting: most 0, oldest 0 ms; pipelines waiting: most 186; free RAM at the least 1548 MB; card memory 6444 MB used of 15376 MB; menu open: no, loading pipelines: no, settings last applied: 55948 ms ago",
+  "card_wait_line": "card wait 1: the relay not finished after 5 s; it waits for the graphics queue to reach 5529; graphics queue reached 5528 of 5529 wanted; compute queue reached 0 of 0 wanted; copy queue reached 1666 of 1666 wanted; last cross-queue waits: graphics for compute 0, compute for graphics 0; submissions started 5238, finished 5237",
+  "cardwait_copy_dep_line": "card wait: graphics queue copy dependency at first blocked sample: fence 1666 (reached 1666)",
+  "device_removed_reason": "device removed while waiting for the relay; breadcrumbs (done/count, list) [\"10/10 None\", \"2/2 None\", \"11/11 None\", \"6/6 None\", \"2/2 None\", \"100/100 None\", \"3/3 None\", \"99/99 None\", \"6/6 None\", \"100/100 None\", \"2/2 None\", \"4/4 None\", \"99/99 None\", \"4/4 None\", \"5/5 None\", \"112/112 None\", \"83/83 None\", \"3/3 None\", \"2/2 None\", \"1950/1950 None\", \"2/2 None\", \"29/29 None\", \"12/12 None\", \"3/3 None\", \"156/156 None\", \"2/2 None\", \"91/91 None\", \"2/2 None\", \"191/191 None\", \"2/2 None\", \"12/12 None\", \"2/2 None\", \"5/5 None\", \"2/2 None\", \"3/3 None\", \"2/2 None\", \"42/42 None\", \"5/5 None\", \"42/42 None\", \"2/2 None\", \"17/17 None\", \"2/2 None\", \"28/28 None\", \"2/2 None\", \"4/4 None\", \"2/2 None\", \"61/61 None\", \"2/2 None\", \"76/76 None\", \"2/2 None\", \"269/269 None\", \"2/2 None\", \"34/34 None\", \"10/10 None\", \"24/24 None\", \"2/2 None\", \"18/18 None\", \"2/2 None\", \"10/10 None\", \"2/2 None\", \"2/2 None\", \"7/7 None\", \"2/2 Some(1)\", \"526/526 Some(2)\", \"2/2 Some(3)\", \"10/10 Some(4)\", \"2/2 Some(5)\", \"66/66 Some(6)\", \"2/2 Some(7)\", \"10/10 Some(8)\", \"3/3 None\", \"11423/15360 Some(13)\", \"0/2 Some(14)\", \"0/5 Some(15)\", \"0/2 Some(16)\", \"0/21 Some(17)\", \"0/2 Some(18)\", \"0/4 Some(19)\", \"0/2 Some(20)\", \"0/45 Some(21)\", \"0/3 None\", \"0/61 Some(24)\", \"0/2 Some(25)\", \"0/399 Some(26)\", \"0/2 Some(27)\", \"0/999 Some(28)\", \"0/2 Some(29)\"]; a list stopped at command 11423 of 15360 (op 6 Dispatch), current list 13, id 8785, pipelines [\"[compute ced45910ad577dcb]\", \"[compute e06a21f3cea46973]\", \"[compute 3cf39f4495b908d0]\", \"[compute 8f9eb68d0c6dd5cf]\", \"[compute dd24ff46af3ae6ee]\", \"[compute 3cea4534bbc15632]\", \"[compute f6e47efa50226beb]\", \"[compute 3b90165a77d95cdf]\", \"[compute 6f6a359d1166bb27]\", \"[compute 4b5aedc0e96b0770]\", \"[compute 198f6dfd2b81bcea]\", \"[compute cb9647e77864cb3a]\", \"[compute 3df629ffc3d0a2a6]\", \"[compute f28a33a89eaa2caa]\", \"[compute ffd93c8a029ff016]\", \"[compute 5552dac6a2b7a1fd]\", \"[compute 162216b9cfd91aaf]\", \"[compute 4ddd6f9702fab2a7]\", \"[compute 5e68767498c57eb6]\", \"[compute caa78b8ca62bc3d6]\", \"[compute 28918b7150a7aad5]\", \"[compute f94e5d8bf4e1cf05]\", \"[compute 190fbf0ebe040169]\", \"[compute a63e2dfc25ba3155]\", \"[compute 9205d2655bf8cc88]\", \"[compute 894c91654720595f]\", \"[compute 5c09eb42b7a3c362]\", \"[compute 35e51bb27a463294]\", \"[compute c85822de2e41cfaa]\", \"[compute 7bb5b1b91d283a28]\", \"[compute a197f50cd8481541]\", \"[compute 969c1cef8b783b39]\", \"[compute e30970f1727063fd]\"], marker count mismatch (6965 runtime, 7546 recorded), indexed DRED builder contexts matched: 0, commands 11360..11424 between its barriers:; command 11419 (op 6 Dispatch): no marker; command 11421 (op 6 Dispatch): no marker; command 11423 (op 6 Dispatch): no marker; no completed breadcrumbs (0/2, first op op 46 BeginCommandList), execution unconfirmed, current list 14, id 8928, pipelines []; no completed breadcrumbs (0/5, first op op 46 BeginCommandList), execution unconfirmed, current list 15, id 8876, pipelines [\"[compute dede4add85d1b300]\", \"[compute 565cc0b38920b229]\"]; no completed breadcrumbs (0/2, first op op 46 BeginCommandList), execution unconfirmed, current list 16, id 8929, pipelines []; no completed breadcrumbs (0/21, first op op 46 BeginCommandList), execution unconfirmed, current list 17, id 8877, pipelines [\"[compute e060e18427b8cf33]\", \"[compute bfad8c6743ac5977]\", \"[compute 9854c48c240515f7]\", \"[compute 54bcc8478432ba15]\", \"[compute 0c0380d9ec648626]\", \"[compute f7fecc64e2b98ed5]\", \"[compute d240837d597ce9d1]\", \"[compute 738350c1a01b713a]\", \"[compute a83a0864ccef9b67]\", \"[compute 0ccc14877cbec21e]\", \"[compute 1c8165626a581de4]\"]; no completed breadcrumbs (0/2, first op op 46 BeginCommandList), execution unconfirmed, current list 18, id 8930, pipelines []; no completed breadcrumbs (0/4, first op op 46 BeginCommandList), execution unconfirmed, current list 19, id 8878, pipelines []; no completed breadcrumbs (0/2, first op op 46 BeginCommandList), execution unconfirmed, current list 20, id 8931, pipelines []; no completed breadcrumbs (0/45, first op op 46 BeginCommandList), execution unconfirmed, current list 21, id 8880, pipelines [\"[compute 5af5bbc0c3267799]\", \"[compute 0e90505eff274aa4]\", \"[compute 1f1fbd86759b3da2]\", \"[compute b96880482a17f632]\", \"[compute e4a9f58e3acfcf7b]\", \"[compute c4183d3cbee28e8e]\"]; no completed breadcrumbs (0/3, first op op 46 BeginCommandList), execution unconfirmed, no matching command list metadata; no completed breadcrumbs (0/61, first op op 46 BeginCommandList), execution unconfirmed, current list 24, id 8882, pipelines [\"[compute b0dacb40e18deaeb]\", \"[compute ba4e20a2fd348338]\", \"[compute 9ef9a9d818b27236]\", \"[compute 2f03a2df10503cef]\", \"[compute 2dc602192abf6288]\", \"[compute 82849f7a614208eb]\", \"[compute 823508a887296d8f]\", \"[compute 0b5f4364e06ab9c9]\", \"[compute a521527aeaccfb0e]\", \"[compute 13dfdd3b1136e407]\", \"[compute 88994c3496045f51]\", \"[compute 754e38ca2378a43e]\", \"[compute ad3385fef83fdf3c]\"]; no completed breadcrumbs (0/2, first op op 46 BeginCommandList), execution unconfirmed, current list 25, id 8933, pipelines []; no completed breadcrumbs (0/399, first op op 46 BeginCommandList), execution unconfirmed, current list 26, id 8868, pipelines [\"[compute 9146291b38ea9ce1]\", \"[compute 764ca63daec9c616]\", \"[compute 87bf9e3f2bf2f052]\", \"[mesh db875f50a166bd91]\", \"[mesh 1591e054b91e2c30]\", \"[mesh f33cc8107c7d896c]\", \"[mesh f507ff49d4aadd4b]\", \"[mesh 7eefb872d56bb1d8, pixel 8c5512c9589ff899]\", \"[mesh e8acddeb40f14cdf]\", \"[mesh a8e5e4f020801f78]\", \"[mesh 656fdcac1e85f2ea]\", \"[mesh eea21ef295437d8e]\", \"[mesh e8acddeb40f14cdf]\", \"[mesh f2d1a68dd8578797]\", \"[mesh a8e5e4f020801f78]\", \"[mesh f2d1a68dd8578797]\", \"[mesh a8e5e4f020801f78]\", \"[mesh f2d1a68dd8578797]\", \"[mesh 656fdcac1e85f2ea]\", \"[mesh f2d1a68dd8578797]\", \"[mesh 8ded0d53f8c51e1f]\", \"[mesh 656fdcac1e85f2ea]\", \"[mesh f2d1a68dd8578797]\", \"[mesh 656fdcac1e85f2ea]\", \"[mesh 8ded0d53f8c51e1f]\", \"[mesh a8e5e4f020801f78]\", \"[mesh 8ded0d53f8c51e1f]\", \"[mesh f2d1a68dd8578797]\", \"[mesh 656fdcac1e85f2ea]\", \"[mesh f2d1a68dd8578797]\", \"[mesh 656fdcac1e85f2ea]\", \"[mesh eea21ef295437d8e]\", \"[mesh 8ded0d53f8c51e1f]\", \"[mesh 656fdcac1e85f2ea]\", \"[mesh 8ded0d53f8c51e1f]\", \"[mesh f2d1a68dd8578797]\", \"[mesh 8ded0d53f8c51e1f]\", \"[mesh f2d1a68dd8578797]\", \"[mesh 8ded0d53f8c51e1f]\", \"[mesh 656fdcac1e85f2ea]\", \"[mesh 8ded0d53f8c51e1f]\", \"[mesh 656fdcac1e85f2ea]\", \"[mesh 8ded0d53f8c51e1f]\", \"[mesh 656fdcac1e85f2ea]\", \"[mesh a8e5e4f020801f78]\", \"[mesh 656fdcac1e85f2ea]\", \"[mesh 8ded0d53f8c51e1f]\", \"[mesh 656fdcac1e85f2ea]\"] and 7 more; no completed breadcrumbs (0/2, first op op 46 BeginCommandList), execution unconfirmed, current list 27, id 8934, pipelines []; no completed breadcrumbs (0/999, first op op 46 BeginCommandList), execution unconfirmed, current list 28, id 8787, pipelines [\"[compute 9146291b38ea9ce1]\", \"[compute 764ca63daec9c616]\", \"[compute 87bf9e3f2bf2f052]\", \"[mesh db875f50a166bd91]\", \"[mesh c98d45f9c0757861]\", \"[mesh 025046813305851c]\", \"[mesh f507ff49d4aadd4b]\", \"[mesh 1591e054b91e2c30]\", \"[mesh f507ff49d4aadd4b]\", \"[mesh c5cb8831e00573bd]\", \"[mesh 88aa1ffcc2d179f2]\", \"[mesh c5cb8831e00573bd]\", \"[mesh 88aa1ffcc2d179f2]\", \"[mesh c5cb8831e00573bd]\", \"[mesh 88aa1ffcc2d179f2]\", \"[mesh c5cb8831e00573bd]\", \"[mesh 88aa1ffcc2d179f2]\", \"[mesh 4adfa13bea1c556a]\", \"[mesh fa746ce8f67dac96]\", \"[mesh 4adfa13bea1c556a]\", \"[mesh bb575c217fa39741]\", \"[mesh 4adfa13bea1c556a]\", \"[mesh f811432cfa6a15b3]\", \"[mesh 4adfa13bea1c556a]\", \"[mesh d46a687792498e95]\", \"[mesh babb8f7ef413ec3b]\", \"[mesh e8468d7df5c4e670]\", \"[mesh a466a770c5ef17c2]\", \"[mesh e8468d7df5c4e670]\", \"[mesh a466a770c5ef17c2]\", \"[mesh e8468d7df5c4e670]\", \"[mesh 4adfa13bea1c556a]\", \"[mesh 7eefb872d56bb1d8, pixel 8c5512c9589ff899]\", \"[mesh 0f475f44b2f6e186]\", \"[mesh b20a06b7ec93f938]\", \"[mesh 9b1c4962b8563f63]\", \"[mesh b20a06b7ec93f938]\", \"[mesh 6016f52cd61f30f6]\", \"[mesh 724849bc5c233d84]\", \"[mesh 239faffe6d32e93e]\", \"[mesh 724849bc5c233d84]\", \"[mesh 6016f52cd61f30f6]\", \"[mesh 8ded0d53f8c51e1f]\", \"[mesh e8acddeb40f14cdf]\", \"[mesh a8e5e4f020801f78]\", \"[mesh 656fdcac1e85f2ea]\", \"[mesh eea21ef295437d8e]\", \"[mesh e8acddeb40f14cdf]\"] and 47 more; no completed breadcrumbs (0/2, first op op 46 BeginCommandList), execution unconfirmed, current list 29, id 8935, pipelines []; list 13 of 30, of its 7546: native-list direct dispatch [compute e30970f1727063fd] group_base=0 groups=1x1x1 builder=false [recording=8785]; list 13 of 30, of its 7546: native-list direct dispatch [compute e30970f1727063fd] group_base=0 groups=1x1x1 builder=false [recording=8785]; list 13 of 30, of its 7546: native-list direct dispatch [compute e30970f1727063fd] group_base=0 groups=1x1x1 builder=false [recording=8785]; list 13 of 30, of its 7546: native-list direct dispatch [compute e30970f1727063fd] group_base=0 groups=1x1x1 builder=false [recording=8785]; list 13 of 30, of its 7546: native-list direct dispatch [compute e30970f1727063fd] group_base=0 groups=1x1x1 builder=false [recording=8785]; list 13 of 30, of its 7546: native-list direct dispatch [compute e30970f1727063fd] group_base=0 groups=1x1x1 builder=false [recording=8785]; device removed: GPU 不响应更多的命令，最为可能的原因是调用应用程序传递了无效的命令。 (0x887A0006); no debug layer messages (LARP_D3D12_DEBUG=1, where the D3D12 has the layer; vkd3d-proton has none, and reports a fault in its own log with VKD3D_CONFIG=fault and VKD3D_DEBUG=err; for one capture run only, since with fault it gives up on a wait for the card after 5 s)",
+  "host_gpu_failure_line": "larp: host GPU failure: host GPU device removed while waiting for the relay; breadcrumbs (done/count, list) [\"10/10 None\", \"2/2 None\", \"11/11 None\", \"6/6 None\", \"2/2 None\", \"100/100 None\", \"3/3 None\", \"99/99 None\", \"6/6 None\", \"100/100 None\", \"2/2 None\", \"4/4 None\", \"99/99 None\", \"4/4 None\", \"5/5 None\", \"112/112 None\", \"83/83 None\", \"3/3 None\", \"2/2 None\", \"1950/1950 None\", \"2/2 None\", \"29/29 None\", \"12/12 None\", \"3/3 None\", \"156/156 None\", \"2/2 None\", \"91/91 None\", \"2/2 None\", \"191/191 None\", \"2/2 None\", \"12/12 None\", \"2/2 None\", \"5/5 None\", \"2/2 None\", \"3/3 None\", \"2/2 None\", \"42/42 None\", \"5/5 None\", \"42/42 None\", \"2/2 None\", \"17/17 None\", \"2/2 None\", \"28/28 None\", \"2/2 None\", \"4/4 None\", \"2/2 None\", \"61/61 None\", \"2/2 None\", \"76/76 None\", \"2/2 None\", \"269/269 None\", \"2/2 None\", \"34/34 None\", \"10/10 None\", \"24/24 None\", \"2/2 None\", \"18/18 None\", \"2/2 None\", \"10/10 None\", \"2/2 None\", \"2/2 None\", \"7/7 None\", \"2/2 Some(1)\", \"526/526 Some(2)\", \"2/2 Some(3)\", \"10/10 Some(4)\", \"2/2 Some(5)\", \"66/66 Some(6)\", \"2/2 Some(7)\", \"10/10 Some(8)\", \"3/3 None\", \"11423/15360 Some(13)\", \"0/2 Some(14)\", \"0/5 Some(15)\", \"0/2 Some(16)\", \"0/21 Some(17)\", \"0/2 Some(18)\", \"0/4 Some(19)\", \"0/2 Some(20)\", \"0/45 Some(21)\", \"0/3 None\", \"0/61 Some(24)\", \"0/2 Some(25)\", \"0/399 Some(26)\", \"0/2 Some(27)\", \"0/999 Some(28)\", \"0/2 Some(29)\"]; a list stopped at command 11423 of 15360 (op 6 Dispatch), current list 13, id 8785, pipelines [\"[compute ced45910ad577dcb]\", \"[compute e06a21f3cea46973]\", \"[compute 3cf39f4495b908d0]\", \"[compute 8f9eb68d0c6dd5cf]\", \"[compute dd24ff46af3ae6ee]\", \"[compute 3cea4534bbc15632]\", \"[compute f6e47efa50226beb]\", \"[compute 3b90165a77d95cdf]\", \"[compute 6f6a359d1166bb27]\", \"[compute 4b5aedc0e96b0770]\", \"[compute 198f6dfd2b81bcea]\", \"[compute cb9647e77864cb3a]\", \"[compute 3df629ffc3d0a2a6]\", \"[compute f28a33a89eaa2caa]\", \"[compute ffd93c8a029ff016]\", \"[compute 5552dac6a2b7a1fd]\", \"[compute 162216b9cfd91aaf]\", \"[compute 4ddd6f9702fab2a7]\", \"[compute 5e68767498c57eb6]\", \"[compute caa78b8ca62bc3d6]\", \"[compute 28918b7150a7aad5]\", \"[compute f94e5d8bf4e1cf05]\", \"[compute 190fbf0ebe040169]\", \"[compute a63e2dfc25ba3155]\", \"[compute 9205d2655bf8cc88]\", \"[compute 894c91654720595f]\", \"[compute 5c09eb42b7a3c362]\", \"[compute 35e51bb27a463294]\", \"[compute c85822de2e41cfaa]\", \"[compute 7bb5b1b91d283a28]\", \"[compute a197f50cd8481541]\", \"[compute 969c1cef8b783b39]\", \"[compute e30970f1727063fd]\"], marker count mismatch (6965 runtime, 7546 recorded), indexed DRED builder contexts matched: 0, commands 11360..11424 between its barriers:; command 11419 (op 6 Dispatch): no marker; command 11421 (op 6 Dispatch): no marker; command 11423 (op 6 Dispatch): no marker; no completed breadcrumbs (0/2, first op op 46 BeginCommandList), execution unconfirmed, current list 14, id 8928, pipelines []; no completed breadcrumbs (0/5, first op op 46 BeginCommandList), execution unconfirmed, current list 15, id 8876, pipelines [\"[compute dede4add85d1b300]\", \"[compute 565cc0b38920b229]\"]; no completed breadcrumbs (0/2, first op op 46 BeginCommandList), execution unconfirmed, current list 16, id 8929, pipelines []; no completed breadcrumbs (0/21, first op op 46 BeginCommandList), execution unconfirmed, current list 17, id 8877, pipelines [\"[compute e060e18427b8cf33]\", \"[compute bfad8c6743ac5977]\", \"[compute 9854c48c240515f7]\", \"[compute 54bcc8478432ba15]\", \"[compute 0c0380d9ec648626]\", \"[compute f7fecc64e2b98ed5]\", \"[compute d240837d597ce9d1]\", \"[compute 738350c1a01b713a]\", \"[compute a83a0864ccef9b67]\", \"[compute 0ccc14877cbec21e]\", \"[compute 1c8165626a581de4]\"]; no completed breadcrumbs (0/2, first op op 46 BeginCommandList), execution unconfirmed, current list 18, id 8930, pipelines []; no completed breadcrumbs (0/4, first op op 46 BeginCommandList), execution unconfirmed, current list 19, id 8878, pipelines []; no completed breadcrumbs (0/2, first op op 46 BeginCommandList), execution unconfirmed, current list 20, id 8931, pipelines []; no completed breadcrumbs (0/45, first op op 46 BeginCommandList), execution unconfirmed, current list 21, id 8880, pipelines [\"[compute 5af5bbc0c3267799]\", \"[compute 0e90505eff274aa4]\", \"[compute 1f1fbd86759b3da2]\", \"[compute b96880482a17f632]\", \"[compute e4a9f58e3acfcf7b]\", \"[compute c4183d3cbee28e8e]\"]; no completed breadcrumbs (0/3, first op op 46 BeginCommandList), execution unconfirmed, no matching command list metadata; no completed breadcrumbs (0/61, first op op 46 BeginCommandList), execution unconfirmed, current list 24, id 8882, pipelines [\"[compute b0dacb40e18deaeb]\", \"[compute ba4e20a2fd348338]\", \"[compute 9ef9a9d818b27236]\", \"[compute 2f03a2df10503cef]\", \"[compute 2dc602192abf6288]\", \"[compute 82849f7a614208eb]\", \"[compute 823508a887296d8f]\", \"[compute 0b5f4364e06ab9c9]\", \"[compute a521527aeaccfb0e]\", \"[compute 13dfdd3b1136e407]\", \"[compute 88994c3496045f51]\", \"[compute 754e38ca2378a43e]\", \"[compute ad3385fef83fdf3c]\"]; no completed breadcrumbs (0/2, first op op 46 BeginCommandList), execution unconfirmed, current list 25, id 8933, pipelines []; no completed breadcrumbs (0/399, first op op 46 BeginCommandList), execution unconfirmed, current list 26, id 8868, pipelines [\"[compute 9146291b38ea9ce1]\", \"[compute 764ca63daec9c616]\", \"[compute 87bf9e3f2bf2f052]\", \"[mesh db875f50a166bd91]\", \"[mesh 1591e054b91e2c30]\", \"[mesh f33cc8107c7d896c]\", \"[mesh f507ff49d4aadd4b]\", \"[mesh 7eefb872d56bb1d8, pixel 8c5512c9589ff899]\", \"[mesh e8acddeb40f14cdf]\", \"[mesh a8e5e4f020801f78]\", \"[mesh 656fdcac1e85f2ea]\", \"[mesh eea21ef295437d8e]\", \"[mesh e8acddeb40f14cdf]\", \"[mesh f2d1a68dd8578797]\", \"[mesh a8e5e4f020801f78]\", \"[mesh f2d1a68dd8578797]\", \"[mesh a8e5e4f020801f78]\", \"[mesh f2d1a68dd8578797]\", \"[mesh 656fdcac1e85f2ea]\", \"[mesh f2d1a68dd8578797]\", \"[mesh 8ded0d53f8c51e1f]\", \"[mesh 656fdcac1e85f2ea]\", \"[mesh f2d1a68dd8578797]\", \"[mesh 656fdcac1e85f2ea]\", \"[mesh 8ded0d53f8c51e1f]\", \"[mesh a8e5e4f020801f78]\", \"[mesh 8ded0d53f8c51e1f]\", \"[mesh f2d1a68dd8578797]\", \"[mesh 656fdcac1e85f2ea]\", \"[mesh f2d1a68dd8578797]\", \"[mesh 656fdcac1e85f2ea]\", \"[mesh eea21ef295437d8e]\", \"[mesh 8ded0d53f8c51e1f]\", \"[mesh 656fdcac1e85f2ea]\", \"[mesh 8ded0d53f8c51e1f]\", \"[mesh f2d1a68dd8578797]\", \"[mesh 8ded0d53f8c51e1f]\", \"[mesh f2d1a68dd8578797]\", \"[mesh 8ded0d53f8c51e1f]\", \"[mesh 656fdcac1e85f2ea]\", \"[mesh 8ded0d53f8c51e1f]\", \"[mesh 656fdcac1e85f2ea]\", \"[mesh 8ded0d53f8c51e1f]\", \"[mesh 656fdcac1e85f2ea]\", \"[mesh a8e5e4f020801f78]\", \"[mesh 656fdcac1e85f2ea]\", \"[mesh 8ded0d53f8c51e1f]\", \"[mesh 656fdcac1e85f2ea]\"] and 7 more; no completed breadcrumbs (0/2, first op op 46 BeginCommandList), execution unconfirmed, current list 27, id 8934, pipelines []; no completed breadcrumbs (0/999, first op op 46 BeginCommandList), execution unconfirmed, current list 28, id 8787, pipelines [\"[compute 9146291b38ea9ce1]\", \"[compute 764ca63daec9c616]\", \"[compute 87bf9e3f2bf2f052]\", \"[mesh db875f50a166bd91]\", \"[mesh c98d45f9c0757861]\", \"[mesh 025046813305851c]\", \"[mesh f507ff49d4aadd4b]\", \"[mesh 1591e054b91e2c30]\", \"[mesh f507ff49d4aadd4b]\", \"[mesh c5cb8831e00573bd]\", \"[mesh 88aa1ffcc2d179f2]\", \"[mesh c5cb8831e00573bd]\", \"[mesh 88aa1ffcc2d179f2]\", \"[mesh c5cb8831e00573bd]\", \"[mesh 88aa1ffcc2d179f2]\", \"[mesh c5cb8831e00573bd]\", \"[mesh 88aa1ffcc2d179f2]\", \"[mesh 4adfa13bea1c556a]\", \"[mesh fa746ce8f67dac96]\", \"[mesh 4adfa13bea1c556a]\", \"[mesh bb575c217fa39741]\", \"[mesh 4adfa13bea1c556a]\", \"[mesh f811432cfa6a15b3]\", \"[mesh 4adfa13bea1c556a]\", \"[mesh d46a687792498e95]\", \"[mesh babb8f7ef413ec3b]\", \"[mesh e8468d7df5c4e670]\", \"[mesh a466a770c5ef17c2]\", \"[mesh e8468d7df5c4e670]\", \"[mesh a466a770c5ef17c2]\", \"[mesh e8468d7df5c4e670]\", \"[mesh 4adfa13bea1c556a]\", \"[mesh 7eefb872d56bb1d8, pixel 8c5512c9589ff899]\", \"[mesh 0f475f44b2f6e186]\", \"[mesh b20a06b7ec93f938]\", \"[mesh 9b1c4962b8563f63]\", \"[mesh b20a06b7ec93f938]\", \"[mesh 6016f52cd61f30f6]\", \"[mesh 724849bc5c233d84]\", \"[mesh 239faffe6d32e93e]\", \"[mesh 724849bc5c233d84]\", \"[mesh 6016f52cd61f30f6]\", \"[mesh 8ded0d53f8c51e1f]\", \"[mesh e8acddeb40f14cdf]\", \"[mesh a8e5e4f020801f78]\", \"[mesh 656fdcac1e85f2ea]\", \"[mesh eea21ef295437d8e]\", \"[mesh e8acddeb40f14cdf]\"] and 47 more; no completed breadcrumbs (0/2, first op op 46 BeginCommandList), execution unconfirmed, current list 29, id 8935, pipelines []; list 13 of 30, of its 7546: native-list direct dispatch [compute e30970f1727063fd] group_base=0 groups=1x1x1 builder=false [recording=8785]; list 13 of 30, of its 7546: native-list direct dispatch [compute e30970f1727063fd] group_base=0 groups=1x1x1 builder=false [recording=8785]; list 13 of 30, of its 7546: native-list direct dispatch [compute e30970f1727063fd] group_base=0 groups=1x1x1 builder=false [recording=8785]; list 13 of 30, of its 7546: native-list direct dispatch [compute e30970f1727063fd] group_base=0 groups=1x1x1 builder=false [recording=8785]; list 13 of 30, of its 7546: native-list direct dispatch [compute e30970f1727063fd] group_base=0 groups=1x1x1 builder=false [recording=8785]; list 13 of 30, of its 7546: native-list direct dispatch [compute e30970f1727063fd] group_base=0 groups=1x1x1 builder=false [recording=8785]; device removed: GPU 不响应更多的命令，最为可能的原因是调用应用程序传递了无效的命令。 (0x887A0006); no debug layer messages (LARP_D3D12_DEBUG=1, where the D3D12 has the layer; vkd3d-proton has none, and reports a fault in its own log with VKD3D_CONFIG=fault and VKD3D_DEBUG=err; for one capture run only, since with fault it gives up on a wait for the card after 5 s)"
+ }
+}

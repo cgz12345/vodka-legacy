@@ -1,0 +1,65 @@
+{
+ "workflow_runs": {
+  "full_windows": {
+   "run_id": 51917293559,
+   "head_sha": "5a41080f70452f4cb357f91c532d139e6c1ddca6",
+   "name": "Isolated maintenance 8 raw table address preflight",
+   "conclusion": "success",
+   "artifact": 17900628519,
+   "symbols_artifact": 17900758583
+  },
+  "focused_windows": {
+   "run_id": 51917293606
+  }
+ },
+ "artifact_files": {
+  "artifact-m8.zip": {
+   "bytes": 59747834,
+   "sha256": "58de50c868f9684b0b31f2b8245bd4706fce6416843e76fdd0cc946b8244514b"
+  },
+  "candidate092.json": {
+   "bytes": 29498,
+   "sha256": "486908c6212f9daf9fffbe03ae682c343443ef807d00447932e1c95d856c3cdb"
+  },
+  "SHA256SUMS.txt": {
+   "bytes": 83,
+   "sha256": "d1f5507d4575824b21d03771effe387adbcd3b240b7cad221c73ac87c9022862"
+  },
+  "vodka-win64.zip": {
+   "bytes": 59851133,
+   "sha256": "8626c31eeb88b102add1ddceb265160e37dc29c25de9cb59d3d86a535d367afc"
+  }
+ },
+ "unpacked_play": {
+  "BUILD-ID.txt": {
+   "bytes": 28,
+   "sha256": "1cc4b4af4ab7dce21c63b2401db84b839366ba7929b9dbc9358a20df0c533a55",
+   "content": "931933fd8dc7-20261226075105"
+  },
+  "vodka.exe": {
+   "bytes": 39964672,
+   "sha256": "d54b01e9c511d4eef688b0286e6afcf10a231bfc24309c1c0f5d399f560e5112"
+  },
+  "vodka-launcher.exe": {
+   "bytes": 21387776,
+   "sha256": "ab0b9238fa292114a177cb66ec6e710369f0911428637a42bd8b8daafdec8c72"
+  },
+  "scripts/get-runtimes.ps1": {
+   "bytes": 16210,
+   "sha256": "3acfcedc49a78e6fd018aab5b19c3323dcbcc6accb43fe3faeab0591547e7954"
+  },
+  "README.md": {
+   "sha256": "e2a066dc19f1f03f61ecd6549ca1c4abec463225ec30e8d88bec5f3329a0339d"
+  },
+  "shader-replace_files": 342
+ },
+ "runtime_fetch": {
+  "script": "play/scripts/get-runtimes.ps1",
+  "result": "success; verified and wrote D3D12 1.620.2, DLSS 310.9.16, Streamline 2.14.16, MFG-Unlocker 1.7.3, FidelityFX SDK 2.4.0, XeSS SDK 3.0.2, SDL3 3d.4.20"
+ },
+ "isolation": {
+  "root": "C:/v100-work-m8/bvh-m8",
+  "cache": "junction -> C:/v100-caches/m8-bvh-m8",
+  "data": "shared read-only data-master copied per run into runs/bvh1/data (no writes to original game directory)"
+ }
+}

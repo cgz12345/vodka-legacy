@@ -1,0 +1,14 @@
+artifact artifact-m8.zip bytes=59747834 sha256=58de50c868f9684b0b31f2b8245bd4706fce6416843e76fdd0cc946b8244514b OK (expected)
+candidate092.json bytes=29498 sha256=486908c6212f9daf9fffbe03ae682c343443ef807d00447932e1c95d856c3cdb OK
+SHA256SUMS.txt bytes=83 sha256=d1f5507d4575824b21d03771effe387adbcd3b240b7cad221c73ac87c9022862 line="8626c31eeb88b102add1ddceb265160e37dc29c25de9cb59d3d86a535d367afc  vodka-win64.zip" OK
+vodka-win64.zip bytes=59851133 sha256=8626c31eeb88b102add1ddceb265160e37dc29c25de9cb59d3d86a535d367afc OK (matches SHA256SUMS and research/maintenance-7 README)
+inner zip entries=360 unpacked_bytes=104394496
+BUILD-ID.txt content=931933fd8dc7-20261226075105 matches CI build id
+source_commit=931933fd8dc7db7d8b3e9175a50a2891277a6b95 source_tree=9e78da08bfc59d64ca428cf7a873a1d50e777b2e maintenance_stage=isolated-v100-retest-raw-table-address hardware_test_base=672fe976891266f8ba6cb09692e0de0b544d7167 hardware_test_wrapper=8f21481dfc429dc97237f858666f6529f37919e8 post_patches=129 candidate=true production_ready=false
+post_patches tail: maintenance-directory-and-builder-marker.patch, maintenance-indexed-context.patch, maintenance-raw-page-crossing.patch, maintenance-raw-table-view.patch
+vodka.exe bytes=39964672 sha256=d54b01e9c511d4eef688b0286e6afcf10a231bfc24309c1c0f5d399f560e5112 OK (matches PDB GUID/Age a6f85975-2348-4b32-9b73-ac882f6ab3fc/1 in README)
+vodka-launcher.exe bytes=21387776 sha256=ab0b9238fa292114a177cb66ec6e710369f0911428637a42bd8b8daafdec8c72 OK
+scripts/get-runtimes.ps1 bytes=16210 sha256=3acfcedc49a78e6fd018aab5b19c3323dcbcc6accb43fe3faeab0591547e7954 OK (identical to M6 template)
+README.md sha256=e2a066dc19f1f03f61ecd6549ca1c4abec463225ec30e8d88bec5f3329a0339d
+shader-replace files=342 (258 .dxil, 7 .interface, 64 .views, 3 .cbvs, 3 .srvs, 3 .tsrvs, 4 .tuavs; subdirs heap-2097152=98 no-ray=28 no-ray64=26 wave64=6 nvidia-od=2)
+symbols artifact 17900758583 (27554672 B) NOT downloaded (only sha/pdb guid from README)
