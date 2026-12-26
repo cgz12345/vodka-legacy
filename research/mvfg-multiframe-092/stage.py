@@ -9,9 +9,9 @@ BASE_WRAPPER = 'c7fe23eff1c6d22aa45e91d062dd57e102c8a48c'
 BASE_MANIFEST_SHA = '698c515d9c27c888f2aa29d49fe3b4a81aba2e9256e52a776783672287a763d1'
 PATCH = 'research/mvfg-multiframe-092/mvfg277-rebased.patch.gz'
 PATCH_NAME = 'maintenance-mvfg277-rebased.patch'
-GZIP_SHA = '6fa13345f86e680a7c9c83264011373477cac9e979e7e9ad11b6258223f87771'
-PATCH_SHA = '8f7ea41f2d9d129dd93c82ede10157cf78acf14764d3d7cbca8ff9274d6284a1'
-TREE = 'e7f694d0583627ce4c7c43c7b6a8134fa79ed29e'
+GZIP_SHA = 'fe8239c6dc9c9898bb5e405f43a072ef5c3d0a5e2d45789032b9aa994c449bc4'
+PATCH_SHA = '593dbcae34b1a684417aad843aa0539eabb211147735b97d9cd70bdc65e5892e'
+TREE = 'e6ad8ab9dc650d1cac86363263a39a6999ae9644'
 STAGE = 'isolated-mvfg-092-research'
 
 def digest(data):

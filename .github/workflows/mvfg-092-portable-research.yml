@@ -56,7 +56,7 @@ jobs:
           python (Join-Path $fixed "tools/prepare-vodka092.py") --vodka vodka-base --out vodka-candidate --ledger candidate092.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $ledger = Get-Content candidate092.json -Raw | ConvertFrom-Json
-          if ($ledger.source_tree -ne "e7f694d0583627ce4c7c43c7b6a8134fa79ed29e" -or $ledger.production_ready -or $ledger.maintenance_stage -ne "isolated-mvfg-092-research") { throw "invalid isolated maintenance receipt" }
+          if ($ledger.source_tree -ne "e6ad8ab9dc650d1cac86363263a39a6999ae9644" -or $ledger.production_ready -or $ledger.maintenance_stage -ne "isolated-mvfg-092-research") { throw "invalid isolated maintenance receipt" }
           python tools/test-verify-vodka-package-coherence.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -B tools/test-verify-vodka-symbols.py
