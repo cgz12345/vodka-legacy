@@ -25,3 +25,29 @@ Stage 4 passed the actual compute-to-classic-raster WARP gate [run 51961177251](
 To make an experimental sidecar from locally supplied game/shader data, use `make-pack <created-shaders.bin or game-folder> <new render.legacy-mesh.pack> --legacy-mesh-pairs <manifest.txt> --legacy-pixel-pack <ordinary render.pack> [--no-rays] [card options]`. Each manifest line is a mesh hash for a depth-only pair, or `mesh_hash pixel_hash pixel|quad` (hexadecimal). The pixel program is fetched from the actual ordinary pack; the runtime reader refuses other code bytes or variants. This is not a replacement for the ordinary pack. The sidecar writer requires an actual SDK validator, refuses unknown/unproved inputs and cannot overwrite an existing output.
 
 The local real pack writer test passed, with synthetic console XDAT/XBCH/FSSM and actual GFX10 compilation. The actual CLI using Microsoft's Linux libdxil validator emitted a byte-for-byte identical two-pair sidecar, and Microsoft's official dxv accepted compute, depth/linked vertex and PS shader bytes. Isolated native Pack/bindings Windows-target Rust typechecking passed; full local native workspace cross-check cannot build the unrelated Opus C dependency without MinGW, so Windows CI must execute the real native reader against the actual writer/CLI fixture and ordinary regression. No pack selection is wired into gameplay, no native recorder binding, PSO creation or adapter-gate bypass is installed yet. Next integrate physical scratch binding and lifetime, pipeline creation, direct and indirect recorder, then real old hardware. Exact source tree 31414ae05980944df17fc667d8f35cda311dab1a. Reconstruct with prepare_stage5.py.
+
+### Stage 6: native explicit compute/raster pair and checked direct recorder
+
+Exact stage-5 successor source tree `77831ccd55b8a6dc9ad9d3f04692ecc1c57fd7d1`
+(`prepare_stage6.py` independently verifies the patch/archive and exact base/tree).
+The native renderer now has `LegacyDraw`, using the same ordinary title root-signature
+builder/Plan for producer and pixel bindings and reserving private u251, t127 and
+unpack b0 separately. The real compute and non-Mesh graphics PSOs use the actual paired
+DXIL and exact selected PS, with disjoint full identity including the paired pack cache,
+fixed state and both root signatures. Checked dedicated scratch and all chunk counts
+feed Dispatch, UAV→non-pixel SRV transition, DrawInstanced, SRV→UAV transition.
+Zero groups do not issue work and overflow/invalid scratch/direct-list mismatch
+refuse before work is recorded. The caller must hold the pair, scratch and title resources
+until its list's queue fence, preflight title roots, bind both ordinary plans, and override
+the producer's FirstGroupX with the supplied chunk base. No native adapter capability,
+ordinary PSO selection, or title dispatch logic has been changed.
+
+Windows CI requires actual packed synthetic console producer and Quad/depth-only
+VS pipeline construction, native two-chunk WARP raster occlusion count (2048 samples),
+final scratch header (4 vertices, 3 primitives, valid), exact chunk callback bases,
+negative pair and scratch cases; no missing fixture or skipped test counts as GPU evidence.
+Local verification: Windows-target typecheck of actual renderer helper/root builder
+and fixture (isolated modules, no GPU), exact independent patch replay. WARP results
+await the workflow; this is not real-game execution. Remaining: title Recorder integration,
+title resource/state binding preflight, in-flight ownership and indirect emulation, then
+actual device/game validation before considering its hardware requirements.

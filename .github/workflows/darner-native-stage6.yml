@@ -1,0 +1,83 @@
+name: Darner Native stage 6 actual native direct mesh pair PSOs and raster
+on:
+  workflow_dispatch:
+  push:
+    branches: [darner-native-dev]
+    paths:
+      - 'research/darner-native/stage6-native-pair-record.patch.gz'
+      - 'research/darner-native/prepare_stage6.py'
+      - '.github/workflows/darner-native-stage6.yml'
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reconstruct exact Darner Native tree
+        run: python3 research/darner-native/prepare_stage6.py --out darner-source
+      - name: Test checked scratch ABI and bounded chunks
+        run: |
+          rustc --edition=2024 --test darner-source/native/crates/darner-pc/src/render/mesh_compat.rs -o mesh-layout-test
+          ./mesh-layout-test --nocapture
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reconstruct exact Darner Native tree
+        run: python research/darner-native/prepare_stage6.py --out darner-source
+      - name: Build actual console mesh pair pack and validate real shader variants
+        working-directory: darner-source
+        run: |
+          $env:DARNER_LEGACY_PAIR_FIXTURE = Join-Path (Get-Location).Path "stage5-fixture"
+          cargo test --locked -p darner-pack --lib actual_legacy_pair_pack_roundtrip_and_mismatch_refusal -- --nocapture 2>&1 | Tee-Object pack-pair.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path pack-pair.log -SimpleMatch '1 passed; 0 failed; 0 ignored')) { throw 'the actual pack writer test must run' }
+          if (-not (Select-String -Path pack-pair.log -SimpleMatch 'legacy mesh pack writer: actual GFX10 compute and linked vertex pair roundtrip, separate selector/cache digests, mismatch refusal')) { throw 'missing actual writer receipt' }
+      - name: Generate the identical pair sidecar through the real CLI and SDK validator
+        working-directory: darner-source
+        run: |
+          $p = Join-Path (Get-Location).Path "stage5-fixture"
+          cargo run --locked -p darner-pack --bin make-pack -- "$p/created-shaders.bin" "$p/cli-mesh-pairs.pack" --legacy-mesh-pairs "$p/pairs.txt" --legacy-pixel-pack "$p/render.pack" --no-rays
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash "$p/mesh-pairs.pack" -Algorithm SHA256).Hash -ne (Get-FileHash "$p/cli-mesh-pairs.pack" -Algorithm SHA256).Hash) { throw 'CLI sidecar and actual writer disagree' }
+      - name: Real native Pack reader cross-workspace test
+        working-directory: darner-source
+        run: |
+          $env:DARNER_LEGACY_PAIR_FIXTURE = Join-Path (Get-Location).Path "stage5-fixture"
+          cargo test --locked --manifest-path native/Cargo.toml -p darner-pc --lib actual_legacy_pair_from_real_pack_writer -- --nocapture 2>&1 | Tee-Object native-pair.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path native-pair.log -SimpleMatch '1 passed; 0 failed; 0 ignored')) { throw 'the native reader test must run' }
+          if (-not (Select-String -Path native-pair.log -SimpleMatch 'legacy mesh native Pack reader: actual paired producer/unpack bytes, ordinary isolation, exact pixel variant/card/cache and refusal verified')) { throw 'missing real native reader receipt' }
+      - name: Actual native direct recorder pair on WARP
+        working-directory: darner-source
+        run: |
+          $env:DARNER_LEGACY_PAIR_FIXTURE = Join-Path (Get-Location).Path "stage5-fixture"
+          cargo test --locked --manifest-path native/Cargo.toml -p darner-pc --lib actual_legacy_pair_native_direct_warp -- --nocapture 2>&1 | Tee-Object native-direct-warp.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path native-direct-warp.log -SimpleMatch '1 passed; 0 failed; 0 ignored')) { throw 'the native direct WARP test must run' }
+          if (-not (Select-String -Path native-direct-warp.log -SimpleMatch 'legacy native direct WARP: paired PSOs, exact title bases, two scratch chunks, 2048 raster samples and final producer counts')) { throw 'missing actual native raster samples' }
+      - name: Ordinary native lookup regression
+        working-directory: darner-source
+        run: |
+          cargo test --locked --manifest-path native/Cargo.toml -p darner-pc --lib a_program_is_found_by_hash_and_stage_with_its_bindings -- --nocapture
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo check --locked -p darner-pack --tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo check --locked --manifest-path native/Cargo.toml -p darner-pc --tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Actual compute-to-raster WARP regression
+        working-directory: darner-source
+        run: |
+          cargo test --locked -p darner-shader --lib legacy_mesh_compute_raster_warp_readback -- --nocapture 2>&1 | Tee-Object warp-raster.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path warp-raster.log -SimpleMatch 'legacy mesh WARP raster: actual GFX10 producer and unpack VS matched 1024 varying samples and 992 flat primitive attributes')) { throw 'missing actual raster pixel samples' }
