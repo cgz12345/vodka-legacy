@@ -898,3 +898,36 @@ integer pixel readbacks must agree with the independent expected
 material IDs and outside-triangle sentinel for both layouts. The
 Windows mandatory shader/native gates explicitly require the new fixture
 by name; no previous fixture or validation requirement is relaxed.
+
+### Stage 59: reuse actual private scratch root arguments across mesh packets
+
+All NoMesh recorders (direct, single-record indirect, packed indirect)
+previously wrote the same space52 geometry UAV and SRV on each packet.
+They also wrote all four unchanged/cumulative GroupID root constant words
+and the mapped SRV outside the already-proven `Sent` cache. Those direct
+D3D12 calls repeatedly dirty root arguments even when they remain the
+same at their independent compute/graphics bind points. For a 256-packet
+list with a stable pair and allocation that is 512 geometry root view
+sets before map/constants; the cache can elide unchanged values.
+
+Use the normal `Sent::set` and `Sent::constants` paths for those exact
+private volatile root arguments, including the HostList GPU-write log
+synchronization. The existing bind routine still resolves all title
+resources, flushes barriers, sets PSOs, handles root/heap/list changes and
+synchronizes root epochs before private scratch binding. Foreign prep
+still calls `host_compute_lost`; the actual indirect command signatures
+contain only DISPATCH or DRAW with no root arguments. No geometry,
+resource transition, ID mapping, raster coverage, or draw order is
+changed.
+
+A portable actual FastSent suite passed 9/9 including a new private-root
+epoch and invalidation test. The mandatory native WARP fixture compiles
+the real private direct/mapped compute root ABIs and vertex-space SRV,
+then emits the same raw native `Sent` methods used by production.
+Ten counted compute/draw indirect packets alter scratch data, GroupID,
+map GPU VA and scratch GPU VA; foreign compute-only, graphics-only and
+whole-root invalidation are exercised. It must read exact R32_UINT
+pixels [642,643,643,77,88,88,88,88,647,647] and count exactly 12 slot
+elisions and one whole-constant elision for both existing Sent
+implementations. Both fixtures are required in the >=25 no-skip NoMesh
+gate. No physical V100 FPS measurement is asserted.

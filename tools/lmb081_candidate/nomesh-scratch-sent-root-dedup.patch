@@ -1,0 +1,521 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index ef84df0..393e6fa 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -29,6 +29,8 @@ use crate::shadow::Shadow;
+ use crate::tablefill::Described;
+ 
+ mod water;
++#[cfg(test)]
++mod nomesh_sent_tests;
+ 
+ const INLINE_ROOT_CONSTS: usize = 16;
+ 
+@@ -5303,12 +5305,24 @@ impl Sent {
+     /// in memory that lives until the list has run, the handle in the bound
+     /// heap.
+     unsafe fn set(&mut self, list: &HostList, compute: bool, param: u32, kind: Arg, value: u64) {
+-        use crate::tablefill::{N, add};
+-        let table = kind == Arg::Table;
+-        let emit = if let Some(fast) = self.fast_mut() {
++        // SAFETY: the caller's. Keep the existing HostList GPU-write sync
++        // before consulting the root slot. The raw emitter is also used
++        // by the native NoMesh fixture with private volatile roots only.
++        unsafe { self.set_raw(&list.list, compute, param, kind, value, |fast| {
+             if !fast.gpu_writes_seen(list.root_data_epoch()) {
+                 list.with_root_data_writes(|log, writes| fast.sync_gpu_writes(log, writes, Arg::Cbv as u8));
+             }
++        }) }
++    }
++
++    /// Same exact native emitter, separate from the HostList adapter so a
++    /// real system-WARP direct list can exercise the production cache.
++    unsafe fn set_raw(&mut self, l: &ID3D12GraphicsCommandList, compute: bool, param: u32,
++        kind: Arg, value: u64, prepare_fast: impl FnOnce(&mut v2_bind::FastSent)) {
++        use crate::tablefill::{N, add};
++        let table = kind == Arg::Table;
++        let emit = if let Some(fast) = self.fast_mut() {
++            prepare_fast(fast);
+             fast.check_and_update_slot(compute, param, kind as u8, value)
+         } else {
+             let had = self.at(compute, param);
+@@ -5326,7 +5340,6 @@ impl Sent {
+             return;
+         }
+         add(if table { N::RootTables } else { N::RootViews }, 1);
+-        let l = &list.list;
+         // SAFETY: the caller's.
+         unsafe {
+             match (kind, compute) {
+@@ -5353,6 +5366,12 @@ impl Sent {
+     /// An open list with the root signature of `param` set; `values` covers
+     /// the parameter.
+     unsafe fn constants(&mut self, list: &HostList, compute: bool, param: u32, values: &[u32]) {
++        // SAFETY: the caller's.
++        unsafe { self.constants_raw(&list.list, compute, param, values) }
++    }
++
++    unsafe fn constants_raw(&mut self, l: &ID3D12GraphicsCommandList, compute: bool,
++        param: u32, values: &[u32]) {
+         use crate::tablefill::{N, add};
+         let changed = if let Some(fast) = self.fast_mut() {
+             fast.check_and_update_constants(compute, param, Arg::Constants as u8, values)
+@@ -5382,7 +5401,6 @@ impl Sent {
+             return;
+         };
+         add(N::RootConstants, 1);
+-        let l = &list.list;
+         let count = count as u32;
+         let dest_offset = start as u32;
+         // SAFETY: the caller's; the changed span lies within `values`.
+@@ -10428,11 +10446,15 @@ impl State {
+                 list.note_op(|| format!("LMB NoMesh compute base={} groups={} scratch={gpu:#x} {}", chunk.title_base_group, chunk.groups, p.name));
+                 #[cfg(not(feature = "diagnostics"))]
+                 list.note_program(|| format!("LMB NoMesh compute base={} groups={} scratch={gpu:#x} {}", chunk.title_base_group, chunk.groups, p.name));
++                // Volatile space52 root arguments persist per bind point.
++                // bind_at already synchronizes Sent and invalidates it
++                // on root/heap/list changes. Pure dispatch/draw indirect
++                // signatures do not overwrite root arguments.
+                 unsafe {
+-                    commands.SetComputeRootUnorderedAccessView(cs_binding.buffer_param, gpu);
++                    self.sent.set(list, true, cs_binding.buffer_param, Arg::Uav, gpu);
+                     if let Some(param) = cs_binding.group_param {
+                         let constants = [chunk.title_base_group, 0, 0, 0];
+-                        commands.SetComputeRoot32BitConstants(param, 4, constants.as_ptr().cast(), 0);
++                        self.sent.constants(list, true, param, &constants);
+                     }
+                     commands.Dispatch(chunk.groups, 1, 1);
+                     commands.ResourceBarrier(&[crate::host::transition(&scratch.buffer,
+@@ -10444,7 +10466,7 @@ impl State {
+                 // Unpack VS has no vertex inputs and every chunk starts at
+                 // vertex ID zero. Restore title topology below the loop.
+                 emit_topology_dedup(list, &mut self.sent, 4);
+-                unsafe { commands.SetGraphicsRootShaderResourceView(vs_binding.buffer_param, gpu) };
++                unsafe { self.sent.set(list, false, vs_binding.buffer_param, Arg::Srv, gpu) };
+                 #[cfg(feature = "diagnostics")]
+                 list.note_op(|| format!("LMB NoMesh unpack vertices={} scratch={gpu:#x} {}", chunk.draw_vertices, p.name));
+                 #[cfg(not(feature = "diagnostics"))]
+@@ -10553,10 +10575,10 @@ impl State {
+                 #[cfg(not(feature = "diagnostics"))]
+                 list.note_program(|| format!("LMB NoMesh indirect compute part={part} base={} packet={packet_at:#x} {}", chunk.title_base_group, p.name));
+                 unsafe {
+-                    commands.SetComputeRootUnorderedAccessView(cs_binding.buffer_param, gpu);
++                    self.sent.set(list, true, cs_binding.buffer_param, Arg::Uav, gpu);
+                     if let Some(param) = cs_binding.group_param {
+                         let constants = [chunk.title_base_group, 0, 0, 0];
+-                        commands.SetComputeRoot32BitConstants(param, 4, constants.as_ptr().cast(), 0);
++                        self.sent.constants(list, true, param, &constants);
+                     }
+                     commands.ExecuteIndirect(&dispatch_sig, 1, &packet_buf, packet_at,
+                         Some(&packet_buf), packet_at + crate::indirect::NOMESH_COUNT_OFFSET);
+@@ -10568,7 +10590,7 @@ impl State {
+                 if !self.bind_at(list, p, false, false, false) { return Err(Reason::BindFailed); }
+                 self.targets_used(list);
+                 emit_topology_dedup(list, &mut self.sent, 4);
+-                unsafe { commands.SetGraphicsRootShaderResourceView(vs_binding.buffer_param, gpu) };
++                unsafe { self.sent.set(list, false, vs_binding.buffer_param, Arg::Srv, gpu) };
+                 #[cfg(feature = "diagnostics")]
+                 list.note_op(|| format!("LMB NoMesh indirect raster part={part} packet={packet_at:#x} {}", p.name));
+                 #[cfg(not(feature = "diagnostics"))]
+@@ -10682,9 +10704,9 @@ impl State {
+                     #[cfg(not(feature = "diagnostics"))]
+                     list.note_program(|| format!("LMB NoMesh packed compute first={} part={part} packet={packet_at:#x} {}", plan.first, p.name));
+                     unsafe {
+-                        commands.SetComputeRootUnorderedAccessView(cs_binding.buffer_param, gpu);
++                        self.sent.set(list, true, cs_binding.buffer_param, Arg::Uav, gpu);
+                         if let Some((param, map)) = cs_binding.map_param.zip(mapped) {
+-                            commands.SetComputeRootShaderResourceView(param, map);
++                            self.sent.set(list, true, param, Arg::Srv, map);
+                         }
+                         commands.ExecuteIndirect(&dispatch_sig, 1, &output.packets, packet_at,
+                             Some(&output.packets), packet_at + crate::indirect::NOMESH_COUNT_OFFSET);
+@@ -10696,7 +10718,7 @@ impl State {
+                     if !self.bind_at(list, raster, false, false, false) { return Err(Reason::BindFailed); }
+                     self.targets_used(list);
+                     emit_topology_dedup(list, &mut self.sent, 4);
+-                    unsafe { commands.SetGraphicsRootShaderResourceView(vs_binding.buffer_param, gpu) };
++                    unsafe { self.sent.set(list, false, vs_binding.buffer_param, Arg::Srv, gpu) };
+                     #[cfg(feature = "diagnostics")]
+                     list.note_op(|| format!("LMB NoMesh packed raster first={} part={part} packet={packet_at:#x} {}", plan.first, p.name));
+                     #[cfg(not(feature = "diagnostics"))]
+diff --git a/crates/larp-gpu/src/draw/nomesh_sent_tests.rs b/crates/larp-gpu/src/draw/nomesh_sent_tests.rs
+new file mode 100644
+index 0000000..2f9c3f5
+--- /dev/null
++++ b/crates/larp-gpu/src/draw/nomesh_sent_tests.rs
+@@ -0,0 +1,318 @@
++//! Native WARP proof of the same Sent emitter used by private space52
++//! NoMesh packets. No title assets, host singleton or feature override.
++use super::{Arg, LEGACY_ELISIONS, Sent, v2_bind};
++use windows::Win32::Foundation::RECT;
++use windows::Win32::Graphics::{
++    Direct3D::{D3D_FEATURE_LEVEL_12_0, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST, ID3DBlob, Fxc::D3DCompile},
++    Direct3D12::*,
++    Dxgi::{CreateDXGIFactory1, IDXGIAdapter, IDXGIFactory4,
++        Common::{DXGI_FORMAT_R32_UINT, DXGI_SAMPLE_DESC}},
++};
++use windows::core::{Interface, PCSTR, s};
++
++const W: u32 = 10;
++const ROW: u32 = 256;
++const DIRECT_CS: &str = r#"
++cbuffer Bases : register(b0,space52) { uint base; uint a; uint b; uint c; };
++RWByteAddressBuffer geometry : register(u0,space52);
++[numthreads(1,1,1)]
++void main() { geometry.Store(0,base+a+b+c); }
++"#;
++const MAPPED_CS: &str = r#"
++ByteAddressBuffer mapping : register(t0,space52);
++RWByteAddressBuffer geometry : register(u0,space52);
++[numthreads(1,1,1)]
++void main() { geometry.Store(0,mapping.Load(0)); }
++"#;
++const VS: &str = r#"
++ByteAddressBuffer geometry : register(t0,space52);
++struct Output { float4 p : SV_Position; nointerpolation uint id : TEXCOORD0; };
++Output main(uint vid : SV_VertexID) {
++    Output o;
++    o.p=float4(vid==1?3.0:-1.0,vid==2?3.0:-1.0,0.5,1.0);
++    o.id=geometry.Load(0); return o;
++}
++"#;
++const PS: &str = r#"
++uint main(nointerpolation uint id : TEXCOORD0) : SV_Target0 { return id; }
++"#;
++
++fn compile(src: &str, target: PCSTR) -> ID3DBlob {
++    let mut blob = None;
++    let mut errors: Option<ID3DBlob> = None;
++    // SAFETY: all arguments and output storage live through serialization.
++    unsafe {
++        D3DCompile(src.as_ptr().cast(), src.len(), None, None, None,
++            s!("main"), target, 0, 0, &mut blob, Some(&mut errors))
++            .unwrap_or_else(|e| {
++                let text = errors.map(|b| String::from_utf8_lossy(
++                    std::slice::from_raw_parts(b.GetBufferPointer().cast::<u8>(),
++                        b.GetBufferSize())).into_owned()).unwrap_or_default();
++                panic!("FXC failed: {e:?}: {text}");
++            });
++    }
++    blob.unwrap()
++}
++
++fn root(device: &ID3D12Device, params: &[D3D12_ROOT_PARAMETER1]) -> ID3D12RootSignature {
++    let desc = D3D12_VERSIONED_ROOT_SIGNATURE_DESC {
++        Version: D3D_ROOT_SIGNATURE_VERSION_1_1,
++        Anonymous: D3D12_VERSIONED_ROOT_SIGNATURE_DESC_0 { Desc_1_1: D3D12_ROOT_SIGNATURE_DESC1 {
++            NumParameters: params.len() as u32, pParameters: params.as_ptr(),
++            NumStaticSamplers: 0, pStaticSamplers: std::ptr::null(),
++            Flags: D3D12_ROOT_SIGNATURE_FLAG_NONE,
++        }},
++    };
++    let mut blob = None;
++    // SAFETY: parameter and descriptor arrays live through the call.
++    unsafe {
++        D3D12SerializeVersionedRootSignature(&desc, &mut blob, None).unwrap();
++        let b = blob.unwrap();
++        device.CreateRootSignature(0, std::slice::from_raw_parts(
++            b.GetBufferPointer().cast::<u8>(), b.GetBufferSize())).unwrap()
++    }
++}
++
++fn descriptor(kind: D3D12_ROOT_PARAMETER_TYPE, visibility: D3D12_SHADER_VISIBILITY) -> D3D12_ROOT_PARAMETER1 {
++    D3D12_ROOT_PARAMETER1 {
++        ParameterType: kind,
++        Anonymous: D3D12_ROOT_PARAMETER1_0 { Descriptor: D3D12_ROOT_DESCRIPTOR1 {
++            ShaderRegister: 0, RegisterSpace: larp_shader::emit::MESH_EMU_SPACE,
++            Flags: D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE,
++        }},
++        ShaderVisibility: visibility,
++    }
++}
++
++fn bytecode(b: &ID3DBlob) -> D3D12_SHADER_BYTECODE {
++    // SAFETY: the caller keeps the blob through PSO creation.
++    unsafe { D3D12_SHADER_BYTECODE { pShaderBytecode: b.GetBufferPointer(), BytecodeLength: b.GetBufferSize() } }
++}
++
++fn compute_pso(device: &ID3D12Device, root: &ID3D12RootSignature, code: &ID3DBlob) -> ID3D12PipelineState {
++    // SAFETY: borrowed COM object and blob live through creation.
++    unsafe {
++        let desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
++            pRootSignature: std::mem::transmute_copy(root), CS: bytecode(code), ..Default::default()
++        };
++        let result = device.CreateComputePipelineState(&desc);
++        std::mem::forget(desc.pRootSignature);
++        result.unwrap()
++    }
++}
++
++fn raster_pso(device: &ID3D12Device, root: &ID3D12RootSignature, vs: &ID3DBlob, ps: &ID3DBlob) -> ID3D12PipelineState {
++    let mut blend = D3D12_BLEND_DESC::default();
++    blend.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL.0 as u8;
++    // SAFETY: borrowed COM object and blobs live through creation.
++    unsafe {
++        let mut desc = D3D12_GRAPHICS_PIPELINE_STATE_DESC {
++            pRootSignature: std::mem::transmute_copy(root),
++            VS: bytecode(vs), PS: bytecode(ps), BlendState: blend, SampleMask: u32::MAX,
++            RasterizerState: D3D12_RASTERIZER_DESC {
++                FillMode: D3D12_FILL_MODE_SOLID, CullMode: D3D12_CULL_MODE_NONE,
++                DepthClipEnable: true.into(), ..Default::default()
++            },
++            PrimitiveTopologyType: D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE,
++            NumRenderTargets: 1, SampleDesc: DXGI_SAMPLE_DESC {Count:1, Quality:0},
++            ..Default::default()
++        };
++        desc.RTVFormats[0] = DXGI_FORMAT_R32_UINT;
++        let result = device.CreateGraphicsPipelineState(&desc);
++        std::mem::forget(desc.pRootSignature);
++        result.unwrap()
++    }
++}
++
++fn resource(device: &ID3D12Device, heap_type: D3D12_HEAP_TYPE, desc: D3D12_RESOURCE_DESC,
++    state: D3D12_RESOURCE_STATES) -> ID3D12Resource {
++    let heap = D3D12_HEAP_PROPERTIES { Type: heap_type, CreationNodeMask:1, VisibleNodeMask:1, ..Default::default() };
++    let mut out: Option<ID3D12Resource> = None;
++    // SAFETY: valid resource description and owned COM output.
++    unsafe { device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, state, None, &mut out).unwrap() };
++    out.unwrap()
++}
++
++fn buffer(width: u64, flags: D3D12_RESOURCE_FLAGS) -> D3D12_RESOURCE_DESC {
++    D3D12_RESOURCE_DESC {
++        Dimension: D3D12_RESOURCE_DIMENSION_BUFFER, Width:width, Height:1, DepthOrArraySize:1, MipLevels:1,
++        SampleDesc:DXGI_SAMPLE_DESC {Count:1, Quality:0}, Layout:D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
++        Flags:flags, ..Default::default()
++    }
++}
++
++fn signature(device: &ID3D12Device, kind: D3D12_INDIRECT_ARGUMENT_TYPE, stride: u32) -> ID3D12CommandSignature {
++    let arg = D3D12_INDIRECT_ARGUMENT_DESC { Type:kind, ..Default::default() };
++    let mut out = None;
++    // SAFETY: exact single DISPATCH/DRAW argument, no root modifications.
++    unsafe { device.CreateCommandSignature(&D3D12_COMMAND_SIGNATURE_DESC {
++        ByteStride:stride, NumArgumentDescs:1, pArgumentDescs:&arg, NodeMask:0,
++    }, None::<&ID3D12RootSignature>, &mut out).unwrap() };
++    out.unwrap()
++}
++
++fn fill_upload(resource: &ID3D12Resource, words: &[u32]) {
++    // SAFETY: upload allocation covers all provided words.
++    unsafe {
++        let mut ptr = std::ptr::null_mut();
++        resource.Map(0,None,Some(&mut ptr)).unwrap();
++        std::slice::from_raw_parts_mut(ptr.cast::<u32>(), words.len()).copy_from_slice(words);
++        resource.Unmap(0,None);
++    }
++}
++
++#[test]
++fn nomesh_sent_warp_retains_volatile_roots_across_actual_compute_raster_packets() {
++    crate::host::verify_nomesh_system_test_runtime();
++    // SAFETY: all resources/PSOs/root objects survive through completed
++    // fence. Root signature and packet offsets match the private ABI.
++    unsafe {
++        let factory: IDXGIFactory4 = CreateDXGIFactory1().unwrap();
++        let adapter: IDXGIAdapter = factory.EnumWarpAdapter().unwrap();
++        let mut d: Option<ID3D12Device> = None;
++        D3D12CreateDevice(&adapter,D3D_FEATURE_LEVEL_12_0,&mut d).expect("actual system WARP");
++        let device = d.unwrap();
++        let all = D3D12_SHADER_VISIBILITY_ALL;
++        let constants = D3D12_ROOT_PARAMETER1 {
++            ParameterType:D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
++            Anonymous:D3D12_ROOT_PARAMETER1_0 { Constants:D3D12_ROOT_CONSTANTS {
++                ShaderRegister:0, RegisterSpace:larp_shader::emit::MESH_EMU_SPACE, Num32BitValues:4,
++            }},
++            ShaderVisibility:all,
++        };
++        let direct_root = root(&device,&[constants,descriptor(D3D12_ROOT_PARAMETER_TYPE_UAV,all)]);
++        let mapped_root = root(&device,&[descriptor(D3D12_ROOT_PARAMETER_TYPE_SRV,all),
++            descriptor(D3D12_ROOT_PARAMETER_TYPE_UAV,all)]);
++        let raster_root = root(&device,&[descriptor(D3D12_ROOT_PARAMETER_TYPE_SRV,D3D12_SHADER_VISIBILITY_VERTEX)]);
++        let direct = compute_pso(&device,&direct_root,&compile(DIRECT_CS,s!("cs_5_1")));
++        let mapped = compute_pso(&device,&mapped_root,&compile(MAPPED_CS,s!("cs_5_1")));
++        let raster = raster_pso(&device,&raster_root,&compile(VS,s!("vs_5_1")),&compile(PS,s!("ps_5_1")));
++        let dispatch = signature(&device,D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH,12);
++        let draw = signature(&device,D3D12_INDIRECT_ARGUMENT_TYPE_DRAW,16);
++        let args = resource(&device,D3D12_HEAP_TYPE_UPLOAD,buffer(256,D3D12_RESOURCE_FLAG_NONE),
++            D3D12_RESOURCE_STATE_GENERIC_READ);
++        fill_upload(&args,&[1,1,1,1,3,1,0,0]); // actual 32-byte packet
++        let maps = resource(&device,D3D12_HEAP_TYPE_UPLOAD,buffer(512,D3D12_RESOURCE_FLAG_NONE),
++            D3D12_RESOURCE_STATE_GENERIC_READ);
++        let mut words = [0u32;65];
++        words[0] = 77;
++        words[64] = 88;
++        fill_upload(&maps,&words);
++        let map_base = maps.GetGPUVirtualAddress();
++        let queue: ID3D12CommandQueue = device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC {
++            Type:D3D12_COMMAND_LIST_TYPE_DIRECT,..Default::default()
++        }).unwrap();
++        for fast in [false,true] {
++            let _mode = v2_bind::BindDedupOverride::new(fast);
++            LEGACY_ELISIONS.set(v2_bind::Elisions::default());
++            let scratch = [0,1].map(|_|resource(&device,D3D12_HEAP_TYPE_DEFAULT,
++                buffer(256,D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS),D3D12_RESOURCE_STATE_UNORDERED_ACCESS));
++            let mut readable = [false;2];
++            let target = resource(&device,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_DESC {
++                Dimension:D3D12_RESOURCE_DIMENSION_TEXTURE2D, Width:u64::from(W), Height:1,
++                DepthOrArraySize:1, MipLevels:1, Format:DXGI_FORMAT_R32_UINT, SampleDesc:DXGI_SAMPLE_DESC {Count:1,Quality:0},
++                Layout:D3D12_TEXTURE_LAYOUT_UNKNOWN, Flags:D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,
++                ..Default::default()
++            },D3D12_RESOURCE_STATE_RENDER_TARGET);
++            let rtv_heap: ID3D12DescriptorHeap = device.CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
++                Type:D3D12_DESCRIPTOR_HEAP_TYPE_RTV, NumDescriptors:1,..Default::default()
++            }).unwrap();
++            let rtv = rtv_heap.GetCPUDescriptorHandleForHeapStart();
++            device.CreateRenderTargetView(&target,None,rtv);
++            let back = resource(&device,D3D12_HEAP_TYPE_READBACK,buffer(u64::from(ROW),D3D12_RESOURCE_FLAG_NONE),
++                D3D12_RESOURCE_STATE_COPY_DEST);
++            let alloc: ID3D12CommandAllocator = device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT).unwrap();
++            let list: ID3D12GraphicsCommandList = device.CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,&alloc,None).unwrap();
++            let mut sent = Sent::default();
++            let mut prev_mapped = None;
++            list.OMSetRenderTargets(1,Some(&rtv),false,None);
++            list.ClearRenderTargetView(rtv,&[0.0;4],None);
++            list.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
++            // (mapped, scratch index, title base or map offset)
++            let packets = [(false,0,42),(false,0,43),(false,0,43),(true,0,0),(true,0,256),
++                (true,1,256),(true,1,256),(true,1,256),(false,1,47),(false,1,47)];
++            for (i,(is_mapped,index,value)) in packets.into_iter().enumerate() {
++                let epoch = (1,i as u64,0);
++                let (cs_root, cs) = if is_mapped { (&mapped_root,&mapped) } else { (&direct_root,&direct) };
++                // Intervening foreign preparation invalidates compute only
++                // (host_compute_lost), then the complete private root is rebound.
++                if i == 6 { list.SetComputeRootSignature(&direct_root); sent.begin(true); }
++                // A foreign raster/list reset must not reuse old arguments.
++                if i == 7 { list.SetGraphicsRootSignature(&direct_root); sent.begin(false); }
++                if i == 9 {
++                    list.SetComputeRootSignature(&mapped_root);
++                    list.SetGraphicsRootSignature(&direct_root);
++                    sent.invalidate_all();
++                }
++                if prev_mapped != Some(is_mapped) || matches!(i,6|9) {
++                    list.SetComputeRootSignature(cs_root);
++                    sent.begin_at(true,epoch);
++                } else { sent.sync_epochs(true,epoch,0,0); }
++                prev_mapped = Some(is_mapped);
++                list.SetPipelineState(cs);
++                let gpu = scratch[index].GetGPUVirtualAddress();
++                if readable[index] {
++                    list.ResourceBarrier(&[crate::host::transition(&scratch[index],
++                        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_UNORDERED_ACCESS)]);
++                }
++                sent.set_raw(&list,true,1,Arg::Uav,gpu,|_|{});
++                if is_mapped { sent.set_raw(&list,true,0,Arg::Srv,map_base+u64::from(value),|_|{}); }
++                else { sent.constants_raw(&list,true,0,&[value,100,200,300]); }
++                list.ExecuteIndirect(&dispatch,1,&args,0,Some(&args),crate::indirect::NOMESH_COUNT_OFFSET);
++                list.ResourceBarrier(&[crate::host::transition(&scratch[index],D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
++                    D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE)]);
++                readable[index] = true;
++                if matches!(i,0|7|9) {
++                    list.SetGraphicsRootSignature(&raster_root);
++                    sent.begin_at(false,epoch);
++                } else { sent.sync_epochs(false,epoch,0,0); }
++                list.SetPipelineState(&raster);
++                sent.set_raw(&list,false,0,Arg::Srv,gpu,|_|{});
++                list.RSSetViewports(&[D3D12_VIEWPORT {
++                    TopLeftX:i as f32, TopLeftY:0.0, Width:1.0, Height:1.0, MinDepth:0.0, MaxDepth:1.0,
++                }]);
++                list.RSSetScissorRects(&[RECT {left:i as i32,top:0,right:i as i32+1,bottom:1}]);
++                list.ExecuteIndirect(&draw,1,&args,crate::indirect::NOMESH_DRAW_OFFSET,Some(&args),
++                    crate::indirect::NOMESH_COUNT_OFFSET);
++            }
++            // Both existing cache implementations must elide exactly the
++            // same unchanged private slots, yet rewrite every invalidated
++            // slot and changed map/scratch VA. Constants change only word 0.
++            let elisions = sent.fast.as_ref().map_or_else(||LEGACY_ELISIONS.get(),|f|f.elisions);
++            assert_eq!(elisions.slots,12);
++            assert_eq!(elisions.constants,1);
++            list.ResourceBarrier(&[crate::host::transition(&target,D3D12_RESOURCE_STATE_RENDER_TARGET,
++                D3D12_RESOURCE_STATE_COPY_SOURCE)]);
++            let dst = D3D12_TEXTURE_COPY_LOCATION {
++                pResource:std::mem::transmute_copy(&back), Type:D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
++                Anonymous:D3D12_TEXTURE_COPY_LOCATION_0 {PlacedFootprint:D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
++                    Offset:0, Footprint:D3D12_SUBRESOURCE_FOOTPRINT {Format:DXGI_FORMAT_R32_UINT,Width:W,
++                        Height:1,Depth:1,RowPitch:ROW},
++                }},
++            };
++            let src = D3D12_TEXTURE_COPY_LOCATION {
++                pResource:std::mem::transmute_copy(&target), Type:D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
++                Anonymous:D3D12_TEXTURE_COPY_LOCATION_0 {SubresourceIndex:0},
++            };
++            list.CopyTextureRegion(&dst,0,0,0,&src,None);
++            std::mem::forget(dst.pResource);
++            std::mem::forget(src.pResource);
++            list.Close().unwrap();
++            queue.ExecuteCommandLists(&[Some(list.cast::<ID3D12CommandList>().unwrap())]);
++            let fence:ID3D12Fence = device.CreateFence(0,D3D12_FENCE_FLAG_NONE).unwrap();
++            queue.Signal(&fence,1).unwrap();
++            let deadline = std::time::Instant::now()+std::time::Duration::from_secs(60);
++            while fence.GetCompletedValue()<1 {
++                device.GetDeviceRemovedReason().unwrap();
++                assert!(std::time::Instant::now()<deadline,"WARP packet fence timeout");
++                std::thread::yield_now();
++            }
++            device.GetDeviceRemovedReason().unwrap();
++            let mut ptr=std::ptr::null_mut();
++            back.Map(0,None,Some(&mut ptr)).unwrap();
++            let pixels=std::slice::from_raw_parts(ptr.cast::<u32>(),W as usize);
++            assert_eq!(pixels,&[642,643,643,77,88,88,88,88,647,647],"fast={fast}");
++            back.Unmap(0,None);
++        }
++    }
++}
+diff --git a/crates/larp-gpu/src/list/v2_bind.rs b/crates/larp-gpu/src/list/v2_bind.rs
+index aeb2b73..59c6392 100644
+--- a/crates/larp-gpu/src/list/v2_bind.rs
++++ b/crates/larp-gpu/src/list/v2_bind.rs
+@@ -575,6 +575,52 @@ impl FastSent {
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn nomesh_private_root_cache_tracks_each_bank_and_invalidations() {
++        let mut sent = FastSent::new();
++        let (srv, uav, constants) = (1, 3, 5);
++        let geometry = 0x1000u64;
++        let next_geometry = 0x2000u64;
++        let epoch = (1, 1, 0);
++        sent.begin_at(true, epoch);
++        sent.begin_at(false, epoch);
++        // Both root banks are live even when the PSO changes from compute
++        // to graphics. Scratch writes alter data, not volatile bindings.
++        assert!(sent.check_and_update_slot(true, 1, uav, geometry));
++        assert_eq!(sent.check_and_update_constants(true, 0, constants, &[42,0,0,0]), Some((0,4)));
++        assert!(sent.check_and_update_slot(false, 0, srv, geometry));
++        sent.sync_epochs(true, (1,2,0), 0, 0);
++        assert!(!sent.check_and_update_slot(true, 1, uav, geometry));
++        assert_eq!(sent.check_and_update_constants(true, 0, constants, &[43,0,0,0]), Some((0,1)));
++        sent.sync_epochs(false, (1,2,0), 0, 0);
++        assert!(!sent.check_and_update_slot(false, 0, srv, geometry));
++        assert_eq!(sent.check_and_update_constants(true, 0, constants, &[43,0,0,0]), None);
++        // The mapped compute root changes parameter 0 from constants to
++        // SRV. Rebind all compute arguments, keep the graphics root.
++        sent.begin_at(true,(1,3,0));
++        assert!(sent.check_and_update_slot(true,0,srv,0x3000));
++        assert!(sent.check_and_update_slot(true,1,uav,geometry));
++        assert!(!sent.check_and_update_slot(false,0,srv,geometry));
++        assert!(sent.check_and_update_slot(true,0,srv,0x4000));
++        assert!(!sent.check_and_update_slot(true,0,srv,0x4000));
++        assert!(sent.check_and_update_slot(true,1,uav,next_geometry));
++        assert!(sent.check_and_update_slot(false,0,srv,next_geometry));
++        // Foreign prep and unknown GPU root writes still invalidate.
++        sent.begin(true);
++        sent.begin_at(true,(1,4,0));
++        assert!(sent.check_and_update_slot(true,0,srv,0x4000));
++        assert!(sent.check_and_update_slot(true,1,uav,next_geometry));
++        assert!(!sent.check_and_update_slot(false,0,srv,next_geometry));
++        sent.sync_gpu_writes(1,&[ALL_ROOT_VIEWS],2);
++        assert!(sent.check_and_update_slot(false,0,srv,next_geometry));
++        assert!(sent.check_and_update_slot(true,1,uav,next_geometry));
++        sent.sync_epochs(true,(2,0,0),0,0);
++        assert!(sent.check_and_update_slot(true,1,uav,next_geometry));
++        sent.invalidate_all();
++        assert!(sent.check_and_update_slot(false,0,srv,next_geometry));
++        assert!(sent.check_and_update_slot(true,1,uav,next_geometry));
++    }
++
+     #[test]
+     fn fast_sent_dedups_slots_and_partial_constants_zero_alloc() {
+         const { assert!(!std::mem::needs_drop::<FastSent>()) };
