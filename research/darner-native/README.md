@@ -82,3 +82,34 @@ passed (all actual modules/tests and forwarder DLL, cross compiler; no stubs).
 Full actual game execution remains untested.
 Still missing: general descriptor/address/table roots, joined/mask-only variants,
 indirect mesh work, whole-frame coverage, no-Mesh device launch and performance.
+
+### Stage 8: proved ready-table ordinary CBVs and raw SRVs
+
+Source tree `112e3b8ecbc4cf2791596f1fa4c2e5337fea66e8`, independent exact
+Stage 7 replay. Native opt-in direct route now accepts promoted Root CBVs
+only from exact ready-table Constant records of the right layout kind and
+a permanent, matching, 256-byte aligned GPU address/extent (size multiple
+of 256, at most 64 KiB). Explicit raw SRV runs require exactly all described
+entries, no holes, actual live title buffer generation, raw unstructured
+R32 typeless view, default channel mapping, zero shift and precise object
+and stable backing bounds. Missing/ambiguous slots, bad handle alignment,
+oversized ranges, stale objects, unsupported data, dynamic tables, texture
+or UAV/root-address inputs refuse and execute the unchanged native path.
+No guessed null or silently truncated views.
+
+A dedicated shader-visible heap is monotonically allocated up to 256
+descriptors per command list and retained with exact referenced COM
+resources and PSOs until its submission fence. Shader SFI0 feature metadata
+must prove absence of direct resource/sampler-heap indexing for a private
+heap switch. After compute and unpack graphics it restores both original
+heaps and invalidates both root/PSO/topology caches. Capability checks and
+default route remain untouched; no whole-game/old-GPU claims.
+
+CI compiles original synthetic HLSL with official SDK DXC and verifies on
+real WARP actual CBV plus two raw SRVs produce 64, then restored heap and
+rebound roots produce 23, with invalid ranges/entries refused. Also verifies
+the actual Submission fence retains private heap and ordinary COM resource.
+Local exact ready-record/raw-range CPU test and Windows-target binder/fixture
+typecheck passed. Full native cross-typecheck rebuilding; no local WARP.
+Remaining: dynamic tables, typed/texture/shifted descriptors, direct heap/system
+tables, root addresses/UAVs/samplers, indirect draws and full game validation.
