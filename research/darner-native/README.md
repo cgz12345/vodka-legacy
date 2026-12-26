@@ -113,3 +113,35 @@ Local exact ready-record/raw-range CPU test and Windows-target binder/fixture
 typecheck passed. Full native cross-typecheck rebuilding; no local WARP.
 Remaining: dynamic tables, typed/texture/shifted descriptors, direct heap/system
 tables, root addresses/UAVs/samplers, indirect draws and full game validation.
+
+### Stage 9: proved dynamic title slots, copied CBVs, shifted and promoted raw SRVs
+
+Source tree `aaf1abce319d981873ba8b0e5395c6ba8e356194`, independently replayed
+from exact Stage 8. Ordinary direct title lookup now accepts a dynamic table
+only when its unique declared layout line resolves to an already-materialized
+live slot in the correct context array; wrong kind, missing/ambiguous root,
+null, out-of-array or lazy slots refuse without invoking the title resolver,
+modifying title state, or substituting a null view. Ready-table coverage remains.
+
+Small or unaligned CBVs may be copied from the actual CPU-mapped title bytes
+(granule by granule, never file fallback or GPU-only guessed bytes), into
+256-byte-aligned non-overlapping upload slices; only padding is zeroed. Each
+open list owns a bounded 1 MiB upload arena until its actual submission fence.
+Raw SRVs accept the compiler's exact shift word only if the required aligned
+prefix lies inside the same live title buffer, and the full logical range and
+backing are proven. Duplicate or absent nonzero shifts refuse. Promoted raw
+root SRVs (which have no hardware descriptor bounds) require the compiler's
+nonzero fixed access bound to fit the exact logical view and bind the proven
+root GPU address. Unsupported typed/texture/UAV/sampler/direct-indexing
+resources still fall back to native; default route and all capability
+checks unchanged.
+
+CI uses original synthetic HLSL compiled by SDK DXC on actual WARP. A fixture
+with exact dynamic title record slots and actual GPU resources copies a
+4-byte CBV, then reads a shifted raw table and bounded promoted root SRV
+(with wrong prefix sentinels), verifies GPU result 64, and rejects lazy/null
+slots, missing/duplicate shift words and zero/oversize root bounds. Existing
+Stage 8 ordinary heap restoration, real pair raster, and submission fence
+tests remain; upload arena ownership is also checked. Local CPU logic tests
+2/2 and isolated native Windows target binder/fixture typecheck passed.
+Full native cross-typecheck rebuilding; actual game and WARP not run locally.
