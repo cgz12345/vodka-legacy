@@ -1,0 +1,42 @@
+name: Exact LMB packed-window FXC shader compiler gate
+on:
+  workflow_dispatch:
+  push:
+    branches: [lmb-dev]
+    paths:
+      - '.github/workflows/lmb-window-fxc.yml'
+      - 'tools/test-lmb-window-fxc.ps1'
+      - 'tools/lmb081_candidate/nomesh-map-fxc-convergent.patch'
+permissions:
+  contents: read
+concurrency:
+  group: lmb-window-fxc-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  compiler:
+    if: github.ref == 'refs/heads/lmb-dev'
+    runs-on: windows-2025
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reconstruct pinned LMB source
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+          git init lmb-upstream
+          $pin = (Get-Content -Raw -LiteralPath 'tools/lmb081_candidate/manifest.json' | ConvertFrom-Json).upstream_commit
+          if ($pin -notmatch '^[0-9a-f]{40}$') { throw 'Invalid pinned LMB commit' }
+          git -C lmb-upstream fetch --depth=1 https://github.com/larp-more-better/larp-more-better.git $pin
+          if ($LASTEXITCODE -ne 0) {
+            git -C lmb-upstream fetch --depth=1 https://git.gtahub.st/larp-more-better/larp-more-better $pin
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          python tools/prepare-lmb081.py --lmb lmb-upstream --out lmb-candidate --ledger lmb-candidate.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Actual OS FXC cs5.1 compilation for exact native runtime strings
+        run: ./tools/test-lmb-window-fxc.ps1 -Source lmb-candidate/crates/larp-gpu/src/indirect/nomesh_window.rs

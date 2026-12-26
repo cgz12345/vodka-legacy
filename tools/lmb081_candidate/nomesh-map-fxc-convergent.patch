@@ -1,0 +1,83 @@
+diff --git a/crates/larp-gpu/src/indirect.rs b/crates/larp-gpu/src/indirect.rs
+index 91683e0..77d8573 100644
+--- a/crates/larp-gpu/src/indirect.rs
++++ b/crates/larp-gpu/src/indirect.rs
+@@ -573,7 +573,12 @@ fn make_from(device: &ID3D12Device, source: &str) -> windows::core::Result<Clamp
+                     errors.GetBufferSize(),
+                 )
+             };
+-            tracing::warn!("argument clamp: its shader did not compile: {}", String::from_utf8_lossy(text));
++            let diagnostic = String::from_utf8_lossy(text);
++            let diagnostic = diagnostic.trim_end_matches('\0');
++            tracing::warn!("argument clamp: its shader did not compile: {diagnostic}");
++            // Keep the original HRESULT and actual compiler message in
++            // the Result as well: tests may have no tracing subscriber.
++            return Err(windows::core::Error::new(e.code(), format!("argument clamp cs_5_1: {diagnostic}")));
+         }
+         return Err(e);
+     }
+diff --git a/crates/larp-gpu/src/indirect/nomesh_window.rs b/crates/larp-gpu/src/indirect/nomesh_window.rs
+index 5c5036e..3dcda39 100644
+--- a/crates/larp-gpu/src/indirect/nomesh_window.rs
++++ b/crates/larp-gpu/src/indirect/nomesh_window.rs
+@@ -283,22 +283,30 @@ uint find_owner(uint group, uint lo, uint hi) {
+ }
+ 
+ [numthreads(64,1,1)]
+-void main(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
++void main(uint3 id : SV_DispatchThreadID, uint3 tile : SV_GroupID, uint lane : SV_GroupIndex) {
+     uint total = prefix[3];
+-    uint first = id.x - lane;
+-    // Uniform over the workgroup. Never let a partial final tile's
+-    // inactive lanes skip the synchronization below.
+-    if (first >= total) return;
++    uint first = tile.x * 64u;
++    // Use the native group ID for the uniform tile base and keep the
++    // SM 5.1 compiler's group-sync control flow structurally uniform.
++    // Even a hypothetical empty tile initializes shared endpoints; all
++    // lanes execute the one synchronization before any inactive return.
+     if (lane == 0u) {
+-        uint owner = find_owner(first, 0u, records);
+-        uint first_start = owner == 0u ? 0u : prefix[4u + owner - 1u];
+-        uint first_end = prefix[4u + owner];
+-        uint last = min(first + 63u, total - 1u);
+-        uint last_owner = owner;
+-        uint last_start = first_start;
+-        if (last >= first_end) {
+-            last_owner = find_owner(last, owner + 1u, records);
+-            last_start = prefix[4u + last_owner - 1u];
++        uint owner = 0u;
++        uint first_start = 0u;
++        uint first_end = 0u;
++        uint last_owner = 0u;
++        uint last_start = 0u;
++        if (first < total) {
++            owner = find_owner(first, 0u, records);
++            first_start = owner == 0u ? 0u : prefix[4u + owner - 1u];
++            first_end = prefix[4u + owner];
++            uint last = min(first + 63u, total - 1u);
++            last_owner = owner;
++            last_start = first_start;
++            if (last >= first_end) {
++                last_owner = find_owner(last, owner + 1u, records);
++                last_start = prefix[4u + last_owner - 1u];
++            }
+         }
+         tile_first_owner = owner;
+         tile_first_start = first_start;
+@@ -336,7 +344,14 @@ pub(crate) struct NomeshWindowPipelines {
+ 
+ impl NomeshWindowPipelines {
+     pub(crate) fn new(device: &ID3D12Device) -> windows::core::Result<Self> {
+-        Ok(Self { prefix: make_from(device, PREFIX)?, packets: make_from(device, PACKETS)?, map: make_from(device, MAP)? })
++        fn labelled(which: &str, error: windows::core::Error) -> windows::core::Error {
++            windows::core::Error::new(error.code(), format!("NoMesh window {which}: {error}"))
++        }
++        Ok(Self {
++            prefix: make_from(device, PREFIX).map_err(|e| labelled("PREFIX", e))?,
++            packets: make_from(device, PACKETS).map_err(|e| labelled("PACKETS", e))?,
++            map: make_from(device, MAP).map_err(|e| labelled("MAP", e))?,
++        })
+     }
+ 
+     // Caller validates/retains the complete source span and optional

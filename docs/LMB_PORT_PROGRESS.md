@@ -810,3 +810,34 @@ explicitly requires the new tile test and the prior WARP execution.
 Stage54's native WARP test was already verified; Stage55 native Windows
 FXC and hardware execution are pending. Last real V100 world report
 remains Stage41; no claim to have fixed actual FPS and no formal release.
+
+### Stage 56: preserve structurally uniform FXC map synchronization
+
+Stage55 native CI [51963804949](https://github.com/cgz12345/vodka-legacy/actions/runs/51963804949)
+had 19 successful NoMesh tests and one actual packed-window WARP failure
+at creation of the window PSOs, before map execution,
+HRESULT 0x80004005. Stage54's unchanged PREFIX and PACKETS shaders had
+passed actual WARP. The Stage55 map shader introduced a mathematically
+uniform early return (`id.x - lane`) ahead of a group synchronization,
+but the OS FXC cs5.1 compiler may not prove the expression convergent.
+DXC CS6.0 had accepted the shader; that does not prove FXC acceptance.
+
+Use native SV_GroupID for the uniform tile base, initialize the five
+shared endpoints in the lane-zero block (with a guarded lookup for
+nonempty tiles), and execute the group synchronization on **all lanes
+before any return**. This leaves the proven map owner bounds unchanged.
+Propagate actual FXC diagnostic bytes and label PREFIX, PACKETS, or MAP
+failure in the original HRESULT so native tests no longer report only
+an unspecified failure. This is a conservative targeted repair;
+the compiler hypothesis still needs confirmation, and no WARP pass is
+claimed yet.
+
+All three exact shader strings compile/validate with official DXC
+CS6.0; the extracted actual tile-policy Rust test remains green.
+The new fast Windows compiler workflow independently reconstructs the
+exact candidate and runs the **actual OS D3DCompile cs5_1** entry point,
+with the runtime entry and flags, over the exact three HLSL strings;
+it reports the actual compiler error if any, independently of the full
+Windows runtime job. The existing actual
+WARP map/packet/marker/sentinel fixture and >=20 exact NoMesh gate
+remain intact. No weakening of test, geometry coverage, or safety.
