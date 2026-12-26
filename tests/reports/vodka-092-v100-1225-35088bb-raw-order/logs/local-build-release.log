@@ -1,0 +1,1089 @@
+Lockfile is up to date, resolution step is skipped
+Packages: -60
+------------------------------------------------------------
+
+Done in 398ms using pnpm v10.34.10
+鈥塛ARN鈥?GET https://registry.npmjs.org/@tauri-apps/cli-darwin-x64/-/cli-darwin-x64-2.13.0.tgz error (ECONNRESET). Will retry in 10 seconds. 2 retries left.
+
+> larp-launcher@0.9.2 build C:\v100-work-raworder\vodka-candidate\launcher
+> tsc --noEmit && vite build
+
+[36mvite v7.3.8 [32mbuilding client environment for production...[36m[39m
+transforming...
+[32m鉁?[39m 103 modules transformed.
+rendering chunks...
+computing gzip size...
+[2mdist/[22m[32mindex.html                                  [39m[1m[2m  1.75 kB[22m[1m[22m[2m 鈹?gzip:   0.88 kB[22m
+[2mdist/[22m[32massets/virage-icon-D-5_Tg04.png             [39m[1m[2m  9.11 kB[22m[1m[22m
+[2mdist/[22m[32massets/archivo-latin-DY7AcnAa.woff2         [39m[1m[2m 90.10 kB[22m[1m[22m
+[2mdist/[22m[32massets/archivo-italic-latin-BuvkOFDm.woff2  [39m[1m[2m101.68 kB[22m[1m[22m
+[2mdist/[22m[35massets/index-ezayUTYH.css                   [39m[1m[2m148.80 kB[22m[1m[22m[2m 鈹?gzip:  30.29 kB[22m
+[2mdist/[22m[36massets/de-CNy3Rn2a.js                       [39m[1m[2m197.02 kB[22m[1m[22m[2m 鈹?gzip:  65.96 kB[22m
+[2mdist/[22m[36massets/pl-DeA09e-F.js                       [39m[1m[2m197.88 kB[22m[1m[22m[2m 鈹?gzip:  67.26 kB[22m
+[2mdist/[22m[36massets/pt-BR-CEAfvrJo.js                    [39m[1m[2m198.18 kB[22m[1m[22m[2m 鈹?gzip:  64.84 kB[22m
+[2mdist/[22m[36massets/it-Brw4WOEq.js                       [39m[1m[2m198.58 kB[22m[1m[22m[2m 鈹?gzip:  64.38 kB[22m
+[2mdist/[22m[36massets/es-BI4NYOmD.js                       [39m[1m[2m199.69 kB[22m[1m[22m[2m 鈹?gzip:  65.13 kB[22m
+[2mdist/[22m[36massets/tr-CRZrtyr7.js                       [39m[1m[2m201.00 kB[22m[1m[22m[2m 鈹?gzip:  66.28 kB[22m
+[2mdist/[22m[36massets/zh-CN-BDiMSNUL.js                    [39m[1m[2m205.76 kB[22m[1m[22m[2m 鈹?gzip:  76.36 kB[22m
+[2mdist/[22m[36massets/zh-TW-DDOcA6G8.js                    [39m[1m[2m212.31 kB[22m[1m[22m[2m 鈹?gzip:  78.59 kB[22m
+[2mdist/[22m[36massets/vi-D0OHmWz_.js                       [39m[1m[2m238.92 kB[22m[1m[22m[2m 鈹?gzip:  75.06 kB[22m
+[2mdist/[22m[36massets/ko-BvXjFNey.js                       [39m[1m[2m241.43 kB[22m[1m[22m[2m 鈹?gzip:  80.13 kB[22m
+[2mdist/[22m[36massets/fr-DLN4sFh8.js                       [39m[1m[2m242.73 kB[22m[1m[22m[2m 鈹?gzip:  78.13 kB[22m
+[2mdist/[22m[36massets/ar-CO3C9C10.js                       [39m[1m[2m244.14 kB[22m[1m[22m[2m 鈹?gzip:  71.99 kB[22m
+[2mdist/[22m[36massets/ja-COodNxmW.js                       [39m[1m[2m250.75 kB[22m[1m[22m[2m 鈹?gzip:  78.45 kB[22m
+[2mdist/[22m[36massets/ru-Duo5LiSG.js                       [39m[1m[2m314.78 kB[22m[1m[22m[2m 鈹?gzip:  90.01 kB[22m
+[2mdist/[22m[36massets/index-Dhd6yMZn.js                    [39m[1m[2m449.45 kB[22m[1m[22m[2m 鈹?gzip: 143.40 kB[22m
+[32m鉁?built in 863ms[39m
+cargo :    Compiling larp v0.9.2 (C:\v100-work-raworder\vodka-candidate\apps\larp)
+所在位置 C:\v100-work-raworder\vodka-candidate\scripts\build-release.ps1:466 字符: 38
++ ... untimeEnv { cargo @selector build --release --locked -p larp --target ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling la...date\apps\larp):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+warning: larp-shader@0.1.0: developer build explicitly uses source-only shader keys
+warning: method `note_class_product` is never used
+   --> crates\larp-shader\src\emit\bitcode.rs:580:12
+    |
+367 | impl Module {
+    | ----------- method in this implementation
+...
+580 |     pub fn note_class_product(&mut self, select: V) {
+    |            ^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `group` is never read
+    --> crates\larp-shader\src\emit\lower.rs:1408:5
+     |
+1400 | struct VsState {
+     |        ------- field in this struct
+...
+1408 |     group: HashSet<Value>,
+     |     ^^^^^
+
+warning: method `memory_fence` is never used
+     --> crates\larp-shader\src\emit\lower.rs:10657:8
+      |
+ 4203 | impl<'a> Lower<'a> {
+      | ------------------ method in this implementation
+...
+10657 |     fn memory_fence(&mut self) {
+      |        ^^^^^^^^^^^^
+
+warning: function `clamp_tmin` is never used
+  --> crates\larp-shader\src\emit\rayquery.rs:73:15
+   |
+73 | pub(super) fn clamp_tmin(s: &mut super::Shader, c: usize, bits: V) -> V {
+   |               ^^^^^^^^^^
+
+warning: method `order_key` is never used
+   --> crates\larp-shader\src\emit\rayquery.rs:272:8
+    |
+ 81 | impl<'a> Lower<'a> {
+    | ------------------ method in this implementation
+...
+272 |     fn order_key(&mut self, v: V) -> V {
+    |        ^^^^^^^^^
+
+warning: `larp-shader` (lib) generated 5 warnings
+   Compiling larp-gpu v0.1.0 (C:\v100-work-raworder\vodka-candidate\crates\larp-gpu)
+warning: unused import: `AtomicBool`
+ --> crates\larp-gpu\src\hdr.rs:9:25
+  |
+9 | use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
+  |                         ^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `WAIT_EVENT`
+ --> crates\larp-gpu\src\host\cardwait.rs:5:42
+  |
+5 | use windows::Win32::Foundation::{HANDLE, WAIT_EVENT, WAIT_OBJECT_0, WAIT_TIMEOUT};
+  |                                          ^^^^^^^^^^
+
+warning: unused import: `published::Published`
+ --> crates\larp-gpu\src\resource.rs:9:5
+  |
+9 | use published::Published;
+  |     ^^^^^^^^^^^^^^^^^^^^
+
+warning: unused variable: `for_draw`
+    --> crates\larp-gpu\src\descriptor\host.rs:3050:13
+     |
+3050 |         let for_draw = matches!(by, By::Draw | By::HeapPass);
+     |             ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_for_draw`
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+     --> crates\larp-gpu\src\host.rs:19484:17
+      |
+19484 |             let mut stopped = 0;
+      |                 ----^^^^^^^
+      |                 |
+      |                 help: remove this `mut`
+      |
+      = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `stopped`
+     --> crates\larp-gpu\src\host.rs:19484:17
+      |
+19484 |             let mut stopped = 0;
+      |                 ^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_stopped`
+
+warning: unused variable: `runs`
+    --> crates\larp-gpu\src\shadow.rs:3476:77
+     |
+3476 |         &self, at: usize, n: usize, now: &mut Vec<u8>, title: &mut Vec<u8>, runs: &mut Vec<(usize, usize)>,
+     |                                                                             ^^^^ help: if this is intentional, p
+refix it with an underscore: `_runs`
+
+warning: variable does not need to be mutable
+    --> crates\larp-gpu\src\shadow.rs:7110:9
+     |
+7110 |     let mut make_host = || {
+     |         ----^^^^^^^^^
+     |         |
+     |         help: remove this `mut`
+
+warning: function `larp_d3d12ma_destroy` is never used
+   --> crates\larp-gpu\src\texheap.rs:616:24
+    |
+616 | unsafe extern "C" { fn larp_d3d12ma_destroy(heaps: *mut c_void); }
+    |                        ^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `trim_bump_idle` is never used
+   --> crates\larp-gpu\src\ownedslab.rs:730:4
+    |
+730 | fn trim_bump_idle<H>(slabs: &Mutex<Slabs<H>>, idle: impl Fn(u64) -> bool) {
+    |    ^^^^^^^^^^^^^^
+
+warning: function `release_finished` is never used
+    --> crates\larp-gpu\src\dlssfg.rs:2177:15
+     |
+2177 | pub(crate) fn release_finished(retiring: &mut Vec<(u64, Box<dyn std::any::Any + Send>)>, finished: u64) {
+     |               ^^^^^^^^^^^^^^^^
+
+warning: function `peer_auto_already_supplied` is never used
+   --> crates\larp-gpu\src\mip_bias.rs:229:4
+    |
+229 | fn peer_auto_already_supplied(mode: Mode, secondary: bool) -> bool {
+    |    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: field `memory` is never read
+   --> crates\larp-gpu\src\mvfg.rs:284:16
+    |
+274 | pub(crate) struct Context {
+    |                   ------- field in this struct
+...
+284 |     pub(crate) memory: u64,
+    |                ^^^^^^
+
+warning: field `memory` is never read
+   --> crates\larp-gpu\src\fsrfg.rs:278:16
+    |
+267 | pub(crate) struct Context {
+    |                   ------- field in this struct
+...
+278 |     pub(crate) memory: u64,
+    |                ^^^^^^
+
+warning: method `indirect_binding` is never used
+     --> crates\larp-gpu\src\draw.rs:18387:19
+      |
+18329 | impl State {
+      | ---------- method in this implementation
+...
+18387 |     pub(crate) fn indirect_binding(&self) -> (usize, usize, [usize; 2]) {
+      |                   ^^^^^^^^^^^^^^^^
+
+warning: constant `PAPER_WHITE_RANGE` is never used
+  --> crates\larp-gpu\src\hdr.rs:48:7
+   |
+48 | const PAPER_WHITE_RANGE: (f32, f32) = (80.0, 500.0);
+   |       ^^^^^^^^^^^^^^^^^
+
+warning: function `commit_fields` is never used
+    --> crates\larp-gpu\src\host.rs:3647:15
+     |
+3647 | pub(crate) fn commit_fields(process: u64, system: Option<(u64, u64)>) -> String {
+     |               ^^^^^^^^^^^^^
+
+warning: function `tier_text` is never used
+    --> crates\larp-gpu\src\host.rs:5317:15
+     |
+5317 | pub(crate) fn tier_text(tier: i32) -> String {
+     |               ^^^^^^^^^
+
+warning: methods `unknown_completion` and `report` are never used
+     --> crates\larp-gpu\src\host.rs:13590:8
+      |
+13585 | impl RetirementWait {
+      | ------------------- methods in this implementation
+...
+13590 |     fn unknown_completion(self) -> Self {
+      |        ^^^^^^^^^^^^^^^^^^
+...
+13594 |     fn report(self) {
+      |        ^^^^^^
+
+warning: function `dred_name` is never used
+     --> crates\larp-gpu\src\host.rs:26570:11
+      |
+26570 | unsafe fn dred_name<T: Copy + Default + PartialEq>(name: *const T, decode: impl FnOnce(&[T]) -> String) -> Opti
+on<String> {
+      |           ^^^^^^^^^
+
+warning: function `breadcrumb_label` is never used
+     --> crates\larp-gpu\src\host.rs:26594:11
+      |
+26594 | unsafe fn breadcrumb_label(p: &D3D12_AUTO_BREADCRUMB_NODE, index: Option<usize>) -> String {
+      |           ^^^^^^^^^^^^^^^^
+
+warning: function `append_breadcrumbs` is never used
+     --> crates\larp-gpu\src\host.rs:26608:11
+      |
+26608 | unsafe fn append_breadcrumbs(
+      |           ^^^^^^^^^^^^^^^^^^
+
+warning: function `for_texture_flags` is never used
+   --> crates\larp-gpu\src\residency.rs:142:21
+    |
+142 | pub(crate) const fn for_texture_flags(flags: u32) -> Option<Priority> {
+    |                     ^^^^^^^^^^^^^^^^^
+
+warning: struct `Published` is never constructed
+ --> crates\larp-gpu\src\resource\published.rs:3:19
+  |
+3 | pub(super) struct Published<T> {
+  |                   ^^^^^^^^^
+
+warning: associated items `new`, `get`, `get_or_make`, `set_initial`, and `take` are never used
+  --> crates\larp-gpu\src\resource\published.rs:9:25
+   |
+ 8 | impl<T> Published<T> {
+   | -------------------- associated items in this implementation
+ 9 |     pub(super) const fn new() -> Self {
+   |                         ^^^
+...
+16 |     pub(super) fn get(&self) -> Option<&T> {
+   |                   ^^^
+...
+24 |     pub(super) fn get_or_make(&self, make: impl FnOnce() -> Option<T>) -> Option<&T> {
+   |                   ^^^^^^^^^^^
+...
+37 |     pub(super) fn set_initial(&mut self, value: T) {
+   |                   ^^^^^^^^^^^
+...
+41 |     pub(super) fn take(&mut self) -> Option<T> {
+   |                   ^^^^
+
+warning: function `settings_changed` is never used
+   --> crates\larp-gpu\src\sessionwatch.rs:478:15
+    |
+478 | pub(crate) fn settings_changed() {
+    |               ^^^^^^^^^^^^^^^^
+
+warning: function `directory_offset` is never used
+   --> crates\larp-gpu\src\memory.rs:194:4
+    |
+194 | fn directory_offset(offset: u64) -> Option<u32> {
+    |    ^^^^^^^^^^^^^^^^
+
+warning: static `STORED` is never used
+   --> crates\larp-gpu\src\shadow.rs:921:8
+    |
+921 | static STORED: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+    |        ^^^^^^
+
+warning: function `write_known` is never used
+   --> crates\larp-gpu\src\safecopy.rs:544:15
+    |
+544 | pub(crate) fn write_known(src: *const u8, dst: *mut u8, len: usize) -> bool {
+    |               ^^^^^^^^^^^
+
+warning: function `best_tail` is never used
+   --> crates\larp-gpu\src\staging.rs:292:4
+    |
+292 | fn best_tail(used: impl Iterator<Item = Option<u64>>, piece: u64) -> Option<usize> {
+    |    ^^^^^^^^^
+
+warning: constant `ARENA_COUNT` is never used
+   --> crates\larp-gpu\src\mesh_emu.rs:300:18
+    |
+300 | pub(crate) const ARENA_COUNT: usize = 6;
+    |                  ^^^^^^^^^^^
+
+warning: function `live_covers` is never used
+   --> crates\larp-gpu\src\wcdemand.rs:149:4
+    |
+149 | fn live_covers(allocations: &BTreeMap<usize, Allocation>, at: usize, end: usize) -> bool {
+    |    ^^^^^^^^^^^
+
+warning: function `with_live_write` is never used
+   --> crates\larp-gpu\src\wcdemand.rs:165:15
+    |
+165 | pub(crate) fn with_live_write<R>(at: usize, len: usize, write: impl FnOnce() -> R) -> Option<R> {
+    |               ^^^^^^^^^^^^^^^
+
+   Compiling larp-hle v0.1.0 (C:\v100-work-raworder\vodka-candidate\crates\larp-hle)
+warning: unreachable pattern
+   --> crates\larp-hle\src\settings.rs:492:9
+    |
+445 |         Target::HdrPaperWhite => nits_value(&text, 80.0, 500.0),
+    |         --------------------- matches all the relevant values
+...
+492 |         Target::HdrPaperWhite => larp_gpu::hdr::parse_paper_white(&text).map(f64::from),
+    |         ^^^^^^^^^^^^^^^^^^^^^ no value can reach this
+    |
+    = note: `#[warn(unreachable_patterns)]` (part of `#[warn(unused)]`) on by default
+
+warning: `larp-hle` (lib) generated 1 warning
+warning: `larp-gpu` (lib) generated 33 warnings (run `cargo fix --lib -p larp-gpu` to apply 8 suggestions)
+    Finished `release` profile [optimized + debuginfo] target(s) in 6m 25s
+VODKA-SHADER-CACHE-MODE:source-only; sources cc37cad9622b5ec0b99ab1ffdf5d197d7f633cb4fd56af99b9b39cdc6b3cf556
+vodka.exe : [2m2026-12-26T13:49:11.106895Z[0m [32m INFO[0m [2mvodka[0m[2m:[0m vodka build [3mversion[0m[2m=
+[0m"0.9.2" [3mbuild[0m[2m=[0m"VODKA-BUILD-ID:c3a27319f009-20261226134219;"
+所在位置 C:\v100-work-raworder\vodka-candidate\scripts\build-release.ps1:487 字符: 13
++             & $exe shader-key --source-only
++             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ([2m2026-12-26T...0261226134219;":String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+cargo :    Compiling proc-macro2 v1.0.107
+所在位置 C:\v100-work-raworder\vodka-candidate\scripts\build-release.ps1:649 字符: 9
++     } { cargo build --release --locked }
++         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Compiling proc-macro2 v1.0.107:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling serde_core v1.0.229
+   Compiling windows-link v0.2.1
+   Compiling icu_properties_data v2.4.0
+   Compiling icu_normalizer_data v2.4.0
+   Compiling cfg-if v1.0.5
+   Compiling siphasher v1.0.4
+   Compiling stable_deref_trait v1.2.1
+   Compiling fastrand v2.5.0
+   Compiling zmij v1.0.23
+   Compiling thiserror v2.0.21
+   Compiling smallvec v1.16.6
+   Compiling parking_lot_core v0.9.12
+   Compiling memchr v2.8.4
+   Compiling serde v1.0.229
+   Compiling typeid v1.0.3
+   Compiling num-conv v0.2.2
+   Compiling time-core v0.1.9
+   Compiling windows-sys v0.61.2
+   Compiling getrandom v0.4.3
+   Compiling phf_shared v0.14.0
+   Compiling strsim v0.11.1
+   Compiling litemap v0.8.3
+   Compiling erased-serde v0.4.11
+   Compiling utf_types v1.0.0
+   Compiling itoa v1.0.19
+   Compiling ident_case v1.0.1
+   Compiling writeable v0.6.4
+   Compiling scopeguard v1.2.0
+   Compiling anyhow v1.0.105
+   Compiling phf_generator v0.14.0
+   Compiling new_debug_unreachable v1.0.6
+   Compiling utf8_iter v1.1.0
+   Compiling precomputed-hash v0.1.1
+   Compiling serde_json v1.0.154
+   Compiling lock_api v0.4.14
+   Compiling phf_codegen v0.14.0
+   Compiling winnow v1.0.5
+   Compiling bitflags v2.13.2
+   Compiling autocfg v1.5.1
+   Compiling percent-encoding v2.3.2
+   Compiling log v0.4.35
+   Compiling toml_writer v1.2.0+spec-1.1.0
+   Compiling semver v1.0.28
+   Compiling parking_lot v0.12.5
+   Compiling toml_datetime v1.1.3+spec-1.1.0
+   Compiling serde_spanned v1.1.3
+   Compiling dtoa v1.0.11
+   Compiling syn v3.0.10
+   Compiling syn v2.0.119
+   Compiling string_cache_codegen v0.11.2
+   Compiling toml_parser v1.1.7+spec-1.1.0
+   Compiling tendril v0.5.1
+   Compiling form_urlencoded v1.2.3
+   Compiling indexmap v1.9.3
+   Compiling uuid v1.29.3
+   Compiling aho-corasick v1.1.5
+   Compiling bytes v1.12.2
+   Compiling camino v1.2.6
+   Compiling string_cache v0.11.0
+   Compiling alloc-no-stdlib v3.0.0
+   Compiling regex-syntax v0.8.12
+   Compiling dtoa-short v0.3.5
+   Compiling libc v0.2.191
+   Compiling winapi-util v0.1.11
+   Compiling web_atoms v0.3.0
+   Compiling toml v1.2.3+spec-1.1.0
+   Compiling servo_arc v0.5.0
+   Compiling rustc-hash v2.1.4
+   Compiling equivalent v1.0.3
+   Compiling alloc-stdlib v0.3.0
+   Compiling hashbrown v0.12.3
+   Compiling hashbrown v0.17.2
+   Compiling shlex v2.0.1
+   Compiling fnv v1.0.7
+   Compiling web-time v1.1.0
+   Compiling find-msvc-tools v0.1.17
+   Compiling powerfmt v0.2.1
+   Compiling deranged v0.5.9
+   Compiling schemars v0.8.22
+   Compiling bit-vec v0.10.2
+   Compiling same-file v1.0.6
+   Compiling cargo-platform v0.3.3
+   Compiling serde_derive_internals v0.29.1
+   Compiling synstructure v0.14.0
+   Compiling darling_core v0.24.1
+   Compiling regex-automata v0.4.19
+   Compiling cfb v0.14.0
+   Compiling brotli-decompressor v6.4.2
+   Compiling indexmap v2.14.2
+   Compiling cc v1.13.0
+   Compiling bit-set v0.11.1
+   Compiling quick-xml v0.42.0
+   Compiling phf_macros v0.14.0
+   Compiling windows-implement v0.60.2
+   Compiling windows-interface v0.59.3
+   Compiling derive_more-impl v2.1.1
+   Compiling time v0.3.55
+   Compiling zerovec-derive v0.11.7
+   Compiling displaydoc v0.2.7
+   Compiling zerofrom-derive v0.1.8
+   Compiling yoke-derive v0.8.4
+   Compiling serde_derive v1.0.229
+   Compiling thiserror-impl v2.0.21
+   Compiling cssparser-macros v0.7.1
+   Compiling schemars_derive v0.8.22
+   Compiling base64 v0.23.1
+   Compiling dyn-clone v1.0.20
+   Compiling phf v0.14.0
+   Compiling foldhash v0.2.0
+   Compiling dunce v1.0.5
+   Compiling regex v1.13.2
+   Compiling derive_more v2.1.1
+   Compiling pin-project-lite v0.2.19
+   Compiling tauri-utils v2.11.0
+   Compiling cssparser v0.38.0
+   Compiling brotli v9.1.5
+   Compiling infer v0.22.0
+   Compiling zerofrom v0.1.8
+   Compiling darling_macro v0.24.1
+   Compiling serde-untagged v0.1.9
+   Compiling walkdir v2.5.1
+   Compiling glob v0.3.4
+   Compiling version_check v0.9.5
+   Compiling ctor v1.0.14
+   Compiling http v1.6.0
+   Compiling markup5ever v0.40.0
+   Compiling yoke v0.8.4
+   Compiling selectors v0.41.0
+   Compiling windows-strings v0.5.1
+   Compiling windows-result v0.4.1
+   Compiling darling v0.24.1
+   Compiling crc32fast v1.5.6
+   Compiling once_cell v1.21.4
+   Compiling mio v1.2.5
+   Compiling socket2 v0.6.5
+   Compiling html5ever v0.40.1
+   Compiling zerovec v0.11.9
+   Compiling zerotrie v0.2.5
+   Compiling serde_with_macros v3.25.0
+   Compiling windows-core v0.62.2
+   Compiling windows-threading v0.2.1
+   Compiling simd-adler32 v0.3.10
+   Compiling jsonptr v0.8.2
+   Compiling cargo_metadata v0.23.1
+   Compiling plist v1.10.5
+   Compiling tokio v1.54.1
+   Compiling time-macros v0.2.32
+   Compiling tinystr v0.8.5
+   Compiling potential_utf v0.1.6
+   Compiling dom_query v0.30.0
+   Compiling typenum v1.20.1
+   Compiling json-patch v5.0.0
+   Compiling windows-numerics v0.3.1
+   Compiling windows-future v0.3.2
+   Compiling serde_with v3.25.0
+   Compiling windows-collections v0.3.2
+   Compiling futures-core v0.3.34
+   Compiling icu_locale_core v2.4.0
+   Compiling icu_collections v2.4.0
+   Compiling adler2 v2.0.1
+   Compiling raw-window-handle v0.6.2
+   Compiling hybrid-array v0.4.15
+   Compiling windows v0.62.2
+   Compiling tracing-core v0.1.36
+   Compiling webview2-com-sys v0.39.1
+   Compiling tracing-attributes v0.1.32
+   Compiling icu_provider v2.4.0
+   Compiling crossbeam-utils v0.8.23
+   Compiling heck v0.5.0
+   Compiling miniz_oxide v0.9.1
+   Compiling icu_properties v2.4.0
+   Compiling icu_normalizer v2.4.0
+   Compiling dpi v0.1.2
+   Compiling tracing v0.1.44
+   Compiling cookie v0.18.3
+   Compiling idna_adapter v1.2.2
+   Compiling flate2 v1.1.11
+   Compiling crypto-common v0.2.2
+   Compiling idna v1.1.0
+   Compiling block-buffer v0.12.1
+   Compiling miniz_oxide v0.8.9
+   Compiling fdeflate v0.3.7
+   Compiling vswhom-sys v0.1.3
+   Compiling ring v0.17.14
+   Compiling webview2-com-macros v0.8.1
+   Compiling url v2.5.9
+   Compiling windows-version v0.1.7
+   Compiling futures-sink v0.3.34
+   Compiling const-oid v0.10.3
+   Compiling windows-link v0.1.3
+   Compiling urlpattern v0.6.0
+   Compiling digest v0.11.3
+   Compiling png v0.18.1
+   Compiling crossbeam-channel v0.5.17
+   Compiling futures-macro v0.3.34
+   Compiling windows-link v0.101.0
+   Compiling wry v0.58.2
+   Compiling zeroize v1.9.2
+   Compiling tauri-runtime v2.13.0
+   Compiling cpufeatures v0.3.1
+   Compiling slab v0.4.12
+   Compiling futures-io v0.3.34
+   Compiling futures-task v0.3.34
+   Compiling byteorder v1.5.1
+   Compiling rustls-pki-types v1.16.0
+   Compiling sha2 v0.11.3
+   Compiling windows-sys v0.101.0
+   Compiling futures-util v0.3.34
+   Compiling http-body v1.1.0
+   Compiling generic-array v0.14.7
+   Compiling getrandom v0.2.17
+   Compiling ico v0.6.0
+   Compiling untrusted v0.9.0
+   Compiling muda v0.22.2
+   Compiling tauri-runtime-wry v2.13.0
+   Compiling unicode-segmentation v1.13.3
+   Compiling httparse v1.10.1
+   Compiling option-ext v0.2.0
+   Compiling getrandom v0.3.4
+   Compiling vswhom v0.1.0
+   Compiling windows-result v0.3.4
+   Compiling windows-strings v0.4.2
+   Compiling dirs-sys v0.5.0
+   Compiling softbuffer v0.4.8
+   Compiling keyboard-types v0.8.3
+   Compiling serialize-to-javascript-impl v0.1.2
+   Compiling winreg v0.56.0
+   Compiling rustc_version v0.4.1
+   Compiling try-lock v0.2.5
+   Compiling rustls v0.23.48
+   Compiling tower-service v0.3.3
+   Compiling windows-core v0.61.2
+   Compiling dirs v7.0.0
+   Compiling window-vibrancy v0.8.1
+   Compiling serialize-to-javascript v0.1.2
+   Compiling want v0.3.2
+   Compiling embed-resource v3.0.12
+   Compiling rustls-webpki v0.103.17
+   Compiling serde_repr v0.1.21
+   Compiling mime v0.3.18
+   Compiling subtle v2.6.1
+   Compiling atomic-waker v1.1.2
+   Compiling futures-channel v0.3.34
+   Compiling sync_wrapper v1.0.3
+   Compiling cargo_toml v1.0.1
+   Compiling tauri-winres v0.3.7
+   Compiling rfd v0.18.0
+   Compiling static_vcruntime v3.0.0
+   Compiling tower-layer v0.3.3
+   Compiling ipnet v2.12.3
+   Compiling tauri-plugin v2.8.0
+   Compiling tauri-codegen v2.8.0
+   Compiling hyper v1.13.0
+   Compiling block-buffer v0.10.4
+   Compiling crypto-common v0.1.7
+   Compiling webpki-roots v1.0.12
+   Compiling windows-threading v0.1.0
+   Compiling tower v0.5.3
+   Compiling tauri-build v2.8.0
+   Compiling bumpalo v3.20.4
+   Compiling ryu v1.0.23
+   Compiling zlib-rs v0.6.9
+   Compiling windows-future v0.2.1
+   Compiling hyper-util v0.1.21
+   Compiling serde_urlencoded v0.7.1
+   Compiling tower-http v0.6.11
+   Compiling zopfli v0.8.4
+   Compiling digest v0.10.7
+   Compiling windows-numerics v0.2.0
+   Compiling windows-collections v0.2.0
+   Compiling http-body-util v0.1.5
+   Compiling base64 v0.22.1
+   Compiling cpufeatures v0.2.17
+   Compiling tokio-util v0.7.20
+   Compiling windows v0.61.3
+   Compiling tempfile v3.27.0
+   Compiling sha2 v0.10.9
+   Compiling zip v4.6.1
+   Compiling tokio-rustls v0.26.6
+   Compiling hyper-rustls v0.27.10
+   Compiling tauri v2.13.0
+   Compiling tauri-plugin-fs v2.8.0
+   Compiling tauri-macros v2.8.0
+   Compiling tauri-plugin-dialog v2.9.0
+   Compiling larp-launcher v0.9.2 (C:\v100-work-raworder\vodka-candidate\launcher\src-tauri)
+   Compiling reqwest v0.12.28
+   Compiling tao v0.38.0
+   Compiling webview2-com v0.39.1
+   Compiling tauri-plugin-single-instance v2.5.5
+warning: unused import: `history::previous_releases`
+  --> src\updater.rs:21:9
+   |
+21 | pub use history::previous_releases;
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unnecessary `unsafe` block
+  --> src\cpu.rs:62:15
+   |
+62 |     let max = unsafe { __cpuid(0x8000_0000) }.eax;
+   |               ^^^^^^ unnecessary `unsafe` block
+   |
+   = note: `#[warn(unused_unsafe)]` (part of `#[warn(unused)]`) on by default
+
+warning: unnecessary `unsafe` block
+  --> src\cpu.rs:68:20
+   |
+68 |         let regs = unsafe { __cpuid(leaf) };
+   |                    ^^^^^^ unnecessary `unsafe` block
+
+warning: function `freeze_for_update` is never used
+   --> src\main.rs:236:4
+    |
+236 | fn freeze_for_update<T>(state: &Launcher, update: impl FnOnce() -> Result<T>) -> Result<T> {
+    |    ^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `use_legacy_directory` is never used
+    --> src\main.rs:1137:4
+     |
+1137 | fn use_legacy_directory(dir: &Path, debug: bool) -> bool {
+     |    ^^^^^^^^^^^^^^^^^^^^
+
+warning: function `portable_directory` is never used
+    --> src\main.rs:1153:4
+     |
+1153 | fn portable_directory(dir: &Path) -> bool {
+     |    ^^^^^^^^^^^^^^^^^^
+
+warning: function `reserve` is never used
+   --> src\instance.rs:239:4
+    |
+239 | fn reserve(dir: &Path, spawn: impl FnOnce(&str) -> Result<()>) -> Result<()> {
+    |    ^^^^^^^
+
+warning: function `restart` is never used
+   --> src\instance.rs:258:8
+    |
+258 | pub fn restart(app: &AppHandle, exe: &Path) -> Result<()> {
+    |        ^^^^^^^
+
+warning: function `authorize_update` is never used
+  --> src\platform\mod.rs:26:15
+   |
+26 | pub(crate) fn authorize_update() -> Reply<()> {
+   |               ^^^^^^^^^^^^^^^^
+
+warning: variant `Update` is never constructed
+  --> src\save_import.rs:41:5
+   |
+37 | enum Reason {
+   |      ------ variant in this enum
+...
+41 |     Update(String),
+   |     ^^^^^^
+
+warning: function `before_update` is never used
+   --> src\save_import\backup.rs:140:15
+    |
+140 | pub(crate) fn before_update(base: &Path, version: &str) -> Result<()> {
+    |               ^^^^^^^^^^^^^
+
+warning: function `full_drive` is never used
+   --> src\save_import\backup.rs:156:15
+    |
+156 | pub(super) fn full_drive(error: anyhow::Error, dir: &Path) -> anyhow::Error {
+    |               ^^^^^^^^^^
+
+warning: function `require_upstream_updates` is never used
+  --> src\updater.rs:23:4
+   |
+23 | fn require_upstream_updates() -> Result<()> {
+   |    ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `RELEASE_HOST` is never used
+  --> src\updater.rs:48:7
+   |
+48 | const RELEASE_HOST: &str = "git.gtahub.st";
+   |       ^^^^^^^^^^^^
+
+warning: constant `RELEASE_API` is never used
+  --> src\updater.rs:49:7
+   |
+49 | const RELEASE_API: &str = "https://git.gtahub.st/api/v1/repos/skuza/vodka/releases";
+   |       ^^^^^^^^^^^
+
+warning: constant `RELEASE_PAGE` is never used
+  --> src\updater.rs:50:7
+   |
+50 | const RELEASE_PAGE: &str = "https://git.gtahub.st/skuza/vodka/releases";
+   |       ^^^^^^^^^^^^
+
+warning: constant `ASSET_NAME` is never used
+  --> src\updater.rs:51:11
+   |
+51 | pub const ASSET_NAME: &str = "vodka-win64.zip";
+   |           ^^^^^^^^^^
+
+warning: constant `CHECKSUMS_NAME` is never used
+  --> src\updater.rs:52:11
+   |
+52 | pub const CHECKSUMS_NAME: &str = "SHA256SUMS.txt";
+   |           ^^^^^^^^^^^^^^
+
+warning: constant `MAX_RELEASE_ZIP` is never used
+  --> src\updater.rs:55:7
+   |
+55 | const MAX_RELEASE_ZIP: u64 = 256 * 1024 * 1024;
+   |       ^^^^^^^^^^^^^^^
+
+warning: struct `UpdateProgress` is never constructed
+  --> src\updater.rs:76:12
+   |
+76 | pub struct UpdateProgress {
+   |            ^^^^^^^^^^^^^^
+
+warning: struct `ReleaseMetadata` is never constructed
+  --> src\updater.rs:84:8
+   |
+84 | struct ReleaseMetadata {
+   |        ^^^^^^^^^^^^^^^
+
+warning: struct `ReleaseAsset` is never constructed
+  --> src\updater.rs:97:8
+   |
+97 | struct ReleaseAsset {
+   |        ^^^^^^^^^^^^
+
+warning: function `is_newer` is never used
+   --> src\updater.rs:203:8
+    |
+203 | pub fn is_newer(current: &str, latest: &str) -> bool {
+    |        ^^^^^^^^
+
+warning: function `parse_checksum` is never used
+   --> src\updater.rs:211:4
+    |
+211 | fn parse_checksum(contents: &str, filename: &str) -> Option<String> {
+    |    ^^^^^^^^^^^^^^
+
+warning: function `allowed_update_url` is never used
+   --> src\updater.rs:234:4
+    |
+234 | fn allowed_update_url(url: &str) -> bool {
+    |    ^^^^^^^^^^^^^^^^^^
+
+warning: function `is_release_host` is never used
+   --> src\updater.rs:238:4
+    |
+238 | fn is_release_host(url: &Url) -> bool {
+    |    ^^^^^^^^^^^^^^^
+
+warning: function `mirror_attachment` is never used
+   --> src\updater.rs:248:4
+    |
+248 | fn mirror_attachment(url: &Url) -> Option<(&str, &str)> {
+    |    ^^^^^^^^^^^^^^^^^
+
+warning: function `allowed_response_url` is never used
+   --> src\updater.rs:272:4
+    |
+272 | fn allowed_response_url(url: &Url) -> bool {
+    |    ^^^^^^^^^^^^^^^^^^^^
+
+warning: function `allowed_redirect` is never used
+   --> src\updater.rs:276:4
+    |
+276 | fn allowed_redirect(previous: &[Url], next: &Url) -> bool {
+    |    ^^^^^^^^^^^^^^^^
+
+warning: function `http_client` is never used
+   --> src\updater.rs:284:4
+    |
+284 | fn http_client(timeout: Duration) -> Result<Client> {
+    |    ^^^^^^^^^^^
+
+warning: function `check` is never used
+   --> src\updater.rs:327:8
+    |
+327 | pub fn check() -> Result<UpdateInfo> {
+    |        ^^^^^
+
+warning: function `emit_progress` is never used
+   --> src\updater.rs:332:4
+    |
+332 | fn emit_progress(app: &AppHandle, stage: &str, message: impl Into<String>, bytes: u64, total: Option<u64>) {
+    |    ^^^^^^^^^^^^^
+
+warning: function `retry_interrupted_get` is never used
+   --> src\updater.rs:345:4
+    |
+345 | fn retry_interrupted_get<T, E: std::error::Error + 'static>(
+    |    ^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `retry_interrupted_get_with` is never used
+   --> src\updater.rs:351:4
+    |
+351 | fn retry_interrupted_get_with<T, E: std::error::Error + 'static>(
+    |    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `download_verified_zip` is never used
+   --> src\updater.rs:376:4
+    |
+376 | fn download_verified_zip(
+    |    ^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `verify_checksum` is never used
+   --> src\updater.rs:491:4
+    |
+491 | fn verify_checksum(hasher: Sha256, expected_hash: &str) -> Result<()> {
+    |    ^^^^^^^^^^^^^^^
+
+warning: function `allowed_release_entry` is never used
+   --> src\updater.rs:502:4
+    |
+502 | fn allowed_release_entry(raw: &str) -> Option<PathBuf> {
+    |    ^^^^^^^^^^^^^^^^^^^^^
+
+warning: struct `UpdateTarget` is never constructed
+   --> src\updater.rs:607:8
+    |
+607 | struct UpdateTarget<'a> {
+    |        ^^^^^^^^^^^^
+
+warning: methods `root` and `apply` are never used
+   --> src\updater.rs:615:8
+    |
+614 | impl UpdateTarget<'_> {
+    | --------------------- methods in this implementation
+615 |     fn root(&self) -> Result<PathBuf> {
+    |        ^^^^
+...
+639 |     fn apply(
+    |        ^^^^^
+
+warning: function `install_and_restart` is never used
+   --> src\updater.rs:665:8
+    |
+665 | pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path, version: Option<&str>) -> Result<Update
+Info> {
+    |        ^^^^^^^^^^^^^^^^^^^
+
+warning: constant `FIRST_PAIRED_BUILD` is never used
+ --> src\updater\history.rs:6:7
+  |
+6 | const FIRST_PAIRED_BUILD: &str = "0.4.15";
+  |       ^^^^^^^^^^^^^^^^^^
+
+warning: function `stable` is never used
+ --> src\updater\history.rs:8:15
+  |
+8 | pub(super) fn stable(tag: &str) -> Option<SemVer> {
+  |               ^^^^^^
+
+warning: function `rollback_version` is never used
+  --> src\updater\history.rs:13:4
+   |
+13 | fn rollback_version(tag: &str) -> Result<SemVer> {
+   |    ^^^^^^^^^^^^^^^^
+
+warning: function `response_text` is never used
+  --> src\updater\history.rs:23:15
+   |
+23 | pub(super) fn response_text(response: reqwest::blocking::Response, limit: u64) -> Result<String> {
+   |               ^^^^^^^^^^^^^
+
+warning: function `fetch` is never used
+  --> src\updater\history.rs:34:4
+   |
+34 | fn fetch<T: DeserializeOwned>(suffix: &str) -> Result<T> {
+   |    ^^^^^
+
+warning: function `info` is never used
+  --> src\updater\history.rs:50:4
+   |
+50 | fn info(release: ReleaseMetadata, requested: Option<&str>) -> Result<UpdateInfo> {
+   |    ^^^^
+
+warning: function `release` is never used
+   --> src\updater\history.rs:108:15
+    |
+108 | pub(super) fn release(tag: Option<&str>) -> Result<UpdateInfo> {
+    |               ^^^^^^^
+
+warning: function `rollback` is never used
+   --> src\updater\history.rs:119:15
+    |
+119 | pub(super) fn rollback(tag: &str) -> Result<UpdateInfo> {
+    |               ^^^^^^^^
+
+warning: function `eligible` is never used
+   --> src\updater\history.rs:124:4
+    |
+124 | fn eligible(releases: Vec<ReleaseMetadata>) -> Vec<UpdateInfo> {
+    |    ^^^^^^^^
+
+warning: function `previous_releases` is never used
+   --> src\updater\history.rs:136:8
+    |
+136 | pub fn previous_releases() -> Result<Vec<UpdateInfo>> {
+    |        ^^^^^^^^^^^^^^^^^
+
+warning: function `verify_pair` is never used
+   --> src\updater\history.rs:175:15
+    |
+175 | pub(super) fn verify_pair(tag: &str, core: &[u8], launcher: &[u8]) -> Result<()> {
+    |               ^^^^^^^^^^^
+
+warning: struct `Package` is never constructed
+ --> src\updater\install.rs:5:19
+  |
+5 | pub(super) struct Package {
+  |                   ^^^^^^^
+
+warning: function `unpack` is never used
+  --> src\updater\install.rs:11:15
+   |
+11 | pub(super) fn unpack(archive_file: File, rollback: Option<&str>) -> Result<Package> {
+   |               ^^^^^^
+
+warning: function `verify_recorded_package` is never used
+   --> src\updater\install.rs:115:4
+    |
+115 | fn verify_recorded_package(entries: &[(PathBuf, Vec<u8>)], launcher: Option<&[u8]>) -> Result<()> {
+    |    ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `RETIRED` is never used
+ --> C:\v100-work-raworder\vodka-candidate\launcher\src-tauri/../../crates/larp-gpu/src/retired_shaders.rs:5:7
+  |
+5 | const RETIRED: &[&str] = &[
+  |       ^^^^^^^
+
+warning: function `linked` is never used
+   --> src\updater\install.rs:162:4
+    |
+162 | fn linked(meta: &fs::Metadata) -> bool {
+    |    ^^^^^^
+
+warning: function `metadata` is never used
+   --> src\updater\install.rs:173:4
+    |
+173 | fn metadata(path: &Path) -> Result<Option<fs::Metadata>> {
+    |    ^^^^^^^^
+
+warning: struct `Change` is never constructed
+   --> src\updater\install.rs:188:8
+    |
+188 | struct Change<'a> {
+    |        ^^^^^^
+
+warning: method `undo` is never used
+   --> src\updater\install.rs:196:8
+    |
+195 | impl Change<'_> {
+    | --------------- method in this implementation
+196 |     fn undo(&self) -> Result<()> {
+    |        ^^^^
+
+warning: function `move_to_vacant` is never used
+   --> src\updater\install.rs:259:4
+    |
+259 | fn move_to_vacant(from: &Path, to: &Path) -> Result<()> {
+    |    ^^^^^^^^^^^^^^
+
+warning: struct `Journal` is never constructed
+   --> src\updater\install.rs:278:8
+    |
+278 | struct Journal<'a> {
+    |        ^^^^^^^
+
+warning: function `stage` is never used
+   --> src\updater\install.rs:284:4
+    |
+284 | fn stage(dest: &Path, bytes: &[u8]) -> Result<NamedTempFile> {
+    |    ^^^^^
+
+warning: function `retain_launcher` is never used
+   --> src\updater\install.rs:296:4
+    |
+296 | fn retain_launcher(original: &Path, backups: &Path) -> Result<PathBuf> {
+    |    ^^^^^^^^^^^^^^^
+
+warning: methods `ensure_parent`, `save`, `replace`, `retire`, `restore`, and `retire_shaders` are never used
+   --> src\updater\install.rs:324:8
+    |
+323 | impl<'a> Journal<'a> {
+    | -------------------- methods in this implementation
+324 |     fn ensure_parent(&mut self, root: &Path, rel: &Path) -> Result<()> {
+    |        ^^^^^^^^^^^^^
+...
+338 |     fn save(&mut self, dest: &Path, running: bool) -> Result<Option<PathBuf>> {
+    |        ^^^^
+...
+361 |     fn replace(
+    |        ^^^^^^^
+...
+379 |     fn retire(&mut self, dest: &Path) -> Result<()> {
+    |        ^^^^^^
+...
+390 |     fn restore(self, cause: anyhow::Error) -> anyhow::Error {
+    |        ^^^^^^^
+...
+425 |     fn retire_shaders(&mut self, root: &Path, package: &Package) -> Result<()> {
+    |        ^^^^^^^^^^^^^^
+
+warning: function `rollback_root` is never used
+   --> src\updater\install.rs:462:15
+    |
+462 | pub(super) fn rollback_root(base: &Path, current: &Path, selected: &Path) -> Result<PathBuf> {
+    |               ^^^^^^^^^^^^^
+
+warning: function `apply` is never used
+   --> src\updater\install.rs:503:15
+    |
+503 | pub(super) fn apply(
+    |               ^^^^^
+
+warning: `larp-launcher` (bin "larp-launcher") generated 66 warnings (run `cargo fix --bin "larp-launcher" -p larp-laun
+cher` to apply 1 suggestion)
+    Finished `release` profile [optimized] target(s) in 1m 39s
+Wrote C:\v100-work-raworder\vodka-candidate\dist\vodka-win64.zip and SHA256SUMS.txt: v0.9.2, build c3a27319f009-2026122
+6134219 (342 shader files).
+BUILD_RC=0

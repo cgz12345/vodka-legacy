@@ -1,0 +1,1079 @@
+{
+ "20261226-220017": {
+  "session": "20261226-220017",
+  "play_log": "play-raworder.log",
+  "err_bytes": 3189405,
+  "err_lines": 10710,
+  "first_ts": "2026-12-26T14:00:17.654594Z",
+  "last_ts": "2026-12-26T14:04:16.630953Z",
+  "keyword_counts": {
+   "device_removal_collecting_dred": 1,
+   "device_removed_while_checking": 2,
+   "device_removed_while_waiting": 0,
+   "no_gpu_diagnostics_requested": 2,
+   "gpu_failure_line": 1,
+   "unhandled_exception": 0,
+   "first_chance_exception": 0,
+   "stacks_of_threads": 0,
+   "breakpad_upload": 0,
+   "raw_directory_fault_snapshot": 0,
+   "title_memory_read_inside_gpu_buffer": 0,
+   "ssgi_bitmask_requested": 1,
+   "ssgi_partial_native_bvh_dispatch": 0,
+   "ssgi_screen_only_fallback": 0,
+   "scene_ready_receipts": 0,
+   "known_opaque_hits_readback": 0,
+   "exact_cpu_tlas_receipt": 0,
+   "exact_cpu_tlas_source_refusal": 0,
+   "spilled_raw_memory_bind_allowed": 0,
+   "direct_compute_dispatch_recorded": 0,
+   "pipeline_lookup": 0,
+   "queued_spilled_pipeline": 0,
+   "builder_probe_enabled_warn": 0,
+   "sendprep_bypass_refused": 0,
+   "builder_cpu_call_returned": 0,
+   "submission_landed": 0,
+   "dred_enabled": 0,
+   "dred_indexed_contexts_requested": 0,
+   "mesh_emulation_runtime_buffers": 1,
+   "mesh_flush_reasons": 28,
+   "sessionwatch_in_world": 3,
+   "sessionwatch_minute": 4,
+   "stall_no_frame": 0,
+   "freeze_frame": 1,
+   "xess_fg_presents": 0,
+   "xess_fg_multiplier": 0,
+   "ssgi_ambient_query_readback": 0,
+   "tlas_preflight_event": 0,
+   "driver_shader_cache": 6,
+   "error_lines": 29
+  },
+  "keyword_samples": {
+   "device_removal_collecting_dred": [
+    "2026-12-26T14:04:16.629241Z ERROR larp_gpu::host: device removal: collecting DRED data"
+   ],
+   "device_removed_while_checking": [
+    "2026-12-26T14:04:16.629695Z ERROR larp_gpu::host: device removed while checking relay fences ([18446744073709551615, 18446744073709551615]); retirement graphics=unknown, compute=unknown; submission=44391 queue=graphics target_fence=45935 completed_at_check=unknown; no GPU diagnostics requested. Enable GPU crash details in Settings > Advanced to collect DRED data.; device removed: GPU 设备实例已经暂停。使用 GetDeviceRemovedReason 以确定相应的措施。 (0x887A0005); no debug layer messages (LARP_D3D12_DEBUG=1, where the D3D12 has the layer; vkd3d-proton has none, and reports a fault in its own log with VKD3D_CONFIG=fa",
+    "larp: host GPU failure: device removed while checking relay fences ([18446744073709551615, 18446744073709551615]); retirement graphics=unknown, compute=unknown; submission=44391 queue=graphics target_fence=45935 completed_at_check=unknown; no GPU diagnostics requested. Enable GPU crash details in Settings > Advanced to collect DRED data.; device removed: GPU 设备实例已经暂停。使用 GetDeviceRemovedReason 以确定相应的措施。 (0x887A0005); no debug layer messages (LARP_D3D12_DEBUG=1, where the D3D12 has the layer; vkd3d-proton has none, and reports a fault in its own log with VKD3D_CONFIG=fault and VKD3D_DEBUG=err; f"
+   ],
+   "no_gpu_diagnostics_requested": [
+    "2026-12-26T14:04:16.629695Z ERROR larp_gpu::host: device removed while checking relay fences ([18446744073709551615, 18446744073709551615]); retirement graphics=unknown, compute=unknown; submission=44391 queue=graphics target_fence=45935 completed_at_check=unknown; no GPU diagnostics requested. Enable GPU crash details in Settings > Advanced to collect DRED data.; device removed: GPU 设备实例已经暂停。使用 GetDeviceRemovedReason 以确定相应的措施。 (0x887A0005); no debug layer messages (LARP_D3D12_DEBUG=1, where the D3D12 has the layer; vkd3d-proton has none, and reports a fault in its own log with VKD3D_CONFIG=fa",
+    "larp: host GPU failure: device removed while checking relay fences ([18446744073709551615, 18446744073709551615]); retirement graphics=unknown, compute=unknown; submission=44391 queue=graphics target_fence=45935 completed_at_check=unknown; no GPU diagnostics requested. Enable GPU crash details in Settings > Advanced to collect DRED data.; device removed: GPU 设备实例已经暂停。使用 GetDeviceRemovedReason 以确定相应的措施。 (0x887A0005); no debug layer messages (LARP_D3D12_DEBUG=1, where the D3D12 has the layer; vkd3d-proton has none, and reports a fault in its own log with VKD3D_CONFIG=fault and VKD3D_DEBUG=err; f"
+   ],
+   "gpu_failure_line": [
+    "larp: host GPU failure: device removed while checking relay fences ([18446744073709551615, 18446744073709551615]); retirement graphics=unknown, compute=unknown; submission=44391 queue=graphics target_fence=45935 completed_at_check=unknown; no GPU diagnostics requested. Enable GPU crash details in Settings > Advanced to collect DRED data.; device removed: GPU 设备实例已经暂停。使用 GetDeviceRemovedReason 以确定相应的措施。 (0x887A0005); no debug layer messages (LARP_D3D12_DEBUG=1, where the D3D12 has the layer; vkd3d-proton has none, and reports a fault in its own log with VKD3D_CONFIG=fault and VKD3D_DEBUG=err; f"
+   ],
+   "ssgi_bitmask_requested": [
+    "2026-12-26T14:01:54.480710Z  INFO larp_gpu::ambient: ambient SSGI: experimental visibility bitmask requested (8x32 sectors)"
+   ],
+   "mesh_emulation_runtime_buffers": [
+    "2026-12-26T14:01:50.803808Z  INFO larp_gpu::mesh_emu: mesh emulation runtime buffers ready arenas=4 arena_mb=112 output_mb=32 compact_kb=64 ring=64 pool_mb=460 balanced_arena_requested=false adaptive_wide=true max_group_cap=4096 batch=true batch_limit=64 compact=false root_delta=false fast=false wide_fast=false out_va_range=0x39a400000..0x3b6400000"
+   ],
+   "mesh_flush_reasons": [
+    "2026-12-26T14:01:56.717439Z  INFO larp_gpu::mesh_emu: mesh flush reasons/frame: slot_reuse=3.07, item_limit=0.00, arena_full=0.75, ordering=0.86",
+    "2026-12-26T14:02:01.869626Z  INFO larp_gpu::mesh_emu: mesh flush reasons/frame: slot_reuse=1558.39, item_limit=0.00, arena_full=76.67, ordering=185.33",
+    "2026-12-26T14:02:07.037177Z  INFO larp_gpu::mesh_emu: mesh flush reasons/frame: slot_reuse=335.60, item_limit=0.00, arena_full=26.22, ordering=55.90",
+    "2026-12-26T14:02:12.098485Z  INFO larp_gpu::mesh_emu: mesh flush reasons/frame: slot_reuse=1031.04, item_limit=0.00, arena_full=87.70, ordering=279.57",
+    "2026-12-26T14:02:17.210886Z  INFO larp_gpu::mesh_emu: mesh flush reasons/frame: slot_reuse=1111.70, item_limit=0.00, arena_full=105.70, ordering=315.90",
+    "2026-12-26T14:02:22.312410Z  INFO larp_gpu::mesh_emu: mesh flush reasons/frame: slot_reuse=1042.78, item_limit=0.00, arena_full=125.89, ordering=312.72"
+   ],
+   "sessionwatch_in_world": [
+    "2026-12-26T14:01:24.500646Z  INFO larp_gpu::sessionwatch: session watch (LARP_SESSION_WATCH=0 for none): minute 1: no second of it in the world; MB and counts now, with the change since the last line: the card's own in use 1189, its budget 15376, the PC's shared with the card in use 494, on the card in no pool 111, the layer's pools on the card 1077, texture objects 325, streamed textures 231, fed graphics heap 174, title memory copies 17, bind scratch, tables 16, geometry pieces 8, kept mip textures (of the streamed) 0, free in the layer's heaps on the card 304, free in the streamed textures'",
+    "2026-12-26T14:02:25.407404Z  INFO larp_gpu::sessionwatch: session watch (LARP_SESSION_WATCH=0 for none): minute 2: in the world 20.6 fps with 7.0 ms a frame waiting for the GPU; MB and counts now, with the change since the last line: the card's own in use 6516 (+5327), its budget 15376, the PC's shared with the card in use 1336 (+842), on the card in no pool 1138 (+1027), the layer's pools on the card 5378 (+4301), texture objects 1593 (+1268), streamed textures 1408 (+1177), title memory copies 920 (+903), geometry pieces 672 (+664), fed graphics heap 174, bind scratch, tables 108 (+92), kept",
+    "2026-12-26T14:03:25.635280Z  INFO larp_gpu::sessionwatch: session watch (LARP_SESSION_WATCH=0 for none): minute 3: in the world 19.0 fps with 1.3 ms a frame waiting for the GPU (the run's best minute: 20.6 fps with 7.0 ms); MB and counts now, with the change since the last line: the card's own in use 6800 (+284), its budget 15376, the PC's shared with the card in use 1352 (+16), on the card in no pool 1231 (+93), the layer's pools on the card 5568 (+190), texture objects 1836 (+243), streamed textures 1350 (-58), title memory copies 928 (+8), geometry pieces 680 (+8), fed graphics heap 174, bi"
+   ],
+   "sessionwatch_minute": [
+    "2026-12-26T14:01:24.500646Z  INFO larp_gpu::sessionwatch: session watch (LARP_SESSION_WATCH=0 for none): minute 1: no second of it in the world; MB and counts now, with the change since the last line: the card's own in use 1189, its budget 15376, the PC's shared with the card in use 494, on the card in no pool 111, the layer's pools on the card 1077, texture objects 325, streamed textures 231, fed graphics heap 174, title memory copies 17, bind scratch, tables 16, geometry pieces 8, kept mip textures (of the streamed) 0, free in the layer's heaps on the card 304, free in the streamed textures'",
+    "2026-12-26T14:02:25.407404Z  INFO larp_gpu::sessionwatch: session watch (LARP_SESSION_WATCH=0 for none): minute 2: in the world 20.6 fps with 7.0 ms a frame waiting for the GPU; MB and counts now, with the change since the last line: the card's own in use 6516 (+5327), its budget 15376, the PC's shared with the card in use 1336 (+842), on the card in no pool 1138 (+1027), the layer's pools on the card 5378 (+4301), texture objects 1593 (+1268), streamed textures 1408 (+1177), title memory copies 920 (+903), geometry pieces 672 (+664), fed graphics heap 174, bind scratch, tables 108 (+92), kept",
+    "2026-12-26T14:03:25.635280Z  INFO larp_gpu::sessionwatch: session watch (LARP_SESSION_WATCH=0 for none): minute 3: in the world 19.0 fps with 1.3 ms a frame waiting for the GPU (the run's best minute: 20.6 fps with 7.0 ms); MB and counts now, with the change since the last line: the card's own in use 6800 (+284), its budget 15376, the PC's shared with the card in use 1352 (+16), on the card in no pool 1231 (+93), the layer's pools on the card 5568 (+190), texture objects 1836 (+243), streamed textures 1350 (-58), title memory copies 928 (+8), geometry pieces 680 (+8), fed graphics heap 174, bi",
+    "2026-12-26T14:03:49.615852Z  INFO larp_gpu::sessionwatch: session watch: scene break 1 (16 s with under 500 draws a frame: a load, a menu or a cut to black) and 20 s of the world since: before it 20.4 fps with 1.9 ms a frame waiting for the GPU, after it 17.8 fps with 5.0 ms; changed across it, MB: retirement queue objects +1892 (now 1892), the process's commit +856 (now 20703), the system's commit +828 (now 58535), system commit headroom -828 (now 39239), free in the layer's heaps on the card -216 (now 303), the card's own in use +168 (now 6986), free in the streamed textures' heaps -152 (now"
+   ],
+   "freeze_frame": [
+    "2026-12-26T14:01:56.817257Z  WARN larp_gpu::stall::freeze: freeze: frame 4308 took 2608 ms; longest waits: PipelineWait 101 ms (thread 37768 \"larp-list-7\"), PipelineMake 101 ms (thread 6648 \"larp-list-5\"), ThinWait 101 ms (thread 19576 \"\"), PipelineMake 101 ms (thread 37768 \"larp-list-7\"), PipelineWait 101 ms (thread 6648 \"larp-list-5\"), PipelineMake 100 ms (thread 19576 \"\"), PipelineMake 100 ms (thread 42560 \"larp-list-3\"), PipelineMake 100 ms (thread 37968 \"larp-list-1\"), 2 more; storage requests waiting: most 0, oldest 0 ms; pipelines waiting: most 431; free RAM at the least 5467 MB; card m"
+   ],
+   "driver_shader_cache": [
+    "2026-12-26T14:00:23.517018Z  INFO larp_gpu::drivercache: driver shader cache: already mapped, trimming at the start mapped_mb=4096",
+    "2026-12-26T14:00:23.703238Z  INFO larp_gpu::drivercache: driver shader cache: checked views during pipeline creation mapped_mb=4096 new_views=1 retrim=false skipped=0 elapsed_ms=186",
+    "2026-12-26T14:01:23.759116Z  INFO larp_gpu::drivercache: driver shader cache (LARP_DRIVER_CACHE_TRIM), look 1 of 5: 1 views of 4096 MB mapped; new views 0 already trimmed; pieces skipped as the range was no longer that view 0 (must be 0); 26 ms",
+    "2026-12-26T14:01:48.804042Z  INFO larp_gpu::drivercache: driver shader cache: startup warm-map probe=true unmapped_mb=5120 status=\"compiled\" views=2 mapped_mb=4608 warm_mapped=true skipped=0 elapsed_ms=640",
+    "2026-12-26T14:02:23.811233Z  INFO larp_gpu::drivercache: driver shader cache (LARP_DRIVER_CACHE_TRIM), look 2 of 5: 2 views of 4608 MB mapped; new views 0 already trimmed; pieces skipped as the range was no longer that view 0 (must be 0); 51 ms",
+    "2026-12-26T14:03:23.856724Z  INFO larp_gpu::drivercache: driver shader cache (LARP_DRIVER_CACHE_TRIM), look 3 of 5: 2 views of 4608 MB mapped; new views 0 already trimmed; pieces skipped as the range was no longer that view 0 (must be 0); 44 ms"
+   ],
+   "error_lines": [
+    "2026-12-26T14:04:16.629241Z ERROR larp_gpu::host: device removal: collecting DRED data",
+    "2026-12-26T14:04:16.629695Z ERROR larp_gpu::host: device removed while checking relay fences ([18446744073709551615, 18446744073709551615]); retirement graphics=unknown, compute=unknown; submission=44391 queue=graphics target_fence=45935 completed_at_check=unknown; no GPU diagnostics requested. Enable GPU crash details in Settings > Advanced to collect DRED data.; device removed: GPU 设备实例已经暂停。使用 GetDeviceRemovedReason 以确定相应的措施。 (0x887A0005); no debug layer messages (LARP_D3D12_DEBUG=1, where the D3D12 has the layer; vkd3d-proton has none, and reports a fault in its own log with VKD3D_CONFIG=fa",
+    "2026-12-26T14:04:16.629762Z ERROR larp_gpu::host: device removal: the submitting thread was preparing a submission (2 submissions started and not finished), of 29 lists, for 3.8 ms; pipelines: no creation running; objects let go at once 115980 and after a running submission 2211735; submissions started 44392 finished 44390; the last 96 things done, newest last:",
+    "2026-12-26T14:04:16.629983Z ERROR larp_gpu::host: in the line at the failure: 1 flights, oldest first (the order they land in): submissions [44391]",
+    "2026-12-26T14:04:16.630025Z ERROR larp_gpu::host: in the line at the failure, submission 44391 (graphics queue, fence 45935), list 0 (1 of 25 as they run): pipelines [\"[compute fd3c748e840337a9]\", \"[compute 1f69e52b2cb228b9]\", \"[compute 0908c3a85098c08c]\", \"[compute 53e3931a17a13ac5]\", \"[compute 545138fdb1d94e1b]\", \"[compute ef05293f6107fc99]\", \"[compute 26b8bbb2e7ae4dc6]\", \"[compute a4b6503d37087340]\", \"[compute a5b1c338a9607317]\", \"[compute 4ceef06fab7b49dc]\", \"[compute 6336cb3769fc53d7]\", \"[compute f42a5dca3107b08e]\", \"[compute 5b2ce592c3a5dd09]\", \"[compute 89106710b9d623ca]\", \"[compute 7dd",
+    "2026-12-26T14:04:16.630066Z ERROR larp_gpu::host: in the line at the failure, submission 44391 (graphics queue, fence 45935), list 1 (2 of 25 as they run): pipelines []"
+   ]
+  },
+  "unique": {
+   "spilled_raw_memory_bind_allowed": [],
+   "pipeline_lookup": [],
+   "queued_spilled_pipeline": []
+  },
+  "detail": {
+   "pipeline_lookup_readytrue": 0,
+   "direct_compute_dispatch_recorded": [],
+   "exact_cpu_tlas_receipt_events": {},
+   "exact_cpu_tlas_source_refusal_detail": []
+  },
+  "exceptions": [],
+  "events": [
+   "2026-12-26T14:00:18.820843Z  INFO vodka::hooks: pipelines: menu input enabled during startup, waiting at render phases",
+   "2026-12-26T14:00:23.348112Z  INFO larp_gpu::pipeline::make: pipelines: selective startup for lazy compilation drawn=0",
+   "2026-12-26T14:00:23.512774Z  INFO larp_gpu::pipeline::make: pipelines: graphics_no_depth startup preload mode mode=Auto",
+   "2026-12-26T14:01:24.500646Z  INFO larp_gpu::sessionwatch: session watch (LARP_SESSION_WATCH=0 for none): minute 1: no second of it in the world; MB and counts now, with the change since the last line: the card's own in use 1189, its budget 15376, the PC's shared with the card in use 494, on the card",
+   "2026-12-26T14:01:48.804042Z  INFO larp_gpu::drivercache: driver shader cache: startup warm-map probe=true unmapped_mb=5120 status=\"compiled\" views=2 mapped_mb=4608 warm_mapped=true skipped=0 elapsed_ms=640",
+   "2026-12-26T14:01:50.462382Z  INFO larp_gpu::pipeline::blobs: pipelines: startup cache reuse checkpoint=\"startup\" shader_hits=0 shader_misses=2710 shader_store_failures=0 loaded_with_blob=141 made_without=2570 no_entry=2570 damaged=0 refused=0 written=2560 pending_writes=0 write_failed=0 no_blob_from",
+   "2026-12-26T14:01:50.462411Z  INFO larp_gpu::pipeline::make: pipelines: startup queue drained, switching to steady workers made=2704 skipped_with_blob=0 manifest_skipped=0 kept_compute=2682 kept_preloaded=11 preload_ram_skipped=0",
+   "2026-12-26T14:01:54.480710Z  INFO larp_gpu::ambient: ambient SSGI: experimental visibility bitmask requested (8x32 sectors)",
+   "2026-12-26T14:01:56.817257Z  WARN larp_gpu::stall::freeze: freeze: frame 4308 took 2608 ms; longest waits: PipelineWait 101 ms (thread 37768 \"larp-list-7\"), PipelineMake 101 ms (thread 6648 \"larp-list-5\"), ThinWait 101 ms (thread 19576 \"\"), PipelineMake 101 ms (thread 37768 \"larp-list-7\"), PipelineW",
+   "2026-12-26T14:02:25.407404Z  INFO larp_gpu::sessionwatch: session watch (LARP_SESSION_WATCH=0 for none): minute 2: in the world 20.6 fps with 7.0 ms a frame waiting for the GPU; MB and counts now, with the change since the last line: the card's own in use 6516 (+5327), its budget 15376, the PC's sha",
+   "2026-12-26T14:03:25.635280Z  INFO larp_gpu::sessionwatch: session watch (LARP_SESSION_WATCH=0 for none): minute 3: in the world 19.0 fps with 1.3 ms a frame waiting for the GPU (the run's best minute: 20.6 fps with 7.0 ms); MB and counts now, with the change since the last line: the card's own in us",
+   "2026-12-26T14:03:49.615852Z  INFO larp_gpu::sessionwatch: session watch: scene break 1 (16 s with under 500 draws a frame: a load, a menu or a cut to black) and 20 s of the world since: before it 20.4 fps with 1.9 ms a frame waiting for the GPU, after it 17.8 fps with 5.0 ms; changed across it, MB: ",
+   "2026-12-26T14:04:16.629241Z ERROR larp_gpu::host: device removal: collecting DRED data",
+   "2026-12-26T14:04:16.629695Z ERROR larp_gpu::host: device removed while checking relay fences ([18446744073709551615, 18446744073709551615]); retirement graphics=unknown, compute=unknown; submission=44391 queue=graphics target_fence=45935 completed_at_check=unknown; no GPU diagnostics requested. Enab",
+   "2026-12-26T14:04:16.629762Z ERROR larp_gpu::host: device removal: the submitting thread was preparing a submission (2 submissions started and not finished), of 29 lists, for 3.8 ms; pipelines: no creation running; objects let go at once 115980 and after a running submission 2211735; submissions star"
+  ],
+  "bench": {
+   "rows": 7620,
+   "elapsed_us_first": 0,
+   "elapsed_us_last": 232487054,
+   "elapsed_seconds": 232.5,
+   "frame_us_p50": 17981,
+   "frame_us_p95": 63450,
+   "frame_us_p99": 67462,
+   "frame_us_max": 2563402
+  },
+  "env": {
+   "LARP_ADAPTER": "V100",
+   "LARP_ALLOW_NO_RT": "1",
+   "LARP_AMBIENT_EXACT_DEPTH": "0",
+   "LARP_AMBIENT_HISTORY": "0",
+   "LARP_AMBIENT_ONCE": "0",
+   "LARP_AMBIENT_REFLECTION_CONFIDENCE": "1",
+   "LARP_AMBIENT_SSGI_BITMASK": "1",
+   "LARP_AMBIENT_SSGI_BVH_REQUESTS": "0",
+   "LARP_AMBIENT_STABLE": "0",
+   "LARP_AMBIENT_TINTED_FILL": "0",
+   "LARP_AMBIENT_WORLD_CACHE": "0",
+   "LARP_AMBIENT_WORLD_DIFFUSE": "0",
+   "LARP_AMBIENT_WORLD_VISIBILITY": "0",
+   "LARP_BENCH_CSV": "C:\\v100-work-raworder\\raworder-35088bb\\runs\\play\\sessions\\20261226-220017\\bench.csv",
+   "LARP_CACHE_DIR": "C:\\v100-work-raworder\\raworder-35088bb\\cache",
+   "LARP_DATA_DIR": "C:\\v100-work-raworder\\raworder-35088bb\\runs\\play\\data",
+   "LARP_DISPLAY_MODE": "borderless",
+   "LARP_DSP_REVERB": "1",
+   "LARP_EXPOSURE_WAIT": "1",
+   "LARP_FRAME_GENERATION": "off",
+   "LARP_FSR_PATH": "C:\\v100-work-raworder\\raworder-35088bb\\play\\fsr",
+   "LARP_GAME_DIR": "D:\\GTA6.CYBERLEEK\\GTA6.Xbox.v1.0.2.1-CYBERLEEK",
+   "LARP_HOME": "C:\\v100-work-raworder\\raworder-35088bb\\runs\\play",
+   "LARP_LANGUAGE": "zh-CN",
+   "LARP_LAZY_PIPELINES": "1",
+   "LARP_LOG": "info",
+   "LARP_PROMPTS": "auto",
+   "LARP_RESOLUTION": "1920x1080",
+   "LARP_RT": "off",
+   "LARP_RT_MISS": "1",
+   "LARP_SHADER_REPLACE": "C:\\v100-work-raworder\\raworder-35088bb\\play\\shader-replace",
+   "LARP_SKIP_SHADOW_MESH": "0",
+   "LARP_SOFTWARE_BVH_CAPTURE_STATS": "0",
+   "LARP_TITLE_BVH_BUILD_PROBE": "0",
+   "LARP_TITLE_BVH_FULL_CAPTURE": "0",
+   "LARP_TITLE_BVH_HEADER_PROBE": "0",
+   "LARP_TITLE_BVH_QUERY_STATS": "0",
+   "LARP_TITLE_BVH_RELAXED_SUBMIT": "0",
+   "LARP_TITLE_BVH_SSGI": "0",
+   "LARP_UPSCALER": "xess",
+   "LARP_UPSCALER_SCALE": "balanced",
+   "LARP_XESS_PATH": "C:\\v100-work-raworder\\raworder-35088bb\\play\\xess"
+  },
+  "play_log_lines": [
+   "[play] session C:\\v100-work-raworder\\raworder-35088bb\\runs\\play\\sessions\\20261226-220017",
+   "[play] save data C:\\v100-work-raworder\\raworder-35088bb\\runs\\play\\data  cache C:\\v100-work-raworder\\raworder-35088bb\\cache",
+   "[play] raw-order build: SSGI_BITMASK=1 REFLECTION_CONFIDENCE=1 EXPOSURE_WAIT=1 TITLE_BVH_SSGI=0 BUILD_PROBE=0 FULL_CAPTURE=0 FRAME_GENERATION=off borderless",
+   "[play] launched pid=36792 build=c3a27319f009-20261226134219 at 22:00:17",
+   "[play] window up at +6.1s hwnd=332960 title='Americas' size=1568x912 show={'visible_before': True, 'style_before': '0x14cf0000', 'visible_after': True, 'style_after': '0x14cf0000'}",
+   "[play] foreground ok at +6.1s",
+   "[play] game exited rc=2289696773 after 241s"
+  ]
+ },
+ "20261226-220606-bvhssgi-fg2x": {
+  "session": "20261226-220606-bvhssgi-fg2x",
+  "play_log": "play-bvhssgi-fg2x.log",
+  "err_bytes": 296247,
+  "err_lines": 2531,
+  "first_ts": "2026-12-26T14:06:06.634509Z",
+  "last_ts": "2026-12-26T14:08:18.995780Z",
+  "keyword_counts": {
+   "device_removal_collecting_dred": 0,
+   "device_removed_while_checking": 0,
+   "device_removed_while_waiting": 0,
+   "no_gpu_diagnostics_requested": 0,
+   "gpu_failure_line": 0,
+   "unhandled_exception": 1,
+   "first_chance_exception": 1,
+   "stacks_of_threads": 1,
+   "breakpad_upload": 1,
+   "raw_directory_fault_snapshot": 0,
+   "title_memory_read_inside_gpu_buffer": 18,
+   "ssgi_bitmask_requested": 1,
+   "ssgi_partial_native_bvh_dispatch": 0,
+   "ssgi_screen_only_fallback": 0,
+   "scene_ready_receipts": 0,
+   "known_opaque_hits_readback": 0,
+   "exact_cpu_tlas_receipt": 7,
+   "exact_cpu_tlas_source_refusal": 5,
+   "spilled_raw_memory_bind_allowed": 19,
+   "direct_compute_dispatch_recorded": 17,
+   "pipeline_lookup": 17,
+   "queued_spilled_pipeline": 53,
+   "builder_probe_enabled_warn": 1,
+   "sendprep_bypass_refused": 1,
+   "builder_cpu_call_returned": 17,
+   "submission_landed": 0,
+   "dred_enabled": 1,
+   "dred_indexed_contexts_requested": 1,
+   "mesh_emulation_runtime_buffers": 1,
+   "mesh_flush_reasons": 1,
+   "sessionwatch_in_world": 1,
+   "sessionwatch_minute": 1,
+   "stall_no_frame": 2,
+   "freeze_frame": 1,
+   "xess_fg_presents": 19,
+   "xess_fg_multiplier": 1,
+   "ssgi_ambient_query_readback": 0,
+   "tlas_preflight_event": 7,
+   "driver_shader_cache": 5,
+   "error_lines": 18
+  },
+  "keyword_samples": {
+   "unhandled_exception": [
+    "larp: unhandled exception 0xc0000005 at larp-image-b99f876b74d4a77f.dll+0x23cf683 (write 0x0: nothing mapped there)"
+   ],
+   "first_chance_exception": [
+    "larp: first-chance exception 0xc0000005 at larp-image-b99f876b74d4a77f.dll+0x23cf683 (write 0x0: nothing mapped there)"
+   ],
+   "stacks_of_threads": [
+    "larp: stacks of 202 threads"
+   ],
+   "breakpad_upload": [
+    "2026-12-26T14:08:18.977560Z  INFO title: BacktraceBreakpad:c:\\code\\xbox\\breakpad\\src\\src\\common\\windows\\http_upload.cc:505:Added file 'upload_file_minidump' (T:\\00000000-0000-0000-0000-000000000000.dmp)"
+   ],
+   "title_memory_read_inside_gpu_buffer": [
+    "2026-12-26T14:07:47.902246Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636f0000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=1 frame=5706 buffers=0x96359f600+0x157034 taken in frame 100",
+    "2026-12-26T14:07:47.902309Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636f1000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=2 frame=5706 buffers=0x96359f600+0x157034 taken in frame 100",
+    "2026-12-26T14:07:47.902344Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636f2000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=3 frame=5706 buffers=0x96359f600+0x157034 taken in frame 100",
+    "2026-12-26T14:07:47.902365Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636f3000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=4 frame=5706 buffers=0x96359f600+0x157034 taken in frame 100",
+    "2026-12-26T14:07:47.902398Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636f4000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=5 frame=5706 buffers=0x96359f600+0x157034 taken in frame 100",
+    "2026-12-26T14:07:47.902424Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636f5000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=6 frame=5706 buffers=0x96359f600+0x157034 taken in frame 100"
+   ],
+   "ssgi_bitmask_requested": [
+    "2026-12-26T14:07:48.283949Z  INFO larp_gpu::ambient: ambient SSGI: experimental visibility bitmask requested (8x32 sectors)"
+   ],
+   "exact_cpu_tlas_receipt": [
+    "2026-12-26T14:07:48.174497Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=PreflightNoCpuSource count=1",
+    "2026-12-26T14:07:48.174502Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=PreflightNoCpuSource count=2",
+    "2026-12-26T14:07:48.174504Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=PreflightNoCpuSource count=3",
+    "2026-12-26T14:07:48.174506Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=PreflightNoCpuSource count=4",
+    "2026-12-26T14:07:48.189916Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=NoMatchingPreflight count=1",
+    "2026-12-26T14:07:48.189965Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=NoMatchingPreflight count=2"
+   ],
+   "exact_cpu_tlas_source_refusal": [
+    "2026-12-26T14:07:48.174489Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS source refusal reason=UnprovenCpuOwnership count=1",
+    "2026-12-26T14:07:48.174501Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS source refusal reason=UnprovenCpuOwnership count=2",
+    "2026-12-26T14:07:48.174503Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS source refusal reason=UnprovenCpuOwnership count=3",
+    "2026-12-26T14:07:48.174505Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS source refusal reason=UnprovenCpuOwnership count=4",
+    "2026-12-26T14:07:48.215469Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS source refusal reason=UnprovenCpuOwnership count=8"
+   ],
+   "spilled_raw_memory_bind_allowed": [
+    "2026-12-26T14:07:47.881408Z  INFO larp_gpu::bvh: native title BVH: verified spilled builder raw-memory bind allowed; ordinary walker guards retained hash=\"3cea4534bbc15632\"",
+    "2026-12-26T14:07:47.897295Z  INFO larp_gpu::bvh: native title BVH: verified spilled builder raw-memory bind allowed; ordinary walker guards retained hash=\"f6e47efa50226beb\"",
+    "2026-12-26T14:07:47.922363Z  INFO larp_gpu::bvh: native title BVH: verified spilled builder raw-memory bind allowed; ordinary walker guards retained hash=\"6f6a359d1166bb27\"",
+    "2026-12-26T14:07:47.922487Z  INFO larp_gpu::bvh: native title BVH: verified spilled builder raw-memory bind allowed; ordinary walker guards retained hash=\"4b5aedc0e96b0770\"",
+    "2026-12-26T14:07:47.922559Z  INFO larp_gpu::bvh: native title BVH: verified spilled builder raw-memory bind allowed; ordinary walker guards retained hash=\"198f6dfd2b81bcea\"",
+    "2026-12-26T14:07:47.922601Z  INFO larp_gpu::bvh: native title BVH: verified spilled builder raw-memory bind allowed; ordinary walker guards retained hash=\"cb9647e77864cb3a\""
+   ],
+   "direct_compute_dispatch_recorded": [
+    "2026-12-26T14:07:47.896856Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=true count=1 reason=\"recorded\"",
+    "2026-12-26T14:07:47.904105Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=true count=2 reason=\"recorded\"",
+    "2026-12-26T14:07:47.910202Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=true count=3 reason=\"recorded\"",
+    "2026-12-26T14:07:47.910261Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=true count=4 reason=\"recorded\"",
+    "2026-12-26T14:07:47.910275Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=true count=5 reason=\"recorded\"",
+    "2026-12-26T14:07:47.910292Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=true count=6 reason=\"recorded\""
+   ],
+   "pipeline_lookup": [
+    "2026-12-26T14:07:47.881366Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash=\"3cea4534bbc15632\" ready=true count=1",
+    "2026-12-26T14:07:47.896930Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash=\"f6e47efa50226beb\" ready=true count=2",
+    "2026-12-26T14:07:47.904114Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash=\"f6e47efa50226beb\" ready=true count=3",
+    "2026-12-26T14:07:47.910214Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash=\"f6e47efa50226beb\" ready=true count=4",
+    "2026-12-26T14:07:47.910264Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash=\"f6e47efa50226beb\" ready=true count=5",
+    "2026-12-26T14:07:47.910277Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash=\"f6e47efa50226beb\" ready=true count=6"
+   ],
+   "queued_spilled_pipeline": [
+    "2026-12-26T14:06:11.215213Z  INFO larp_gpu::pipeline: native title BVH builder probe: queued spilled compute pipeline shader=eaaf3a4f6c87b080",
+    "2026-12-26T14:06:11.216481Z  INFO larp_gpu::pipeline: native title BVH builder probe: queued spilled compute pipeline shader=4f3227f524514cd8",
+    "2026-12-26T14:06:11.216503Z  INFO larp_gpu::pipeline: native title BVH builder probe: queued spilled compute pipeline shader=ce2fc10ab6471ab8",
+    "2026-12-26T14:06:11.216548Z  INFO larp_gpu::pipeline: native title BVH builder probe: queued spilled compute pipeline shader=be6862bb8ce8d9e9",
+    "2026-12-26T14:06:11.216620Z  INFO larp_gpu::pipeline: native title BVH builder probe: queued spilled compute pipeline shader=0dd520d405264736",
+    "2026-12-26T14:06:11.216635Z  INFO larp_gpu::pipeline: native title BVH builder probe: queued spilled compute pipeline shader=0ddab4b63b1394e0"
+   ],
+   "builder_probe_enabled_warn": [
+    "2026-12-26T14:06:07.393229Z  WARN larp_gpu::bvh: experimental native title BVH builder probe: original calls and allocations preserved; raw rendering walkers disabled"
+   ],
+   "sendprep_bypass_refused": [
+    "2026-12-26T14:07:48.194653Z  INFO larp_gpu::host::sendprep: native title BVH: sendprep bypass refused; using strict retirement path"
+   ],
+   "builder_cpu_call_returned": [
+    "2026-12-26T14:07:47.927411Z  INFO larp_gpu::bvh: native title builder CPU call returned; GPU completion not established kind=\"build\" count=16 call=1 allocation_count=8 allocation_epoch=8 ledger_invalid=false",
+    "2026-12-26T14:07:47.931892Z  INFO larp_gpu::bvh: native title builder CPU call returned; GPU completion not established kind=\"build\" count=16 call=2 allocation_count=8 allocation_epoch=8 ledger_invalid=false",
+    "2026-12-26T14:07:47.935505Z  INFO larp_gpu::bvh: native title builder CPU call returned; GPU completion not established kind=\"build\" count=16 call=3 allocation_count=8 allocation_epoch=8 ledger_invalid=false",
+    "2026-12-26T14:07:47.939191Z  INFO larp_gpu::bvh: native title builder CPU call returned; GPU completion not established kind=\"build\" count=16 call=4 allocation_count=8 allocation_epoch=8 ledger_invalid=false",
+    "2026-12-26T14:07:47.943126Z  INFO larp_gpu::bvh: native title builder CPU call returned; GPU completion not established kind=\"build\" count=16 call=5 allocation_count=8 allocation_epoch=8 ledger_invalid=false",
+    "2026-12-26T14:07:47.950170Z  INFO larp_gpu::bvh: native title builder CPU call returned; GPU completion not established kind=\"build\" count=16 call=6 allocation_count=8 allocation_epoch=8 ledger_invalid=false"
+   ],
+   "dred_enabled": [
+    "2026-12-26T14:06:07.403710Z  INFO larp_gpu::host: device-removed data (DRED) on (LARP_D3D12_DRED): auto-breadcrumbs and page faults are recorded for a GPU crash's report, at a little GPU and CPU time"
+   ],
+   "dred_indexed_contexts_requested": [
+    "2026-12-26T14:06:07.403698Z  INFO larp_gpu::host: DRED indexed builder breadcrumb contexts requested"
+   ],
+   "mesh_emulation_runtime_buffers": [
+    "2026-12-26T14:07:44.665284Z  INFO larp_gpu::mesh_emu: mesh emulation runtime buffers ready arenas=4 arena_mb=112 output_mb=32 compact_kb=64 ring=64 pool_mb=460 balanced_arena_requested=false adaptive_wide=true max_group_cap=4096 batch=true batch_limit=64 compact=false root_delta=false fast=false wide_fast=false out_va_range=0x3c1400000..0x3dd400000"
+   ],
+   "mesh_flush_reasons": [
+    "2026-12-26T14:07:47.566994Z  INFO larp_gpu::mesh_emu: mesh flush reasons/frame: slot_reuse=0.00, item_limit=0.00, arena_full=0.00, ordering=0.05"
+   ],
+   "sessionwatch_in_world": [
+    "2026-12-26T14:07:12.425183Z  INFO larp_gpu::sessionwatch: session watch (LARP_SESSION_WATCH=0 for none): minute 1: no second of it in the world; MB and counts now, with the change since the last line: the card's own in use 1366, its budget 15376, the PC's shared with the card in use 543, on the card in no pool 288, the layer's pools on the card 1077, texture objects 326, streamed textures 222, fed graphics heap 174, title memory copies 17, bind scratch, tables 16, geometry pieces 8, kept mip textures (of the streamed) 0, free in the layer's heaps on the card 313, free in the streamed textures'"
+   ],
+   "sessionwatch_minute": [
+    "2026-12-26T14:07:12.425183Z  INFO larp_gpu::sessionwatch: session watch (LARP_SESSION_WATCH=0 for none): minute 1: no second of it in the world; MB and counts now, with the change since the last line: the card's own in use 1366, its budget 15376, the PC's shared with the card in use 543, on the card in no pool 288, the layer's pools on the card 1077, texture objects 326, streamed textures 222, fed graphics heap 174, title memory copies 17, bind scratch, tables 16, geometry pieces 8, kept mip textures (of the streamed) 0, free in the layer's heaps on the card 313, free in the streamed textures'"
+   ],
+   "stall_no_frame": [
+    "2026-12-26T14:08:07.969468Z  WARN larp_gpu::stall: stall: no frame begun; every thread's stack follows (said once)",
+    "2026-12-26T14:08:07.969494Z  WARN larp_gpu::stall: stall: no frame begun for 20 s (frame 5706); probing_driver_cache=false; the submitting thread is between submissions (of 0 lists) for 7601.8 ms; 2 threads of ours noted a wait (10 more idle); guards' lock free (last taken by thread 35576 \"\" 19765 ms ago), journal's free (last taken by thread 35576 \"\" 19565 ms ago); reads in place 0 (+0 in threads' slots; first []), changes of mapping [], threads waiting 0"
+   ],
+   "freeze_frame": [
+    "2026-12-26T14:08:07.969502Z  WARN larp_gpu::stall::freeze: freeze: frame 5706 has not ended after 20066 ms; longest waits: CardWait 7625 ms (thread 36600 \"larp-relay\"), LineWait 7625 ms (thread 35576 \"\"), 0 more; storage requests waiting: most 0, oldest 0 ms; pipelines waiting: most 0; free RAM at the least 4232 MB; card memory 6826 MB used of 15376 MB; menu open: no, loading pipelines: no, settings last applied: 114906 ms ago"
+   ],
+   "xess_fg_presents": [
+    "2026-12-26T14:06:16.682527Z  INFO larp_gpu::xefg: XeSS frame generation: 51.1 presents a second, 51.1 pictures shown; between presents longest 371.0 ms, 4 over 50 ms, 4 over 100 ms; 256 without inputs, 0 paused; XeLL waited 0.0 ms a present, longest 0.1 input_receipts=InputReceipts { no_submission: 256, explicit_missing: 0, stale_epoch: 0, output_mismatch: 0, flags_mismatch: 0, camera_unavailable: 0, invalid_guides: 0, enable_failed: 0, tag_failed: 0, accepted: 0, history_reset: 0, sdk_present_failed: 0 }",
+    "2026-12-26T14:06:21.682546Z  INFO larp_gpu::xefg: XeSS frame generation: 60.0 presents a second, 60.0 pictures shown; between presents longest 17.4 ms, 0 over 50 ms, 0 over 100 ms; 300 without inputs, 0 paused; XeLL waited 0.0 ms a present, longest 0.1 input_receipts=InputReceipts { no_submission: 300, explicit_missing: 0, stale_epoch: 0, output_mismatch: 0, flags_mismatch: 0, camera_unavailable: 0, invalid_guides: 0, enable_failed: 0, tag_failed: 0, accepted: 0, history_reset: 0, sdk_present_failed: 0 }",
+    "2026-12-26T14:06:26.686498Z  INFO larp_gpu::xefg: XeSS frame generation: 60.0 presents a second, 60.0 pictures shown; between presents longest 17.5 ms, 0 over 50 ms, 0 over 100 ms; 300 without inputs, 0 paused; XeLL waited 0.0 ms a present, longest 0.0 input_receipts=InputReceipts { no_submission: 300, explicit_missing: 0, stale_epoch: 0, output_mismatch: 0, flags_mismatch: 0, camera_unavailable: 0, invalid_guides: 0, enable_failed: 0, tag_failed: 0, accepted: 0, history_reset: 0, sdk_present_failed: 0 }",
+    "2026-12-26T14:06:31.690884Z  INFO larp_gpu::xefg: XeSS frame generation: 59.9 presents a second, 59.9 pictures shown; between presents longest 18.0 ms, 0 over 50 ms, 0 over 100 ms; 300 without inputs, 0 paused; XeLL waited 0.0 ms a present, longest 0.0 input_receipts=InputReceipts { no_submission: 300, explicit_missing: 0, stale_epoch: 0, output_mismatch: 0, flags_mismatch: 0, camera_unavailable: 0, invalid_guides: 0, enable_failed: 0, tag_failed: 0, accepted: 0, history_reset: 0, sdk_present_failed: 0 }",
+    "2026-12-26T14:06:36.695955Z  INFO larp_gpu::xefg: XeSS frame generation: 59.9 presents a second, 59.9 pictures shown; between presents longest 17.8 ms, 0 over 50 ms, 0 over 100 ms; 300 without inputs, 0 paused; XeLL waited 0.0 ms a present, longest 0.1 input_receipts=InputReceipts { no_submission: 300, explicit_missing: 0, stale_epoch: 0, output_mismatch: 0, flags_mismatch: 0, camera_unavailable: 0, invalid_guides: 0, enable_failed: 0, tag_failed: 0, accepted: 0, history_reset: 0, sdk_present_failed: 0 }",
+    "2026-12-26T14:06:41.702280Z  INFO larp_gpu::xefg: XeSS frame generation: 59.7 presents a second, 59.7 pictures shown; between presents longest 30.6 ms, 0 over 50 ms, 0 over 100 ms; 299 without inputs, 0 paused; XeLL waited 0.0 ms a present, longest 0.0 input_receipts=InputReceipts { no_submission: 299, explicit_missing: 0, stale_epoch: 0, output_mismatch: 0, flags_mismatch: 0, camera_unavailable: 0, invalid_guides: 0, enable_failed: 0, tag_failed: 0, accepted: 0, history_reset: 0, sdk_present_failed: 0 }"
+   ],
+   "xess_fg_multiplier": [
+    "2026-12-26T14:06:11.673071Z  INFO larp_gpu::xefg: XeSS frame generation: its swap chain presents version=\"1.3.1\" asked=2 most=2 multiplier=2"
+   ],
+   "tlas_preflight_event": [
+    "2026-12-26T14:07:48.174497Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=PreflightNoCpuSource count=1",
+    "2026-12-26T14:07:48.174502Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=PreflightNoCpuSource count=2",
+    "2026-12-26T14:07:48.174504Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=PreflightNoCpuSource count=3",
+    "2026-12-26T14:07:48.174506Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=PreflightNoCpuSource count=4",
+    "2026-12-26T14:07:48.189916Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=NoMatchingPreflight count=1",
+    "2026-12-26T14:07:48.189965Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=NoMatchingPreflight count=2"
+   ],
+   "driver_shader_cache": [
+    "2026-12-26T14:06:11.222619Z  INFO larp_gpu::drivercache: driver shader cache: already mapped, trimming at the start mapped_mb=4096",
+    "2026-12-26T14:06:11.417700Z  INFO larp_gpu::drivercache: driver shader cache: checked views during pipeline creation mapped_mb=4096 new_views=1 retrim=false skipped=0 elapsed_ms=195",
+    "2026-12-26T14:07:11.478868Z  INFO larp_gpu::drivercache: driver shader cache (LARP_DRIVER_CACHE_TRIM), look 1 of 5: 1 views of 4096 MB mapped; new views 0 already trimmed; pieces skipped as the range was no longer that view 0 (must be 0); 28 ms",
+    "2026-12-26T14:07:42.426311Z  INFO larp_gpu::drivercache: driver shader cache: startup warm-map probe=true unmapped_mb=5120 status=\"compiled\" views=2 mapped_mb=4608 warm_mapped=true skipped=0 elapsed_ms=587",
+    "2026-12-26T14:08:11.526018Z  INFO larp_gpu::drivercache: driver shader cache (LARP_DRIVER_CACHE_TRIM), look 2 of 5: 2 views of 4608 MB mapped; new views 0 already trimmed; pieces skipped as the range was no longer that view 0 (must be 0); 46 ms"
+   ],
+   "error_lines": [
+    "2026-12-26T14:07:47.902246Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636f0000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=1 frame=5706 buffers=0x96359f600+0x157034 taken in frame 100",
+    "2026-12-26T14:07:47.902309Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636f1000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=2 frame=5706 buffers=0x96359f600+0x157034 taken in frame 100",
+    "2026-12-26T14:07:47.902344Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636f2000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=3 frame=5706 buffers=0x96359f600+0x157034 taken in frame 100",
+    "2026-12-26T14:07:47.902365Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636f3000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=4 frame=5706 buffers=0x96359f600+0x157034 taken in frame 100",
+    "2026-12-26T14:07:47.902398Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636f4000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=5 frame=5706 buffers=0x96359f600+0x157034 taken in frame 100",
+    "2026-12-26T14:07:47.902424Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636f5000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=6 frame=5706 buffers=0x96359f600+0x157034 taken in frame 100"
+   ]
+  },
+  "unique": {
+   "spilled_raw_memory_bind_allowed": [
+    "162216b9cfd91aaf",
+    "190fbf0ebe040169",
+    "198f6dfd2b81bcea",
+    "35e51bb27a463294",
+    "3cea4534bbc15632",
+    "3df629ffc3d0a2a6",
+    "4b5aedc0e96b0770",
+    "5e68767498c57eb6",
+    "6f6a359d1166bb27",
+    "7bb5b1b91d283a28",
+    "894c91654720595f",
+    "9205d2655bf8cc88",
+    "a197f50cd8481541",
+    "a63e2dfc25ba3155",
+    "c85822de2e41cfaa",
+    "cb9647e77864cb3a",
+    "f28a33a89eaa2caa",
+    "f6e47efa50226beb",
+    "ffd93c8a029ff016"
+   ],
+   "pipeline_lookup": [
+    "162216b9cfd91aaf",
+    "3b90165a77d95cdf",
+    "3cea4534bbc15632",
+    "4b5aedc0e96b0770",
+    "caa78b8ca62bc3d6",
+    "cb9647e77864cb3a",
+    "f6e47efa50226beb"
+   ],
+   "queued_spilled_pipeline": [
+    "0dd520d405264736",
+    "0ddab4b63b1394e0",
+    "14394a322f6dd5c2",
+    "162216b9cfd91aaf",
+    "190fbf0ebe040169",
+    "198f6dfd2b81bcea",
+    "28918b7150a7aad5",
+    "35e51bb27a463294",
+    "39321a95223001ed",
+    "3b90165a77d95cdf",
+    "3cea4534bbc15632",
+    "3df629ffc3d0a2a6",
+    "4b5aedc0e96b0770",
+    "4ddd6f9702fab2a7",
+    "4f3227f524514cd8",
+    "5062bc7a48e842f8",
+    "5279ae36796c31fc",
+    "5326ef52f27f5a41",
+    "54b3e5465215e92e",
+    "5552dac6a2b7a1fd",
+    "5c09eb42b7a3c362",
+    "5e19e7c728d956df",
+    "5e68767498c57eb6",
+    "6b7cb8a6572efff1",
+    "6f6a359d1166bb27",
+    "77360df21e12ea43",
+    "7bb5b1b91d283a28",
+    "894c91654720595f",
+    "8bb4592836034757",
+    "9205d2655bf8cc88",
+    "93be497edd442293",
+    "9fc111d3be79364f",
+    "a197f50cd8481541",
+    "a63e2dfc25ba3155",
+    "b0fc38d36f25b863",
+    "bb55c842c391589f",
+    "be6862bb8ce8d9e9",
+    "c42a31951201f9a0",
+    "c85822de2e41cfaa",
+    "caa78b8ca62bc3d6",
+    "cb9647e77864cb3a",
+    "ce2fc10ab6471ab8",
+    "db36ed4ffef76056",
+    "e63d22c4def9ba6a",
+    "e95858837a9aa22d",
+    "eaaf3a4f6c87b080",
+    "eb89347fa4f5dc34",
+    "f28a33a89eaa2caa",
+    "f6e47efa50226beb",
+    "f6eb6498409ca974",
+    "f94e5d8bf4e1cf05",
+    "ffd93c8a029ff016"
+   ]
+  },
+  "detail": {
+   "pipeline_lookup_readytrue": 17,
+   "direct_compute_dispatch_recorded": [
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
+    "8",
+    "16",
+    "32",
+    "64",
+    "128",
+    "256",
+    "512",
+    "1024",
+    "2048",
+    "4096"
+   ],
+   "exact_cpu_tlas_receipt_events": {
+    "PreflightNoCpuSource": 18,
+    "NoMatchingPreflight": 3
+   },
+   "exact_cpu_tlas_source_refusal_detail": [
+    "INFO larp_gpu::rt: native title BVH exact CPU TLAS source refusal reason=UnprovenCpuOwnership count=1",
+    "INFO larp_gpu::rt: native title BVH exact CPU TLAS source refusal reason=UnprovenCpuOwnership count=2",
+    "INFO larp_gpu::rt: native title BVH exact CPU TLAS source refusal reason=UnprovenCpuOwnership count=3",
+    "INFO larp_gpu::rt: native title BVH exact CPU TLAS source refusal reason=UnprovenCpuOwnership count=4",
+    "INFO larp_gpu::rt: native title BVH exact CPU TLAS source refusal reason=UnprovenCpuOwnership count=8"
+   ]
+  },
+  "exceptions": [
+   {
+    "kind": "first-chance",
+    "at": "larp-image-b99f876b74d4a77f.dll+0x23cf683",
+    "detail": "write 0x0: nothing mapped there",
+    "line_no": 2470,
+    "preceding_ts": "2026-12-26T14:08:11.526018Z",
+    "ctx_before": [
+     "#9  KERNEL32.DLL+0x2e8d7",
+     "#10 ntdll.dll+0x8c53c",
+     "2026-12-26T14:08:11.526018Z  INFO larp_gpu::drivercache: driver shader cache (LARP_DRIVER_CACHE_TRIM), look 2 of 5: 2 views of 4608 MB mapped; new views 0 already trimmed; pieces skipped as the range was no longer that v"
+    ]
+   },
+   {
+    "kind": "unhandled",
+    "at": "larp-image-b99f876b74d4a77f.dll+0x23cf683",
+    "detail": "write 0x0: nothing mapped there",
+    "line_no": 2481,
+    "preceding_ts": "2026-12-26T14:08:11.526018Z",
+    "ctx_before": [
+     "#4  KERNEL32.DLL+0x2e8d7",
+     "#5  ntdll.dll+0x8c53c",
+     "script guard: handles of a missing object skipped 0 and 0 times, entity searches without a model answered 0 times, repeats given up 0"
+    ]
+   }
+  ],
+  "events": [
+   "2026-12-26T14:06:07.393229Z  WARN larp_gpu::bvh: experimental native title BVH builder probe: original calls and allocations preserved; raw rendering walkers disabled",
+   "2026-12-26T14:06:07.398012Z  INFO vodka::hooks: pipelines: menu input enabled during startup, waiting at render phases",
+   "2026-12-26T14:06:07.403698Z  INFO larp_gpu::host: DRED indexed builder breadcrumb contexts requested",
+   "2026-12-26T14:06:07.403710Z  INFO larp_gpu::host: device-removed data (DRED) on (LARP_D3D12_DRED): auto-breadcrumbs and page faults are recorded for a GPU crash's report, at a little GPU and CPU time",
+   "2026-12-26T14:06:11.215662Z  INFO larp_gpu::pipeline::make: pipelines: selective startup for lazy compilation drawn=1640",
+   "2026-12-26T14:06:11.216638Z  INFO larp_gpu::pipeline::make: pipelines: graphics_no_depth startup preload mode mode=Auto",
+   "2026-12-26T14:06:11.673071Z  INFO larp_gpu::xefg: XeSS frame generation: its swap chain presents version=\"1.3.1\" asked=2 most=2 multiplier=2",
+   "2026-12-26T14:07:12.425183Z  INFO larp_gpu::sessionwatch: session watch (LARP_SESSION_WATCH=0 for none): minute 1: no second of it in the world; MB and counts now, with the change since the last line: the card's own in use 1366, its budget 15376, the PC's shared with the card in use 543, on the card",
+   "2026-12-26T14:07:42.426311Z  INFO larp_gpu::drivercache: driver shader cache: startup warm-map probe=true unmapped_mb=5120 status=\"compiled\" views=2 mapped_mb=4608 warm_mapped=true skipped=0 elapsed_ms=587",
+   "2026-12-26T14:07:43.835559Z  INFO larp_gpu::pipeline::blobs: pipelines: startup cache reuse checkpoint=\"startup\" shader_hits=6 shader_misses=5598 shader_store_failures=0 loaded_with_blob=5435 made_without=52 no_entry=52 damaged=0 refused=0 written=52 pending_writes=0 write_failed=0 no_blob_from_host",
+   "2026-12-26T14:07:43.835594Z  INFO larp_gpu::pipeline::make: pipelines: startup queue drained, switching to steady workers made=4361 skipped_with_blob=0 manifest_skipped=0 kept_compute=2734 kept_preloaded=1627 preload_ram_skipped=0",
+   "2026-12-26T14:07:47.902246Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636f0000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=1 frame=5706 buffers=0x96",
+   "2026-12-26T14:07:47.902309Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636f1000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=2 frame=5706 buffers=0x96",
+   "2026-12-26T14:07:47.902344Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636f2000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=3 frame=5706 buffers=0x96",
+   "2026-12-26T14:07:47.902365Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636f3000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=4 frame=5706 buffers=0x96",
+   "2026-12-26T14:07:47.902398Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636f4000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=5 frame=5706 buffers=0x96",
+   "2026-12-26T14:07:47.902424Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636f5000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=6 frame=5706 buffers=0x96",
+   "2026-12-26T14:07:47.902444Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636fa000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=7 frame=5706 buffers=0x96",
+   "2026-12-26T14:07:47.902461Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636fb000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=8 frame=5706 buffers=0x96",
+   "2026-12-26T14:07:47.902499Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636fc000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=9 frame=5706 buffers=0x96",
+   "2026-12-26T14:07:47.902537Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636fd000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=10 frame=5706 buffers=0x9",
+   "2026-12-26T14:07:47.902556Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636fe000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=11 frame=5706 buffers=0x9",
+   "2026-12-26T14:07:47.902591Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636ff000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=12 frame=5706 buffers=0x9",
+   "2026-12-26T14:07:47.923333Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9737e8000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=13 frame=5706 buffers=0x9",
+   "2026-12-26T14:07:47.923362Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9737eb000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=14 frame=5706 buffers=0x9",
+   "2026-12-26T14:07:47.923390Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9737ec000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=15 frame=5706 buffers=0x9",
+   "2026-12-26T14:07:47.923413Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9737ed000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=16 frame=5706 buffers=0x9",
+   "2026-12-26T14:07:47.923483Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x97380d000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=32 frame=5706 buffers=0x9",
+   "2026-12-26T14:07:48.178752Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x95be98000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=64 frame=5706 buffers=0x9",
+   "2026-12-26T14:07:48.194653Z  INFO larp_gpu::host::sendprep: native title BVH: sendprep bypass refused; using strict retirement path",
+   "2026-12-26T14:07:48.283938Z  INFO larp_gpu::ambient: ambient SSGI: sparse BVH request planner; traversal requires verified native scene native_query_requested=true",
+   "2026-12-26T14:07:48.283949Z  INFO larp_gpu::ambient: ambient SSGI: experimental visibility bitmask requested (8x32 sectors)",
+   "2026-12-26T14:08:07.969468Z  WARN larp_gpu::stall: stall: no frame begun; every thread's stack follows (said once)",
+   "2026-12-26T14:08:07.969494Z  WARN larp_gpu::stall: stall: no frame begun for 20 s (frame 5706); probing_driver_cache=false; the submitting thread is between submissions (of 0 lists) for 7601.8 ms; 2 threads of ours noted a wait (10 more idle); guards' lock free (last taken by thread 35576 \"\" 19765 m",
+   "2026-12-26T14:08:07.969502Z  WARN larp_gpu::stall::freeze: freeze: frame 5706 has not ended after 20066 ms; longest waits: CardWait 7625 ms (thread 36600 \"larp-relay\"), LineWait 7625 ms (thread 35576 \"\"), 0 more; storage requests waiting: most 0, oldest 0 ms; pipelines waiting: most 0; free RAM at t",
+   "2026-12-26T14:08:18.977560Z  INFO title: BacktraceBreakpad:c:\\code\\xbox\\breakpad\\src\\src\\common\\windows\\http_upload.cc:505:Added file 'upload_file_minidump' (T:\\00000000-0000-0000-0000-000000000000.dmp)"
+  ],
+  "bench": {
+   "rows": 5689,
+   "elapsed_us_first": 0,
+   "elapsed_us_last": 95847431,
+   "elapsed_seconds": 95.8,
+   "frame_us_p50": 16666,
+   "frame_us_p95": 16812,
+   "frame_us_p99": 17379,
+   "frame_us_max": 370480
+  },
+  "env": {
+   "LARP_ADAPTER": "V100",
+   "LARP_ALLOW_NO_RT": "1",
+   "LARP_AMBIENT_EXACT_DEPTH": "0",
+   "LARP_AMBIENT_HISTORY": "0",
+   "LARP_AMBIENT_ONCE": "0",
+   "LARP_AMBIENT_REFLECTION_CONFIDENCE": "1",
+   "LARP_AMBIENT_SSGI_BITMASK": "1",
+   "LARP_AMBIENT_SSGI_BVH_REQUESTS": "0",
+   "LARP_AMBIENT_STABLE": "0",
+   "LARP_AMBIENT_TINTED_FILL": "0",
+   "LARP_AMBIENT_WORLD_CACHE": "0",
+   "LARP_AMBIENT_WORLD_DIFFUSE": "0",
+   "LARP_AMBIENT_WORLD_VISIBILITY": "0",
+   "LARP_BENCH_CSV": "C:\\v100-work-raworder\\raworder-35088bb\\runs\\play\\sessions\\20261226-220606-bvhssgi-fg2x\\bench.csv",
+   "LARP_CACHE_DIR": "C:\\v100-work-raworder\\raworder-35088bb\\cache",
+   "LARP_D3D12_DRED": "hw",
+   "LARP_DATA_DIR": "C:\\v100-work-raworder\\raworder-35088bb\\runs\\play\\data",
+   "LARP_DISPLAY_MODE": "borderless",
+   "LARP_DSP_REVERB": "1",
+   "LARP_EXPOSURE_WAIT": "1",
+   "LARP_FRAME_GENERATION": "2x",
+   "LARP_FRAME_GENERATOR": "xess",
+   "LARP_FSR_PATH": "C:\\v100-work-raworder\\raworder-35088bb\\play\\fsr",
+   "LARP_GAME_DIR": "D:\\GTA6.CYBERLEEK\\GTA6.Xbox.v1.0.2.1-CYBERLEEK",
+   "LARP_HOME": "C:\\v100-work-raworder\\raworder-35088bb\\runs\\play",
+   "LARP_LANGUAGE": "zh-CN",
+   "LARP_LAZY_PIPELINES": "1",
+   "LARP_LOG": "info",
+   "LARP_PROMPTS": "auto",
+   "LARP_RESOLUTION": "1920x1080",
+   "LARP_RT": "off",
+   "LARP_RT_MISS": "1",
+   "LARP_SHADER_REPLACE": "C:\\v100-work-raworder\\raworder-35088bb\\play\\shader-replace",
+   "LARP_SKIP_SHADOW_MESH": "0",
+   "LARP_SOFTWARE_BVH_CAPTURE_STATS": "0",
+   "LARP_TITLE_BVH_BUILD_PROBE": "0",
+   "LARP_TITLE_BVH_DRED_MARKERS": "1",
+   "LARP_TITLE_BVH_FULL_CAPTURE": "0",
+   "LARP_TITLE_BVH_HEADER_PROBE": "0",
+   "LARP_TITLE_BVH_QUERY_STATS": "1",
+   "LARP_TITLE_BVH_RELAXED_SUBMIT": "0",
+   "LARP_TITLE_BVH_SSGI": "1",
+   "LARP_UPSCALER": "xess",
+   "LARP_UPSCALER_SCALE": "balanced",
+   "LARP_XESS_PATH": "C:\\v100-work-raworder\\raworder-35088bb\\play\\xess"
+  },
+  "play_log_lines": [
+   "[play] session C:\\v100-work-raworder\\raworder-35088bb\\runs\\play\\sessions\\20261226-220606-bvhssgi-fg2x",
+   "[play] save data C:\\v100-work-raworder\\raworder-35088bb\\runs\\play\\data  cache C:\\v100-work-raworder\\raworder-35088bb\\cache",
+   "[play] raw-order build: bvh=ssgi fg=2x/xess SSGI_BITMASK=1 REFLECTION_CONFIDENCE=1 EXPOSURE_WAIT=1 DRED=hw borderless",
+   "[play] launched pid=24380 build=c3a27319f009-20261226134219 at 22:06:06",
+   "[play] window up at +4.6s hwnd=5903538 title='Americas' size=1621x912 show={'visible_before': True, 'style_before': '0x14cf0000', 'visible_after': True, 'style_after': '0x14cf0000'}",
+   "[play] foreground ok at +4.6s",
+   "[play] game exited rc=3221225477 after 139s"
+  ]
+ },
+ "20261226-220928-bvhssgi-nofg": {
+  "session": "20261226-220928-bvhssgi-nofg",
+  "play_log": "play-bvhssgi-nofg.log",
+  "err_bytes": 300375,
+  "err_lines": 2497,
+  "first_ts": "2026-12-26T14:09:28.120920Z",
+  "last_ts": "2026-12-26T14:11:23.823306Z",
+  "keyword_counts": {
+   "device_removal_collecting_dred": 0,
+   "device_removed_while_checking": 0,
+   "device_removed_while_waiting": 0,
+   "no_gpu_diagnostics_requested": 0,
+   "gpu_failure_line": 0,
+   "unhandled_exception": 1,
+   "first_chance_exception": 1,
+   "stacks_of_threads": 1,
+   "breakpad_upload": 1,
+   "raw_directory_fault_snapshot": 0,
+   "title_memory_read_inside_gpu_buffer": 18,
+   "ssgi_bitmask_requested": 1,
+   "ssgi_partial_native_bvh_dispatch": 0,
+   "ssgi_screen_only_fallback": 0,
+   "scene_ready_receipts": 0,
+   "known_opaque_hits_readback": 0,
+   "exact_cpu_tlas_receipt": 7,
+   "exact_cpu_tlas_source_refusal": 5,
+   "spilled_raw_memory_bind_allowed": 21,
+   "direct_compute_dispatch_recorded": 17,
+   "pipeline_lookup": 17,
+   "queued_spilled_pipeline": 53,
+   "builder_probe_enabled_warn": 1,
+   "sendprep_bypass_refused": 1,
+   "builder_cpu_call_returned": 17,
+   "submission_landed": 0,
+   "dred_enabled": 1,
+   "dred_indexed_contexts_requested": 1,
+   "mesh_emulation_runtime_buffers": 1,
+   "mesh_flush_reasons": 1,
+   "sessionwatch_in_world": 1,
+   "sessionwatch_minute": 1,
+   "stall_no_frame": 2,
+   "freeze_frame": 1,
+   "xess_fg_presents": 0,
+   "xess_fg_multiplier": 0,
+   "ssgi_ambient_query_readback": 0,
+   "tlas_preflight_event": 7,
+   "driver_shader_cache": 4,
+   "error_lines": 18
+  },
+  "keyword_samples": {
+   "unhandled_exception": [
+    "larp: unhandled exception 0xc0000005 at larp-image-b99f876b74d4a77f.dll+0x23cf683 (write 0x0: nothing mapped there)"
+   ],
+   "first_chance_exception": [
+    "larp: first-chance exception 0xc0000005 at larp-image-b99f876b74d4a77f.dll+0x23cf683 (write 0x0: nothing mapped there)"
+   ],
+   "stacks_of_threads": [
+    "larp: stacks of 192 threads"
+   ],
+   "breakpad_upload": [
+    "2026-12-26T14:11:23.793069Z  INFO title: BacktraceBreakpad:c:\\code\\xbox\\breakpad\\src\\src\\common\\windows\\http_upload.cc:505:Added file 'upload_file_minidump' (T:\\00000000-0000-0000-0000-000000000000.dmp)"
+   ],
+   "title_memory_read_inside_gpu_buffer": [
+    "2026-12-26T14:10:51.983276Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636f0000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=1 frame=3089 buffers=0x96359f600+0x157034 taken in frame 88",
+    "2026-12-26T14:10:51.983326Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636f1000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=2 frame=3089 buffers=0x96359f600+0x157034 taken in frame 88",
+    "2026-12-26T14:10:51.983347Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636f2000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=3 frame=3089 buffers=0x96359f600+0x157034 taken in frame 88",
+    "2026-12-26T14:10:51.983377Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636f3000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=4 frame=3089 buffers=0x96359f600+0x157034 taken in frame 88",
+    "2026-12-26T14:10:51.983395Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636f4000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=5 frame=3089 buffers=0x96359f600+0x157034 taken in frame 88",
+    "2026-12-26T14:10:51.983410Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636f5000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=6 frame=3089 buffers=0x96359f600+0x157034 taken in frame 88"
+   ],
+   "ssgi_bitmask_requested": [
+    "2026-12-26T14:10:52.208827Z  INFO larp_gpu::ambient: ambient SSGI: experimental visibility bitmask requested (8x32 sectors)"
+   ],
+   "exact_cpu_tlas_receipt": [
+    "2026-12-26T14:10:52.229080Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=PreflightNoCpuSource count=1",
+    "2026-12-26T14:10:52.229083Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=PreflightNoCpuSource count=2",
+    "2026-12-26T14:10:52.229086Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=PreflightNoCpuSource count=3",
+    "2026-12-26T14:10:52.229088Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=PreflightNoCpuSource count=4",
+    "2026-12-26T14:10:52.249132Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=NoMatchingPreflight count=1",
+    "2026-12-26T14:10:52.249167Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=NoMatchingPreflight count=2"
+   ],
+   "exact_cpu_tlas_source_refusal": [
+    "2026-12-26T14:10:52.229070Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS source refusal reason=UnprovenCpuOwnership count=1",
+    "2026-12-26T14:10:52.229083Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS source refusal reason=UnprovenCpuOwnership count=2",
+    "2026-12-26T14:10:52.229085Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS source refusal reason=UnprovenCpuOwnership count=3",
+    "2026-12-26T14:10:52.229087Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS source refusal reason=UnprovenCpuOwnership count=4",
+    "2026-12-26T14:10:52.274170Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS source refusal reason=UnprovenCpuOwnership count=8"
+   ],
+   "spilled_raw_memory_bind_allowed": [
+    "2026-12-26T14:10:51.968871Z  INFO larp_gpu::bvh: native title BVH: verified spilled builder raw-memory bind allowed; ordinary walker guards retained hash=\"3cea4534bbc15632\"",
+    "2026-12-26T14:10:51.979171Z  INFO larp_gpu::bvh: native title BVH: verified spilled builder raw-memory bind allowed; ordinary walker guards retained hash=\"f6e47efa50226beb\"",
+    "2026-12-26T14:10:52.002044Z  INFO larp_gpu::bvh: native title BVH: verified spilled builder raw-memory bind allowed; ordinary walker guards retained hash=\"6f6a359d1166bb27\"",
+    "2026-12-26T14:10:52.002238Z  INFO larp_gpu::bvh: native title BVH: verified spilled builder raw-memory bind allowed; ordinary walker guards retained hash=\"4b5aedc0e96b0770\"",
+    "2026-12-26T14:10:52.003366Z  INFO larp_gpu::bvh: native title BVH: verified spilled builder raw-memory bind allowed; ordinary walker guards retained hash=\"198f6dfd2b81bcea\"",
+    "2026-12-26T14:10:52.003426Z  INFO larp_gpu::bvh: native title BVH: verified spilled builder raw-memory bind allowed; ordinary walker guards retained hash=\"cb9647e77864cb3a\""
+   ],
+   "direct_compute_dispatch_recorded": [
+    "2026-12-26T14:10:51.979060Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=true count=1 reason=\"recorded\"",
+    "2026-12-26T14:10:51.985322Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=true count=2 reason=\"recorded\"",
+    "2026-12-26T14:10:51.991659Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=true count=3 reason=\"recorded\"",
+    "2026-12-26T14:10:51.991712Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=true count=4 reason=\"recorded\"",
+    "2026-12-26T14:10:51.991726Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=true count=5 reason=\"recorded\"",
+    "2026-12-26T14:10:51.991742Z  INFO larp_gpu::bvh: native title BVH direct compute dispatch recorded=true count=6 reason=\"recorded\""
+   ],
+   "pipeline_lookup": [
+    "2026-12-26T14:10:51.968802Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash=\"3cea4534bbc15632\" ready=true count=1",
+    "2026-12-26T14:10:51.979078Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash=\"f6e47efa50226beb\" ready=true count=2",
+    "2026-12-26T14:10:51.985330Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash=\"f6e47efa50226beb\" ready=true count=3",
+    "2026-12-26T14:10:51.991671Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash=\"f6e47efa50226beb\" ready=true count=4",
+    "2026-12-26T14:10:51.991716Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash=\"f6e47efa50226beb\" ready=true count=5",
+    "2026-12-26T14:10:51.991728Z  INFO larp_gpu::bvh: native BVH pipeline lookup; unavailable may be pending or refused hash=\"f6e47efa50226beb\" ready=true count=6"
+   ],
+   "queued_spilled_pipeline": [
+    "2026-12-26T14:09:33.210768Z  INFO larp_gpu::pipeline: native title BVH builder probe: queued spilled compute pipeline shader=eaaf3a4f6c87b080",
+    "2026-12-26T14:09:33.212523Z  INFO larp_gpu::pipeline: native title BVH builder probe: queued spilled compute pipeline shader=4f3227f524514cd8",
+    "2026-12-26T14:09:33.212552Z  INFO larp_gpu::pipeline: native title BVH builder probe: queued spilled compute pipeline shader=ce2fc10ab6471ab8",
+    "2026-12-26T14:09:33.212603Z  INFO larp_gpu::pipeline: native title BVH builder probe: queued spilled compute pipeline shader=be6862bb8ce8d9e9",
+    "2026-12-26T14:09:33.212704Z  INFO larp_gpu::pipeline: native title BVH builder probe: queued spilled compute pipeline shader=0dd520d405264736",
+    "2026-12-26T14:09:33.212722Z  INFO larp_gpu::pipeline: native title BVH builder probe: queued spilled compute pipeline shader=0ddab4b63b1394e0"
+   ],
+   "builder_probe_enabled_warn": [
+    "2026-12-26T14:09:28.910490Z  WARN larp_gpu::bvh: experimental native title BVH builder probe: original calls and allocations preserved; raw rendering walkers disabled"
+   ],
+   "sendprep_bypass_refused": [
+    "2026-12-26T14:10:52.296152Z  INFO larp_gpu::host::sendprep: native title BVH: sendprep bypass refused; using strict retirement path"
+   ],
+   "builder_cpu_call_returned": [
+    "2026-12-26T14:10:52.005027Z  INFO larp_gpu::bvh: native title builder CPU call returned; GPU completion not established kind=\"build\" count=16 call=1 allocation_count=8 allocation_epoch=8 ledger_invalid=false",
+    "2026-12-26T14:10:52.008744Z  INFO larp_gpu::bvh: native title builder CPU call returned; GPU completion not established kind=\"build\" count=16 call=2 allocation_count=8 allocation_epoch=8 ledger_invalid=false",
+    "2026-12-26T14:10:52.013889Z  INFO larp_gpu::bvh: native title builder CPU call returned; GPU completion not established kind=\"build\" count=16 call=3 allocation_count=8 allocation_epoch=8 ledger_invalid=false",
+    "2026-12-26T14:10:52.014966Z  INFO larp_gpu::bvh: native title builder CPU call returned; GPU completion not established kind=\"build\" count=16 call=4 allocation_count=8 allocation_epoch=8 ledger_invalid=false",
+    "2026-12-26T14:10:52.018780Z  INFO larp_gpu::bvh: native title builder CPU call returned; GPU completion not established kind=\"build\" count=16 call=5 allocation_count=8 allocation_epoch=8 ledger_invalid=false",
+    "2026-12-26T14:10:52.022854Z  INFO larp_gpu::bvh: native title builder CPU call returned; GPU completion not established kind=\"build\" count=16 call=6 allocation_count=8 allocation_epoch=8 ledger_invalid=false"
+   ],
+   "dred_enabled": [
+    "2026-12-26T14:09:28.920179Z  INFO larp_gpu::host: device-removed data (DRED) on (LARP_D3D12_DRED): auto-breadcrumbs and page faults are recorded for a GPU crash's report, at a little GPU and CPU time"
+   ],
+   "dred_indexed_contexts_requested": [
+    "2026-12-26T14:09:28.920171Z  INFO larp_gpu::host: DRED indexed builder breadcrumb contexts requested"
+   ],
+   "mesh_emulation_runtime_buffers": [
+    "2026-12-26T14:10:48.800520Z  INFO larp_gpu::mesh_emu: mesh emulation runtime buffers ready arenas=4 arena_mb=112 output_mb=32 compact_kb=64 ring=64 pool_mb=460 balanced_arena_requested=false adaptive_wide=true max_group_cap=4096 batch=true batch_limit=64 compact=false root_delta=false fast=false wide_fast=false out_va_range=0x3b8e00000..0x3d6e00000"
+   ],
+   "mesh_flush_reasons": [
+    "2026-12-26T14:10:49.889387Z  INFO larp_gpu::mesh_emu: mesh flush reasons/frame: slot_reuse=0.00, item_limit=0.00, arena_full=0.00, ordering=0.05"
+   ],
+   "sessionwatch_in_world": [
+    "2026-12-26T14:10:33.729636Z  INFO larp_gpu::sessionwatch: session watch (LARP_SESSION_WATCH=0 for none): minute 1: no second of it in the world; MB and counts now, with the change since the last line: the card's own in use 1158, its budget 15376, the PC's shared with the card in use 498, on the card in no pool 112, the layer's pools on the card 1045, texture objects 326, streamed textures 175, fed graphics heap 174, title memory copies 17, bind scratch, tables 16, geometry pieces 4, free in the layer's heaps on the card 332, free in the streamed textures' heaps 192, the layer's in the PC's mem"
+   ],
+   "sessionwatch_minute": [
+    "2026-12-26T14:10:33.729636Z  INFO larp_gpu::sessionwatch: session watch (LARP_SESSION_WATCH=0 for none): minute 1: no second of it in the world; MB and counts now, with the change since the last line: the card's own in use 1158, its budget 15376, the PC's shared with the card in use 498, on the card in no pool 112, the layer's pools on the card 1045, texture objects 326, streamed textures 175, fed graphics heap 174, title memory copies 17, bind scratch, tables 16, geometry pieces 4, free in the layer's heaps on the card 332, free in the streamed textures' heaps 192, the layer's in the PC's mem"
+   ],
+   "stall_no_frame": [
+    "2026-12-26T14:11:12.025723Z  WARN larp_gpu::stall: stall: no frame begun for 20 s (frame 3089); probing_driver_cache=false; the submitting thread is between submissions (of 0 lists) for 9214.5 ms; 2 threads of ours noted a wait (10 more idle); guards' lock free (last taken by thread 41828 \"\" 19585 ms ago), journal's free (last taken by thread 41828 \"\" 19585 ms ago); reads in place 0 (+0 in threads' slots; first []), changes of mapping [], threads waiting 0",
+    "2026-12-26T14:11:12.025814Z  WARN larp_gpu::stall: stall: no frame begun; every thread's stack follows (said once)"
+   ],
+   "freeze_frame": [
+    "2026-12-26T14:11:12.025737Z  WARN larp_gpu::stall::freeze: freeze: frame 3089 has not ended after 20085 ms; longest waits: CardWait 9251 ms (thread 42420 \"larp-relay\"), LineWait 9251 ms (thread 41828 \"\"), WideWait 100 ms (thread 41828 \"\"), 0 more; storage requests waiting: most 0, oldest 0 ms; pipelines waiting: most 0; free RAM at the least 5486 MB; card memory 6657 MB used of 15376 MB; menu open: no, loading pipelines: no, settings last applied: 96898 ms ago"
+   ],
+   "tlas_preflight_event": [
+    "2026-12-26T14:10:52.229080Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=PreflightNoCpuSource count=1",
+    "2026-12-26T14:10:52.229083Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=PreflightNoCpuSource count=2",
+    "2026-12-26T14:10:52.229086Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=PreflightNoCpuSource count=3",
+    "2026-12-26T14:10:52.229088Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=PreflightNoCpuSource count=4",
+    "2026-12-26T14:10:52.249132Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=NoMatchingPreflight count=1",
+    "2026-12-26T14:10:52.249167Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=NoMatchingPreflight count=2"
+   ],
+   "driver_shader_cache": [
+    "2026-12-26T14:09:33.218071Z  INFO larp_gpu::drivercache: driver shader cache: already mapped, trimming at the start mapped_mb=4096",
+    "2026-12-26T14:09:33.408608Z  INFO larp_gpu::drivercache: driver shader cache: checked views during pipeline creation mapped_mb=4096 new_views=1 retrim=false skipped=0 elapsed_ms=190",
+    "2026-12-26T14:10:33.469023Z  INFO larp_gpu::drivercache: driver shader cache (LARP_DRIVER_CACHE_TRIM), look 1 of 5: 1 views of 4096 MB mapped; new views 0 already trimmed; pieces skipped as the range was no longer that view 0 (must be 0); 26 ms",
+    "2026-12-26T14:10:46.777277Z  INFO larp_gpu::drivercache: driver shader cache: startup warm-map probe=true unmapped_mb=5120 status=\"compiled\" views=2 mapped_mb=4608 warm_mapped=true skipped=0 elapsed_ms=613"
+   ],
+   "error_lines": [
+    "2026-12-26T14:10:51.983276Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636f0000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=1 frame=3089 buffers=0x96359f600+0x157034 taken in frame 88",
+    "2026-12-26T14:10:51.983326Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636f1000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=2 frame=3089 buffers=0x96359f600+0x157034 taken in frame 88",
+    "2026-12-26T14:10:51.983347Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636f2000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=3 frame=3089 buffers=0x96359f600+0x157034 taken in frame 88",
+    "2026-12-26T14:10:51.983377Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636f3000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=4 frame=3089 buffers=0x96359f600+0x157034 taken in frame 88",
+    "2026-12-26T14:10:51.983395Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636f4000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=5 frame=3089 buffers=0x96359f600+0x157034 taken in frame 88",
+    "2026-12-26T14:10:51.983410Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636f5000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=6 frame=3089 buffers=0x96359f600+0x157034 taken in frame 88"
+   ]
+  },
+  "unique": {
+   "spilled_raw_memory_bind_allowed": [
+    "162216b9cfd91aaf",
+    "190fbf0ebe040169",
+    "198f6dfd2b81bcea",
+    "35e51bb27a463294",
+    "3cea4534bbc15632",
+    "3df629ffc3d0a2a6",
+    "4b5aedc0e96b0770",
+    "5062bc7a48e842f8",
+    "5279ae36796c31fc",
+    "5e68767498c57eb6",
+    "6f6a359d1166bb27",
+    "7bb5b1b91d283a28",
+    "894c91654720595f",
+    "9205d2655bf8cc88",
+    "a197f50cd8481541",
+    "a63e2dfc25ba3155",
+    "c85822de2e41cfaa",
+    "cb9647e77864cb3a",
+    "f28a33a89eaa2caa",
+    "f6e47efa50226beb",
+    "ffd93c8a029ff016"
+   ],
+   "pipeline_lookup": [
+    "198f6dfd2b81bcea",
+    "3b90165a77d95cdf",
+    "3cea4534bbc15632",
+    "4b5aedc0e96b0770",
+    "4ddd6f9702fab2a7",
+    "f6e47efa50226beb"
+   ],
+   "queued_spilled_pipeline": [
+    "0dd520d405264736",
+    "0ddab4b63b1394e0",
+    "14394a322f6dd5c2",
+    "162216b9cfd91aaf",
+    "190fbf0ebe040169",
+    "198f6dfd2b81bcea",
+    "28918b7150a7aad5",
+    "35e51bb27a463294",
+    "39321a95223001ed",
+    "3b90165a77d95cdf",
+    "3cea4534bbc15632",
+    "3df629ffc3d0a2a6",
+    "4b5aedc0e96b0770",
+    "4ddd6f9702fab2a7",
+    "4f3227f524514cd8",
+    "5062bc7a48e842f8",
+    "5279ae36796c31fc",
+    "5326ef52f27f5a41",
+    "54b3e5465215e92e",
+    "5552dac6a2b7a1fd",
+    "5c09eb42b7a3c362",
+    "5e19e7c728d956df",
+    "5e68767498c57eb6",
+    "6b7cb8a6572efff1",
+    "6f6a359d1166bb27",
+    "77360df21e12ea43",
+    "7bb5b1b91d283a28",
+    "894c91654720595f",
+    "8bb4592836034757",
+    "9205d2655bf8cc88",
+    "93be497edd442293",
+    "9fc111d3be79364f",
+    "a197f50cd8481541",
+    "a63e2dfc25ba3155",
+    "b0fc38d36f25b863",
+    "bb55c842c391589f",
+    "be6862bb8ce8d9e9",
+    "c42a31951201f9a0",
+    "c85822de2e41cfaa",
+    "caa78b8ca62bc3d6",
+    "cb9647e77864cb3a",
+    "ce2fc10ab6471ab8",
+    "db36ed4ffef76056",
+    "e63d22c4def9ba6a",
+    "e95858837a9aa22d",
+    "eaaf3a4f6c87b080",
+    "eb89347fa4f5dc34",
+    "f28a33a89eaa2caa",
+    "f6e47efa50226beb",
+    "f6eb6498409ca974",
+    "f94e5d8bf4e1cf05",
+    "ffd93c8a029ff016"
+   ]
+  },
+  "detail": {
+   "pipeline_lookup_readytrue": 17,
+   "direct_compute_dispatch_recorded": [
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
+    "8",
+    "16",
+    "32",
+    "64",
+    "128",
+    "256",
+    "512",
+    "1024",
+    "2048",
+    "4096"
+   ],
+   "exact_cpu_tlas_receipt_events": {
+    "PreflightNoCpuSource": 18,
+    "NoMatchingPreflight": 3
+   },
+   "exact_cpu_tlas_source_refusal_detail": [
+    "INFO larp_gpu::rt: native title BVH exact CPU TLAS source refusal reason=UnprovenCpuOwnership count=1",
+    "INFO larp_gpu::rt: native title BVH exact CPU TLAS source refusal reason=UnprovenCpuOwnership count=2",
+    "INFO larp_gpu::rt: native title BVH exact CPU TLAS source refusal reason=UnprovenCpuOwnership count=3",
+    "INFO larp_gpu::rt: native title BVH exact CPU TLAS source refusal reason=UnprovenCpuOwnership count=4",
+    "INFO larp_gpu::rt: native title BVH exact CPU TLAS source refusal reason=UnprovenCpuOwnership count=8"
+   ]
+  },
+  "exceptions": [
+   {
+    "kind": "first-chance",
+    "at": "larp-image-b99f876b74d4a77f.dll+0x23cf683",
+    "detail": "write 0x0: nothing mapped there",
+    "line_no": 2418,
+    "preceding_ts": "2026-12-26T14:11:12.025814Z",
+    "ctx_before": [
+     "#8  vodka.exe+0x11a8153",
+     "#9  KERNEL32.DLL+0x2e8d7",
+     "#10 ntdll.dll+0x8c53c"
+    ]
+   },
+   {
+    "kind": "unhandled",
+    "at": "larp-image-b99f876b74d4a77f.dll+0x23cf683",
+    "detail": "write 0x0: nothing mapped there",
+    "line_no": 2429,
+    "preceding_ts": "2026-12-26T14:11:12.025814Z",
+    "ctx_before": [
+     "#4  KERNEL32.DLL+0x2e8d7",
+     "#5  ntdll.dll+0x8c53c",
+     "script guard: handles of a missing object skipped 0 and 0 times, entity searches without a model answered 0 times, repeats given up 0"
+    ]
+   }
+  ],
+  "events": [
+   "2026-12-26T14:09:28.910490Z  WARN larp_gpu::bvh: experimental native title BVH builder probe: original calls and allocations preserved; raw rendering walkers disabled",
+   "2026-12-26T14:09:28.915414Z  INFO vodka::hooks: pipelines: menu input enabled during startup, waiting at render phases",
+   "2026-12-26T14:09:28.920171Z  INFO larp_gpu::host: DRED indexed builder breadcrumb contexts requested",
+   "2026-12-26T14:09:28.920179Z  INFO larp_gpu::host: device-removed data (DRED) on (LARP_D3D12_DRED): auto-breadcrumbs and page faults are recorded for a GPU crash's report, at a little GPU and CPU time",
+   "2026-12-26T14:09:33.211714Z  INFO larp_gpu::pipeline::make: pipelines: selective startup for lazy compilation drawn=1640",
+   "2026-12-26T14:09:33.212748Z  INFO larp_gpu::pipeline::make: pipelines: graphics_no_depth startup preload mode mode=Auto",
+   "2026-12-26T14:09:41.973032Z  INFO larp_gpu::pipeline::blobs: pipelines: startup cache reuse checkpoint=\"startup\" shader_hits=3747 shader_misses=0 shader_store_failures=0 loaded_with_blob=3433 made_without=0 no_entry=0 damaged=0 refused=0 written=0 pending_writes=0 write_failed=0 no_blob_from_host=0 ",
+   "2026-12-26T14:09:41.973049Z  INFO larp_gpu::pipeline::make: pipelines: startup queue drained, switching to steady workers made=3308 skipped_with_blob=0 manifest_skipped=0 kept_compute=2734 kept_preloaded=574 preload_ram_skipped=0",
+   "2026-12-26T14:10:33.729636Z  INFO larp_gpu::sessionwatch: session watch (LARP_SESSION_WATCH=0 for none): minute 1: no second of it in the world; MB and counts now, with the change since the last line: the card's own in use 1158, its budget 15376, the PC's shared with the card in use 498, on the card",
+   "2026-12-26T14:10:46.777277Z  INFO larp_gpu::drivercache: driver shader cache: startup warm-map probe=true unmapped_mb=5120 status=\"compiled\" views=2 mapped_mb=4608 warm_mapped=true skipped=0 elapsed_ms=613",
+   "2026-12-26T14:10:51.983276Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636f0000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=1 frame=3089 buffers=0x96",
+   "2026-12-26T14:10:51.983326Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636f1000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=2 frame=3089 buffers=0x96",
+   "2026-12-26T14:10:51.983347Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636f2000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=3 frame=3089 buffers=0x96",
+   "2026-12-26T14:10:51.983377Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636f3000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=4 frame=3089 buffers=0x96",
+   "2026-12-26T14:10:51.983395Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636f4000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=5 frame=3089 buffers=0x96",
+   "2026-12-26T14:10:51.983410Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636f5000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=6 frame=3089 buffers=0x96",
+   "2026-12-26T14:10:51.983427Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636fa000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=7 frame=3089 buffers=0x96",
+   "2026-12-26T14:10:51.983447Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636fb000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=8 frame=3089 buffers=0x96",
+   "2026-12-26T14:10:51.983469Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636fc000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=9 frame=3089 buffers=0x96",
+   "2026-12-26T14:10:51.983487Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636fd000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=10 frame=3089 buffers=0x9",
+   "2026-12-26T14:10:51.983507Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9636fe000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=11 frame=3089 buffers=0x9",
+   "2026-12-26T14:10:52.004358Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9737e8000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=12 frame=3089 buffers=0x9",
+   "2026-12-26T14:10:52.004401Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9737eb000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=13 frame=3089 buffers=0x9",
+   "2026-12-26T14:10:52.004454Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9737ec000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=14 frame=3089 buffers=0x9",
+   "2026-12-26T14:10:52.004497Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9737ed000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=15 frame=3089 buffers=0x9",
+   "2026-12-26T14:10:52.004535Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x9737ee000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=16 frame=3089 buffers=0x9",
+   "2026-12-26T14:10:52.004599Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x97380e000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=32 frame=3089 buffers=0x9",
+   "2026-12-26T14:10:52.049414Z ERROR larp_gpu::regions: title memory read inside a buffer the GPU owns: the bytes there are not what the GPU holds (a reader's first 16 said, then each that doubles its count) at=0x95f921000 len=1 reader=crates\\larp-gpu\\src\\texture.rs:735:25 nth=64 frame=3089 buffers=0x9",
+   "2026-12-26T14:10:52.208816Z  INFO larp_gpu::ambient: ambient SSGI: sparse BVH request planner; traversal requires verified native scene native_query_requested=true",
+   "2026-12-26T14:10:52.208827Z  INFO larp_gpu::ambient: ambient SSGI: experimental visibility bitmask requested (8x32 sectors)",
+   "2026-12-26T14:10:52.296152Z  INFO larp_gpu::host::sendprep: native title BVH: sendprep bypass refused; using strict retirement path",
+   "2026-12-26T14:11:12.025723Z  WARN larp_gpu::stall: stall: no frame begun for 20 s (frame 3089); probing_driver_cache=false; the submitting thread is between submissions (of 0 lists) for 9214.5 ms; 2 threads of ours noted a wait (10 more idle); guards' lock free (last taken by thread 41828 \"\" 19585 m",
+   "2026-12-26T14:11:12.025737Z  WARN larp_gpu::stall::freeze: freeze: frame 3089 has not ended after 20085 ms; longest waits: CardWait 9251 ms (thread 42420 \"larp-relay\"), LineWait 9251 ms (thread 41828 \"\"), WideWait 100 ms (thread 41828 \"\"), 0 more; storage requests waiting: most 0, oldest 0 ms; pipel",
+   "2026-12-26T14:11:12.025814Z  WARN larp_gpu::stall: stall: no frame begun; every thread's stack follows (said once)",
+   "2026-12-26T14:11:23.793069Z  INFO title: BacktraceBreakpad:c:\\code\\xbox\\breakpad\\src\\src\\common\\windows\\http_upload.cc:505:Added file 'upload_file_minidump' (T:\\00000000-0000-0000-0000-000000000000.dmp)"
+  ],
+  "bench": {
+   "rows": 3048,
+   "elapsed_us_first": 0,
+   "elapsed_us_last": 77590728,
+   "elapsed_seconds": 77.6,
+   "frame_us_p50": 26680,
+   "frame_us_p95": 33467,
+   "frame_us_p99": 33727,
+   "frame_us_max": 363604
+  },
+  "env": {
+   "LARP_ADAPTER": "V100",
+   "LARP_ALLOW_NO_RT": "1",
+   "LARP_AMBIENT_EXACT_DEPTH": "0",
+   "LARP_AMBIENT_HISTORY": "0",
+   "LARP_AMBIENT_ONCE": "0",
+   "LARP_AMBIENT_REFLECTION_CONFIDENCE": "1",
+   "LARP_AMBIENT_SSGI_BITMASK": "1",
+   "LARP_AMBIENT_SSGI_BVH_REQUESTS": "0",
+   "LARP_AMBIENT_STABLE": "0",
+   "LARP_AMBIENT_TINTED_FILL": "0",
+   "LARP_AMBIENT_WORLD_CACHE": "0",
+   "LARP_AMBIENT_WORLD_DIFFUSE": "0",
+   "LARP_AMBIENT_WORLD_VISIBILITY": "0",
+   "LARP_BENCH_CSV": "C:\\v100-work-raworder\\raworder-35088bb\\runs\\play\\sessions\\20261226-220928-bvhssgi-nofg\\bench.csv",
+   "LARP_CACHE_DIR": "C:\\v100-work-raworder\\raworder-35088bb\\cache",
+   "LARP_D3D12_DRED": "hw",
+   "LARP_DATA_DIR": "C:\\v100-work-raworder\\raworder-35088bb\\runs\\play\\data",
+   "LARP_DISPLAY_MODE": "borderless",
+   "LARP_DSP_REVERB": "1",
+   "LARP_EXPOSURE_WAIT": "1",
+   "LARP_FRAME_GENERATION": "off",
+   "LARP_FSR_PATH": "C:\\v100-work-raworder\\raworder-35088bb\\play\\fsr",
+   "LARP_GAME_DIR": "D:\\GTA6.CYBERLEEK\\GTA6.Xbox.v1.0.2.1-CYBERLEEK",
+   "LARP_HOME": "C:\\v100-work-raworder\\raworder-35088bb\\runs\\play",
+   "LARP_LANGUAGE": "zh-CN",
+   "LARP_LAZY_PIPELINES": "1",
+   "LARP_LOG": "info",
+   "LARP_PROMPTS": "auto",
+   "LARP_RESOLUTION": "1920x1080",
+   "LARP_RT": "off",
+   "LARP_RT_MISS": "1",
+   "LARP_SHADER_REPLACE": "C:\\v100-work-raworder\\raworder-35088bb\\play\\shader-replace",
+   "LARP_SKIP_SHADOW_MESH": "0",
+   "LARP_SOFTWARE_BVH_CAPTURE_STATS": "0",
+   "LARP_TITLE_BVH_BUILD_PROBE": "0",
+   "LARP_TITLE_BVH_DRED_MARKERS": "1",
+   "LARP_TITLE_BVH_FULL_CAPTURE": "0",
+   "LARP_TITLE_BVH_HEADER_PROBE": "0",
+   "LARP_TITLE_BVH_QUERY_STATS": "1",
+   "LARP_TITLE_BVH_RELAXED_SUBMIT": "0",
+   "LARP_TITLE_BVH_SSGI": "1",
+   "LARP_UPSCALER": "xess",
+   "LARP_UPSCALER_SCALE": "balanced",
+   "LARP_XESS_PATH": "C:\\v100-work-raworder\\raworder-35088bb\\play\\xess"
+  },
+  "play_log_lines": [
+   "[play] session C:\\v100-work-raworder\\raworder-35088bb\\runs\\play\\sessions\\20261226-220928-bvhssgi-nofg",
+   "[play] save data C:\\v100-work-raworder\\raworder-35088bb\\runs\\play\\data  cache C:\\v100-work-raworder\\raworder-35088bb\\cache",
+   "[play] raw-order build: bvh=ssgi fg=off/xess SSGI_BITMASK=1 REFLECTION_CONFIDENCE=1 EXPOSURE_WAIT=1 DRED=hw borderless",
+   "[play] launched pid=6820 build=c3a27319f009-20261226134219 at 22:09:28",
+   "[play] window up at +5.6s hwnd=5969074 title='Americas' size=1621x912 show={'visible_before': True, 'style_before': '0x14cf0000', 'visible_after': True, 'style_after': '0x14cf0000'}",
+   "[play] foreground ok at +5.6s",
+   "[play] game exited rc=3221225477 after 121s"
+  ]
+ }
+}

@@ -1,0 +1,15 @@
+# crashes.log blocks for pid 24380 (20261226-220606-bvhssgi-fg2x): 1 block(s)
+unix time 1798294098, process 24380
+larp: unhandled exception 0xc0000005 at larp-image-b99f876b74d4a77f.dll+0x23cf683 (write 0x0: nothing mapped there)
+  card wait under way: 18 s
+  access fault instruction bytes: c7 04 25 00 00 00 00 21 d4 8b 4d 48 83 c4 48
+  rax 0x0 rbx 0x0 rcx 0x90024c348 rdx 0x1 rsi 0x86c4bff6c8 rdi 0xc885a1b623 rsp 0x86c4bff650 rbp 0x0
+  r8 0x906e3cc40 r9 0x906e3ce20 r10 0x906e3cad8 r11 0x906e3cc40 r12 0xc84cf89f8a r13 0x7ffad0395c28 r14 0x7ffc491e47b0 r15 0xc873eb5eb2
+  #0  larp-image-b99f876b74d4a77f.dll+0x23cf683
+  #1  larp-image-b99f876b74d4a77f.dll+0x2215c35
+  #2  larp-image-b99f876b74d4a77f.dll+0x2215eca
+  #3  vodka.exe+0xbf365e
+  #4  KERNEL32.DLL+0x2e8d7
+  #5  ntdll.dll+0x8c53c
+  script guard: handles of a missing object skipped 0 and 0 times, entity searches without a model answered 0 times, repeats given up 0
+---

@@ -1,0 +1,134 @@
+{
+ "build_kind": "local_rebuild_mirroring_github_workflow",
+ "workflow": ".github/workflows/native-bvh-raw-order.yml",
+ "repo": "cgz12345/vodka-legacy",
+ "branch": "vodka-dev",
+ "repo_commit": "e74154a631e110179057dcc5ca38d166a2659f2b",
+ "repo_commit_subject": "Correct raw global scalar-base addresses and UAV group fences for native BVH",
+ "candidate": {
+  "source_commit": "c3a27319f0099e49e52654091de5201799847f3a",
+  "source_tree": "35088bb512e26ebe95498c8826fe7be4efb426cf",
+  "maintenance_stage": "isolated-v100-native-bvh-raw-order",
+  "hardware_test_base": "31a6e81a39c3fc5744f8a902daf958304890bc0e",
+  "hardware_test_wrapper": "68a476d7ab73696a94b0cb4daf4ad27c1d7dce0e",
+  "base_source_tree": "af3624ddb9559623e741c2d1e8fb37b852901709",
+  "upstream_commit": "330ec3044bb28214297d22537148ecd81efd78fd",
+  "composite_tree": "c2771b415c2caa37f93eb91fd61f1e9cae3211e6",
+  "overlay_sha256": "12544aea7f655f6275cbeb43bd6f0dc24921d2be5f392efe9a0864956c21181c",
+  "uncompressed_sha256": "8c42606e4a0e7fd97db903914c4a2d73bed21c91eb654d3b8866f75d8fbeb1e8",
+  "parts": 13,
+  "candidate": true,
+  "production_ready": false,
+  "shader_cache_identity": "source-only",
+  "post_patches_count": 132,
+  "post_patches_tail": [
+   {
+    "name": "maintenance-raw-table-view.patch",
+    "sha256": "b28456a4346393fef6f4b4b2ac5bb1e0704eb0c28b6cc60882d9d458c6cf4065",
+    "source_tree": "9e78da08bfc59d64ca428cf7a873a1d50e777b2e"
+   },
+   {
+    "name": "maintenance-raw-fault-snapshot.patch",
+    "sha256": "dc627611c6c8d6e4fa1a07ae6e907e20e65f6af2cd53bcf1a7c2067b6704919d",
+    "source_tree": "201154cb5172863d0932759ec4a8fd3e82d56ec3"
+   },
+   {
+    "name": "maintenance-global-cas.patch",
+    "sha256": "ea27b79a180bae1493d8ab46044b5242e671d3258e3fbf6a21b0a8e8a4f8990a",
+    "source_tree": "31a6e81a39c3fc5744f8a902daf958304890bc0e"
+   },
+   {
+    "name": "maintenance-raw-order.patch",
+    "sha256": "3fb88d01a243ca7111d77f66236f093c04b8592e6933f2016b40956688a00a38",
+    "source_tree": "35088bb512e26ebe95498c8826fe7be4efb426cf"
+   }
+  ]
+ },
+ "stage_tests": [
+  "research/maintenance-5",
+  "research/maintenance-6",
+  "research/maintenance-7",
+  "research/maintenance-8",
+  "research/raw-fault-crash-snapshot",
+  "research/native-bvh-global-cas",
+  "research/native-bvh-raw-order"
+ ],
+ "artifacts": {
+  "dist/vodka-win64.zip": {
+   "bytes": 58919916,
+   "sha256": "7ec1b7820de2957c2cf590d709b66bc9904840a872f6cfc05d8be3f2e9962208"
+  },
+  "artifact/candidate092.json": {
+   "bytes": 29450,
+   "sha256": "7eb7e055d63566c67695778b50b7d825946efb066553355cdf2ede3706feba66"
+  },
+  "artifact/SHA256SUMS.txt": {
+   "bytes": 83,
+   "sha256": "d3586670482a1a14e4eb6c5fefdc75f2332674fea4d7be59d952fff99493919c"
+  },
+  "artifact/verification.txt": {
+   "bytes": 1511,
+   "sha256": "a4cc760fc5224ee1d985056015304c2b9802095040ccb8cef07404554beaefe8"
+  },
+  "artifact/vodka-symbols.json": {
+   "bytes": 310,
+   "sha256": "f56077000a8a7f84a95af84eec1a690e23dddc5d3187a12ec69c2dfb77207f71"
+  },
+  "artifact/BUILD-ID.txt": {
+   "bytes": 28,
+   "sha256": "b41866adbb52f1cd27a6c2a179b09d3c60876193295d85672912040aad1a7c49"
+  }
+ },
+ "unpacked_play": {
+  "BUILD-ID.txt": {
+   "bytes": 28,
+   "sha256": "b41866adbb52f1cd27a6c2a179b09d3c60876193295d85672912040aad1a7c49",
+   "content": "c3a27319f009-20261226134219"
+  },
+  "vodka.exe": {
+   "bytes": 39923712,
+   "sha256": "ddf555ee561c38838188d121d7b3dc06d3f54822204e7dd639009566baf9ad89"
+  },
+  "vodka-launcher.exe": {
+   "bytes": 21377536,
+   "sha256": "5afa19925420c4b299db3e2106f51f9b85ba942118c617fc01af1622b41601a1"
+  },
+  "shader-replace_files": 342,
+  "shader-replace_files_expected": 342
+ },
+ "pdb_symbol_check": {
+  "build_id": "c3a27319f009-20261226134219",
+  "codeview_guid": "75dd1685-78bd-434f-a0ee-f3c4833956b9",
+  "codeview_age": 1,
+  "executable_sha256": "ddf555ee561c38838188d121d7b3dc06d3f54822204e7dd639009566baf9ad89",
+  "pdb_sha256": "b6b1fb5cc1797b225e7a0b13893ccfbfae697cf1b4798efd1d5ab24a86d2e8d9"
+ },
+ "runtime_fetch": "scripts/get-runtimes.ps1 (D3D12 Agility, DLSS, FSR, MFG, Streamline, XeSS SDK 3.0.2, SDL3 3.4.20) + tools/fetch-ffx.ps1 FidelityFX SDK v2.4.0 (13 files)",
+ "toolchain": {
+  "rustc": "1.98.1-x86_64-pc-windows-msvc (from candidate rust-toolchain.toml)",
+  "cargo": "C:/Users/cgz/.cargo/bin/cargo",
+  "dxc": "C:/VulkanSDK/1.4.363.1/Bin/dxc.exe",
+  "node": "v22.23.4 (workflow declares 24; local 22 used)",
+  "pnpm": "10.34.10",
+  "python": "3.13.14",
+  "cpu_cores": 20
+ },
+ "build_command": "./scripts/build-release.ps1 -SkipInstaller -CpuBaseline x86-64 -DeveloperSourceKeysOnly -VirageBundleDir C:\\v100-work-raworder\\virage-bundle",
+ "build_log": {
+  "path": "logs/local-build-release.log",
+  "BUILD_RC": 0,
+  "wall": "8m38s"
+ },
+ "pre_gpu": "memory.used [MiB], memory.total [MiB], utilization.gpu [%]\n112 MiB, 16384 MiB, 0 %\npid, process_name, used_gpu_memory [MiB]\n2252, C:\\Program Files (x86)\\Epic Games\\Launcher\\Portal\\Binaries\\Win64\\EpicGamesLauncher.exe, [N/A]\n3620, C:\\Program Files (x86)\\Epic Games\\Epic Online Services\\managedArtifacts\\98bc04bc842e4906993fd6d6644ffb8d\\EOSOverlayRenderer-Win64-Shipping.exe, [N/A]\n2692, [Insufficient Permissions], [N/A]\n",
+ "isolation": {
+  "work_root": "C:\\v100-work-raworder",
+  "wrapper_fixed": "C:\\v100-work-raworder\\fixed",
+  "candidate_tree": "C:\\v100-work-raworder\\vodka-candidate",
+  "play_root": "C:\\v100-work-raworder\\raworder-35088bb",
+  "play_dir": "C:\\v100-work-raworder\\raworder-35088bb\\play",
+  "cache": "C:\\v100-caches\\raworder-35088bb (junction at raworder-35088bb\\cache, new empty dir)",
+  "save_data": "C:\\v100-work-raworder\\raworder-35088bb\\runs\\play\\data (seeded from test-1225/shared/data-master)",
+  "original_game_dir": "D:\\GTA6.CYBERLEEK\\GTA6.Xbox.v1.0.2.1-CYBERLEEK (read-only LARP_GAME_DIR)",
+  "note": "manual play sessions use play_raworder.py (not harness2.py) in the same isolated root"
+ }
+}
