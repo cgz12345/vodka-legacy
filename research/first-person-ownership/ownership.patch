@@ -1,0 +1,105 @@
+--- a/crates/larp-hle/src/firstperson.rs
++++ b/crates/larp-hle/src/firstperson.rs
+@@ -9,14 +9,43 @@
+ //! there is put back. A short black cut, as when the title changes view.
+ //! The hook: `apps/larp` `hooks.rs` `first_person`.
+ 
+-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
++use std::sync::Mutex;
++use std::sync::atomic::{AtomicBool, Ordering};
+ 
+ const FIRST_PERSON: u32 = 2;
+ 
+ static ON: AtomicBool = AtomicBool::new(false);
+-/// The mode is ours, and what the title's was.
+-static HELD: AtomicBool = AtomicBool::new(false);
+-static SAVED: AtomicU32 = AtomicU32::new(0);
++/// Bound ownership to the observed view object and its last title-written mode.
++static HELD: Mutex<ViewHold> = Mutex::new(ViewHold { owner: None });
++
++#[derive(Default)]
++struct ViewHold {
++    owner: Option<(usize, u32)>,
++}
++
++impl ViewHold {
++    /// Called only with the currently live mode's address and value. A prior
++    /// address is an identity receipt, never a pointer to write through.
++    fn select(&mut self, identity: usize, now: u32, enabled: bool) -> Option<u32> {
++        if self.owner.is_some_and(|(old, _)| old != identity) {
++            self.owner = None;
++        }
++        if enabled {
++            if now != FIRST_PERSON {
++                // A fresh title-written non-forced value supersedes an older
++                // saved value even when the same view object is still live.
++                self.owner = Some((identity, now));
++                Some(FIRST_PERSON)
++            } else {
++                None
++            }
++        } else {
++            let owned = self.owner.take();
++            // If the title has already changed cameras, do not undo it.
++            owned.filter(|_| now == FIRST_PERSON).map(|(_, saved)| saved)
++        }
++    }
++}
+ 
+ /// The option's value (`crate::settings`).
+ pub fn set(on: bool) {
+@@ -38,17 +67,10 @@
+ pub unsafe fn selecting(mode: *mut u32) {
+     // SAFETY: the caller's view mode.
+     let now = unsafe { mode.read_unaligned() };
+-    if on() {
+-        if now != FIRST_PERSON {
+-            if !HELD.swap(true, Ordering::Relaxed) {
+-                SAVED.store(now, Ordering::Relaxed);
+-            }
+-            // SAFETY: as above.
+-            unsafe { mode.write_unaligned(FIRST_PERSON) };
+-        }
+-    } else if HELD.swap(false, Ordering::Relaxed) {
+-        // SAFETY: as above.
+-        unsafe { mode.write_unaligned(SAVED.load(Ordering::Relaxed)) };
++    let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
++    if let Some(value) = held.select(mode as usize, now, on()) {
++        // SAFETY: only the current live view mode is written.
++        unsafe { mode.write_unaligned(value) };
+     }
+ }
+ 
+@@ -73,4 +95,32 @@
+         assert_eq!(select(), 1);
+         assert_eq!(select(), 1);
+     }
++
++    #[test]
++    fn releasing_does_not_overwrite_a_new_title_mode() {
++        let mut hold = ViewHold::default();
++        assert_eq!(hold.select(10, 1, true), Some(FIRST_PERSON));
++        assert_eq!(hold.select(10, 7, false), None);
++        assert_eq!(hold.select(10, FIRST_PERSON, false), None);
++    }
++
++    #[test]
++    fn a_new_view_object_never_inherits_old_ownership() {
++        let mut hold = ViewHold::default();
++        assert_eq!(hold.select(10, 1, true), Some(FIRST_PERSON));
++        assert_eq!(hold.select(20, FIRST_PERSON, false), None);
++        assert_eq!(hold.select(10, 3, true), Some(FIRST_PERSON));
++        assert_eq!(hold.select(20, 7, true), Some(FIRST_PERSON));
++        assert_eq!(hold.select(20, FIRST_PERSON, false), Some(7));
++    }
++
++    #[test]
++    fn releasing_restores_the_latest_observed_title_mode() {
++        let mut hold = ViewHold::default();
++        assert_eq!(hold.select(10, 1, true), Some(FIRST_PERSON));
++        assert_eq!(hold.select(10, 7, true), Some(FIRST_PERSON));
++        assert_eq!(hold.select(10, FIRST_PERSON, false), Some(7));
++        assert_eq!(hold.select(10, FIRST_PERSON, false), None);
++    }
++
+ }
