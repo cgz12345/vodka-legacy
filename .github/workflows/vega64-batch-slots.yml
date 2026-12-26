@@ -51,14 +51,14 @@ jobs:
           $ledger = Get-Content candidate092.json -Raw | ConvertFrom-Json
           if ($ledger.source_tree -ne "836d0aba93aaa0ec9071403b477363e4fac2e284" -or $ledger.production_ready -or $ledger.maintenance_stage -ne "isolated-exposure-order-092") { throw "invalid isolated maintenance receipt" }
           $gz = 'research/vega64-batch-slots/batch-local-slots.patch.gz'
-          if ((Get-FileHash $gz -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'fe1e0f3f669a92a4c07b423441368ed96b6f5d90aed8b52f67264cb8ccde49b1') { throw 'wrong patch archive' }
+          if ((Get-FileHash $gz -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'f7f02f54bb871cb66c02eb3508a5824fac3f86b498fb24f3d54ec85d67d2ac18') { throw 'wrong patch archive' }
           python -c "import gzip,pathlib; pathlib.Path('terminal-evidence.patch').write_bytes(gzip.decompress(pathlib.Path('research/vega64-batch-slots/batch-local-slots.patch.gz').read_bytes()))"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $patch = (Resolve-Path 'terminal-evidence.patch').Path
-          if ((Get-FileHash $patch -Algorithm SHA256).Hash.ToLowerInvariant() -ne '5abcf2d2ddacfd1995d97bd2f12052b8e9e982516086841f5e61a052aa4f6928') { throw 'wrong patch bytes' }
+          if ((Get-FileHash $patch -Algorithm SHA256).Hash.ToLowerInvariant() -ne '0891a218c6ac04b3184ea64c4ad239cc05a81a1e7cc3968b27c93032fabb83e3') { throw 'wrong patch bytes' }
           git -C vodka-candidate apply --index --whitespace=error-all $patch
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ((git -C vodka-candidate write-tree) -ne 'dd34aee160ee7ddf4df1c4a9bddddb469d930fe4') { throw 'wrong research tree' }
+          if ((git -C vodka-candidate write-tree) -ne '7a5fff0bd54a35e1fad734344dd1b0d28beed883') { throw 'wrong research tree' }
       - uses: actions/cache@v4
         continue-on-error: true
         with:
