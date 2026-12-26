@@ -50,7 +50,7 @@ jobs:
           if ((Get-FileHash $gz -Algorithm SHA256).Hash.ToLowerInvariant() -ne '6fa13345f86e680a7c9c83264011373477cac9e979e7e9ad11b6258223f87771') { throw 'wrong research patch archive' }
           python -c "import gzip,pathlib; pathlib.Path('mvfg.patch').write_bytes(gzip.decompress(pathlib.Path('research/mvfg-multiframe-092/mvfg277-rebased.patch.gz').read_bytes()))"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ((Get-FileHash mvfg.patch -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'dabff9fa140c75cf68fe9493c82c4621557435ceb4229fc600c6a84e7ab9eb78') { throw 'wrong research patch bytes' }
+          if ((Get-FileHash mvfg.patch -Algorithm SHA256).Hash.ToLowerInvariant() -ne '8f7ea41f2d9d129dd93c82ede10157cf78acf14764d3d7cbca8ff9274d6284a1') { throw 'wrong research patch bytes' }
           $patch = (Resolve-Path mvfg.patch).Path
           git -C vodka-candidate apply --index --whitespace=error-all $patch
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
