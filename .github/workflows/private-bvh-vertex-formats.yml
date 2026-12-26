@@ -170,10 +170,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Select-String -Path private-gpu-owned.log -SimpleMatch '1 passed; 0 failed; 0 ignored')) { throw 'actual GPU source fixture not run' }
           if (-not (Select-String -Path private-gpu-owned.log -SimpleMatch 'private GPU-owned TLAS: actual WARP bytes, landing and reuse refusal verified')) { throw 'missing exact native GPU readback receipt' }
-          if (-not (Select-String -Path private-gpu-owned.log -SimpleMatch 'actual GPU-owned mixed BLAS selected opaque geometry and decoded exact vertex/index bytes')) { throw 'missing actual GPU-owned BLAS receipt' }
+          if (-not (Select-String -Path private-gpu-owned.log -SimpleMatch 'actual GPU-owned mixed BLAS selected opaque half-float geometry and decoded exact vertex/index bytes')) { throw 'missing actual GPU-owned BLAS receipt' }
       - name: WARP reads exact production CPU-built BVH in runtime SSGI shader
         run: |
-          Copy-Item research/private-bvh-ssgi/private_fixture.rs vodka-candidate/private_fixture.rs
+          python research/private-bvh-vertex-formats/prepare_fixture.py vodka-candidate research/private-bvh-ssgi/private_fixture.rs vodka-candidate/private_fixture.rs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Push-Location vodka-candidate
           rustc --edition=2024 private_fixture.rs -o ../private_fixture.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
