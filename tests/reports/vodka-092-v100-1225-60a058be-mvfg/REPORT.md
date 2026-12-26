@@ -75,7 +75,7 @@
 
 > `mvfg6x_bb` 实际启动了两次（同一 tag）：第一次触发脚本在 harness 启动前已超时，未发生任何按需截帧；该次的 harness 日志被第二次同名输出覆盖，本报告只把它列为“已发生且 rc=0、总 51.6 s、进世界 +37.3 s”的启动记录，不当作归档轮次。归档的 `runs/mvfg6x_bb` 及其它 10 个目录合计 11 个，全部 `returncode=0`，全部 `present_nonzero_total=0`。mvfg6x_bb 两次截帧失败原因见 §6。
 
-- **GPU 与进程**：测试前 `pre-gpu.txt`（UTC 10:33:49Z）`Tesla V100-SXM2-16GB, 88 MiB, 16384 MiB, 0 %`，compute apps 仅 EpicGamesLauncher / EOSOverlay `[N/A]` → 无量化/训练任务占用，按指示继续、**未终止任何进程**；测试后 GPU 空闲（88 MiB / 0 %），`tasklist` 无 Vodka 残留。M8 报告（`tests/reports/vodka-092-v100-1225-931933fd-m8-retest`）在 MVFG 之前单独完成，两者未并行。**未发布版本/标签，未上传游戏文件，未重跑 E1/E2。**
+- **GPU 与进程**：测试前 `pre-gpu.txt`（UTC 10:33:49Z）`Tesla V100-SXM2-16GB, 88 MiB, 16384 MiB, 0 %`，compute apps 仅 EpicGamesLauncher / EOSOverlay `[N/A]` → 无量化/训练任务占用，按指示继续、**未终止任何进程**。全部 MVFG 轮次结束后 `tasklist` 无 Vodka 残留进程；收尾复查时（约 11:15Z 之后）GPU 显示 13674 MiB / 77 %，compute apps 为第三方 `strata.exe`（PID 38456，`AppData\Local\Strata` CUDA engine），**与本轮 MVFG 测试无关**，未对其进行任何操作。M8 报告（`tests/reports/vodka-092-v100-1225-931933fd-m8-retest`）在 MVFG 之前单独完成，两者未并行。**未发布版本/标签，未上传游戏文件，未重跑 E1/E2。**
 
 ---
 
@@ -281,4 +281,4 @@ tests/reports/vodka-092-v100-1225-60a058be-mvfg/
   ```
   FG off 基线用 `LARP_FRAME_GENERATION=off` 且不设 `LARP_FRAME_GENERATOR`；截图轮加 `LARP_CAPTURE`（需 back buffer 时不加 `LARP_CAPTURE_SCENE=1`，scene-plane 时加 `=1`），并用 `C:/v100-tools/mvfg_capture_trigger.py <harness.log> <err.txt> <capdir> <seconds> <interval>`（有效间隔 0.30–0.35 s）。分析：`python C:/v100-tools/mvfg_evidence.py <run dirs...>`、`python C:/v100-tools/measure_hitches.py`。
 
-**最终状态**：`mvfg6x_bb` 及其余截图轮后无残留 Vodka 进程，GPU 空闲；本报告及关键日志/截图提交到 `vodka-dev` 的 `tests/reports/vodka-092-v100-1225-60a058be-mvfg`；**未发布任何版本，未上传任何游戏文件**。
+**最终状态**：`mvfg6x_bb` 及其余截图轮后无残留 Vodka 进程；稍后复查时 GPU 由第三方 `strata.exe` 占用（与本轮无关）；本报告及关键日志/截图提交到 `vodka-dev` 的 `tests/reports/vodka-092-v100-1225-60a058be-mvfg`；**未发布任何版本，未上传任何游戏文件**。
