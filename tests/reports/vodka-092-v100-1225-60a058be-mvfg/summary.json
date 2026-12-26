@@ -1,0 +1,4813 @@
+{
+ "report": "vodka-092-v100-1225-60a058be-mvfg",
+ "title": "Isolated MVFG 2-6x research package 60a058be9f9c-20261226073919 on V100: 2x not sustained, 4x and 6x produce real generated presents but do not reach requested multipliers",
+ "build": {
+  "candidate": "isolated MVFG 2-6x research package for Vodka 0.9.2",
+  "ci": {
+   "run": 51915962701,
+   "conclusion": "success",
+   "portable_artifact": 17901041181,
+   "symbols_artifact": 17901098712,
+   "symbols_downloaded": false,
+   "focused_run": 51915962342,
+   "workflow_note": "full portable workflow (per research/mvfg-multiframe-092/README.md)"
+  },
+  "build_id": "60a058be9f9c-20261226073919",
+  "source_commit": "60a058be9f9ca1e4f7052d9ded9c3523dea03a7a",
+  "source_tree": "e6ad8ab9dc650d1cac86363263a39a6999ae9644",
+  "maintenance_stage": "isolated-mvfg-092-research",
+  "hardware_test_base": "df46c44f2014e4a85d68f020f70ad486f50be48d",
+  "hardware_test_wrapper": "c7fe23eff1c6d22aa45e91d062dd57e102c8a48c",
+  "candidate_flag": true,
+  "production_ready": false,
+  "shader_cache_identity": "source-only",
+  "post_patches_total": 126,
+  "last_post_patch": {
+   "name": "maintenance-mvfg277-rebased.patch",
+   "sha256": "593dbcae34b1a684417aad843aa0539eabb211147735b97d9cd70bdc65e5892e",
+   "source_tree": "e6ad8ab9dc650d1cac86363263a39a6999ae9644"
+  },
+  "outer_artifact": {
+   "file": "artifact-mvfg.zip",
+   "size": 59760408,
+   "sha256": "ea298a18d07d172a8e660426e71d0a6da862430fd015705441651c6109f4e67e",
+   "entries": 3
+  },
+  "inner_zip": {
+   "file": "vodka-win64.zip",
+   "size": 59864763,
+   "sha256": "f82789a550a3c304f1c7fffb7f7bb7796663e090ceaeb6ec0470847be126cf94",
+   "entries": 360,
+   "uncompressed_bytes": 104448256,
+   "sha256sums_line": "f82789a550a3c304f1c7fffb7f7bb7796663e090ceaeb6ec0470847be126cf94  vodka-win64.zip"
+  },
+  "executables": {
+   "vodka.exe": {
+    "size": 39946752,
+    "sha256": "e249cb16509475d9ced9ebf77e989531c351ee99a27765f0c890d31bf343d23d",
+    "pdb_guid_age": "9741e82d-929f-4603-a861-b7c74f0cb2aa/1"
+   },
+   "vodka-launcher.exe": {
+    "sha256": "f86fcc651734bf6ebb327c3b3939a7f5e90fdc3d68e430899cb07ba7a583b95f"
+   }
+  },
+  "shader_replace_files": 342,
+  "runtimes_script": {
+   "file": "scripts/get-runtimes.ps1",
+   "sha256": "3acfcedc49a78e6fd018aab5b19c3323dcbcc6accb43fe3faeab0591547e7954",
+   "note": "same bytes as the script used for the maintenance 5/6 packages; pulled third-party runtime DLLs up front"
+  },
+  "research_notes": {
+   "readme": "research/mvfg-multiframe-092/README.md",
+   "patch_local_copy": "C:/v100-work-mvfg/mvfg277.patch (decompressed from origin/vodka-dev research/mvfg-multiframe-092/mvfg277-rebased.patch.gz; 0.9.2 PR #277 multi-frame generator rebased onto maintenance 5, then use)"
+  }
+ },
+ "host": {
+  "gpu": "Tesla V100-SXM2-16GB",
+  "vram_mib": 16384,
+  "driver": "582.78",
+  "rt_tier": "1.0",
+  "console": "series-s",
+  "card_budget_mb": 14848,
+  "pre_run_gpu": "88 MiB used, 0 % util; only EpicGamesLauncher/EOSOverlay [N/A] compute entries; no training job, nothing terminated",
+  "post_run_gpu": "no Vodka process left; idle 88 MiB / 0 %"
+ },
+ "environment": {
+  "root": "C:/v100-work-mvfg/mvfg-092",
+  "cache_junction": "C:/v100-caches/mvfg-092",
+  "game_dir_readonly": "D:/GTA6.CYBERLEEK/GTA6.Xbox.v1.0.2.1-CYBERLEEK (not modified)",
+  "runs_are_sequential": true,
+  "published": false,
+  "game_files_uploaded": false,
+  "harness": "C:/v100-tools/harness2.py (--root absolute isolation, copies shared data-master into runs/<tag>/data, sets LARP_* env, bench.csv per run)",
+  "common_extras": {
+   "LARP_RT": "off",
+   "LARP_RT_MISS": "1",
+   "LARP_ALLOW_NO_RT": "1",
+   "LARP_AMBIENT_EXACT_DEPTH": "0",
+   "LARP_AMBIENT_WORLD_VISIBILITY": "0",
+   "LARP_AMBIENT_WORLD_DIFFUSE": "0",
+   "LARP_AMBIENT_WORLD_CACHE": "0",
+   "LARP_AMBIENT_SSGI_BITMASK": "0",
+   "LARP_AMBIENT_SSGI_BVH_REQUESTS": "0",
+   "LARP_AMBIENT_HISTORY": "0",
+   "LARP_AMBIENT_ONCE": "0",
+   "LARP_AMBIENT_STABLE": "0",
+   "LARP_AMBIENT_TINTED_FILL": "0",
+   "LARP_AMBIENT_REFLECTION_CONFIDENCE": "0",
+   "LARP_TITLE_BVH_SSGI": "0",
+   "LARP_TITLE_BVH_BUILD_PROBE": "0",
+   "LARP_TITLE_BVH_FULL_CAPTURE": "0",
+   "LARP_TITLE_BVH_QUERY_STATS": "0",
+   "LARP_TITLE_BVH_HEADER_PROBE": "0",
+   "LARP_TITLE_BVH_RELAXED_SUBMIT": "0",
+   "LARP_SOFTWARE_BVH_CAPTURE_STATS": "0",
+   "LARP_RESOLUTION": "1920x1080",
+   "LARP_UPSCALER": "xess",
+   "LARP_UPSCALER_SCALE": "balanced"
+  },
+  "argv": [
+   "C:/v100-work-mvfg/mvfg-092/play/vodka.exe",
+   "run",
+   "--execute",
+   "--console",
+   "series-s",
+   "--card-budget",
+   "14848",
+   "D:/GTA6.CYBERLEEK/GTA6.Xbox.v1.0.2.1-CYBERLEEK/game_scarlett_master.exe"
+  ],
+  "common_harness_env": [
+   "LARP_HOME=<root>/runs/<tag>",
+   "LARP_DATA_DIR=<root>/runs/<tag>/data",
+   "LARP_GAME_DIR=D:/GTA6.CYBERLEEK/GTA6.Xbox.v1.0.2.1-CYBERLEEK",
+   "LARP_CACHE_DIR=<root>/cache",
+   "LARP_SHADER_REPLACE=<root>/play/shader-replace",
+   "LARP_ADAPTER=V100",
+   "LARP_ALLOW_NO_RT=1",
+   "LARP_SKIP_SHADOW_MESH=0",
+   "LARP_PROMPTS=auto",
+   "LARP_DSP_REVERB=1",
+   "LARP_LANGUAGE=zh-CN",
+   "LARP_LAZY_PIPELINES=1",
+   "LARP_FRAME_GENERATION=off (overridden per run)",
+   "LARP_DISPLAY_MODE=windowed",
+   "LARP_BENCH_CSV=<root>/runs/<tag>/bench.csv",
+   "LARP_LOG=info"
+  ]
+ },
+ "verdicts": {
+  "fg_off_baseline_thermal": {
+   "run": "fg0b",
+   "status": "baseline only",
+   "result": "FG off, XeSS Balanced 1080p: 891 native presents / 0 generated in 39.943 s -> 22.31 native/s, 1% low 20.16 FPS; no failed present; rc=0"
+  },
+  "mvfg_2x": {
+   "run": "mvfg2x",
+   "requested_multiplier": 2,
+   "reported_generated_each": 1,
+   "generated_present_ok_total_run": 69,
+   "generated_present_in_measure_window": 0,
+   "generated_increment_window_bench_s": [
+    35.131,
+    40.745
+   ],
+   "measure_window_bench_s": [
+    56.139,
+    96.139
+   ],
+   "actual_multiplier_measure": 1.0,
+   "verdict": "NOT SUSTAINED: real generated presents appeared only transiently around world entry (69 total, 0 in the formal 40 s window). The steady world presented only native frames (multiplier 1.000), so 2x is not a working steady-state frame-generation result.",
+   "reason_limit": "release build logs at INFO; no DEBUG counters, cannot name internal stop reason from these logs."
+  },
+  "mvfg_4x": {
+   "run": "mvfg4x",
+   "requested_multiplier": 4,
+   "reported_generated_each": 3,
+   "generated_present_ok_total_run": 2978,
+   "generated_present_in_measure_window": 1998,
+   "actual_multiplier_measure": 2.9627,
+   "verdict": "REAL GENERATED PRESENTS, BELOW REQUEST: 1998 generated + 1018 native in the 40 s window -> 2.963x actual (not 4x); 75.52 presented/s; native 25.49/s; 1% low 6.14 FPS; generated rate fell in the last ~10 s."
+  },
+  "mvfg_6x": {
+   "run": "mvfg6x",
+   "requested_multiplier": 6,
+   "reported_generated_each": 5,
+   "generated_present_ok_total_run": 3204,
+   "generated_present_in_measure_window": 2150,
+   "actual_multiplier_measure": 3.5,
+   "verdict": "REAL GENERATED PRESENTS, BELOW REQUEST: 2150 generated + 860 native in the 40 s window -> 3.500x actual (not 6x); 75.30 presented/s; native 21.52/s; 1% low 15.70 FPS; 415/860 (48 %) frames >60 ms but none >100 ms; the 69 WARN hitch lines are all in 10:55:35-10:55:49 (context creation and first ~7 s in world), zero inside the formal measure window."
+  },
+  "sequence_disclosure": "Runs were executed in this order: fg0 (cold cache), mvfg2x, fg0b (warm-cache FG-off baseline), mvfg4x, mvfg6x, then capture runs. 2x was checked first after fg0 and produced 69 real successful generated presents around the world transition, but zero in its steady-state window. 4x and 6x were then run as exploratory steps because those 69 presents confirmed the path could produce real generated presents; that does NOT mean 2x passed, and this report does not claim 2x success nor that 4x/6x achieved the requested 4x/6x.",
+  "crashes": "none: all 12 harness launches (11 archived run dirs; mvfg6x_bb was launched twice) ended rc=0; present_nonzero_total = 0 in every archived run; zero device-removed / fatal / panic / give_up log hits",
+  "ghosting": "In sampled half-resolution 960x540 stills (scene-plane and back-buffer) from capture runs, no obvious ghosting/double-image was seen; this is NOT proof of absence of ghosting under motion, and capture runs themselves disturbed cadence."
+ },
+ "definitions": {
+  "native_fps": "native_present_ok delta / window seconds",
+  "generated_fps": "generated_present_ok delta / window seconds",
+  "presented_fps": "(native + generated present_ok deltas) / window seconds (application swap-chain presents, not monitor refresh)",
+  "actual_multiplier": "(native_delta + generated_delta) / native_delta",
+  "one_percent_low": "reciprocal of the mean of the slowest ceil(n/100) frame_us values in the window; frame_us is the title logical frame period (its reciprocal is NOT presented FPS)",
+  "counters": "from vodka-dev/new-candidate/crates/larp-gpu/src/benchmark.rs: native_present_ok_total / generated_present_ok_total increment only when the Present result is 0; any non-zero increments FAILED_PRESENT and present_nonzero_total; mutual exclusion checked in that source."
+ },
+ "latency": {
+  "bench_latency_columns": [
+   "submission_prepare_us",
+   "submission_pre_prepare_us",
+   "submission_wait_us",
+   "present_call_us",
+   "framegen_call_us",
+   "thin_wait_us",
+   "reflex_wait_us",
+   "pacer_wait_us",
+   "heapfeed_us",
+   "pso_wait_us"
+  ],
+  "bench_latency_columns_all_empty": true,
+  "runs_checked": 11,
+  "conclusion": "No per-submission / per-stage latency series is available from bench.csv in any run (0 non-empty values in every column). Only WARN hitch lines (threshold-triggered, not every frame) and 5 s Reflex auto reports exist; they are qualitative side evidence, not a latency distribution.",
+  "hitch_threshold_triggered": "hitch lines are WARN lines emitted only when the frame interval exceeds the logging threshold; they are not a continuous per-frame series. 6x has 69 lines, all in 10:55:35-10:55:49 (context creation + first ~7 s in world); 0 lines inside the formal 10:56:00-10:56:40 measure window, where title frame ms p50=59.2, p99=63.4, max=64.1.",
+  "hitch_summary_by_tag": {
+   "fg0": {
+    "hitch_count": 22,
+    "agg": {
+     "dt_ms": {
+      "n": 22,
+      "mean": 1135.94,
+      "p50": 212.2,
+      "max": 10738.5,
+      "gt1": 22
+     },
+     "dlssfg_ms": {
+      "n": 22,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "gpu_wait_ms": {
+      "n": 22,
+      "mean": 1.0,
+      "p50": 0.0,
+      "max": 21.9,
+      "gt1": 1
+     },
+     "thin_wait_ms": {
+      "n": 22,
+      "mean": 590.01,
+      "p50": 68.85,
+      "max": 10598.3,
+      "gt1": 21
+     },
+     "reflex_ms": {
+      "n": 22,
+      "mean": 38.66,
+      "p50": 23.6,
+      "max": 119.5,
+      "gt1": 16
+     },
+     "frame_wait_ms": {
+      "n": 22,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "pso_wait_ms": {
+      "n": 22,
+      "mean": 3438.54,
+      "p50": 82.15,
+      "max": 69101.6,
+      "gt1": 14
+     },
+     "fg_lock_ms": {
+      "n": 22,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "fg_submit_ms": {
+      "n": 22,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "fg_present_ms": {
+      "n": 22,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     }
+    },
+    "top_dt_ms": [
+     {
+      "_t": "2026-12-26T10:36:33.251586Z",
+      "dt_ms": 10738.5,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 10598.3
+     },
+     {
+      "_t": "2026-12-26T10:36:47.136944Z",
+      "dt_ms": 3492.8,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 8.7
+     },
+     {
+      "_t": "2026-12-26T10:36:42.265577Z",
+      "dt_ms": 2835.1,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 7.7
+     },
+     {
+      "_t": "2026-12-26T10:37:03.811915Z",
+      "dt_ms": 2032.9,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 10.1
+     },
+     {
+      "_t": "2026-12-26T10:37:12.856613Z",
+      "dt_ms": 1814.6,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 6.8
+     },
+     {
+      "_t": "2026-12-26T10:36:51.418487Z",
+      "dt_ms": 1010.3,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 0.1
+     }
+    ]
+   },
+   "fg0b": {
+    "hitch_count": 5,
+    "agg": {
+     "dt_ms": {
+      "n": 5,
+      "mean": 205.06,
+      "p50": 71.8,
+      "max": 655.9,
+      "gt1": 5
+     },
+     "dlssfg_ms": {
+      "n": 5,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "gpu_wait_ms": {
+      "n": 5,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "thin_wait_ms": {
+      "n": 5,
+      "mean": 137.98,
+      "p50": 55.9,
+      "max": 518.3,
+      "gt1": 4
+     },
+     "reflex_ms": {
+      "n": 5,
+      "mean": 9.12,
+      "p50": 0.0,
+      "max": 42.3,
+      "gt1": 2
+     },
+     "frame_wait_ms": {
+      "n": 5,
+      "mean": 2.06,
+      "p50": 0.0,
+      "max": 10.3,
+      "gt1": 1
+     },
+     "pso_wait_ms": {
+      "n": 5,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "fg_lock_ms": {
+      "n": 5,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "fg_submit_ms": {
+      "n": 5,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "fg_present_ms": {
+      "n": 5,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     }
+    },
+    "top_dt_ms": [
+     {
+      "_t": "2026-12-26T10:50:07.845259Z",
+      "dt_ms": 655.9,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 518.3
+     },
+     {
+      "_t": "2026-12-26T10:50:08.130285Z",
+      "dt_ms": 166.2,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 90.0
+     },
+     {
+      "_t": "2026-12-26T10:50:09.951302Z",
+      "dt_ms": 71.8,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 25.7
+     },
+     {
+      "_t": "2026-12-26T10:50:03.788741Z",
+      "dt_ms": 65.7,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 0.0
+     },
+     {
+      "_t": "2026-12-26T10:50:04.021210Z",
+      "dt_ms": 65.7,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 55.9
+     }
+    ]
+   },
+   "mvfg2x": {
+    "hitch_count": 12,
+    "agg": {
+     "dt_ms": {
+      "n": 12,
+      "mean": 277.87,
+      "p50": 86.65,
+      "max": 909.5,
+      "gt1": 12
+     },
+     "dlssfg_ms": {
+      "n": 12,
+      "mean": 32.17,
+      "p50": 0.0,
+      "max": 385.4,
+      "gt1": 1
+     },
+     "gpu_wait_ms": {
+      "n": 12,
+      "mean": 1.81,
+      "p50": 0.0,
+      "max": 21.7,
+      "gt1": 1
+     },
+     "thin_wait_ms": {
+      "n": 12,
+      "mean": 62.34,
+      "p50": 16.8,
+      "max": 508.9,
+      "gt1": 11
+     },
+     "reflex_ms": {
+      "n": 12,
+      "mean": 27.03,
+      "p50": 21.85,
+      "max": 92.8,
+      "gt1": 8
+     },
+     "frame_wait_ms": {
+      "n": 12,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "pso_wait_ms": {
+      "n": 12,
+      "mean": 2.55,
+      "p50": 0.0,
+      "max": 21.5,
+      "gt1": 2
+     },
+     "fg_lock_ms": {
+      "n": 12,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "fg_submit_ms": {
+      "n": 12,
+      "mean": 0.03,
+      "p50": 0.0,
+      "max": 0.2,
+      "gt1": 0
+     },
+     "fg_present_ms": {
+      "n": 12,
+      "mean": 0.09,
+      "p50": 0.0,
+      "max": 0.7,
+      "gt1": 0
+     }
+    },
+    "top_dt_ms": [
+     {
+      "_t": "2026-12-26T10:38:46.751367Z",
+      "dt_ms": 909.5,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 21.7,
+      "thin_wait_ms": 5.4
+     },
+     {
+      "_t": "2026-12-26T10:38:55.121565Z",
+      "dt_ms": 693.1,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 17.8
+     },
+     {
+      "_t": "2026-12-26T10:38:41.364604Z",
+      "dt_ms": 643.2,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 508.9
+     },
+     {
+      "_t": "2026-12-26T10:38:42.109199Z",
+      "dt_ms": 465.5,
+      "dlssfg_ms": 385.4,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 1.5
+     },
+     {
+      "_t": "2026-12-26T10:38:41.644070Z",
+      "dt_ms": 92.9,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 51.0
+     },
+     {
+      "_t": "2026-12-26T10:39:41.281800Z",
+      "dt_ms": 90.3,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 5.0
+     }
+    ]
+   },
+   "mvfg4x": {
+    "hitch_count": 22,
+    "agg": {
+     "dt_ms": {
+      "n": 22,
+      "mean": 226.31,
+      "p50": 82.95,
+      "max": 1312.1,
+      "gt1": 22
+     },
+     "dlssfg_ms": {
+      "n": 22,
+      "mean": 11.4,
+      "p50": 0.0,
+      "max": 226.0,
+      "gt1": 4
+     },
+     "gpu_wait_ms": {
+      "n": 22,
+      "mean": 5.96,
+      "p50": 0.0,
+      "max": 29.2,
+      "gt1": 8
+     },
+     "thin_wait_ms": {
+      "n": 22,
+      "mean": 39.6,
+      "p50": 7.0,
+      "max": 483.6,
+      "gt1": 19
+     },
+     "reflex_ms": {
+      "n": 22,
+      "mean": 14.04,
+      "p50": 0.0,
+      "max": 77.9,
+      "gt1": 9
+     },
+     "frame_wait_ms": {
+      "n": 22,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "pso_wait_ms": {
+      "n": 22,
+      "mean": 12.71,
+      "p50": 0.0,
+      "max": 87.2,
+      "gt1": 5
+     },
+     "fg_lock_ms": {
+      "n": 22,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "fg_submit_ms": {
+      "n": 22,
+      "mean": 0.15,
+      "p50": 0.0,
+      "max": 1.0,
+      "gt1": 0
+     },
+     "fg_present_ms": {
+      "n": 22,
+      "mean": 0.61,
+      "p50": 0.0,
+      "max": 3.7,
+      "gt1": 7
+     }
+    },
+    "top_dt_ms": [
+     {
+      "_t": "2026-12-26T10:52:33.192287Z",
+      "dt_ms": 1312.1,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 0.1
+     },
+     {
+      "_t": "2026-12-26T10:54:00.068971Z",
+      "dt_ms": 838.5,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 6.1
+     },
+     {
+      "_t": "2026-12-26T10:52:59.741888Z",
+      "dt_ms": 627.1,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 483.6
+     },
+     {
+      "_t": "2026-12-26T10:53:15.261790Z",
+      "dt_ms": 361.1,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 9.4
+     },
+     {
+      "_t": "2026-12-26T10:53:01.402651Z",
+      "dt_ms": 281.4,
+      "dlssfg_ms": 226.0,
+      "gpu_wait_ms": 10.9,
+      "thin_wait_ms": 8.5
+     },
+     {
+      "_t": "2026-12-26T10:53:57.031871Z",
+      "dt_ms": 181.1,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 6.5
+     }
+    ]
+   },
+   "mvfg6x": {
+    "hitch_count": 69,
+    "agg": {
+     "dt_ms": {
+      "n": 69,
+      "mean": 87.82,
+      "p50": 76.5,
+      "max": 546.7,
+      "gt1": 69
+     },
+     "dlssfg_ms": {
+      "n": 69,
+      "mean": 17.78,
+      "p50": 15.2,
+      "max": 215.8,
+      "gt1": 65
+     },
+     "gpu_wait_ms": {
+      "n": 69,
+      "mean": 23.93,
+      "p50": 26.5,
+      "max": 32.8,
+      "gt1": 64
+     },
+     "thin_wait_ms": {
+      "n": 69,
+      "mean": 11.47,
+      "p50": 3.1,
+      "max": 414.5,
+      "gt1": 68
+     },
+     "reflex_ms": {
+      "n": 69,
+      "mean": 0.09,
+      "p50": 0.0,
+      "max": 3.8,
+      "gt1": 2
+     },
+     "frame_wait_ms": {
+      "n": 69,
+      "mean": 0.04,
+      "p50": 0.0,
+      "max": 2.7,
+      "gt1": 1
+     },
+     "pso_wait_ms": {
+      "n": 69,
+      "mean": 0.34,
+      "p50": 0.0,
+      "max": 23.3,
+      "gt1": 1
+     },
+     "fg_lock_ms": {
+      "n": 69,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "fg_submit_ms": {
+      "n": 69,
+      "mean": 0.56,
+      "p50": 0.6,
+      "max": 0.7,
+      "gt1": 0
+     },
+     "fg_present_ms": {
+      "n": 69,
+      "mean": 2.46,
+      "p50": 2.3,
+      "max": 8.0,
+      "gt1": 67
+     }
+    },
+    "top_dt_ms": [
+     {
+      "_t": "2026-12-26T10:55:38.968748Z",
+      "dt_ms": 546.7,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 414.5
+     },
+     {
+      "_t": "2026-12-26T10:55:39.196889Z",
+      "dt_ms": 228.5,
+      "dlssfg_ms": 215.8,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 0.0
+     },
+     {
+      "_t": "2026-12-26T10:55:39.388926Z",
+      "dt_ms": 146.4,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 82.5
+     },
+     {
+      "_t": "2026-12-26T10:55:39.575001Z",
+      "dt_ms": 141.7,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 2.0
+     },
+     {
+      "_t": "2026-12-26T10:55:35.147150Z",
+      "dt_ms": 114.3,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 98.8
+     },
+     {
+      "_t": "2026-12-26T10:55:41.846146Z",
+      "dt_ms": 88.2,
+      "dlssfg_ms": 18.9,
+      "gpu_wait_ms": 32.8,
+      "thin_wait_ms": 3.1
+     }
+    ]
+   },
+   "mvfg4x_cap": {
+    "hitch_count": 28,
+    "agg": {
+     "dt_ms": {
+      "n": 28,
+      "mean": 143.69,
+      "p50": 135.9,
+      "max": 569.1,
+      "gt1": 28
+     },
+     "dlssfg_ms": {
+      "n": 28,
+      "mean": 9.34,
+      "p50": 0.0,
+      "max": 211.0,
+      "gt1": 4
+     },
+     "gpu_wait_ms": {
+      "n": 28,
+      "mean": 72.89,
+      "p50": 95.5,
+      "max": 101.9,
+      "gt1": 24
+     },
+     "thin_wait_ms": {
+      "n": 28,
+      "mean": 20.55,
+      "p50": 3.5,
+      "max": 409.2,
+      "gt1": 25
+     },
+     "reflex_ms": {
+      "n": 28,
+      "mean": 0.13,
+      "p50": 0.0,
+      "max": 2.8,
+      "gt1": 1
+     },
+     "frame_wait_ms": {
+      "n": 28,
+      "mean": 0.03,
+      "p50": 0.0,
+      "max": 0.9,
+      "gt1": 0
+     },
+     "pso_wait_ms": {
+      "n": 28,
+      "mean": 0.3,
+      "p50": 0.0,
+      "max": 8.5,
+      "gt1": 1
+     },
+     "fg_lock_ms": {
+      "n": 28,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "fg_submit_ms": {
+      "n": 28,
+      "mean": 0.41,
+      "p50": 0.3,
+      "max": 2.5,
+      "gt1": 2
+     },
+     "fg_present_ms": {
+      "n": 28,
+      "mean": 1.38,
+      "p50": 1.2,
+      "max": 5.0,
+      "gt1": 25
+     }
+    },
+    "top_dt_ms": [
+     {
+      "_t": "2026-12-26T10:58:14.972930Z",
+      "dt_ms": 569.1,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 409.2
+     },
+     {
+      "_t": "2026-12-26T10:58:15.194988Z",
+      "dt_ms": 223.7,
+      "dlssfg_ms": 211.0,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 0.0
+     },
+     {
+      "_t": "2026-12-26T10:58:18.056956Z",
+      "dt_ms": 148.1,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 101.9,
+      "thin_wait_ms": 8.4
+     },
+     {
+      "_t": "2026-12-26T10:58:19.070742Z",
+      "dt_ms": 144.9,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 96.9,
+      "thin_wait_ms": 3.9
+     },
+     {
+      "_t": "2026-12-26T10:58:19.788365Z",
+      "dt_ms": 140.2,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 101.3,
+      "thin_wait_ms": 4.2
+     },
+     {
+      "_t": "2026-12-26T10:58:15.385158Z",
+      "dt_ms": 139.3,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 1.7
+     }
+    ]
+   },
+   "mvfg6x_cap": {
+    "hitch_count": 68,
+    "agg": {
+     "dt_ms": {
+      "n": 68,
+      "mean": 98.79,
+      "p50": 73.15,
+      "max": 502.0,
+      "gt1": 68
+     },
+     "dlssfg_ms": {
+      "n": 68,
+      "mean": 17.99,
+      "p50": 14.0,
+      "max": 240.2,
+      "gt1": 46
+     },
+     "gpu_wait_ms": {
+      "n": 68,
+      "mean": 41.86,
+      "p50": 23.15,
+      "max": 100.7,
+      "gt1": 63
+     },
+     "thin_wait_ms": {
+      "n": 68,
+      "mean": 10.28,
+      "p50": 3.35,
+      "max": 385.7,
+      "gt1": 65
+     },
+     "reflex_ms": {
+      "n": 68,
+      "mean": 0.11,
+      "p50": 0.0,
+      "max": 4.3,
+      "gt1": 2
+     },
+     "frame_wait_ms": {
+      "n": 68,
+      "mean": 0.03,
+      "p50": 0.0,
+      "max": 2.3,
+      "gt1": 1
+     },
+     "pso_wait_ms": {
+      "n": 68,
+      "mean": 0.03,
+      "p50": 0.0,
+      "max": 2.0,
+      "gt1": 1
+     },
+     "fg_lock_ms": {
+      "n": 68,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.2,
+      "gt1": 0
+     },
+     "fg_submit_ms": {
+      "n": 68,
+      "mean": 0.54,
+      "p50": 0.4,
+      "max": 3.3,
+      "gt1": 3
+     },
+     "fg_present_ms": {
+      "n": 68,
+      "mean": 2.86,
+      "p50": 1.95,
+      "max": 43.6,
+      "gt1": 63
+     }
+    },
+    "top_dt_ms": [
+     {
+      "_t": "2026-12-26T10:59:58.589688Z",
+      "dt_ms": 502.0,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 385.7
+     },
+     {
+      "_t": "2026-12-26T10:59:58.842735Z",
+      "dt_ms": 253.4,
+      "dlssfg_ms": 240.2,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 0.0
+     },
+     {
+      "_t": "2026-12-26T11:00:01.032895Z",
+      "dt_ms": 143.1,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 86.7,
+      "thin_wait_ms": 21.1
+     },
+     {
+      "_t": "2026-12-26T11:00:01.772197Z",
+      "dt_ms": 142.2,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 100.0,
+      "thin_wait_ms": 4.6
+     },
+     {
+      "_t": "2026-12-26T11:00:06.634996Z",
+      "dt_ms": 138.2,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 100.7,
+      "thin_wait_ms": 2.2
+     },
+     {
+      "_t": "2026-12-26T11:00:01.397580Z",
+      "dt_ms": 137.3,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 92.4,
+      "thin_wait_ms": 5.7
+     }
+    ]
+   },
+   "mvfg4x_bb": {
+    "hitch_count": 30,
+    "agg": {
+     "dt_ms": {
+      "n": 30,
+      "mean": 139.19,
+      "p50": 130.6,
+      "max": 496.6,
+      "gt1": 30
+     },
+     "dlssfg_ms": {
+      "n": 30,
+      "mean": 8.29,
+      "p50": 0.0,
+      "max": 235.3,
+      "gt1": 3
+     },
+     "gpu_wait_ms": {
+      "n": 30,
+      "mean": 75.35,
+      "p50": 93.0,
+      "max": 103.9,
+      "gt1": 26
+     },
+     "thin_wait_ms": {
+      "n": 30,
+      "mean": 17.79,
+      "p50": 2.6,
+      "max": 381.6,
+      "gt1": 27
+     },
+     "reflex_ms": {
+      "n": 30,
+      "mean": 0.19,
+      "p50": 0.0,
+      "max": 3.3,
+      "gt1": 2
+     },
+     "frame_wait_ms": {
+      "n": 30,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "pso_wait_ms": {
+      "n": 30,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "fg_lock_ms": {
+      "n": 30,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "fg_submit_ms": {
+      "n": 30,
+      "mean": 0.37,
+      "p50": 0.3,
+      "max": 2.7,
+      "gt1": 1
+     },
+     "fg_present_ms": {
+      "n": 30,
+      "mean": 1.3,
+      "p50": 1.25,
+      "max": 3.6,
+      "gt1": 25
+     }
+    },
+    "top_dt_ms": [
+     {
+      "_t": "2026-12-26T11:13:06.878901Z",
+      "dt_ms": 496.6,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 381.6
+     },
+     {
+      "_t": "2026-12-26T11:13:07.127538Z",
+      "dt_ms": 249.6,
+      "dlssfg_ms": 235.3,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 0.0
+     },
+     {
+      "_t": "2026-12-26T11:13:12.117739Z",
+      "dt_ms": 141.4,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 103.9,
+      "thin_wait_ms": 1.3
+     },
+     {
+      "_t": "2026-12-26T11:13:14.575395Z",
+      "dt_ms": 140.9,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 90.9,
+      "thin_wait_ms": 4.1
+     },
+     {
+      "_t": "2026-12-26T11:13:09.721836Z",
+      "dt_ms": 136.2,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 95.2,
+      "thin_wait_ms": 2.5
+     },
+     {
+      "_t": "2026-12-26T11:13:10.346798Z",
+      "dt_ms": 135.3,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 95.7,
+      "thin_wait_ms": 1.3
+     }
+    ]
+   },
+   "mvfg6x_bb": {
+    "hitch_count": 69,
+    "agg": {
+     "dt_ms": {
+      "n": 69,
+      "mean": 84.43,
+      "p50": 73.3,
+      "max": 632.3,
+      "gt1": 69
+     },
+     "dlssfg_ms": {
+      "n": 69,
+      "mean": 17.13,
+      "p50": 13.9,
+      "max": 238.9,
+      "gt1": 66
+     },
+     "gpu_wait_ms": {
+      "n": 69,
+      "mean": 22.43,
+      "p50": 23.8,
+      "max": 36.8,
+      "gt1": 65
+     },
+     "thin_wait_ms": {
+      "n": 69,
+      "mean": 10.8,
+      "p50": 3.3,
+      "max": 461.7,
+      "gt1": 62
+     },
+     "reflex_ms": {
+      "n": 69,
+      "mean": 0.03,
+      "p50": 0.0,
+      "max": 2.3,
+      "gt1": 1
+     },
+     "frame_wait_ms": {
+      "n": 69,
+      "mean": 0.03,
+      "p50": 0.0,
+      "max": 2.0,
+      "gt1": 1
+     },
+     "pso_wait_ms": {
+      "n": 69,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "fg_lock_ms": {
+      "n": 69,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "fg_submit_ms": {
+      "n": 69,
+      "mean": 0.61,
+      "p50": 0.6,
+      "max": 2.5,
+      "gt1": 2
+     },
+     "fg_present_ms": {
+      "n": 69,
+      "mean": 3.1,
+      "p50": 2.4,
+      "max": 10.3,
+      "gt1": 65
+     }
+    },
+    "top_dt_ms": [
+     {
+      "_t": "2026-12-26T11:08:21.937702Z",
+      "dt_ms": 632.3,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 461.7
+     },
+     {
+      "_t": "2026-12-26T11:08:22.189137Z",
+      "dt_ms": 251.8,
+      "dlssfg_ms": 238.9,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 0.0
+     },
+     {
+      "_t": "2026-12-26T11:08:24.752271Z",
+      "dt_ms": 84.0,
+      "dlssfg_ms": 18.0,
+      "gpu_wait_ms": 23.9,
+      "thin_wait_ms": 6.8
+     },
+     {
+      "_t": "2026-12-26T11:08:27.327524Z",
+      "dt_ms": 83.1,
+      "dlssfg_ms": 18.1,
+      "gpu_wait_ms": 31.0,
+      "thin_wait_ms": 1.4
+     },
+     {
+      "_t": "2026-12-26T11:08:24.134252Z",
+      "dt_ms": 80.1,
+      "dlssfg_ms": 13.7,
+      "gpu_wait_ms": 30.4,
+      "thin_wait_ms": 4.0
+     },
+     {
+      "_t": "2026-12-26T11:08:24.881261Z",
+      "dt_ms": 79.2,
+      "dlssfg_ms": 14.4,
+      "gpu_wait_ms": 26.5,
+      "thin_wait_ms": 3.8
+     }
+    ]
+   },
+   "mvfg6x_bb2": {
+    "hitch_count": 56,
+    "agg": {
+     "dt_ms": {
+      "n": 56,
+      "mean": 100.75,
+      "p50": 76.0,
+      "max": 673.0,
+      "gt1": 56
+     },
+     "dlssfg_ms": {
+      "n": 56,
+      "mean": 17.96,
+      "p50": 15.0,
+      "max": 229.8,
+      "gt1": 49
+     },
+     "gpu_wait_ms": {
+      "n": 56,
+      "mean": 23.46,
+      "p50": 24.85,
+      "max": 97.7,
+      "gt1": 52
+     },
+     "thin_wait_ms": {
+      "n": 56,
+      "mean": 13.27,
+      "p50": 3.55,
+      "max": 445.7,
+      "gt1": 54
+     },
+     "reflex_ms": {
+      "n": 56,
+      "mean": 2.44,
+      "p50": 0.0,
+      "max": 134.5,
+      "gt1": 2
+     },
+     "frame_wait_ms": {
+      "n": 56,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "pso_wait_ms": {
+      "n": 56,
+      "mean": 0.02,
+      "p50": 0.0,
+      "max": 1.2,
+      "gt1": 1
+     },
+     "fg_lock_ms": {
+      "n": 56,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "fg_submit_ms": {
+      "n": 56,
+      "mean": 0.57,
+      "p50": 0.6,
+      "max": 1.5,
+      "gt1": 1
+     },
+     "fg_present_ms": {
+      "n": 56,
+      "mean": 2.54,
+      "p50": 2.4,
+      "max": 10.5,
+      "gt1": 49
+     }
+    },
+    "top_dt_ms": [
+     {
+      "_t": "2026-12-26T11:09:19.851080Z",
+      "dt_ms": 673.0,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 0.1
+     },
+     {
+      "_t": "2026-12-26T11:09:42.859559Z",
+      "dt_ms": 576.3,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 445.7
+     },
+     {
+      "_t": "2026-12-26T11:09:45.013644Z",
+      "dt_ms": 287.7,
+      "dlssfg_ms": 229.8,
+      "gpu_wait_ms": 10.2,
+      "thin_wait_ms": 7.1
+     },
+     {
+      "_t": "2026-12-26T11:09:50.305819Z",
+      "dt_ms": 135.8,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 97.7,
+      "thin_wait_ms": 2.7
+     },
+     {
+      "_t": "2026-12-26T11:09:43.268096Z",
+      "dt_ms": 103.1,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 16.7,
+      "thin_wait_ms": 33.7
+     },
+     {
+      "_t": "2026-12-26T11:09:48.828709Z",
+      "dt_ms": 84.6,
+      "dlssfg_ms": 18.7,
+      "gpu_wait_ms": 31.6,
+      "thin_wait_ms": 1.5
+     }
+    ]
+   },
+   "mvfg6x_bb3": {
+    "hitch_count": 68,
+    "agg": {
+     "dt_ms": {
+      "n": 68,
+      "mean": 98.3,
+      "p50": 75.65,
+      "max": 501.3,
+      "gt1": 68
+     },
+     "dlssfg_ms": {
+      "n": 68,
+      "mean": 16.72,
+      "p50": 14.6,
+      "max": 209.5,
+      "gt1": 42
+     },
+     "gpu_wait_ms": {
+      "n": 68,
+      "mean": 44.33,
+      "p50": 23.45,
+      "max": 97.9,
+      "gt1": 64
+     },
+     "thin_wait_ms": {
+      "n": 68,
+      "mean": 9.46,
+      "p50": 2.55,
+      "max": 368.2,
+      "gt1": 65
+     },
+     "reflex_ms": {
+      "n": 68,
+      "mean": 0.06,
+      "p50": 0.0,
+      "max": 4.2,
+      "gt1": 1
+     },
+     "frame_wait_ms": {
+      "n": 68,
+      "mean": 0.04,
+      "p50": 0.0,
+      "max": 2.7,
+      "gt1": 1
+     },
+     "pso_wait_ms": {
+      "n": 68,
+      "mean": 0.45,
+      "p50": 0.0,
+      "max": 20.2,
+      "gt1": 3
+     },
+     "fg_lock_ms": {
+      "n": 68,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "fg_submit_ms": {
+      "n": 68,
+      "mean": 0.47,
+      "p50": 0.4,
+      "max": 2.9,
+      "gt1": 5
+     },
+     "fg_present_ms": {
+      "n": 68,
+      "mean": 1.94,
+      "p50": 1.75,
+      "max": 23.1,
+      "gt1": 49
+     }
+    },
+    "top_dt_ms": [
+     {
+      "_t": "2026-12-26T11:11:50.771878Z",
+      "dt_ms": 501.3,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 368.2
+     },
+     {
+      "_t": "2026-12-26T11:11:50.994097Z",
+      "dt_ms": 222.6,
+      "dlssfg_ms": 209.5,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 0.0
+     },
+     {
+      "_t": "2026-12-26T11:11:51.308051Z",
+      "dt_ms": 143.8,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 0.0,
+      "thin_wait_ms": 0.1
+     },
+     {
+      "_t": "2026-12-26T11:11:55.787530Z",
+      "dt_ms": 132.5,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 96.9,
+      "thin_wait_ms": 3.3
+     },
+     {
+      "_t": "2026-12-26T11:11:53.382206Z",
+      "dt_ms": 132.1,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 86.9,
+      "thin_wait_ms": 7.6
+     },
+     {
+      "_t": "2026-12-26T11:11:52.467722Z",
+      "dt_ms": 131.3,
+      "dlssfg_ms": 0.0,
+      "gpu_wait_ms": 90.6,
+      "thin_wait_ms": 2.6
+     }
+    ]
+   }
+  }
+ },
+ "runs_main": [
+  {
+   "tag": "fg0",
+   "launch_time_utc": "2026-12-26T10:33:58Z",
+   "frame_generation": "off",
+   "frame_generator": null,
+   "xess_fg_override_present": false,
+   "capture_dir": null,
+   "capture_scene_plane": false,
+   "warmup_s": 20,
+   "measure_s": 40,
+   "title_s": 7.6,
+   "world_s": 157.0,
+   "world_elapsed_us": 150454696,
+   "total_s": 219.9,
+   "returncode": 0,
+   "extras_deviations_from_no_bvh_set": {},
+   "extras_key_count": 25,
+   "totals": {
+    "native_present_ok": 7619,
+    "generated_present_ok": 0,
+    "present_nonzero_total": 0,
+    "elapsed_s": 212.179,
+    "first_generated_present": null,
+    "last_generated_present": null
+   },
+   "generated_per_second_histogram": [],
+   "measure": {
+    "native_delta": 1302,
+    "generated_delta": 0,
+    "native_per_s": 32.601,
+    "generated_per_s": 0.0,
+    "actual_multiplier": 1.0,
+    "frame_ms_p50": 22.655,
+    "frame_ms_p95": 47.659,
+    "frame_ms_p99": 50.632,
+    "frame_ms_min": 16.665,
+    "frame_ms_max": 2032.929,
+    "true_1pct_low_fps": 3.022,
+    "present_nonzero_delta": 0,
+    "local_used_mib_min_max": [
+     6358.2,
+     6420.1
+    ],
+    "dropped_draws_delta": 8211,
+    "span_s": 39.937,
+    "window_s": [
+     170.455,
+     210.455
+    ],
+    "presented_fps": 32.601
+   },
+   "bench_latency_columns_nonempty_rows": {
+    "submission_prepare_us": 0,
+    "submission_pre_prepare_us": 0,
+    "submission_wait_us": 0,
+    "present_call_us": 0,
+    "framegen_call_us": 0,
+    "thin_wait_us": 0,
+    "reflex_wait_us": 0,
+    "pacer_wait_us": 0,
+    "heapfeed_us": 0,
+    "pso_wait_us": 0
+   },
+   "bench_rows": 7618,
+   "log_checks": {
+    "debug_lines": 0,
+    "device_removed_hits": 0,
+    "panic_fatal_hits": 0,
+    "give_up_pattern_hits": 0,
+    "mvfg_messages": [],
+    "mvgf_message_count": 0,
+    "hitch_count": 22,
+    "hitch_agg": {
+     "dt_ms": {
+      "n": 22,
+      "mean": 1135.94,
+      "p50": 212.2,
+      "max": 10738.5,
+      "gt1": 22
+     },
+     "present_ms": {
+      "n": 22,
+      "mean": 0.69,
+      "p50": 0.65,
+      "max": 1.5,
+      "gt1": 3
+     },
+     "dlssfg_ms": {
+      "n": 22,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "prep_ms": {
+      "n": 22,
+      "mean": 8.9,
+      "p50": 4.55,
+      "max": 81.5,
+      "gt1": 21
+     },
+     "pre_prep_ms": {
+      "n": 22,
+      "mean": 0.85,
+      "p50": 0.45,
+      "max": 5.2,
+      "gt1": 4
+     },
+     "gpu_wait_ms": {
+      "n": 22,
+      "mean": 1.0,
+      "p50": 0.0,
+      "max": 21.9,
+      "gt1": 1
+     },
+     "thin_wait_ms": {
+      "n": 22,
+      "mean": 590.01,
+      "p50": 68.85,
+      "max": 10598.3,
+      "gt1": 21
+     },
+     "reflex_ms": {
+      "n": 22,
+      "mean": 38.66,
+      "p50": 23.6,
+      "max": 119.5,
+      "gt1": 16
+     },
+     "frame_wait_ms": {
+      "n": 22,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "heapfeed_ms": {
+      "n": 22,
+      "mean": 0.38,
+      "p50": 0.2,
+      "max": 2.0,
+      "gt1": 1
+     },
+     "pso_wait_ms": {
+      "n": 22,
+      "mean": 3438.54,
+      "p50": 82.15,
+      "max": 69101.6,
+      "gt1": 14
+     },
+     "residency_ms": {
+      "n": 22,
+      "mean": 0.07,
+      "p50": 0.0,
+      "max": 1.0,
+      "gt1": 0
+     },
+     "copies_ms": {
+      "n": 22,
+      "mean": 0.1,
+      "p50": 0.1,
+      "max": 0.2,
+      "gt1": 0
+     },
+     "copyback_ms": {
+      "n": 22,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "fg_lock_ms": {
+      "n": 22,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "fg_submit_ms": {
+      "n": 22,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "fg_present_ms": {
+      "n": 22,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "making": {
+      "n": 22,
+      "mean": 2.41,
+      "p50": 0.0,
+      "max": 32.0,
+      "gt1": 8
+     }
+    }
+   }
+  },
+  {
+   "tag": "fg0b",
+   "launch_time_utc": "2026-12-26T10:49:27Z",
+   "frame_generation": "off",
+   "frame_generator": null,
+   "xess_fg_override_present": false,
+   "capture_dir": null,
+   "capture_scene_plane": false,
+   "warmup_s": 20,
+   "measure_s": 40,
+   "title_s": 6.7,
+   "world_s": 41.2,
+   "world_elapsed_us": 35680505,
+   "total_s": 104.4,
+   "returncode": 0,
+   "extras_deviations_from_no_bvh_set": {},
+   "extras_key_count": 25,
+   "totals": {
+    "native_present_ok": 2598,
+    "generated_present_ok": 0,
+    "present_nonzero_total": 0,
+    "elapsed_s": 97.423,
+    "first_generated_present": null,
+    "last_generated_present": null
+   },
+   "generated_per_second_histogram": [],
+   "measure": {
+    "native_delta": 891,
+    "generated_delta": 0,
+    "native_per_s": 22.307,
+    "generated_per_s": 0.0,
+    "actual_multiplier": 1.0,
+    "frame_ms_p50": 44.842,
+    "frame_ms_p95": 46.348,
+    "frame_ms_p99": 48.209,
+    "frame_ms_min": 42.67,
+    "frame_ms_max": 54.386,
+    "true_1pct_low_fps": 20.157,
+    "present_nonzero_delta": 0,
+    "local_used_mib_min_max": [
+     6449.3,
+     6507.9
+    ],
+    "dropped_draws_delta": 6238,
+    "span_s": 39.943,
+    "window_s": [
+     55.681,
+     95.681
+    ],
+    "presented_fps": 22.307
+   },
+   "bench_latency_columns_nonempty_rows": {
+    "submission_prepare_us": 0,
+    "submission_pre_prepare_us": 0,
+    "submission_wait_us": 0,
+    "present_call_us": 0,
+    "framegen_call_us": 0,
+    "thin_wait_us": 0,
+    "reflex_wait_us": 0,
+    "pacer_wait_us": 0,
+    "heapfeed_us": 0,
+    "pso_wait_us": 0
+   },
+   "bench_rows": 2597,
+   "log_checks": {
+    "debug_lines": 0,
+    "device_removed_hits": 0,
+    "panic_fatal_hits": 0,
+    "give_up_pattern_hits": 0,
+    "mvfg_messages": [],
+    "mvgf_message_count": 0,
+    "hitch_count": 5,
+    "hitch_agg": {
+     "dt_ms": {
+      "n": 5,
+      "mean": 205.06,
+      "p50": 71.8,
+      "max": 655.9,
+      "gt1": 5
+     },
+     "present_ms": {
+      "n": 5,
+      "mean": 0.54,
+      "p50": 0.4,
+      "max": 1.1,
+      "gt1": 1
+     },
+     "dlssfg_ms": {
+      "n": 5,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "prep_ms": {
+      "n": 5,
+      "mean": 17.6,
+      "p50": 8.5,
+      "max": 54.1,
+      "gt1": 5
+     },
+     "pre_prep_ms": {
+      "n": 5,
+      "mean": 1.38,
+      "p50": 0.2,
+      "max": 5.4,
+      "gt1": 2
+     },
+     "gpu_wait_ms": {
+      "n": 5,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "thin_wait_ms": {
+      "n": 5,
+      "mean": 137.98,
+      "p50": 55.9,
+      "max": 518.3,
+      "gt1": 4
+     },
+     "reflex_ms": {
+      "n": 5,
+      "mean": 9.12,
+      "p50": 0.0,
+      "max": 42.3,
+      "gt1": 2
+     },
+     "frame_wait_ms": {
+      "n": 5,
+      "mean": 2.06,
+      "p50": 0.0,
+      "max": 10.3,
+      "gt1": 1
+     },
+     "heapfeed_ms": {
+      "n": 5,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "pso_wait_ms": {
+      "n": 5,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "residency_ms": {
+      "n": 5,
+      "mean": 0.1,
+      "p50": 0.0,
+      "max": 0.5,
+      "gt1": 0
+     },
+     "copies_ms": {
+      "n": 5,
+      "mean": 0.06,
+      "p50": 0.1,
+      "max": 0.1,
+      "gt1": 0
+     },
+     "copyback_ms": {
+      "n": 5,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "fg_lock_ms": {
+      "n": 5,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "fg_submit_ms": {
+      "n": 5,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "fg_present_ms": {
+      "n": 5,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "making": {
+      "n": 5,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     }
+    }
+   }
+  },
+  {
+   "tag": "mvfg2x",
+   "launch_time_utc": "2026-12-26T10:38:01Z",
+   "frame_generation": "2x",
+   "frame_generator": "mvfg",
+   "xess_fg_override_present": false,
+   "capture_dir": null,
+   "capture_scene_plane": false,
+   "warmup_s": 20,
+   "measure_s": 40,
+   "title_s": 6.7,
+   "world_s": 41.8,
+   "world_elapsed_us": 36138706,
+   "total_s": 104.3,
+   "returncode": 0,
+   "extras_deviations_from_no_bvh_set": {},
+   "extras_key_count": 26,
+   "totals": {
+    "native_present_ok": 2738,
+    "generated_present_ok": 69,
+    "present_nonzero_total": 0,
+    "elapsed_s": 97.374,
+    "first_generated_present": [
+     35.130527,
+     1,
+     1350,
+     465.524
+    ],
+    "last_generated_present": [
+     40.745315,
+     69,
+     1437,
+     55.162
+    ]
+   },
+   "generated_per_second_histogram": [
+    [
+     35,
+     15
+    ],
+    [
+     36,
+     18
+    ],
+    [
+     37,
+     18
+    ],
+    [
+     38,
+     2
+    ],
+    [
+     39,
+     3
+    ],
+    [
+     40,
+     13
+    ]
+   ],
+   "measure": {
+    "native_delta": 888,
+    "generated_delta": 0,
+    "native_per_s": 22.242,
+    "generated_per_s": 0.0,
+    "actual_multiplier": 1.0,
+    "frame_ms_p50": 44.89,
+    "frame_ms_p95": 48.512,
+    "frame_ms_p99": 51.529,
+    "frame_ms_min": 25.629,
+    "frame_ms_max": 90.336,
+    "true_1pct_low_fps": 17.207,
+    "present_nonzero_delta": 0,
+    "local_used_mib_min_max": [
+     6494.8,
+     6580.3
+    ],
+    "dropped_draws_delta": 6227,
+    "span_s": 39.924,
+    "window_s": [
+     56.139,
+     96.139
+    ],
+    "presented_fps": 22.242
+   },
+   "bench_latency_columns_nonempty_rows": {
+    "submission_prepare_us": 0,
+    "submission_pre_prepare_us": 0,
+    "submission_wait_us": 0,
+    "present_call_us": 0,
+    "framegen_call_us": 0,
+    "thin_wait_us": 0,
+    "reflex_wait_us": 0,
+    "pacer_wait_us": 0,
+    "heapfeed_us": 0,
+    "pso_wait_us": 0
+   },
+   "bench_rows": 2737,
+   "log_checks": {
+    "debug_lines": 0,
+    "device_removed_hits": 0,
+    "panic_fatal_hits": 0,
+    "give_up_pattern_hits": 0,
+    "mvfg_messages": [
+     "2026-12-26T10:38:06.811891Z  INFO larp_gpu::dlssfg: MVFG frame generation: on, 1 generated to each frame of the title (2x) generated_each=1",
+     "2026-12-26T10:38:42.103583Z  INFO larp_gpu::mvfg: MVFG frame generation: 8 passes compiled ms=375",
+     "2026-12-26T10:38:42.107248Z  INFO larp_gpu::dlssfg: MVFG frame generation: context made"
+    ],
+    "mvgf_message_count": 3,
+    "hitch_count": 12,
+    "hitch_agg": {
+     "dt_ms": {
+      "n": 12,
+      "mean": 277.87,
+      "p50": 86.65,
+      "max": 909.5,
+      "gt1": 12
+     },
+     "present_ms": {
+      "n": 12,
+      "mean": 0.61,
+      "p50": 0.45,
+      "max": 1.9,
+      "gt1": 3
+     },
+     "dlssfg_ms": {
+      "n": 12,
+      "mean": 32.17,
+      "p50": 0.0,
+      "max": 385.4,
+      "gt1": 1
+     },
+     "prep_ms": {
+      "n": 12,
+      "mean": 10.03,
+      "p50": 4.25,
+      "max": 62.1,
+      "gt1": 12
+     },
+     "pre_prep_ms": {
+      "n": 12,
+      "mean": 0.85,
+      "p50": 0.35,
+      "max": 4.9,
+      "gt1": 1
+     },
+     "gpu_wait_ms": {
+      "n": 12,
+      "mean": 1.81,
+      "p50": 0.0,
+      "max": 21.7,
+      "gt1": 1
+     },
+     "thin_wait_ms": {
+      "n": 12,
+      "mean": 62.34,
+      "p50": 16.8,
+      "max": 508.9,
+      "gt1": 11
+     },
+     "reflex_ms": {
+      "n": 12,
+      "mean": 27.03,
+      "p50": 21.85,
+      "max": 92.8,
+      "gt1": 8
+     },
+     "frame_wait_ms": {
+      "n": 12,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "heapfeed_ms": {
+      "n": 12,
+      "mean": 0.27,
+      "p50": 0.0,
+      "max": 1.0,
+      "gt1": 0
+     },
+     "pso_wait_ms": {
+      "n": 12,
+      "mean": 2.55,
+      "p50": 0.0,
+      "max": 21.5,
+      "gt1": 2
+     },
+     "residency_ms": {
+      "n": 12,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "copies_ms": {
+      "n": 12,
+      "mean": 0.08,
+      "p50": 0.1,
+      "max": 0.1,
+      "gt1": 0
+     },
+     "copyback_ms": {
+      "n": 12,
+      "mean": 0.01,
+      "p50": 0.0,
+      "max": 0.1,
+      "gt1": 0
+     },
+     "fg_lock_ms": {
+      "n": 12,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "fg_submit_ms": {
+      "n": 12,
+      "mean": 0.03,
+      "p50": 0.0,
+      "max": 0.2,
+      "gt1": 0
+     },
+     "fg_present_ms": {
+      "n": 12,
+      "mean": 0.09,
+      "p50": 0.0,
+      "max": 0.7,
+      "gt1": 0
+     },
+     "making": {
+      "n": 12,
+      "mean": 0.67,
+      "p50": 0.0,
+      "max": 4.0,
+      "gt1": 2
+     }
+    }
+   }
+  },
+  {
+   "tag": "mvfg4x",
+   "launch_time_utc": "2026-12-26T10:52:15Z",
+   "frame_generation": "4x",
+   "frame_generator": "mvfg",
+   "xess_fg_override_present": false,
+   "capture_dir": null,
+   "capture_scene_plane": false,
+   "warmup_s": 20,
+   "measure_s": 40,
+   "title_s": 7.3,
+   "world_s": 46.5,
+   "world_elapsed_us": 40506197,
+   "total_s": 109.3,
+   "returncode": 0,
+   "extras_deviations_from_no_bvh_set": {},
+   "extras_key_count": 26,
+   "totals": {
+    "native_present_ok": 3004,
+    "generated_present_ok": 2978,
+    "present_nonzero_total": 0,
+    "elapsed_s": 102.005,
+    "first_generated_present": [
+     40.122513,
+     1,
+     1425,
+     281.36
+    ],
+    "last_generated_present": [
+     100.475119,
+     2978,
+     2937,
+     22.909
+    ]
+   },
+   "generated_per_second_histogram": [
+    [
+     40,
+     16
+    ],
+    [
+     41,
+     17
+    ],
+    [
+     42,
+     17
+    ],
+    [
+     43,
+     17
+    ],
+    [
+     44,
+     18
+    ],
+    [
+     45,
+     17
+    ],
+    [
+     46,
+     10
+    ],
+    [
+     48,
+     16
+    ],
+    [
+     49,
+     21
+    ],
+    [
+     50,
+     22
+    ],
+    [
+     51,
+     17
+    ],
+    [
+     54,
+     25
+    ],
+    [
+     55,
+     26
+    ],
+    [
+     56,
+     22
+    ],
+    [
+     57,
+     22
+    ],
+    [
+     58,
+     23
+    ],
+    [
+     59,
+     25
+    ],
+    [
+     60,
+     28
+    ],
+    [
+     61,
+     26
+    ],
+    [
+     62,
+     19
+    ],
+    [
+     63,
+     20
+    ],
+    [
+     64,
+     18
+    ],
+    [
+     65,
+     18
+    ],
+    [
+     66,
+     20
+    ],
+    [
+     67,
+     26
+    ],
+    [
+     68,
+     21
+    ],
+    [
+     69,
+     20
+    ],
+    [
+     70,
+     20
+    ],
+    [
+     71,
+     20
+    ],
+    [
+     72,
+     25
+    ],
+    [
+     73,
+     34
+    ],
+    [
+     74,
+     32
+    ],
+    [
+     75,
+     33
+    ],
+    [
+     76,
+     31
+    ],
+    [
+     77,
+     33
+    ],
+    [
+     78,
+     31
+    ],
+    [
+     79,
+     30
+    ],
+    [
+     80,
+     29
+    ],
+    [
+     81,
+     18
+    ],
+    [
+     82,
+     4
+    ],
+    [
+     83,
+     15
+    ],
+    [
+     84,
+     10
+    ],
+    [
+     85,
+     8
+    ],
+    [
+     86,
+     13
+    ],
+    [
+     88,
+     3
+    ],
+    [
+     89,
+     12
+    ],
+    [
+     91,
+     10
+    ],
+    [
+     92,
+     27
+    ],
+    [
+     93,
+     20
+    ],
+    [
+     95,
+     7
+    ],
+    [
+     96,
+     35
+    ],
+    [
+     97,
+     2
+    ],
+    [
+     98,
+     6
+    ],
+    [
+     99,
+     40
+    ],
+    [
+     100,
+     20
+    ]
+   ],
+   "measure": {
+    "native_delta": 1018,
+    "generated_delta": 1998,
+    "native_per_s": 25.49,
+    "generated_per_s": 50.029,
+    "actual_multiplier": 2.9627,
+    "frame_ms_p50": 34.403,
+    "frame_ms_p95": 55.617,
+    "frame_ms_p99": 63.477,
+    "frame_ms_min": 3.294,
+    "frame_ms_max": 838.507,
+    "true_1pct_low_fps": 6.138,
+    "present_nonzero_delta": 0,
+    "local_used_mib_min_max": [
+     6588.7,
+     6675.9
+    ],
+    "dropped_draws_delta": 7040,
+    "span_s": 39.936,
+    "window_s": [
+     60.506,
+     100.506
+    ],
+    "presented_fps": 75.519
+   },
+   "bench_latency_columns_nonempty_rows": {
+    "submission_prepare_us": 0,
+    "submission_pre_prepare_us": 0,
+    "submission_wait_us": 0,
+    "present_call_us": 0,
+    "framegen_call_us": 0,
+    "thin_wait_us": 0,
+    "reflex_wait_us": 0,
+    "pacer_wait_us": 0,
+    "heapfeed_us": 0,
+    "pso_wait_us": 0
+   },
+   "bench_rows": 3003,
+   "log_checks": {
+    "debug_lines": 0,
+    "device_removed_hits": 0,
+    "panic_fatal_hits": 0,
+    "give_up_pattern_hits": 0,
+    "mvfg_messages": [
+     "2026-12-26T10:52:21.111837Z  INFO larp_gpu::dlssfg: MVFG frame generation: on, 3 generated to each frame of the title (4x) generated_each=3",
+     "2026-12-26T10:53:01.394838Z  INFO larp_gpu::mvfg: MVFG frame generation: 8 passes compiled ms=211",
+     "2026-12-26T10:53:01.399497Z  INFO larp_gpu::dlssfg: MVFG frame generation: context made"
+    ],
+    "mvgf_message_count": 3,
+    "hitch_count": 22,
+    "hitch_agg": {
+     "dt_ms": {
+      "n": 22,
+      "mean": 226.31,
+      "p50": 82.95,
+      "max": 1312.1,
+      "gt1": 22
+     },
+     "present_ms": {
+      "n": 22,
+      "mean": 0.45,
+      "p50": 0.4,
+      "max": 1.7,
+      "gt1": 3
+     },
+     "dlssfg_ms": {
+      "n": 22,
+      "mean": 11.4,
+      "p50": 0.0,
+      "max": 226.0,
+      "gt1": 4
+     },
+     "prep_ms": {
+      "n": 22,
+      "mean": 6.15,
+      "p50": 3.6,
+      "max": 42.6,
+      "gt1": 22
+     },
+     "pre_prep_ms": {
+      "n": 22,
+      "mean": 0.77,
+      "p50": 0.4,
+      "max": 5.2,
+      "gt1": 4
+     },
+     "gpu_wait_ms": {
+      "n": 22,
+      "mean": 5.96,
+      "p50": 0.0,
+      "max": 29.2,
+      "gt1": 8
+     },
+     "thin_wait_ms": {
+      "n": 22,
+      "mean": 39.6,
+      "p50": 7.0,
+      "max": 483.6,
+      "gt1": 19
+     },
+     "reflex_ms": {
+      "n": 22,
+      "mean": 14.04,
+      "p50": 0.0,
+      "max": 77.9,
+      "gt1": 9
+     },
+     "frame_wait_ms": {
+      "n": 22,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "heapfeed_ms": {
+      "n": 22,
+      "mean": 0.34,
+      "p50": 0.25,
+      "max": 0.9,
+      "gt1": 0
+     },
+     "pso_wait_ms": {
+      "n": 22,
+      "mean": 12.71,
+      "p50": 0.0,
+      "max": 87.2,
+      "gt1": 5
+     },
+     "residency_ms": {
+      "n": 22,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "copies_ms": {
+      "n": 22,
+      "mean": 0.1,
+      "p50": 0.1,
+      "max": 0.2,
+      "gt1": 0
+     },
+     "copyback_ms": {
+      "n": 22,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "fg_lock_ms": {
+      "n": 22,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "fg_submit_ms": {
+      "n": 22,
+      "mean": 0.15,
+      "p50": 0.0,
+      "max": 1.0,
+      "gt1": 0
+     },
+     "fg_present_ms": {
+      "n": 22,
+      "mean": 0.61,
+      "p50": 0.0,
+      "max": 3.7,
+      "gt1": 7
+     },
+     "making": {
+      "n": 22,
+      "mean": 0.05,
+      "p50": 0.0,
+      "max": 1.0,
+      "gt1": 0
+     }
+    }
+   }
+  },
+  {
+   "tag": "mvfg6x",
+   "launch_time_utc": "2026-12-26T10:55:00Z",
+   "frame_generation": "6x",
+   "frame_generator": "mvfg",
+   "xess_fg_override_present": false,
+   "capture_dir": null,
+   "capture_scene_plane": false,
+   "warmup_s": 20,
+   "measure_s": 40,
+   "title_s": 6.4,
+   "world_s": 40.4,
+   "world_elapsed_us": 34880299,
+   "total_s": 103.0,
+   "returncode": 0,
+   "extras_deviations_from_no_bvh_set": {},
+   "extras_key_count": 26,
+   "totals": {
+    "native_present_ok": 2724,
+    "generated_present_ok": 3204,
+    "present_nonzero_total": 0,
+    "elapsed_s": 96.259,
+    "first_generated_present": [
+     33.051281,
+     1,
+     1336,
+     228.476
+    ],
+    "last_generated_present": [
+     96.258807,
+     3204,
+     2724,
+     62.121
+    ]
+   },
+   "generated_per_second_histogram": [
+    [
+     33,
+     16
+    ],
+    [
+     34,
+     17
+    ],
+    [
+     35,
+     16
+    ],
+    [
+     36,
+     16
+    ],
+    [
+     37,
+     16
+    ],
+    [
+     38,
+     17
+    ],
+    [
+     39,
+     16
+    ],
+    [
+     40,
+     17
+    ],
+    [
+     41,
+     1
+    ],
+    [
+     42,
+     5
+    ],
+    [
+     43,
+     22
+    ],
+    [
+     44,
+     22
+    ],
+    [
+     45,
+     21
+    ],
+    [
+     46,
+     22
+    ],
+    [
+     47,
+     22
+    ],
+    [
+     48,
+     21
+    ],
+    [
+     49,
+     22
+    ],
+    [
+     50,
+     22
+    ],
+    [
+     51,
+     21
+    ],
+    [
+     52,
+     21
+    ],
+    [
+     53,
+     22
+    ],
+    [
+     54,
+     22
+    ],
+    [
+     55,
+     21
+    ],
+    [
+     56,
+     21
+    ],
+    [
+     57,
+     22
+    ],
+    [
+     58,
+     21
+    ],
+    [
+     59,
+     21
+    ],
+    [
+     60,
+     22
+    ],
+    [
+     61,
+     21
+    ],
+    [
+     62,
+     21
+    ],
+    [
+     63,
+     22
+    ],
+    [
+     64,
+     21
+    ],
+    [
+     65,
+     21
+    ],
+    [
+     66,
+     22
+    ],
+    [
+     67,
+     21
+    ],
+    [
+     68,
+     22
+    ],
+    [
+     69,
+     21
+    ],
+    [
+     70,
+     22
+    ],
+    [
+     71,
+     22
+    ],
+    [
+     72,
+     21
+    ],
+    [
+     73,
+     21
+    ],
+    [
+     74,
+     22
+    ],
+    [
+     75,
+     21
+    ],
+    [
+     76,
+     22
+    ],
+    [
+     77,
+     21
+    ],
+    [
+     78,
+     22
+    ],
+    [
+     79,
+     21
+    ],
+    [
+     80,
+     22
+    ],
+    [
+     81,
+     21
+    ],
+    [
+     82,
+     22
+    ],
+    [
+     83,
+     22
+    ],
+    [
+     84,
+     21
+    ],
+    [
+     85,
+     22
+    ],
+    [
+     86,
+     21
+    ],
+    [
+     87,
+     22
+    ],
+    [
+     88,
+     22
+    ],
+    [
+     89,
+     21
+    ],
+    [
+     90,
+     22
+    ],
+    [
+     91,
+     21
+    ],
+    [
+     92,
+     22
+    ],
+    [
+     93,
+     22
+    ],
+    [
+     94,
+     22
+    ],
+    [
+     95,
+     21
+    ],
+    [
+     96,
+     6
+    ]
+   ],
+   "measure": {
+    "native_delta": 860,
+    "generated_delta": 2150,
+    "native_per_s": 21.515,
+    "generated_per_s": 53.787,
+    "actual_multiplier": 3.5,
+    "frame_ms_p50": 59.226,
+    "frame_ms_p95": 62.699,
+    "frame_ms_p99": 63.373,
+    "frame_ms_min": 29.487,
+    "frame_ms_max": 64.084,
+    "true_1pct_low_fps": 15.696,
+    "present_nonzero_delta": 0,
+    "local_used_mib_min_max": [
+     6432.7,
+     6497.0
+    ],
+    "dropped_draws_delta": 6021,
+    "span_s": 39.973,
+    "window_s": [
+     54.88,
+     94.88
+    ],
+    "presented_fps": 75.302
+   },
+   "bench_latency_columns_nonempty_rows": {
+    "submission_prepare_us": 0,
+    "submission_pre_prepare_us": 0,
+    "submission_wait_us": 0,
+    "present_call_us": 0,
+    "framegen_call_us": 0,
+    "thin_wait_us": 0,
+    "reflex_wait_us": 0,
+    "pacer_wait_us": 0,
+    "heapfeed_us": 0,
+    "pso_wait_us": 0
+   },
+   "bench_rows": 2723,
+   "log_checks": {
+    "debug_lines": 0,
+    "device_removed_hits": 0,
+    "panic_fatal_hits": 0,
+    "give_up_pattern_hits": 0,
+    "mvfg_messages": [
+     "2026-12-26T10:55:05.974602Z  INFO larp_gpu::dlssfg: MVFG frame generation: on, 5 generated to each frame of the title (6x) generated_each=5",
+     "2026-12-26T10:55:39.190000Z  INFO larp_gpu::mvfg: MVFG frame generation: 8 passes compiled ms=202",
+     "2026-12-26T10:55:39.193872Z  INFO larp_gpu::dlssfg: MVFG frame generation: context made"
+    ],
+    "mvgf_message_count": 3,
+    "hitch_count": 69,
+    "hitch_agg": {
+     "dt_ms": {
+      "n": 69,
+      "mean": 87.82,
+      "p50": 76.5,
+      "max": 546.7,
+      "gt1": 69
+     },
+     "present_ms": {
+      "n": 69,
+      "mean": 0.02,
+      "p50": 0.0,
+      "max": 0.5,
+      "gt1": 0
+     },
+     "dlssfg_ms": {
+      "n": 69,
+      "mean": 17.78,
+      "p50": 15.2,
+      "max": 215.8,
+      "gt1": 65
+     },
+     "prep_ms": {
+      "n": 69,
+      "mean": 3.48,
+      "p50": 3.1,
+      "max": 16.0,
+      "gt1": 68
+     },
+     "pre_prep_ms": {
+      "n": 69,
+      "mean": 0.57,
+      "p50": 0.6,
+      "max": 4.9,
+      "gt1": 4
+     },
+     "gpu_wait_ms": {
+      "n": 69,
+      "mean": 23.93,
+      "p50": 26.5,
+      "max": 32.8,
+      "gt1": 64
+     },
+     "thin_wait_ms": {
+      "n": 69,
+      "mean": 11.47,
+      "p50": 3.1,
+      "max": 414.5,
+      "gt1": 68
+     },
+     "reflex_ms": {
+      "n": 69,
+      "mean": 0.09,
+      "p50": 0.0,
+      "max": 3.8,
+      "gt1": 2
+     },
+     "frame_wait_ms": {
+      "n": 69,
+      "mean": 0.04,
+      "p50": 0.0,
+      "max": 2.7,
+      "gt1": 1
+     },
+     "heapfeed_ms": {
+      "n": 69,
+      "mean": 0.08,
+      "p50": 0.0,
+      "max": 0.9,
+      "gt1": 0
+     },
+     "pso_wait_ms": {
+      "n": 69,
+      "mean": 0.34,
+      "p50": 0.0,
+      "max": 23.3,
+      "gt1": 1
+     },
+     "residency_ms": {
+      "n": 69,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "copies_ms": {
+      "n": 69,
+      "mean": 0.1,
+      "p50": 0.1,
+      "max": 0.2,
+      "gt1": 0
+     },
+     "copyback_ms": {
+      "n": 69,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.1,
+      "gt1": 0
+     },
+     "fg_lock_ms": {
+      "n": 69,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "fg_submit_ms": {
+      "n": 69,
+      "mean": 0.56,
+      "p50": 0.6,
+      "max": 0.7,
+      "gt1": 0
+     },
+     "fg_present_ms": {
+      "n": 69,
+      "mean": 2.46,
+      "p50": 2.3,
+      "max": 8.0,
+      "gt1": 67
+     },
+     "making": {
+      "n": 69,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     }
+    }
+   }
+  }
+ ],
+ "runs_capture": [
+  {
+   "tag": "mvfg4x_cap",
+   "launch_time_utc": "2026-12-26T10:57:39Z",
+   "frame_generation": "4x",
+   "frame_generator": "mvfg",
+   "xess_fg_override_present": false,
+   "capture_dir": "C:/v100-work-mvfg/mvfg-092/capture/mvfg4x",
+   "capture_scene_plane": true,
+   "warmup_s": 0,
+   "measure_s": 12,
+   "title_s": 3.7,
+   "world_s": 38.5,
+   "world_elapsed_us": 35810103,
+   "total_s": 53.3,
+   "returncode": 0,
+   "extras_deviations_from_no_bvh_set": {},
+   "extras_key_count": 28,
+   "totals": {
+    "native_present_ok": 1777,
+    "generated_present_ok": 623,
+    "present_nonzero_total": 0,
+    "elapsed_s": 49.242,
+    "first_generated_present": [
+     33.68604,
+     1,
+     1411,
+     223.742
+    ],
+    "last_generated_present": [
+     49.242087,
+     623,
+     1777,
+     46.219
+    ]
+   },
+   "generated_per_second_histogram": [
+    [
+     33,
+     6
+    ],
+    [
+     34,
+     17
+    ],
+    [
+     35,
+     17
+    ],
+    [
+     36,
+     15
+    ],
+    [
+     37,
+     17
+    ],
+    [
+     38,
+     16
+    ],
+    [
+     39,
+     17
+    ],
+    [
+     40,
+     18
+    ],
+    [
+     41,
+     12
+    ],
+    [
+     43,
+     13
+    ],
+    [
+     44,
+     22
+    ],
+    [
+     45,
+     21
+    ],
+    [
+     46,
+     22
+    ],
+    [
+     47,
+     22
+    ],
+    [
+     48,
+     21
+    ],
+    [
+     49,
+     6
+    ]
+   ],
+   "measure": {
+    "native_delta": 301,
+    "generated_delta": 463,
+    "native_per_s": 25.086,
+    "generated_per_s": 38.588,
+    "actual_multiplier": 2.5382,
+    "frame_ms_p50": 45.494,
+    "frame_ms_p95": 133.767,
+    "frame_ms_p99": 138.122,
+    "frame_ms_min": 11.662,
+    "frame_ms_max": 148.082,
+    "true_1pct_low_fps": 7.002,
+    "present_nonzero_delta": 0,
+    "local_used_mib_min_max": [
+     6388.9,
+     6516.7
+    ],
+    "dropped_draws_delta": 1374,
+    "span_s": 11.999,
+    "window_s": [
+     35.81,
+     47.81
+    ],
+    "presented_fps": 63.674
+   },
+   "bench_latency_columns_nonempty_rows": {
+    "submission_prepare_us": 0,
+    "submission_pre_prepare_us": 0,
+    "submission_wait_us": 0,
+    "present_call_us": 0,
+    "framegen_call_us": 0,
+    "thin_wait_us": 0,
+    "reflex_wait_us": 0,
+    "pacer_wait_us": 0,
+    "heapfeed_us": 0,
+    "pso_wait_us": 0
+   },
+   "bench_rows": 1777,
+   "log_checks": {
+    "debug_lines": 0,
+    "device_removed_hits": 0,
+    "panic_fatal_hits": 0,
+    "give_up_pattern_hits": 0,
+    "mvfg_messages": [
+     "2026-12-26T10:57:41.321563Z  INFO larp_gpu::dlssfg: MVFG frame generation: on, 3 generated to each frame of the title (4x) generated_each=3",
+     "2026-12-26T10:58:15.189042Z  INFO larp_gpu::mvfg: MVFG frame generation: 8 passes compiled ms=199",
+     "2026-12-26T10:58:15.192394Z  INFO larp_gpu::dlssfg: MVFG frame generation: context made"
+    ],
+    "mvgf_message_count": 3,
+    "hitch_count": 28,
+    "hitch_agg": {
+     "dt_ms": {
+      "n": 28,
+      "mean": 143.69,
+      "p50": 135.9,
+      "max": 569.1,
+      "gt1": 28
+     },
+     "present_ms": {
+      "n": 28,
+      "mean": 0.49,
+      "p50": 0.5,
+      "max": 1.7,
+      "gt1": 2
+     },
+     "dlssfg_ms": {
+      "n": 28,
+      "mean": 9.34,
+      "p50": 0.0,
+      "max": 211.0,
+      "gt1": 4
+     },
+     "prep_ms": {
+      "n": 28,
+      "mean": 4.94,
+      "p50": 4.3,
+      "max": 14.7,
+      "gt1": 28
+     },
+     "pre_prep_ms": {
+      "n": 28,
+      "mean": 51.92,
+      "p50": 70.85,
+      "max": 80.1,
+      "gt1": 21
+     },
+     "gpu_wait_ms": {
+      "n": 28,
+      "mean": 72.89,
+      "p50": 95.5,
+      "max": 101.9,
+      "gt1": 24
+     },
+     "thin_wait_ms": {
+      "n": 28,
+      "mean": 20.55,
+      "p50": 3.5,
+      "max": 409.2,
+      "gt1": 25
+     },
+     "reflex_ms": {
+      "n": 28,
+      "mean": 0.13,
+      "p50": 0.0,
+      "max": 2.8,
+      "gt1": 1
+     },
+     "frame_wait_ms": {
+      "n": 28,
+      "mean": 0.03,
+      "p50": 0.0,
+      "max": 0.9,
+      "gt1": 0
+     },
+     "heapfeed_ms": {
+      "n": 28,
+      "mean": 0.1,
+      "p50": 0.0,
+      "max": 0.6,
+      "gt1": 0
+     },
+     "pso_wait_ms": {
+      "n": 28,
+      "mean": 0.3,
+      "p50": 0.0,
+      "max": 8.5,
+      "gt1": 1
+     },
+     "residency_ms": {
+      "n": 28,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "copies_ms": {
+      "n": 28,
+      "mean": 0.1,
+      "p50": 0.1,
+      "max": 0.1,
+      "gt1": 0
+     },
+     "copyback_ms": {
+      "n": 28,
+      "mean": 0.01,
+      "p50": 0.0,
+      "max": 0.1,
+      "gt1": 0
+     },
+     "fg_lock_ms": {
+      "n": 28,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "fg_submit_ms": {
+      "n": 28,
+      "mean": 0.41,
+      "p50": 0.3,
+      "max": 2.5,
+      "gt1": 2
+     },
+     "fg_present_ms": {
+      "n": 28,
+      "mean": 1.38,
+      "p50": 1.2,
+      "max": 5.0,
+      "gt1": 25
+     },
+     "making": {
+      "n": 28,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     }
+    }
+   }
+  },
+  {
+   "tag": "mvfg6x_cap",
+   "launch_time_utc": "2026-12-26T10:59:23Z",
+   "frame_generation": "6x",
+   "frame_generator": "mvfg",
+   "xess_fg_override_present": false,
+   "capture_dir": "C:/v100-work-mvfg/mvfg-092/capture/mvfg6x",
+   "capture_scene_plane": true,
+   "warmup_s": 0,
+   "measure_s": 12,
+   "title_s": 4.0,
+   "world_s": 37.9,
+   "world_elapsed_us": 34784936,
+   "total_s": 52.7,
+   "returncode": 0,
+   "extras_deviations_from_no_bvh_set": {},
+   "extras_key_count": 28,
+   "totals": {
+    "native_present_ok": 1740,
+    "generated_present_ok": 592,
+    "present_nonzero_total": 0,
+    "elapsed_s": 48.17,
+    "first_generated_present": [
+     32.95747,
+     1,
+     1381,
+     253.368
+    ],
+    "last_generated_present": [
+     48.169604,
+     592,
+     1740,
+     61.26
+    ]
+   },
+   "generated_per_second_histogram": [
+    [
+     32,
+     2
+    ],
+    [
+     33,
+     16
+    ],
+    [
+     34,
+     16
+    ],
+    [
+     35,
+     17
+    ],
+    [
+     36,
+     15
+    ],
+    [
+     37,
+     17
+    ],
+    [
+     38,
+     17
+    ],
+    [
+     39,
+     17
+    ],
+    [
+     40,
+     17
+    ],
+    [
+     42,
+     7
+    ],
+    [
+     43,
+     22
+    ],
+    [
+     44,
+     22
+    ],
+    [
+     45,
+     22
+    ],
+    [
+     46,
+     21
+    ],
+    [
+     47,
+     22
+    ],
+    [
+     48,
+     4
+    ]
+   ],
+   "measure": {
+    "native_delta": 298,
+    "generated_delta": 447,
+    "native_per_s": 24.949,
+    "generated_per_s": 37.423,
+    "actual_multiplier": 2.5,
+    "frame_ms_p50": 30.854,
+    "frame_ms_p95": 129.848,
+    "frame_ms_p99": 137.35,
+    "frame_ms_min": 11.591,
+    "frame_ms_max": 143.123,
+    "true_1pct_low_fps": 7.085,
+    "present_nonzero_delta": 0,
+    "local_used_mib_min_max": [
+     6413.8,
+     6605.5
+    ],
+    "dropped_draws_delta": 1358,
+    "span_s": 11.944,
+    "window_s": [
+     34.785,
+     46.785
+    ],
+    "presented_fps": 62.372
+   },
+   "bench_latency_columns_nonempty_rows": {
+    "submission_prepare_us": 0,
+    "submission_pre_prepare_us": 0,
+    "submission_wait_us": 0,
+    "present_call_us": 0,
+    "framegen_call_us": 0,
+    "thin_wait_us": 0,
+    "reflex_wait_us": 0,
+    "pacer_wait_us": 0,
+    "heapfeed_us": 0,
+    "pso_wait_us": 0
+   },
+   "bench_rows": 1739,
+   "log_checks": {
+    "debug_lines": 0,
+    "device_removed_hits": 0,
+    "panic_fatal_hits": 0,
+    "give_up_pattern_hits": 0,
+    "mvfg_messages": [
+     "2026-12-26T10:59:25.699389Z  INFO larp_gpu::dlssfg: MVFG frame generation: on, 5 generated to each frame of the title (6x) generated_each=5",
+     "2026-12-26T10:59:58.836295Z  INFO larp_gpu::mvfg: MVFG frame generation: 8 passes compiled ms=227",
+     "2026-12-26T10:59:58.840265Z  INFO larp_gpu::dlssfg: MVFG frame generation: context made"
+    ],
+    "mvgf_message_count": 3,
+    "hitch_count": 68,
+    "hitch_agg": {
+     "dt_ms": {
+      "n": 68,
+      "mean": 98.79,
+      "p50": 73.15,
+      "max": 502.0,
+      "gt1": 68
+     },
+     "present_ms": {
+      "n": 68,
+      "mean": 0.16,
+      "p50": 0.0,
+      "max": 0.7,
+      "gt1": 0
+     },
+     "dlssfg_ms": {
+      "n": 68,
+      "mean": 17.99,
+      "p50": 14.0,
+      "max": 240.2,
+      "gt1": 46
+     },
+     "prep_ms": {
+      "n": 68,
+      "mean": 4.0,
+      "p50": 3.3,
+      "max": 30.4,
+      "gt1": 67
+     },
+     "pre_prep_ms": {
+      "n": 68,
+      "mean": 20.91,
+      "p50": 0.3,
+      "max": 74.8,
+      "gt1": 22
+     },
+     "gpu_wait_ms": {
+      "n": 68,
+      "mean": 41.86,
+      "p50": 23.15,
+      "max": 100.7,
+      "gt1": 63
+     },
+     "thin_wait_ms": {
+      "n": 68,
+      "mean": 10.28,
+      "p50": 3.35,
+      "max": 385.7,
+      "gt1": 65
+     },
+     "reflex_ms": {
+      "n": 68,
+      "mean": 0.11,
+      "p50": 0.0,
+      "max": 4.3,
+      "gt1": 2
+     },
+     "frame_wait_ms": {
+      "n": 68,
+      "mean": 0.03,
+      "p50": 0.0,
+      "max": 2.3,
+      "gt1": 1
+     },
+     "heapfeed_ms": {
+      "n": 68,
+      "mean": 0.07,
+      "p50": 0.0,
+      "max": 0.8,
+      "gt1": 0
+     },
+     "pso_wait_ms": {
+      "n": 68,
+      "mean": 0.03,
+      "p50": 0.0,
+      "max": 2.0,
+      "gt1": 1
+     },
+     "residency_ms": {
+      "n": 68,
+      "mean": 0.01,
+      "p50": 0.0,
+      "max": 0.7,
+      "gt1": 0
+     },
+     "copies_ms": {
+      "n": 68,
+      "mean": 0.1,
+      "p50": 0.1,
+      "max": 0.1,
+      "gt1": 0
+     },
+     "copyback_ms": {
+      "n": 68,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.1,
+      "gt1": 0
+     },
+     "fg_lock_ms": {
+      "n": 68,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.2,
+      "gt1": 0
+     },
+     "fg_submit_ms": {
+      "n": 68,
+      "mean": 0.54,
+      "p50": 0.4,
+      "max": 3.3,
+      "gt1": 3
+     },
+     "fg_present_ms": {
+      "n": 68,
+      "mean": 2.86,
+      "p50": 1.95,
+      "max": 43.6,
+      "gt1": 63
+     },
+     "making": {
+      "n": 68,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     }
+    }
+   }
+  },
+  {
+   "tag": "mvfg4x_bb",
+   "launch_time_utc": "2026-12-26T11:12:32Z",
+   "frame_generation": "4x",
+   "frame_generator": "mvfg",
+   "xess_fg_override_present": false,
+   "capture_dir": "C:/v100-work-mvfg/mvfg-092/capture/mvfg4x_bb",
+   "capture_scene_plane": false,
+   "warmup_s": 0,
+   "measure_s": 12,
+   "title_s": 3.4,
+   "world_s": 37.0,
+   "world_elapsed_us": 34655156,
+   "total_s": 51.9,
+   "returncode": 0,
+   "extras_deviations_from_no_bvh_set": {},
+   "extras_key_count": 27,
+   "totals": {
+    "native_present_ok": 1706,
+    "generated_present_ok": 607,
+    "present_nonzero_total": 0,
+    "elapsed_s": 48.056,
+    "first_generated_present": [
+     32.821442,
+     1,
+     1341,
+     249.577
+    ],
+    "last_generated_present": [
+     48.055884,
+     607,
+     1706,
+     45.178
+    ]
+   },
+   "generated_per_second_histogram": [
+    [
+     32,
+     5
+    ],
+    [
+     33,
+     15
+    ],
+    [
+     34,
+     19
+    ],
+    [
+     35,
+     16
+    ],
+    [
+     36,
+     18
+    ],
+    [
+     37,
+     18
+    ],
+    [
+     38,
+     17
+    ],
+    [
+     39,
+     18
+    ],
+    [
+     40,
+     13
+    ],
+    [
+     42,
+     12
+    ],
+    [
+     43,
+     22
+    ],
+    [
+     44,
+     22
+    ],
+    [
+     45,
+     22
+    ],
+    [
+     46,
+     22
+    ],
+    [
+     47,
+     22
+    ],
+    [
+     48,
+     2
+    ]
+   ],
+   "measure": {
+    "native_delta": 303,
+    "generated_delta": 453,
+    "native_per_s": 25.258,
+    "generated_per_s": 37.762,
+    "actual_multiplier": 2.495,
+    "frame_ms_p50": 44.16,
+    "frame_ms_p95": 129.331,
+    "frame_ms_p99": 134.498,
+    "frame_ms_min": 11.518,
+    "frame_ms_max": 141.365,
+    "true_1pct_low_fps": 7.222,
+    "present_nonzero_delta": 0,
+    "local_used_mib_min_max": [
+     6432.7,
+     6509.1
+    ],
+    "dropped_draws_delta": 1394,
+    "span_s": 11.996,
+    "window_s": [
+     34.655,
+     46.655
+    ],
+    "presented_fps": 63.02
+   },
+   "bench_latency_columns_nonempty_rows": {
+    "submission_prepare_us": 0,
+    "submission_pre_prepare_us": 0,
+    "submission_wait_us": 0,
+    "present_call_us": 0,
+    "framegen_call_us": 0,
+    "thin_wait_us": 0,
+    "reflex_wait_us": 0,
+    "pacer_wait_us": 0,
+    "heapfeed_us": 0,
+    "pso_wait_us": 0
+   },
+   "bench_rows": 1706,
+   "log_checks": {
+    "debug_lines": 0,
+    "device_removed_hits": 0,
+    "panic_fatal_hits": 0,
+    "give_up_pattern_hits": 0,
+    "mvfg_messages": [
+     "2026-12-26T11:12:34.113148Z  INFO larp_gpu::dlssfg: MVFG frame generation: on, 3 generated to each frame of the title (4x) generated_each=3",
+     "2026-12-26T11:13:07.120776Z  INFO larp_gpu::mvfg: MVFG frame generation: 8 passes compiled ms=223",
+     "2026-12-26T11:13:07.124518Z  INFO larp_gpu::dlssfg: MVFG frame generation: context made"
+    ],
+    "mvgf_message_count": 3,
+    "hitch_count": 30,
+    "hitch_agg": {
+     "dt_ms": {
+      "n": 30,
+      "mean": 139.19,
+      "p50": 130.6,
+      "max": 496.6,
+      "gt1": 30
+     },
+     "present_ms": {
+      "n": 30,
+      "mean": 0.36,
+      "p50": 0.4,
+      "max": 0.9,
+      "gt1": 0
+     },
+     "dlssfg_ms": {
+      "n": 30,
+      "mean": 8.29,
+      "p50": 0.0,
+      "max": 235.3,
+      "gt1": 3
+     },
+     "prep_ms": {
+      "n": 30,
+      "mean": 5.01,
+      "p50": 4.15,
+      "max": 19.7,
+      "gt1": 30
+     },
+     "pre_prep_ms": {
+      "n": 30,
+      "mean": 53.46,
+      "p50": 67.45,
+      "max": 77.8,
+      "gt1": 24
+     },
+     "gpu_wait_ms": {
+      "n": 30,
+      "mean": 75.35,
+      "p50": 93.0,
+      "max": 103.9,
+      "gt1": 26
+     },
+     "thin_wait_ms": {
+      "n": 30,
+      "mean": 17.79,
+      "p50": 2.6,
+      "max": 381.6,
+      "gt1": 27
+     },
+     "reflex_ms": {
+      "n": 30,
+      "mean": 0.19,
+      "p50": 0.0,
+      "max": 3.3,
+      "gt1": 2
+     },
+     "frame_wait_ms": {
+      "n": 30,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "heapfeed_ms": {
+      "n": 30,
+      "mean": 0.04,
+      "p50": 0.0,
+      "max": 0.4,
+      "gt1": 0
+     },
+     "pso_wait_ms": {
+      "n": 30,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "residency_ms": {
+      "n": 30,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.1,
+      "gt1": 0
+     },
+     "copies_ms": {
+      "n": 30,
+      "mean": 0.1,
+      "p50": 0.1,
+      "max": 0.1,
+      "gt1": 0
+     },
+     "copyback_ms": {
+      "n": 30,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "fg_lock_ms": {
+      "n": 30,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "fg_submit_ms": {
+      "n": 30,
+      "mean": 0.37,
+      "p50": 0.3,
+      "max": 2.7,
+      "gt1": 1
+     },
+     "fg_present_ms": {
+      "n": 30,
+      "mean": 1.3,
+      "p50": 1.25,
+      "max": 3.6,
+      "gt1": 25
+     },
+     "making": {
+      "n": 30,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     }
+    }
+   }
+  },
+  {
+   "tag": "mvfg6x_bb",
+   "launch_time_utc": "2026-12-26T11:07:41Z",
+   "frame_generation": "6x",
+   "frame_generator": "mvfg",
+   "xess_fg_override_present": false,
+   "capture_dir": "C:/v100-work-mvfg/mvfg-092/capture/mvfg6x_bb",
+   "capture_scene_plane": false,
+   "warmup_s": 0,
+   "measure_s": 12,
+   "title_s": 3.4,
+   "world_s": 42.9,
+   "world_elapsed_us": 40615932,
+   "total_s": 57.6,
+   "returncode": 0,
+   "extras_deviations_from_no_bvh_set": {},
+   "extras_key_count": 27,
+   "totals": {
+    "native_present_ok": 1825,
+    "generated_present_ok": 634,
+    "present_nonzero_total": 0,
+    "elapsed_s": 53.965,
+    "first_generated_present": [
+     38.543639,
+     1,
+     1464,
+     251.825
+    ],
+    "last_generated_present": [
+     53.965266,
+     634,
+     1825,
+     58.671
+    ]
+   },
+   "generated_per_second_histogram": [
+    [
+     38,
+     9
+    ],
+    [
+     39,
+     16
+    ],
+    [
+     40,
+     17
+    ],
+    [
+     41,
+     16
+    ],
+    [
+     42,
+     17
+    ],
+    [
+     43,
+     16
+    ],
+    [
+     44,
+     17
+    ],
+    [
+     45,
+     16
+    ],
+    [
+     46,
+     8
+    ],
+    [
+     48,
+     18
+    ],
+    [
+     49,
+     21
+    ],
+    [
+     50,
+     22
+    ],
+    [
+     51,
+     21
+    ],
+    [
+     52,
+     21
+    ],
+    [
+     53,
+     21
+    ]
+   ],
+   "measure": {
+    "native_delta": 297,
+    "generated_delta": 474,
+    "native_per_s": 24.831,
+    "generated_per_s": 39.63,
+    "actual_multiplier": 2.596,
+    "frame_ms_p50": 35.952,
+    "frame_ms_p95": 74.717,
+    "frame_ms_p99": 79.181,
+    "frame_ms_min": 2.597,
+    "frame_ms_max": 83.951,
+    "true_1pct_low_fps": 12.181,
+    "present_nonzero_delta": 0,
+    "local_used_mib_min_max": [
+     5947.9,
+     6223.2
+    ],
+    "dropped_draws_delta": 1339,
+    "span_s": 11.961,
+    "window_s": [
+     40.616,
+     52.616
+    ],
+    "presented_fps": 64.461
+   },
+   "bench_latency_columns_nonempty_rows": {
+    "submission_prepare_us": 0,
+    "submission_pre_prepare_us": 0,
+    "submission_wait_us": 0,
+    "present_call_us": 0,
+    "framegen_call_us": 0,
+    "thin_wait_us": 0,
+    "reflex_wait_us": 0,
+    "pacer_wait_us": 0,
+    "heapfeed_us": 0,
+    "pso_wait_us": 0
+   },
+   "bench_rows": 1824,
+   "log_checks": {
+    "debug_lines": 0,
+    "device_removed_hits": 0,
+    "panic_fatal_hits": 0,
+    "give_up_pattern_hits": 0,
+    "mvfg_messages": [
+     "2026-12-26T11:07:43.457260Z  INFO larp_gpu::dlssfg: MVFG frame generation: on, 5 generated to each frame of the title (6x) generated_each=5",
+     "2026-12-26T11:08:22.182261Z  INFO larp_gpu::mvfg: MVFG frame generation: 8 passes compiled ms=224",
+     "2026-12-26T11:08:22.186365Z  INFO larp_gpu::dlssfg: MVFG frame generation: context made"
+    ],
+    "mvgf_message_count": 3,
+    "hitch_count": 69,
+    "hitch_agg": {
+     "dt_ms": {
+      "n": 69,
+      "mean": 84.43,
+      "p50": 73.3,
+      "max": 632.3,
+      "gt1": 69
+     },
+     "present_ms": {
+      "n": 69,
+      "mean": 0.02,
+      "p50": 0.0,
+      "max": 0.5,
+      "gt1": 0
+     },
+     "dlssfg_ms": {
+      "n": 69,
+      "mean": 17.13,
+      "p50": 13.9,
+      "max": 238.9,
+      "gt1": 66
+     },
+     "prep_ms": {
+      "n": 69,
+      "mean": 3.7,
+      "p50": 3.5,
+      "max": 16.8,
+      "gt1": 68
+     },
+     "pre_prep_ms": {
+      "n": 69,
+      "mean": 0.67,
+      "p50": 0.4,
+      "max": 5.6,
+      "gt1": 10
+     },
+     "gpu_wait_ms": {
+      "n": 69,
+      "mean": 22.43,
+      "p50": 23.8,
+      "max": 36.8,
+      "gt1": 65
+     },
+     "thin_wait_ms": {
+      "n": 69,
+      "mean": 10.8,
+      "p50": 3.3,
+      "max": 461.7,
+      "gt1": 62
+     },
+     "reflex_ms": {
+      "n": 69,
+      "mean": 0.03,
+      "p50": 0.0,
+      "max": 2.3,
+      "gt1": 1
+     },
+     "frame_wait_ms": {
+      "n": 69,
+      "mean": 0.03,
+      "p50": 0.0,
+      "max": 2.0,
+      "gt1": 1
+     },
+     "heapfeed_ms": {
+      "n": 69,
+      "mean": 0.17,
+      "p50": 0.0,
+      "max": 2.0,
+      "gt1": 1
+     },
+     "pso_wait_ms": {
+      "n": 69,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "residency_ms": {
+      "n": 69,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "copies_ms": {
+      "n": 69,
+      "mean": 0.1,
+      "p50": 0.1,
+      "max": 0.1,
+      "gt1": 0
+     },
+     "copyback_ms": {
+      "n": 69,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "fg_lock_ms": {
+      "n": 69,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "fg_submit_ms": {
+      "n": 69,
+      "mean": 0.61,
+      "p50": 0.6,
+      "max": 2.5,
+      "gt1": 2
+     },
+     "fg_present_ms": {
+      "n": 69,
+      "mean": 3.1,
+      "p50": 2.4,
+      "max": 10.3,
+      "gt1": 65
+     },
+     "making": {
+      "n": 69,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     }
+    }
+   }
+  },
+  {
+   "tag": "mvfg6x_bb2",
+   "launch_time_utc": "2026-12-26T11:09:06Z",
+   "frame_generation": "6x",
+   "frame_generator": "mvfg",
+   "xess_fg_override_present": false,
+   "capture_dir": "C:/v100-work-mvfg/mvfg-092/capture/mvfg6x_bb2",
+   "capture_scene_plane": false,
+   "warmup_s": 0,
+   "measure_s": 12,
+   "title_s": 3.7,
+   "world_s": 37.5,
+   "world_elapsed_us": 34884516,
+   "total_s": 52.2,
+   "returncode": 0,
+   "extras_deviations_from_no_bvh_set": {},
+   "extras_key_count": 27,
+   "totals": {
+    "native_present_ok": 1694,
+    "generated_present_ok": 506,
+    "present_nonzero_total": 0,
+    "elapsed_s": 48.242,
+    "first_generated_present": [
+     35.69504,
+     1,
+     1384,
+     287.684
+    ],
+    "last_generated_present": [
+     48.241881,
+     506,
+     1694,
+     18.842
+    ]
+   },
+   "generated_per_second_histogram": [
+    [
+     35,
+     6
+    ],
+    [
+     36,
+     16
+    ],
+    [
+     37,
+     16
+    ],
+    [
+     38,
+     16
+    ],
+    [
+     39,
+     17
+    ],
+    [
+     40,
+     17
+    ],
+    [
+     41,
+     11
+    ],
+    [
+     43,
+     13
+    ],
+    [
+     44,
+     22
+    ],
+    [
+     45,
+     21
+    ],
+    [
+     46,
+     21
+    ],
+    [
+     47,
+     21
+    ],
+    [
+     48,
+     9
+    ]
+   ],
+   "measure": {
+    "native_delta": 288,
+    "generated_delta": 430,
+    "native_per_s": 24.006,
+    "generated_per_s": 35.843,
+    "actual_multiplier": 2.4931,
+    "frame_ms_p50": 40.339,
+    "frame_ms_p95": 77.114,
+    "frame_ms_p99": 84.532,
+    "frame_ms_min": 3.09,
+    "frame_ms_max": 287.684,
+    "true_1pct_low_fps": 5.906,
+    "present_nonzero_delta": 0,
+    "local_used_mib_min_max": [
+     6322.2,
+     6532.5
+    ],
+    "dropped_draws_delta": 1295,
+    "span_s": 11.997,
+    "window_s": [
+     34.885,
+     46.885
+    ],
+    "presented_fps": 59.849
+   },
+   "bench_latency_columns_nonempty_rows": {
+    "submission_prepare_us": 0,
+    "submission_pre_prepare_us": 0,
+    "submission_wait_us": 0,
+    "present_call_us": 0,
+    "framegen_call_us": 0,
+    "thin_wait_us": 0,
+    "reflex_wait_us": 0,
+    "pacer_wait_us": 0,
+    "heapfeed_us": 0,
+    "pso_wait_us": 0
+   },
+   "bench_rows": 1694,
+   "log_checks": {
+    "debug_lines": 0,
+    "device_removed_hits": 0,
+    "panic_fatal_hits": 0,
+    "give_up_pattern_hits": 0,
+    "mvfg_messages": [
+     "2026-12-26T11:09:09.123415Z  INFO larp_gpu::dlssfg: MVFG frame generation: on, 5 generated to each frame of the title (6x) generated_each=5",
+     "2026-12-26T11:09:45.006294Z  INFO larp_gpu::mvfg: MVFG frame generation: 8 passes compiled ms=215",
+     "2026-12-26T11:09:45.010608Z  INFO larp_gpu::dlssfg: MVFG frame generation: context made"
+    ],
+    "mvgf_message_count": 3,
+    "hitch_count": 56,
+    "hitch_agg": {
+     "dt_ms": {
+      "n": 56,
+      "mean": 100.75,
+      "p50": 76.0,
+      "max": 673.0,
+      "gt1": 56
+     },
+     "present_ms": {
+      "n": 56,
+      "mean": 0.08,
+      "p50": 0.0,
+      "max": 1.3,
+      "gt1": 1
+     },
+     "dlssfg_ms": {
+      "n": 56,
+      "mean": 17.96,
+      "p50": 15.0,
+      "max": 229.8,
+      "gt1": 49
+     },
+     "prep_ms": {
+      "n": 56,
+      "mean": 3.49,
+      "p50": 3.2,
+      "max": 13.1,
+      "gt1": 55
+     },
+     "pre_prep_ms": {
+      "n": 56,
+      "mean": 1.78,
+      "p50": 0.3,
+      "max": 68.8,
+      "gt1": 3
+     },
+     "gpu_wait_ms": {
+      "n": 56,
+      "mean": 23.46,
+      "p50": 24.85,
+      "max": 97.7,
+      "gt1": 52
+     },
+     "thin_wait_ms": {
+      "n": 56,
+      "mean": 13.27,
+      "p50": 3.55,
+      "max": 445.7,
+      "gt1": 54
+     },
+     "reflex_ms": {
+      "n": 56,
+      "mean": 2.44,
+      "p50": 0.0,
+      "max": 134.5,
+      "gt1": 2
+     },
+     "frame_wait_ms": {
+      "n": 56,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "heapfeed_ms": {
+      "n": 56,
+      "mean": 0.11,
+      "p50": 0.0,
+      "max": 1.1,
+      "gt1": 1
+     },
+     "pso_wait_ms": {
+      "n": 56,
+      "mean": 0.02,
+      "p50": 0.0,
+      "max": 1.2,
+      "gt1": 1
+     },
+     "residency_ms": {
+      "n": 56,
+      "mean": 0.03,
+      "p50": 0.0,
+      "max": 1.6,
+      "gt1": 1
+     },
+     "copies_ms": {
+      "n": 56,
+      "mean": 0.09,
+      "p50": 0.1,
+      "max": 0.1,
+      "gt1": 0
+     },
+     "copyback_ms": {
+      "n": 56,
+      "mean": 0.02,
+      "p50": 0.0,
+      "max": 1.0,
+      "gt1": 0
+     },
+     "fg_lock_ms": {
+      "n": 56,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "fg_submit_ms": {
+      "n": 56,
+      "mean": 0.57,
+      "p50": 0.6,
+      "max": 1.5,
+      "gt1": 1
+     },
+     "fg_present_ms": {
+      "n": 56,
+      "mean": 2.54,
+      "p50": 2.4,
+      "max": 10.5,
+      "gt1": 49
+     },
+     "making": {
+      "n": 56,
+      "mean": 0.04,
+      "p50": 0.0,
+      "max": 1.0,
+      "gt1": 0
+     }
+    }
+   }
+  },
+  {
+   "tag": "mvfg6x_bb3",
+   "launch_time_utc": "2026-12-26T11:11:15Z",
+   "frame_generation": "6x",
+   "frame_generator": "mvfg",
+   "xess_fg_override_present": false,
+   "capture_dir": "C:/v100-work-mvfg/mvfg-092/capture/mvfg6x_bb3",
+   "capture_scene_plane": false,
+   "warmup_s": 0,
+   "measure_s": 12,
+   "title_s": 3.7,
+   "world_s": 37.5,
+   "world_elapsed_us": 35082263,
+   "total_s": 52.3,
+   "returncode": 0,
+   "extras_deviations_from_no_bvh_set": {},
+   "extras_key_count": 27,
+   "totals": {
+    "native_present_ok": 1678,
+    "generated_present_ok": 551,
+    "present_nonzero_total": 0,
+    "elapsed_s": 48.415,
+    "first_generated_present": [
+     33.25042,
+     1,
+     1317,
+     222.626
+    ],
+    "last_generated_present": [
+     48.415096,
+     551,
+     1678,
+     62.022
+    ]
+   },
+   "generated_per_second_histogram": [
+    [
+     33,
+     13
+    ],
+    [
+     34,
+     15
+    ],
+    [
+     35,
+     15
+    ],
+    [
+     36,
+     16
+    ],
+    [
+     37,
+     14
+    ],
+    [
+     38,
+     15
+    ],
+    [
+     39,
+     16
+    ],
+    [
+     40,
+     14
+    ],
+    [
+     41,
+     4
+    ],
+    [
+     42,
+     2
+    ],
+    [
+     43,
+     21
+    ],
+    [
+     44,
+     21
+    ],
+    [
+     45,
+     22
+    ],
+    [
+     46,
+     21
+    ],
+    [
+     47,
+     22
+    ],
+    [
+     48,
+     9
+    ]
+   ],
+   "measure": {
+    "native_delta": 301,
+    "generated_delta": 411,
+    "native_per_s": 25.146,
+    "generated_per_s": 34.336,
+    "actual_multiplier": 2.3654,
+    "frame_ms_p50": 31.309,
+    "frame_ms_p95": 116.087,
+    "frame_ms_p99": 129.824,
+    "frame_ms_min": 11.626,
+    "frame_ms_max": 132.515,
+    "true_1pct_low_fps": 7.622,
+    "present_nonzero_delta": 0,
+    "local_used_mib_min_max": [
+     6338.9,
+     6508.5
+    ],
+    "dropped_draws_delta": 1375,
+    "span_s": 11.97,
+    "window_s": [
+     35.082,
+     47.082
+    ],
+    "presented_fps": 59.482
+   },
+   "bench_latency_columns_nonempty_rows": {
+    "submission_prepare_us": 0,
+    "submission_pre_prepare_us": 0,
+    "submission_wait_us": 0,
+    "present_call_us": 0,
+    "framegen_call_us": 0,
+    "thin_wait_us": 0,
+    "reflex_wait_us": 0,
+    "pacer_wait_us": 0,
+    "heapfeed_us": 0,
+    "pso_wait_us": 0
+   },
+   "bench_rows": 1677,
+   "log_checks": {
+    "debug_lines": 0,
+    "device_removed_hits": 0,
+    "panic_fatal_hits": 0,
+    "give_up_pattern_hits": 0,
+    "mvfg_messages": [
+     "2026-12-26T11:11:17.546104Z  INFO larp_gpu::dlssfg: MVFG frame generation: on, 5 generated to each frame of the title (6x) generated_each=5",
+     "2026-12-26T11:11:50.986404Z  INFO larp_gpu::mvfg: MVFG frame generation: 8 passes compiled ms=195",
+     "2026-12-26T11:11:50.990482Z  INFO larp_gpu::dlssfg: MVFG frame generation: context made"
+    ],
+    "mvgf_message_count": 3,
+    "hitch_count": 68,
+    "hitch_agg": {
+     "dt_ms": {
+      "n": 68,
+      "mean": 98.3,
+      "p50": 75.65,
+      "max": 501.3,
+      "gt1": 68
+     },
+     "present_ms": {
+      "n": 68,
+      "mean": 0.2,
+      "p50": 0.0,
+      "max": 2.2,
+      "gt1": 1
+     },
+     "dlssfg_ms": {
+      "n": 68,
+      "mean": 16.72,
+      "p50": 14.6,
+      "max": 209.5,
+      "gt1": 42
+     },
+     "prep_ms": {
+      "n": 68,
+      "mean": 5.1,
+      "p50": 3.3,
+      "max": 99.5,
+      "gt1": 67
+     },
+     "pre_prep_ms": {
+      "n": 68,
+      "mean": 23.65,
+      "p50": 0.45,
+      "max": 73.4,
+      "gt1": 24
+     },
+     "gpu_wait_ms": {
+      "n": 68,
+      "mean": 44.33,
+      "p50": 23.45,
+      "max": 97.9,
+      "gt1": 64
+     },
+     "thin_wait_ms": {
+      "n": 68,
+      "mean": 9.46,
+      "p50": 2.55,
+      "max": 368.2,
+      "gt1": 65
+     },
+     "reflex_ms": {
+      "n": 68,
+      "mean": 0.06,
+      "p50": 0.0,
+      "max": 4.2,
+      "gt1": 1
+     },
+     "frame_wait_ms": {
+      "n": 68,
+      "mean": 0.04,
+      "p50": 0.0,
+      "max": 2.7,
+      "gt1": 1
+     },
+     "heapfeed_ms": {
+      "n": 68,
+      "mean": 0.03,
+      "p50": 0.0,
+      "max": 0.4,
+      "gt1": 0
+     },
+     "pso_wait_ms": {
+      "n": 68,
+      "mean": 0.45,
+      "p50": 0.0,
+      "max": 20.2,
+      "gt1": 3
+     },
+     "residency_ms": {
+      "n": 68,
+      "mean": 0.01,
+      "p50": 0.0,
+      "max": 0.6,
+      "gt1": 0
+     },
+     "copies_ms": {
+      "n": 68,
+      "mean": 0.1,
+      "p50": 0.1,
+      "max": 0.1,
+      "gt1": 0
+     },
+     "copyback_ms": {
+      "n": 68,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "fg_lock_ms": {
+      "n": 68,
+      "mean": 0.0,
+      "p50": 0.0,
+      "max": 0.0,
+      "gt1": 0
+     },
+     "fg_submit_ms": {
+      "n": 68,
+      "mean": 0.47,
+      "p50": 0.4,
+      "max": 2.9,
+      "gt1": 5
+     },
+     "fg_present_ms": {
+      "n": 68,
+      "mean": 1.94,
+      "p50": 1.75,
+      "max": 23.1,
+      "gt1": 49
+     },
+     "making": {
+      "n": 68,
+      "mean": 0.04,
+      "p50": 0.0,
+      "max": 1.0,
+      "gt1": 0
+     }
+    }
+   }
+  }
+ ],
+ "archive_notes": {
+  "mvfg6x_bb_launches": 2,
+  "mvfg6x_bb_first_launch": "2026-12-26T11:06:21Z, rc=0, total 51.6 s, entered world at +37.3 s; harness log overwritten by the 11:07:41Z rerun; trigger had already timed out before this launch so no in-world on-demand captures came from it",
+  "runs_dirs": 11,
+  "harness_launches": 12
+ },
+ "capture_frames": {
+  "mvfg4x_scene_plane": {
+   "dir": "capture/mvfg4x",
+   "scene_plane": true,
+   "pow2_frames": "1..1024",
+   "in_world_ondemand_frames": "1429,1435,1441,1447,1453,1459,1465,1470,1476,1482,1488,1494,1500,1506,1512,1518,1524,1530,1536,1542,1548 (21)",
+   "viewed": [
+    "1429",
+    "1447",
+    "1500"
+   ]
+  },
+  "mvfg6x_scene_plane": {
+   "dir": "capture/mvfg6x",
+   "scene_plane": true,
+   "pow2_frames": "1..1024",
+   "in_world_ondemand_frames": "1400,1406,1412,1418,1424,1430,1435,1441,1447,1453,1459,1465,1471,1477,1483,1489,1495,1501,1507,1513,1520 (21)",
+   "viewed": [
+    "1400",
+    "1430",
+    "1507"
+   ]
+  },
+  "mvfg4x_backbuffer": {
+   "dir": "capture/mvfg4x_bb",
+   "scene_plane": false,
+   "valid_in_world_frames": "1360,1365,1370,1376,1381,1386,1391,1397,1402,1407,1413,1418,1423,1428,1434,1439,1444,1450,1455,1460,1465,1471 (22)",
+   "transition_or_close_frames": [
+    "1476",
+    "1481"
+   ],
+   "viewed": [
+    "1365",
+    "1444"
+   ]
+  },
+  "mvfg6x_backbuffer": {
+   "dir": "capture/mvfg6x_bb3",
+   "scene_plane": false,
+   "valid_in_world_frames": "1336,1342,1347,1352,1358,1363,1368,1373,1378,1384,1389,1394,1400,1405,1410,1415,1421,1426,1431,1437,1442,1447 (22)",
+   "transition_or_close_frames": [
+    "1452",
+    "1457"
+   ],
+   "viewed": [
+    "1336",
+    "1384",
+    "1421",
+    "1447"
+   ]
+  },
+  "failed_or_short_attempts": {
+   "mvfg6x_bb": "trigger started before harness launch and matched stale err.txt context-made from prior run, fired during loading: only power-of-two frames plus title frames, no in-world on-demand frames",
+   "mvfg6x_bb2": "fresh tag; trigger 0.1 s interval collided with 2-frame capture latency; only the final trigger landed: frame-1472 valid in-world back buffer"
+  },
+  "note": "LARP_CAPTURE without LARP_CAPTURE_SCENE=1 reads the swap-chain back buffer; with LARP_CAPTURE_SCENE=1 reads the rendered scene plane. Default save is half size (960x540). Writing a file named now in the capture folder requests frame n+2. Captures themselves lower cadence (see capture runs)."
+ },
+ "limits": [
+  "No DEBUG logs in release build (LARP_LOG=info): cannot see per-frame MVFG fallback/drop counters; internal cause of 2x stopping or of 4x/6x presenting fewer generated frames than requested is not asserted.",
+  "Capture runs were short (measure 12 s right after world entry) and include capture overhead; their multipliers (2.37-2.60) and tails are not steady-state performance values.",
+  "Screenshots are sparse stills at 960x540; no video was recorded, no automated frame-difference analysis was done. Absence of visible ghosting in sampled stills is not a clean bill of health.",
+  "Single V100 SXM2 16GB, single run per multiplier (plus capture repeats); no multi-run statistical error bars.",
+  "Virtual/remote display capture may differ from physical display scanout; counters are application swap-chain presents, not compositor/display FPS."
+ ]
+}

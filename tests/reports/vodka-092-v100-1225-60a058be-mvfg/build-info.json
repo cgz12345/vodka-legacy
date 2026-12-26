@@ -1,0 +1,61 @@
+{
+  "candidate": "isolated MVFG 2-6x research package for Vodka 0.9.2",
+  "ci": {
+    "run": 51915962701,
+    "conclusion": "success",
+    "portable_artifact": 17901041181,
+    "symbols_artifact": 17901098712,
+    "symbols_downloaded": false,
+    "focused_run": 51915962342,
+    "workflow_note": "full portable workflow (per research/mvfg-multiframe-092/README.md)"
+  },
+  "build_id": "60a058be9f9c-20261226073919",
+  "source_commit": "60a058be9f9ca1e4f7052d9ded9c3523dea03a7a",
+  "source_tree": "e6ad8ab9dc650d1cac86363263a39a6999ae9644",
+  "maintenance_stage": "isolated-mvfg-092-research",
+  "hardware_test_base": "df46c44f2014e4a85d68f020f70ad486f50be48d",
+  "hardware_test_wrapper": "c7fe23eff1c6d22aa45e91d062dd57e102c8a48c",
+  "candidate_flag": true,
+  "production_ready": false,
+  "shader_cache_identity": "source-only",
+  "post_patches_total": 126,
+  "last_post_patch": {
+    "name": "maintenance-mvfg277-rebased.patch",
+    "sha256": "593dbcae34b1a684417aad843aa0539eabb211147735b97d9cd70bdc65e5892e",
+    "source_tree": "e6ad8ab9dc650d1cac86363263a39a6999ae9644"
+  },
+  "outer_artifact": {
+    "file": "artifact-mvfg.zip",
+    "size": 59760408,
+    "sha256": "ea298a18d07d172a8e660426e71d0a6da862430fd015705441651c6109f4e67e",
+    "entries": 3
+  },
+  "inner_zip": {
+    "file": "vodka-win64.zip",
+    "size": 59864763,
+    "sha256": "f82789a550a3c304f1c7fffb7f7bb7796663e090ceaeb6ec0470847be126cf94",
+    "entries": 360,
+    "uncompressed_bytes": 104448256,
+    "sha256sums_line": "f82789a550a3c304f1c7fffb7f7bb7796663e090ceaeb6ec0470847be126cf94  vodka-win64.zip"
+  },
+  "executables": {
+    "vodka.exe": {
+      "size": 39946752,
+      "sha256": "e249cb16509475d9ced9ebf77e989531c351ee99a27765f0c890d31bf343d23d",
+      "pdb_guid_age": "9741e82d-929f-4603-a861-b7c74f0cb2aa/1"
+    },
+    "vodka-launcher.exe": {
+      "sha256": "f86fcc651734bf6ebb327c3b3939a7f5e90fdc3d68e430899cb07ba7a583b95f"
+    }
+  },
+  "shader_replace_files": 342,
+  "runtimes_script": {
+    "file": "scripts/get-runtimes.ps1",
+    "sha256": "3acfcedc49a78e6fd018aab5b19c3323dcbcc6accb43fe3faeab0591547e7954",
+    "note": "same bytes as the script used for the maintenance 5/6 packages; pulled third-party runtime DLLs up front"
+  },
+  "research_notes": {
+    "readme": "research/mvfg-multiframe-092/README.md",
+    "patch_local_copy": "C:/v100-work-mvfg/mvfg277.patch (decompressed from origin/vodka-dev research/mvfg-multiframe-092/mvfg277-rebased.patch.gz; 0.9.2 PR #277 multi-frame generator rebased onto maintenance 5, then use)"
+  }
+}
