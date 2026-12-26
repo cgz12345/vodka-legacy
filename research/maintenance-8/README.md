@@ -1,0 +1,4 @@
+# Isolated maintenance 8 candidate
+Exact M7 base plus the independent [raw table-view address preflight](../raw-table-view-preflight/README.md). The native builder used raw table-derived pointers, but directory preparation did not name them. A preflight now snapshots each requested table view once and binds exactly its prepared address to shader low/high words. No other feature or guard change; still cannot claim game or BVH success.
+
+Copied M7 manifest SHA256 209aa1d085fc7a915c8b66b7f5367d3d79d1d07773491e5771f6c886e6846d40. All stage tests pass and full pinned reconstruction yields source tree 9e78da08bfc59d64ca428cf7a873a1d50e777b2e. Full Windows package, exact preflight WARP/directory and DXIL contracts, all existing runtime/launcher regressions and matching symbols are required before physical testing. M7 is not superseded until M8 passes; do not request simultaneous physical GPU workloads. No release, no public default branch change.
