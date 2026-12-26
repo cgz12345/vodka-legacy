@@ -177,14 +177,31 @@ std::vector<Planner> read_requests(const char* path){
  }
  return v;
 }
+native_instance::Scene private_fixture(const char* path){
+ std::ifstream f(path,std::ios::binary|std::ios::ate);
+ require(bool(f),"private builder fixture file");
+ auto n=f.tellg();require(n>=96&&n<=1024*1024+32,"private builder fixture length");
+ f.seekg(0);
+ uint32_t root=0,triangles=0;float box[6]={};
+ f.read(reinterpret_cast<char*>(&root),4);f.read(reinterpret_cast<char*>(&triangles),4);
+ f.read(reinterpret_cast<char*>(box),sizeof(box));
+ native_instance::Scene scene{{std::vector<uint8_t>(static_cast<size_t>(n)-32)},{}};
+ f.read(reinterpret_cast<char*>(scene.native.data.data()),static_cast<std::streamsize>(scene.native.data.size()));
+ require(bool(f)&&triangles==5&&scene.native.data.size()%64==0,"private bytes/count contract");
+ native_instance::TitleInstance title{{1,0,0,0,0,1,0,0,0,0,1,0},0xff000001u,0,0x1110};
+ Instance a{};require(native_instance::derive(title,{box[0],box[1],box[2]},{box[3],box[4],box[5]},0,
+  static_cast<uint32_t>(scene.native.data.size()/4),root,1,true,a),"private tree derived instance");
+ scene.instances.push_back(a);return scene;
+}
 int main(int argc,char** argv){
  try{
   require(argc>=2,"usage: runtime_native_warp.exe ambient_native_bvh.hlsl [--requests export.bin] [--adapter V100] [--dxil]");
-  const char* file=nullptr;const char* adapter=nullptr;bool dxil=false;
+  const char* file=nullptr;const char* adapter=nullptr;const char* privateFile=nullptr;bool dxil=false;
   for(int i=2;i<argc;i++){
    std::string a=argv[i];
    if(a=="--requests"){require(!file&&i+1<argc,"requests requires path");file=argv[++i];}
    else if(a=="--adapter"){require(!adapter&&i+1<argc,"adapter requires name");adapter=argv[++i];}
+   else if(a=="--private-fixture"){require(!privateFile&&i+1<argc,"private fixture requires path");privateFile=argv[++i];}
    else if(a=="--dxil"){require(!dxil,"duplicate dxil");dxil=true;}
    else require(false,"unknown option");
   }
@@ -246,6 +263,24 @@ int main(int argc,char** argv){
    require(n>0,"real planner export has no accepted selected hit against synthetic plane");
    positives+=n;total+=PROBES;
    std::cout<<"Production request-file kernel PASS: "<<v.size()<<" serialized requests; "<<n<<" selected synthetic plane hits.\n";
+  }
+  if(privateFile){
+   auto geom=private_fixture(privateFile);auto p=points();
+   constexpr uint32_t lo=24,hi=123;
+   std::vector<float> exp(PROBES,0);
+   for(uint32_t i=0;i<PROBES;i++){
+    Float4 o{.25f,.25f,0,1},d{0,0,1,5};uint32_t tag=lo;float hit=1;
+    switch((i/4)%5){
+     case 0:break;case 1:o.x=2.25f;hit=3;break;
+     case 2:o.x=-1.75f;hit=2;break;case 3:o.x=4.25f;hit=0;break;
+     case 4:tag=lo-4;hit=0;break;
+    }
+    request(p,i,o,d,tag,hi);if((i&3)==0)exp[i]=hit;
+   }
+   auto n=compare_all(p,warp.run(geom,p,counts(geom,lo,hi)),exp,lo,hi);
+   require(n==540,"exact private tree hit count");
+   positives+=n;total+=PROBES;
+   std::cout<<"Production private CPU-built BVH -> runtime SSGI WARP PASS: "<<n<<" positive hits; miss/stale/unselected UNKNOWN.\n";
   }
   std::cout<<"Production native SSGI root-view kernel PASS: "<<total<<" result slots, "<<positives<<" positive known hits; all other points bitwise unchanged. No title geometry/gameplay claim.\n";
   return 0;

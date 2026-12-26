@@ -1,0 +1,327 @@
+name: Isolated private CPU-built BVH and SSGI
+on:
+  workflow_dispatch:
+  push:
+    branches: [vodka-dev]
+    paths:
+      - 'research/private-bvh-ssgi/**'
+      - '.github/workflows/private-bvh-ssgi.yml'
+
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: vodka092-private-bvh-ssgi-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reconstruct pinned source plus isolated maintenance fixes
+        id: source
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+          git init vodka-base
+          git -C vodka-base fetch --depth=1 https://git.gtahub.st/github/git.vodka.build--skuza--vodka.git refs/tags/v0.9.2:refs/tags/v0.9.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git -C vodka-base fetch --depth=1 https://git.gtahub.st/github/git.vodka.build--skuza--vodka.git refs/tags/v0.8.1:refs/tags/v0.8.1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git fetch --depth=1 origin 72fb6f46659201501929ec3da67f8ab2fed0f60b
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((git rev-parse FETCH_HEAD) -ne '72fb6f46659201501929ec3da67f8ab2fed0f60b') { throw 'wrong research base' }
+          $fixed = Join-Path $env:RUNNER_TEMP "private-bvh-ssgi-fixed092"
+          New-Item -ItemType Directory $fixed | Out-Null
+          git archive --format=tar --output=fixed092.tar FETCH_HEAD tools larp/shaders/replace
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          tar -xf fixed092.tar -C $fixed
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:VODKA_STAGE_BASE_WRAPPER = $fixed
+          python -B research/maintenance-5/test_stage.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python research/maintenance-5/stage.py --copied-wrapper $fixed
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B research/maintenance-6/test_stage.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python research/maintenance-6/stage.py --copied-wrapper $fixed
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B research/maintenance-7/test_stage.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python research/maintenance-7/stage.py --copied-wrapper $fixed
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B research/maintenance-8/test_stage.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python research/maintenance-8/stage.py --copied-wrapper $fixed
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B research/raw-fault-crash-snapshot/test_stage.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python research/raw-fault-crash-snapshot/stage.py --copied-wrapper $fixed
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B research/native-bvh-global-cas/test_stage.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python research/native-bvh-global-cas/stage.py --copied-wrapper $fixed
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B research/native-bvh-raw-order/test_stage.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python research/native-bvh-raw-order/stage.py --copied-wrapper $fixed
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B research/private-bvh-ssgi/test_stage.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python research/private-bvh-ssgi/stage.py --copied-wrapper $fixed
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python (Join-Path $fixed "tools/prepare-vodka092.py") --vodka vodka-base --out vodka-candidate --ledger candidate092.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $ledger = Get-Content candidate092.json -Raw | ConvertFrom-Json
+          if ($ledger.source_tree -ne "758953e41ffb0a92df47c54cd46258dfb9329847" -or $ledger.production_ready -or $ledger.maintenance_stage -ne "isolated-private-bvh-ssgi") { throw "invalid isolated maintenance receipt" }
+          python tools/test-verify-vodka-package-coherence.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B tools/test-verify-vodka-symbols.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B -m unittest discover -s vodka-candidate/scripts/evidence -p test_package_guard.py
+      - name: Fetch exact previously validated VIrage application and corresponding source
+        uses: actions/download-artifact@v4
+        with:
+          name: virage-073-pinned-preflight-research-879c52ffcac9f9ea43d384add0fa6d7235020c6b
+          run-id: 51838008063
+          github-token: ${{ github.token }}
+          path: virage-bundle
+      - name: Verify exact VIrage application and source archives
+        run: |
+          if ((Get-FileHash virage-bundle/virage-v0.7.3-win-x64.zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'fc12a27c282de7822a6bb8ef63298bf1a2efb0941b09b3d3c9ca279c8e3ccb6f') { throw 'wrong VIrage app' }
+          if ((Get-FileHash virage-bundle/virage-v0.7.3-source.zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'a85bd44d33db0b56c2d46cc93df5a2561e220cdcd49fc01ddde15fe1291f646b') { throw 'wrong VIrage corresponding source' }
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.21.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # Cache downloaded dependencies, never built workspace objects, shader
+      # binaries, executables or signing material. Cargo's locked checksums
+      # and the package source/Build-ID audit still apply.
+      - uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: vodka092-cargo-sources-${{ runner.os }}-${{ hashFiles('vodka-candidate/Cargo.lock', 'vodka-candidate/launcher/src-tauri/Cargo.lock', 'vodka-candidate/rust-toolchain.toml') }}
+          restore-keys: vodka092-cargo-sources-${{ runner.os }}-
+      - name: Verify SDK retry and cache integrity contract
+        working-directory: vodka-candidate
+        shell: powershell
+        run: ./tools/test-fetch-ffx.ps1
+      # The fetcher independently verifies every cached file, so reuse cannot
+      # introduce mismatched SDK bytes. Missing/invalid entries are fetched.
+      - uses: actions/cache@v4
+        continue-on-error: true # Cache transport is optional; verified fetch is mandatory.
+        with:
+          path: vodka-candidate/target/ffx-fg-v2.4.0/stock
+          key: vodka092-ffx-${{ runner.os }}-${{ hashFiles('vodka-candidate/crates/larp-gpu/build.rs') }}
+      - name: Fetch pinned shader SDK
+        working-directory: vodka-candidate
+        shell: powershell
+        run: ./tools/fetch-ffx.ps1
+      - name: Actual private builder decode, layout and title-allocation lifetime
+        working-directory: vodka-candidate
+        run: |
+          foreach ($filter in @('private_blas_constructs_verified_gpu_abi','private_geometry_decodes_quantised_packed_and_refuses_bad_indices','private_geometry_float_index_and_transform','private_blas_lifetime_is_independent_of_title_allocation_size','pending_or_mismatched_tlas_input_never_proves_reuse')) {
+            $log = $filter + '.log'
+            cargo test --locked -p larp-gpu --lib $filter -- --nocapture 2>&1 | Tee-Object $log
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if (-not (Select-String -Path $log -SimpleMatch '1 passed; 0 failed; 0 ignored')) { throw "missing private BVH test $filter" }
+          }
+      - name: WARP reads exact production CPU-built BVH in runtime SSGI shader
+        run: |
+          Copy-Item research/private-bvh-ssgi/private_fixture.rs vodka-candidate/private_fixture.rs
+          Push-Location vodka-candidate
+          rustc --edition=2024 private_fixture.rs -o ../private_fixture.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item private_fixture.rs
+          Pop-Location
+          & .\private_fixture.exe private-fixture.bin
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'MSVC unavailable' }
+          $command = 'call "{0}\Common7\Tools\VsDevCmd.bat" -arch=x64 && cl /nologo /O2 /std:c++17 /EHsc /W4 research\nonrt-lighting\software-bvh\runtime-native-query\runtime_native_warp.cpp /Fe:runtime_native_warp.exe /link d3d12.lib dxgi.lib d3dcompiler.lib' -f $vs
+          cmd /d /c $command
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\runtime_native_warp.exe vodka-candidate/crates/larp-gpu/src/ambient_native_bvh.hlsl --private-fixture private-fixture.bin 2>&1 | Tee-Object private-warp.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path private-warp.log -SimpleMatch 'Production private CPU-built BVH -> runtime SSGI WARP PASS: 540 positive hits')) { throw 'missing private BVH GPU receipt' }
+      - name: Typecheck normal runtime
+        working-directory: vodka-candidate
+        run: cargo check --locked -p larp -p larp-gpu -p larp-hle -p larp-game --tests
+      - name: Windows PowerShell package guard
+        working-directory: vodka-candidate
+        shell: powershell
+        run: |
+          ./scripts/tests/build-release.ps1
+          ./scripts/tests/shader-dependencies.ps1
+      # Produce a source-coherent developer package before the lengthy runtime suite.
+      # Upload alone is not full CI success; release still requires every gate.
+      - name: Compile paired portable development package
+        working-directory: vodka-candidate
+        run: |
+          $bundle = (Resolve-Path ../virage-bundle).Path
+          ./scripts/build-release.ps1 -SkipInstaller -CpuBaseline x86-64 -DeveloperSourceKeysOnly -VirageBundleDir $bundle
+      - name: Validate actual packaged distant-shadow miss variants
+        working-directory: vodka-candidate
+        env:
+          RUST_TEST_THREADS: '1'
+        run: |
+          $env:LARP_SHADER_REPLACE = (Resolve-Path 'dist/vodka-win64/shader-replace').Path
+          cargo test --locked -p larp-gpu --lib shader_replace::tests::packaged_distant_shadow_miss_contract -- --ignored --exact --nocapture 2>&1 |
+            Tee-Object -FilePath distant-shadow-miss-loader.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path distant-shadow-miss-loader.log -SimpleMatch '1 passed; 0 failed; 0 ignored')) { throw 'Distant-shadow replacement contract fixture was not executed.' }
+      - name: Verify packaged identities and shader bytes
+        run: |
+          $stage = 'vodka-candidate/dist/vodka-win64'
+          $build = (Get-Content "$stage/BUILD-ID.txt" -Raw).Trim()
+          $zip = 'vodka-candidate/dist/vodka-win64.zip'
+          Expand-Archive -LiteralPath $zip -DestinationPath unpacked
+          # Use the exact fresh selected output list already independently verified
+          # by build-release.ps1; do not compare against unrelated retired outputs.
+          $fresh = 'fresh-shaders'
+          New-Item -ItemType Directory -Path $fresh | Out-Null
+          Get-ChildItem "$stage/shader-replace" -File -Recurse | ForEach-Object {
+            $relative = [IO.Path]::GetRelativePath((Resolve-Path "$stage/shader-replace"), $_.FullName)
+            $dest = Join-Path $fresh $relative
+            New-Item -ItemType Directory -Path (Split-Path -Parent $dest) -Force | Out-Null
+            Copy-Item -LiteralPath (Join-Path 'vodka-candidate/target/shader-replace' $relative) -Destination $dest
+          }
+          python tools/verify-vodka-package-coherence.py --stage unpacked --fresh-shaders $fresh --build-id $build --zip $zip --source-keys-only
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $ledger = Get-Content candidate092.json -Raw | ConvertFrom-Json
+          $ledger | Add-Member -NotePropertyName shader_cache_identity -NotePropertyValue 'source-only'
+          $ledger | ConvertTo-Json -Depth 20 | Set-Content candidate092.json -Encoding utf8
+          python -c "import hashlib,zipfile; z=zipfile.ZipFile('vodka-candidate/dist/vodka-win64.zip'); assert hashlib.sha256(z.read('virage-v0.7.3.legacy1-win-x64.zip')).hexdigest()=='fc12a27c282de7822a6bb8ef63298bf1a2efb0941b09b3d3c9ca279c8e3ccb6f'; assert hashlib.sha256(z.read('virage-v0.7.3.legacy1-source.zip')).hexdigest()=='a85bd44d33db0b56c2d46cc93df5a2561e220cdcd49fc01ddde15fe1291f646b'"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-FileHash $zip -Algorithm SHA256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vodka-legacy-092-private-bvh-ssgi-research-${{ github.sha }}
+          path: |
+            vodka-candidate/dist/vodka-win64.zip
+            vodka-candidate/dist/SHA256SUMS.txt
+            candidate092.json
+          if-no-files-found: error
+      # The portable candidate does not include these optional diagnostic
+      # features. Keep their required gate, but do it after the exact
+      # normal build, package verification and early artifact upload.
+      - name: Typecheck runtime diagnostics
+        working-directory: vodka-candidate
+        run: cargo check --locked -p larp -p larp-gpu -p larp-hle -p larp-game --tests --features larp/diagnostics,larp/replay
+      - name: Exact new policy and crash-target regression tests
+        working-directory: vodka-candidate
+        env:
+          RUST_TEST_THREADS: '1'
+        run: |
+          $tests = @(
+            @('larp-gpu','runtime_switches_preserve_blob_and_manifest_identity'),
+            @('larp-gpu','hwm_cpu_trace_independent_claims_and_completed_scan_words'),
+            @('larp-gpu','warp_hwm_readback_waits_for_each_native_queue_and_recording'),
+            @('larp-gpu','dispatch_trace_gate_preserves_late_misses_and_caps_reason_churn'),
+            @('larp-gpu','persistent_refusal_not_duplicate_dispatch_triggers_recovery'),
+            @('larp-gpu','arena_probe_preserves_order_and_exact_slot_limits'),
+            @('larp-gpu','arena_probe_larger_configs_never_shrink_actual_capacity'),
+            @('larp-gpu','balanced_arena_tier_preserves_small_and_pressure_sensitive_cards'),
+            @('larp-hle','disk_only_free_space_floor_preserves_legacy_default_and_minimum'),
+            @('larp-hle','free_space_floor_skips_both_formats_preserves_reads_and_resumes'),
+            @('larp-gpu','strict_builder_never_uses_split_or_whole_sendprep_bypass'),
+            @('larp-gpu','native_builder_raw_memory_exception_is_exact_and_strict'),
+            @('larp-gpu','series_s_native_taau_preserves_stock_pools_not_saved_full_scale'),
+            @('larp-hle','series_s_native_scale_field_caps_only_an_unsafe_requested_ratio'),
+            @('larp-gpu','hwm_lazy_ids_only_eligible_draws_allocate_and_concurrent_first_use_is_unique'),
+            @('larp-gpu','hwm_ids_saturate_without_aliasing_and_untracked_budget_is_conservative'),
+            @('larp-gpu','prep_feedback_floor_only_skips_already_observed_or_disabled_maxima'),
+            @('larp-hle','releasing_does_not_overwrite_a_new_title_mode'),
+            @('larp-hle','a_new_view_object_never_inherits_old_ownership'),
+            @('larp-hle','releasing_restores_the_latest_observed_title_mode'),
+            @('larp-gpu','native_top_metadata_refusals_do_not_spend_eligible_read_budget'),
+            @('larp-gpu','native_copy_and_build_share_a_bounded_capture_budget'),
+            @('larp-gpu','native_top_input_header_contract_refuses_unknown_layout_and_overflow'),
+            @('larp-gpu','exact_cpu_piece_source_rejects_unready_gpu_written_and_padding'),
+            @('larp-loader','diagnostic_reads_respect_the_last_accessible_byte'),
+            @('larp-gpu','directory_recency_and_refresh_epoch_keys_are_independent'),
+            @('larp-gpu','builder_dispatch_markers_are_opt_in_and_hardware_only'),
+            @('larp-gpu','dred_markers_never_attribute_a_truncated_history_to_another_shader'),
+            @('larp-gpu','warp_directory_hits_and_handouts_open_fresh_scans'),
+            @('larp-gpu','indexed_dred_contexts_recover_only_exact_recording_markers'),
+            @('larp-shader','raw_memory_page_boundary_vector_range_is_exact'),
+            @('larp-shader','raw_memory_page_crossings_lower_vector_and_per_word_paths'),
+            @('larp-gpu','raw_table_view_address_preflight_captures_each_pair_once'),
+            @('larp-gpu','raw_directory_crash_snapshot_preserves_bounded_hashed_evidence'),
+            @('larp-gpu','dred_reads_are_bounded_and_reject_invalid_addresses')
+          )
+          foreach ($test in $tests) {
+            $package = $test[0]; $filter = $test[1]
+            $log = $filter + '.log'
+            cargo test --locked -p $package --lib $filter -- --nocapture 2>&1 | Tee-Object $log
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if (-not (Select-String -Path $log -SimpleMatch '1 passed; 0 failed; 0 ignored')) { throw "missing exact test $($test[1])" }
+            if ($filter -eq 'raw_memory_page_crossings_lower_vector_and_per_word_paths' -and -not (Select-String -Path $log -SimpleMatch 'raw-memory cross-page vector and split DXIL validated')) { throw 'actual DXIL validation did not execute' }
+            if ($filter -eq 'warp_directory_hits_and_handouts_open_fresh_scans' -and -not (Select-String -Path $log -SimpleMatch 'actual directory hit and handout checked on WARP')) { throw 'native fixture did not execute' }
+          }
+      - name: Runtime regression checks
+        id: runtime
+        working-directory: vodka-candidate
+        env:
+          LARP_D3D12_DEBUG: '1'
+          LARP_STREAM_EARLY_RELIEF: '0'
+          LARP_PSO_STALL_REPLAY: '0'
+          LARP_MESH_ARENA_BALANCED: '0'
+          LARP_MESH_ARENA_PROBE: '0'
+          LARP_MESH_HWM_CPU_TRACE: '0'
+          LARP_XESS_DISPATCH_TRACE: '0'
+          # Global D3D12/test policy state is shared; keep full coverage and
+          # expose individual assertion messages before any process crash.
+          RUST_TEST_THREADS: '1'
+          RUST_TEST_NOCAPTURE: '1'
+        run: ./scripts/check.ps1 -Scope Runtime -GpuBatches
+      - name: Launcher regression checks
+        if: ${{ !cancelled() && (steps.runtime.outcome == 'success' || steps.runtime.outcome == 'failure') }}
+        working-directory: vodka-candidate
+        run: |
+          $env:VODKA_VIRAGE_TEST_BUNDLE = (Resolve-Path '../virage-bundle/virage-v0.7.3-win-x64.zip').Path
+          ./scripts/check.ps1 -Scope Launcher
+      - name: Exact launcher schema and bundle validation receipts
+        working-directory: vodka-candidate/launcher/src-tauri
+        run: |
+          $env:VODKA_VIRAGE_TEST_BUNDLE = (Resolve-Path '../../../virage-bundle/virage-v0.7.3-win-x64.zip').Path
+          foreach ($filter in @('diagnostic_cpu_brand_and_usable_features_are_distinct_from_gpu', 'safe_issue_form_is_allowlisted_and_contains_no_report_data', 'memory_report_lists_layout_and_each_module')) {
+            $log = $filter + '.log'
+            cargo test --locked $filter -- --nocapture 2>&1 | Tee-Object $log
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if (-not (Select-String -Path $log -SimpleMatch '1 passed; 0 failed; 0 ignored')) { throw "missing exact launcher test $filter" }
+          }
+          cargo test --locked virage_schema_2_and_3_keep_real_metrics_and_missing_percentiles -- --nocapture 2>&1 | Tee-Object schema-receipt.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path schema-receipt.log -SimpleMatch '1 passed; 0 failed; 0 ignored')) { throw 'schema test did not execute' }
+          cargo test --locked exact_pinned_bundle_installs_then_rejects_changed_binary -- --nocapture 2>&1 | Tee-Object bundled-archive-receipt.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path bundled-archive-receipt.log -SimpleMatch 'exact pinned VIrage archive install and tamper rejection passed')) { throw 'actual bundle test did not execute' }
+      - name: Verify exact linked debug symbols for future crash triage
+        run: |
+          # Symbols are independent of the portable package and never copied
+          # to its stage. Compare RSDS GUID/Age against the packaged EXE.
+          $stage = 'vodka-candidate/dist/vodka-win64'
+          $build = (Get-Content "$stage/BUILD-ID.txt" -Raw).Trim()
+          $pdb = 'vodka-candidate/target/x86_64-pc-windows-msvc/release/vodka.pdb'
+          python tools/verify-vodka-symbols.py --exe "$stage/vodka.exe" --pdb "$pdb" --build-id "$build" --receipt vodka-symbols.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vodka-legacy-092-private-bvh-ssgi-symbols-${{ github.sha }}
+          path: |
+            vodka-candidate/target/x86_64-pc-windows-msvc/release/vodka.pdb
+            vodka-symbols.json
+          if-no-files-found: error
+          retention-days: 30
