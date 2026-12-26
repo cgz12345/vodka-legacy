@@ -51,3 +51,34 @@ and fixture (isolated modules, no GPU), exact independent patch replay. WARP res
 await the workflow; this is not real-game execution. Remaining: title Recorder integration,
 title resource/state binding preflight, in-flight ownership and indirect emulation, then
 actual device/game validation before considering its hardware requirements.
+
+### Stage 7: first title Recorder route, strictly constant-only
+
+Source tree `6765ca446d452b627c49e4a3ff034965cf765631`, independently applied to
+exact Stage 6. Opt-in `DARNER_NATIVE_LEGACY_MESH_PACK=<sidecar.pack>` is read
+once per renderer. Actual device vendor/architecture/wave-lane/RT profile
+and current native Made recipe must select the exact explicit paired record;
+ordinary current PS bytes must match, joined/mask-alone/missing forms refuse.
+The original ready native route is still required for the experimental A/B
+test; adapter requirements and default behavior are unchanged. No claims of
+old GPU complete support. A title direct mesh Work::Groups is now eligible
+only on the graphics list with no special render role or reconstruction and
+with all ordinary roots proved as valid root constants (exact title graphics
+slot/dword extent, no descriptors/UAVs/CBVs/tables/unknown sources). The
+producer uses the title graphics constants and exact chunk FirstGroupX;
+the raster uses the same title root snapshot and current QuadMask. Unsupported
+data falls through to the normal native draw, never a fake blank binding.
+After a successful pair the recorder invalidates both root caches, PSO
+identity and topology; later native work binds anew.
+
+Each open list retains one dedicated 1 MiB scratch and the used PSO pairs,
+bounded by 64 simultaneous flights. Submission transfers ownership before
+execution and releases at that queue's actual fence completion or if the list
+never submits. No cross-list scratch alias reuse. CI requires actual native
+WARP raster with the real title root preflight and 2048 occlusion samples,
+negative root tests, and a real blocked queue/fence lifetime test proving
+retention and release. Local CPU preflight and the full native Windows-target Rust test typecheck
+passed (all actual modules/tests and forwarder DLL, cross compiler; no stubs).
+Full actual game execution remains untested.
+Still missing: general descriptor/address/table roots, joined/mask-only variants,
+indirect mesh work, whole-frame coverage, no-Mesh device launch and performance.
