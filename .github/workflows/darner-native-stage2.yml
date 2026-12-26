@@ -1,0 +1,50 @@
+name: Darner Native legacy stage 2 compiler export ABI
+on:
+  workflow_dispatch:
+  push:
+    branches: [darner-native-dev]
+    paths:
+      - 'research/darner-native/stage2-export-plan.patch.gz'
+      - 'research/darner-native/prepare_stage2.py'
+      - '.github/workflows/darner-native-stage2.yml'
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reconstruct exact Darner Native tree
+        run: python3 research/darner-native/prepare_stage2.py --out darner-source
+      - name: Test pure checked mesh ABI and bounded chunks
+        run: |
+          rustc --edition=2024 --test darner-source/native/crates/darner-pc/src/render/mesh_compat.rs -o mesh-layout-test
+          ./mesh-layout-test --nocapture
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reconstruct exact Darner Native tree
+        run: python research/darner-native/prepare_stage2.py --out darner-source
+      - name: Verify native renderer module and converter baseline without game files
+        working-directory: darner-source
+        run: |
+          cargo test --locked -p darner-shader --lib mesh_legacy::tests -- --nocapture 2>&1 | Tee-Object compiler-layout.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path compiler-layout.log -SimpleMatch '2 passed; 0 failed; 0 ignored')) { throw 'both compiler signature ABI tests must run' }
+          cargo check --locked -p darner-pack --tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo check --locked --manifest-path native/Cargo.toml -p darner-pc --tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --manifest-path native/Cargo.toml -p darner-pc --lib mesh_compat::tests -- --nocapture 2>&1 | Tee-Object mesh-layout.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path mesh-layout.log -SimpleMatch '2 passed; 0 failed; 0 ignored')) { throw 'both stage 1 tests must run' }
