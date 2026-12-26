@@ -1,0 +1,97 @@
+{
+ "report": "vodka-092-v100-1225-f8f73b34-m5-retest",
+ "date": "2026-12-26",
+ "host": {
+  "gpu": "Tesla V100-SXM2-16GB",
+  "memory_mib": 16384,
+  "driver": "582.78",
+  "rt_tier": "1.0",
+  "console": "series-s",
+  "card_budget_mib": 14848
+ },
+ "candidate": {
+  "wrapper_commit": "c7fe23eff1c6d22aa45e91d062dd57e102c8a48c",
+  "source_commit": "f8f73b344c665b50251c371ad87193a72f3cb622",
+  "source_tree": "df46c44f2014e4a85d68f020f70ad486f50be48d",
+  "base_source_tree": "af3624ddb9559623e741c2d1e8fb37b852901709",
+  "composite_tree": "c2771b415c2caa37f93eb91fd61f1e9cae3211e6",
+  "upstream_commit": "330ec3044bb28214297d22537148ecd81efd78fd",
+  "upstream_tree": "f298391192a514a1f11ae6a69754fc774bd2d2e1",
+  "build_id": "f8f73b344c66-20261226023859",
+  "build_id_expected": "f8f73b344c66-20261226023859",
+  "build_id_matches": true,
+  "maintenance_stage": "isolated-v100-retest-input-fault-evidence",
+  "hardware_test_base": "f5e7036d9f7408aa820262cb3779b3109368f17c",
+  "hardware_test_wrapper": "72fb6f46659201501929ec3da67f8ab2fed0f60b",
+  "post_patches": 125,
+  "candidate": true,
+  "production_ready": false,
+  "overlay_sha256": "12544aea7f655f6275cbeb43bd6f0dc24921d2be5f392efe9a0864956c21181c",
+  "uncompressed_sha256": "8c42606e4a0e7fd97db903914c4a2d73bed21c91eb654d3b8866f75d8fbeb1e8",
+  "virage_bundle": {
+   "workflow_run": 51838008063,
+   "artifact": 17869320208,
+   "app_sha256": "fc12a27c282de7822a6bb8ef63298bf1a2efb0941b09b3d3c9ca279c8e3ccb6f",
+   "source_sha256": "a85bd44d33db0b56c2d46cc93df5a2561e220cdcd49fc01ddde15fe1291f646b"
+  }
+ },
+ "artifact": {
+  "actions_run": 51884477499,
+  "workflow": "Isolated maintenance 5 physical retest input and fault evidence",
+  "run_number": 1,
+  "head_sha": "c7fe23eff1c6d22aa45e91d062dd57e102c8a48c",
+  "artifact_id": 17888386980,
+  "artifact_name": "vodka-legacy-092-maintenance-5-research-c7fe23eff1c6d22aa45e91d062dd57e102c8a48c",
+  "artifact_size_bytes": 59733582,
+  "zip_sha256": "9698ab044d94b4b976eb26c00393f7e1b4f18871fc6df6dda5457390ce9fd5fa",
+  "expected_outer_sha256": "9698ab044d94b4b976eb26c00393f7e1b4f18871fc6df6dda5457390ce9fd5fa",
+  "outer_sha_matches": true,
+  "contents": [
+   "vodka-candidate/dist/vodka-win64.zip",
+   "vodka-candidate/dist/SHA256SUMS.txt",
+   "candidate092.json"
+  ],
+  "download": "gh api repos/cgz12345/vodka-legacy/actions/artifacts/17888386980/zip"
+ },
+ "package": {
+  "file": "vodka-win64.zip",
+  "size_in_bytes": 59839373,
+  "sha256": "02a3152713907aa38c3f2074f0815e325e3f355a4398a9780f539a181973cd56",
+  "expected_sha256": "02a3152713907aa38c3f2074f0815e325e3f355a4398a9780f539a181973cd56",
+  "sha256_matches_expected": true,
+  "sha256_matches_SHA256SUMS": true,
+  "entries": 360
+ },
+ "vodka_exe": {
+  "size": 39940096,
+  "sha256": "583b4a93d66a8948e116bcbc04ce403e9f849e3e8cde22a29f6161517ade5407",
+  "expected_sha256": "583b4a93d66a8948e116bcbc04ce403e9f849e3e8cde22a29f6161517ade5407",
+  "sha256_matches_expected": true
+ },
+ "vodka_launcher_exe": {
+  "size": 21387776,
+  "sha256": "69c2e2fbd9fa1d76fa2c27112dadc12284860f1f1ee51cd14436ae2e8baa69b5"
+ },
+ "shader_replace_files": 342,
+ "runtime_dlls": "third-party runtimes copied unchanged from the previously verified 72fb6f4 template (D3D12 Agility 1.620.2, dlss, fsr, mfg, streamline, xess, SDL3.dll, bindings.ini); EXE, launcher, shader-replace and BUILD-ID are exclusively from this artifact",
+ "new_patch_in_this_candidate": [
+  "maintenance-tla-input-and-fault-evidence.patch",
+  "maintenance-mesh-arena-probe.patch",
+  "maintenance-dstorage-reserve.patch",
+  "maintenance-virage-bundled-launcher.patch",
+  "maintenance-arena-runtime-only.patch",
+  "maintenance-combined-traces.patch",
+  "maintenance-cpu-report-link.patch",
+  "maintenance-hwm-lazy-id.patch",
+  "maintenance-first-person-ownership.patch"
+ ],
+ "test_roots": {
+  "BVH": "g3-bvh-build-probe",
+  "E1": "g3-e1-taa-native"
+ },
+ "previous_report": {
+  "name": "vodka-092-v100-1225-72fb6f4-retest",
+  "commit": "15fad70",
+  "build_id": "f33f7567695e-20261225191557"
+ }
+}

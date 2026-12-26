@@ -1,0 +1,508 @@
+{
+ "report": "vodka-092-v100-1225-f8f73b34-m5-retest",
+ "date": "2026-12-26",
+ "host": {
+  "gpu": "Tesla V100-SXM2-16GB",
+  "memory_mib": 16384,
+  "driver": "582.78",
+  "rt_tier": "1.0",
+  "console": "series-s",
+  "card_budget_mib": 14848
+ },
+ "candidate": {
+  "wrapper": "c7fe23eff1c6d22aa45e91d062dd57e102c8a48c",
+  "source_commit": "f8f73b344c665b50251c371ad87193a72f3cb622",
+  "source_tree": "df46c44f2014e4a85d68f020f70ad486f50be48d",
+  "build_id": "f8f73b344c66-20261226023859",
+  "actions_run": 51884477499,
+  "workflow": "Isolated maintenance 5 physical retest input and fault evidence",
+  "artifact": 17888386980,
+  "outer_sha256": "9698ab044d94b4b976eb26c00393f7e1b4f18871fc6df6dda5457390ce9fd5fa",
+  "inner_zip_sha256": "02a3152713907aa38c3f2074f0815e325e3f355a4398a9780f539a181973cd56",
+  "vodka_exe_sha256": "583b4a93d66a8948e116bcbc04ce403e9f849e3e8cde22a29f6161517ade5407",
+  "launcher_sha256": "69c2e2fbd9fa1d76fa2c27112dadc12284860f1f1ee51cd14436ae2e8baa69b5",
+  "shader_replace_files": 342,
+  "maintenance_stage": "isolated-v100-retest-input-fault-evidence",
+  "post_patches": 125
+ },
+ "bvh_builder_probe": {
+  "root": "g3-bvh-build-probe",
+  "tag": "bvh1",
+  "attempts": 1,
+  "extras": {
+   "LARP_RT": "off",
+   "LARP_RT_MISS": "1",
+   "LARP_ALLOW_NO_RT": "1",
+   "LARP_AMBIENT_EXACT_DEPTH": "0",
+   "LARP_AMBIENT_WORLD_VISIBILITY": "0",
+   "LARP_AMBIENT_WORLD_DIFFUSE": "0",
+   "LARP_AMBIENT_WORLD_CACHE": "0",
+   "LARP_AMBIENT_SSGI_BITMASK": "0",
+   "LARP_AMBIENT_SSGI_BVH_REQUESTS": "0",
+   "LARP_AMBIENT_HISTORY": "0",
+   "LARP_AMBIENT_ONCE": "0",
+   "LARP_AMBIENT_STABLE": "0",
+   "LARP_AMBIENT_TINTED_FILL": "0",
+   "LARP_AMBIENT_REFLECTION_CONFIDENCE": "0",
+   "LARP_TITLE_BVH_SSGI": "0",
+   "LARP_TITLE_BVH_QUERY_STATS": "0",
+   "LARP_TITLE_BVH_BUILD_PROBE": "1",
+   "LARP_TITLE_BVH_FULL_CAPTURE": "0",
+   "LARP_TITLE_BVH_HEADER_PROBE": "0",
+   "LARP_TITLE_BVH_RELAXED_SUBMIT": "0",
+   "LARP_SOFTWARE_BVH_CAPTURE_STATS": "0",
+   "LARP_D3D12_DRED": "hw",
+   "LARP_UPSCALER": "xess",
+   "LARP_FRAME_GENERATION": "off",
+   "LARP_BENCH_CPU": "1"
+  },
+  "launch_time": "2026-12-26T04:12:45Z",
+  "returncode": 2289696773,
+  "returncode_hex": "0x887a0005",
+  "total_seconds": 117.8,
+  "title_seconds": 7.0,
+  "world_seconds": null,
+  "reached_world": false,
+  "keyword_counts": {
+   "experimental native title BVH builder probe": 1,
+   "queued spilled compute pipeline": 53,
+   "native BVH pipeline lookup": 17,
+   "direct compute dispatch recorded=true": 17,
+   "native title builder CPU call returned": 17,
+   "verified spilled builder raw-memory bind allowed": 19,
+   "sendprep bypass refused": 1,
+   "native title BVH exact CPU TLAS input receipt": 0,
+   "native title BVH submission landed": 0,
+   "native BVH SSGI exact diffuse trace receipts": 0,
+   "scene_ready": 0,
+   "known_opaque_hits": 0,
+   "SSGI partial native BVH opaque occlusion dispatched": 0,
+   "native BVH SSGI query GPU readback": 0,
+   "device-removed data (DRED) on": 1,
+   "device removal: collecting DRED data": 1,
+   "host GPU device removed while waiting for the relay": 2,
+   "DRED fault": 0,
+   "page fault": 1,
+   "card wait 1:": 1,
+   "oldest unfinished on the graphics queue": 16,
+   "in the line at the failure": 31,
+   "freeze: frame": 0,
+   "stall: no frame begun": 0,
+   "unhandled exception": 0,
+   "device removed: GPU": 2,
+   "host GPU failure": 1,
+   "LARP_D3D12_DRED": 1
+  },
+  "builder": {
+   "probe_active_lines": 1,
+   "queued_spilled_pipeline_lines": 53,
+   "queued_spilled_unique": 52,
+   "raw_memory_allowed_lines": 19,
+   "raw_memory_allowed_unique": 19,
+   "lookup_ready_lines": 17,
+   "direct_dispatch_recorded_lines": 17,
+   "builder_cpu_calls": [
+    [
+     "build",
+     "16",
+     "1"
+    ],
+    [
+     "build",
+     "16",
+     "2"
+    ],
+    [
+     "build",
+     "16",
+     "3"
+    ],
+    [
+     "build",
+     "16",
+     "4"
+    ],
+    [
+     "build",
+     "16",
+     "5"
+    ],
+    [
+     "build",
+     "16",
+     "6"
+    ],
+    [
+     "build",
+     "16",
+     "7"
+    ],
+    [
+     "build",
+     "16",
+     "8"
+    ],
+    [
+     "build",
+     "16",
+     "9"
+    ],
+    [
+     "build",
+     "16",
+     "10"
+    ],
+    [
+     "build",
+     "16",
+     "11"
+    ],
+    [
+     "build",
+     "16",
+     "12"
+    ],
+    [
+     "build",
+     "16",
+     "13"
+    ],
+    [
+     "build",
+     "7",
+     "14"
+    ],
+    [
+     "rehydrate",
+     "16",
+     "15"
+    ],
+    [
+     "rehydrate",
+     "16",
+     "16"
+    ],
+    [
+     "rehydrate",
+     "16",
+     "32"
+    ]
+   ],
+   "cpu_calls_by_kind": {
+    "build": 14,
+    "rehydrate": 3
+   },
+   "sendprep_bypass_refused": 1,
+   "tlas_input_receipts": 0,
+   "scene_ready": 0,
+   "known_opaque_hits": 0,
+   "diffuse_trace_receipts": 0,
+   "query_readback": 0,
+   "submission_landed": 0,
+   "raw_memory_allowed_hashes": [
+    "162216b9cfd91aaf",
+    "190fbf0ebe040169",
+    "198f6dfd2b81bcea",
+    "35e51bb27a463294",
+    "3cea4534bbc15632",
+    "3df629ffc3d0a2a6",
+    "4b5aedc0e96b0770",
+    "5e68767498c57eb6",
+    "6f6a359d1166bb27",
+    "7bb5b1b91d283a28",
+    "894c91654720595f",
+    "9205d2655bf8cc88",
+    "a197f50cd8481541",
+    "a63e2dfc25ba3155",
+    "c85822de2e41cfaa",
+    "cb9647e77864cb3a",
+    "f28a33a89eaa2caa",
+    "f6e47efa50226beb",
+    "ffd93c8a029ff016"
+   ]
+  },
+  "dred": {
+   "enabled": true,
+   "enable": "2026-12-26T04:12:46.716845Z  INFO larp_gpu::host: device-removed data (DRED) on (LARP_D3D12_DRED): auto-breadcrumbs and page faults are recorded for a GPU crash's report, at a little GPU and CPU time",
+   "collecting": "2026-12-26T04:14:37.712230Z ERROR larp_gpu::host: device removal: collecting DRED data",
+   "page_fault_lines": 0,
+   "page_fault_va": null,
+   "breadcrumbs_entries": 85,
+   "stopped_list": {
+    "list_index": 13,
+    "list_id": 26081,
+    "command": 4157,
+    "of_commands": 9017,
+    "op": 6,
+    "op_name": "Dispatch",
+    "pipelines_all_count": 31,
+    "pipelines_all": [
+     "ced45910ad577dcb",
+     "3cf39f4495b908d0",
+     "8f9eb68d0c6dd5cf",
+     "3cea4534bbc15632",
+     "f6e47efa50226beb",
+     "3b90165a77d95cdf",
+     "6f6a359d1166bb27",
+     "4b5aedc0e96b0770",
+     "198f6dfd2b81bcea",
+     "cb9647e77864cb3a",
+     "3df629ffc3d0a2a6",
+     "f28a33a89eaa2caa",
+     "ffd93c8a029ff016",
+     "5552dac6a2b7a1fd",
+     "162216b9cfd91aaf",
+     "4ddd6f9702fab2a7",
+     "5e68767498c57eb6",
+     "caa78b8ca62bc3d6",
+     "28918b7150a7aad5",
+     "f94e5d8bf4e1cf05",
+     "190fbf0ebe040169",
+     "a63e2dfc25ba3155",
+     "9205d2655bf8cc88",
+     "894c91654720595f",
+     "5c09eb42b7a3c362",
+     "35e51bb27a463294",
+     "c85822de2e41cfaa",
+     "7bb5b1b91d283a28",
+     "a197f50cd8481541",
+     "969c1cef8b783b39",
+     "e30970f1727063fd"
+    ],
+    "in_spilled_count": 26,
+    "in_spilled": [
+     "162216b9cfd91aaf",
+     "190fbf0ebe040169",
+     "198f6dfd2b81bcea",
+     "28918b7150a7aad5",
+     "35e51bb27a463294",
+     "3b90165a77d95cdf",
+     "3cea4534bbc15632",
+     "3df629ffc3d0a2a6",
+     "4b5aedc0e96b0770",
+     "4ddd6f9702fab2a7",
+     "5552dac6a2b7a1fd",
+     "5c09eb42b7a3c362",
+     "5e68767498c57eb6",
+     "6f6a359d1166bb27",
+     "7bb5b1b91d283a28",
+     "894c91654720595f",
+     "9205d2655bf8cc88",
+     "a197f50cd8481541",
+     "a63e2dfc25ba3155",
+     "c85822de2e41cfaa",
+     "caa78b8ca62bc3d6",
+     "cb9647e77864cb3a",
+     "f28a33a89eaa2caa",
+     "f6e47efa50226beb",
+     "f94e5d8bf4e1cf05",
+     "ffd93c8a029ff016"
+    ],
+    "in_rawmem_allowed_count": 19,
+    "in_rawmem_allowed": [
+     "162216b9cfd91aaf",
+     "190fbf0ebe040169",
+     "198f6dfd2b81bcea",
+     "35e51bb27a463294",
+     "3cea4534bbc15632",
+     "3df629ffc3d0a2a6",
+     "4b5aedc0e96b0770",
+     "5e68767498c57eb6",
+     "6f6a359d1166bb27",
+     "7bb5b1b91d283a28",
+     "894c91654720595f",
+     "9205d2655bf8cc88",
+     "a197f50cd8481541",
+     "a63e2dfc25ba3155",
+     "c85822de2e41cfaa",
+     "cb9647e77864cb3a",
+     "f28a33a89eaa2caa",
+     "f6e47efa50226beb",
+     "ffd93c8a029ff016"
+    ],
+    "barrier_range": [
+     4141,
+     4173
+    ],
+    "nearby_commands": [
+     {
+      "command": 4153,
+      "op": 6,
+      "op_name": "Dispatch",
+      "note": "no marker"
+     },
+     {
+      "command": 4154,
+      "op": 6,
+      "op_name": "Dispatch",
+      "note": "no marker"
+     },
+     {
+      "command": 4155,
+      "op": 6,
+      "op_name": "Dispatch",
+      "note": "no marker"
+     },
+     {
+      "command": 4156,
+      "op": 6,
+      "op_name": "Dispatch",
+      "note": "no marker"
+     },
+     {
+      "command": 4157,
+      "op": 6,
+      "op_name": "Dispatch",
+      "note": "no marker"
+     },
+     {
+      "command": 4158,
+      "op": 6,
+      "op_name": "Dispatch",
+      "note": "no marker"
+     },
+     {
+      "command": 4159,
+      "op": 6,
+      "op_name": "Dispatch",
+      "note": "no marker"
+     },
+     {
+      "command": 4160,
+      "op": 6,
+      "op_name": "Dispatch",
+      "note": "no marker"
+     },
+     {
+      "command": 4161,
+      "op": 6,
+      "op_name": "Dispatch",
+      "note": "no marker"
+     },
+     {
+      "command": 4162,
+      "op": 6,
+      "op_name": "Dispatch",
+      "note": "no marker"
+     },
+     {
+      "command": 4163,
+      "op": 6,
+      "op_name": "Dispatch",
+      "note": "no marker"
+     },
+     {
+      "command": 4164,
+      "op": 6,
+      "op_name": "Dispatch",
+      "note": "no marker"
+     }
+    ]
+   },
+   "queues": {
+    "graphics_wanted": 15375,
+    "graphics_reached": 15374,
+    "compute_reached": 0,
+    "compute_wanted": 0,
+    "copy_reached": 4109,
+    "copy_wanted": 4109,
+    "submissions_started": 15070,
+    "submissions_finished": 15069
+   },
+   "between_submissions_ms": 12684.2,
+   "device_removed_reason": "0x887A0006",
+   "process_exit": "0x887A0005"
+  },
+  "evidence": [
+   "evidence/bvh1-dred-evidence.txt",
+   "evidence/bvh1-dred-evidence.json",
+   "evidence/bvh1-dred-and-builder-lines.txt",
+   "evidence/bvh1-keyword-counts.json"
+  ]
+ },
+ "taau_e1": {
+  "root": "g3-e1-taa-native",
+  "tag": "e1",
+  "attempts": 1,
+  "extras": {
+   "LARP_UPSCALER": "off"
+  },
+  "launch_time": "2026-12-26T04:17:22Z",
+  "returncode": 3221225477,
+  "returncode_hex": "0xc0000005",
+  "total_seconds": 5.6,
+  "title_seconds": null,
+  "world_seconds": null,
+  "reached_world": false,
+  "mode_selection": {
+   "picked": 7,
+   "answered": 6,
+   "caps": 96,
+   "line": "native upscaler mode selection; resource creation not established picked=7 answered=6 caps=96"
+  },
+  "crash": {
+   "kind": "unhandled exception 0xc0000005",
+   "where": "larp-image-b99f876b74d4a77f.dll+0xbfb84c",
+   "read": "0xc: nothing mapped there",
+   "instruction_bytes": "8b 70 0c e8 dc b8 39 04 48 89 c1 48 89 c7 e8",
+   "registers": {
+    "rax": "0x0",
+    "rbx": "0x208d42d9188",
+    "rcx": "0x40",
+    "rdx": "0x0",
+    "rsi": "0x90738a680",
+    "rdi": "0x90738a5c0",
+    "rsp": "0x1be18ff620",
+    "rbp": "0x4000",
+    "r8": "0x1",
+    "r9": "0x2edc1900",
+    "r10": "0x7ff67be4c400",
+    "r11": "0x956fdfbfc",
+    "r12": "0x0",
+    "r13": "0x88",
+    "r14": "0x0",
+    "r15": "0xffffffff00000000"
+   },
+   "stack": [
+    "#0 larp-image-b99f876b74d4a77f.dll+0xbfb84c",
+    "#1 larp-image-b99f876b74d4a77f.dll+0x24735e1",
+    "#2 larp-image-b99f876b74d4a77f.dll+0x23cf580",
+    "#3 larp-image-b99f876b74d4a77f.dll+0x23cf2d3",
+    "#4 larp-image-b99f876b74d4a77f.dll+0x23cf104",
+    "#5 larp-image-b99f876b74d4a77f.dll+0x2215eca",
+    "#6 vodka.exe+0xbef96e",
+    "#7 KERNEL32.DLL+0x2e8d7",
+    "#8 ntdll.dll+0x8c53c"
+   ]
+  },
+  "keyword_counts": {
+   "native upscaler mode selection": 1,
+   "picked=7 answered=6 caps=96": 1,
+   "Series S native TAAU": 2,
+   "access fault instruction bytes": 2,
+   "first-chance exception": 1,
+   "unhandled exception": 1,
+   "0xc0000005": 2,
+   "0xbfb84c": 4,
+   "read 0xc": 2,
+   "device removed": 0,
+   "freeze: frame": 0,
+   "stall: no frame begun": 0,
+   "input_receipts": 0,
+   "history resets": 0,
+   "XeSS FG": 0,
+   "XeSS frame generation": 0,
+   "generated_present": 0
+  },
+  "evidence": [
+   "evidence/e1-mode-and-crash-lines.txt",
+   "evidence/e1-crash-block-this-run.txt",
+   "evidence/e1-keyword-counts.json"
+  ]
+ },
+ "e2_xess_fg": {
+  "run": false,
+  "reason": "E1 did not reach the world; per instruction XeSS FG was not tested"
+ },
+ "release_or_publish": false
+}

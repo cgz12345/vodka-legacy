@@ -1,0 +1,218 @@
+[2m2026-12-26T04:17:22.840943Z[0m [32m INFO[0m [2mvodka[0m[2m:[0m vodka build [3mversion[0m[2m=[0m"0.9.2" [3mbuild[0m[2m=[0m"VODKA-BUILD-ID:f8f73b344c66-20261226023859;"
+[2m2026-12-26T04:17:22.840996Z[0m [32m INFO[0m [2mlarp_hle::modules::xmem[0m[2m:[0m xmem: reserved low address space for 32-bit title allocations at the start [3mmb[0m[2m=[0m512
+[2m2026-12-26T04:17:23.062242Z[0m [32m INFO[0m [2mvodka::run[0m[2m:[0m reflections: restored finite Ultra GI ranges in the prepared image
+[2m2026-12-26T04:17:23.195790Z[0m [32m INFO[0m [2mlarp_gpu::shader_replace[0m[2m:[0m shader replacements: folder read [3mfolder[0m[2m=[0mD:\GTA6.CYBERLEEK\test-1225\g3-e1-taa-native\play\shader-replace [3musable[0m[2m=[0m98 [3mwide[0m[2m=[0m98 [3mwave64_gi_pairs[0m[2m=[0m3 [3mwave64_gi_requested[0m[2m=[0mfalse [3mno_ray64_pairs[0m[2m=[0m13 [3mno_ray[0m[2m=[0m14 [3mno_ray_wide[0m[2m=[0m14 [3mwith_structure_views[0m[2m=[0m64 [3mwith_interface[0m[2m=[0m7 [3mrefused[0m[2m=[0m0
+[2m2026-12-26T04:17:23.196423Z[0m [32m INFO[0m [2mlarp_hle::modules::dstorage::store[0m[2m:[0m DirectStorage cache disk free-space reserve [3mfloor_mb[0m[2m=[0m16384
+[2m2026-12-26T04:17:23.197767Z[0m [32m INFO[0m [2mlarp_hle::modules::dstorage::store[0m[2m:[0m dstorage store: read [3mdir[0m[2m=[0mD:\GTA6.CYBERLEEK\test-1225\g3-e1-taa-native\cache\dstorage [3mentries[0m[2m=[0m0 [3mmb[0m[2m=[0m0 [3mbcpack_cap_gb[0m[2m=[0m16 [3mzlib_store[0m[2m=[0m"off" [3mzlib_mb[0m[2m=[0m0 [3mzlib_cap_mb[0m[2m=[0m0
+[2m2026-12-26T04:17:23.632061Z[0m [32m INFO[0m [2mlarp_loader::console_insn[0m[2m:[0m clzero: patched zeroing loops into native thunks [3mpatched[0m[2m=[0m6 [3mstats[0m[2m=[0mfalse
+[2m2026-12-26T04:17:23.633158Z[0m [32m INFO[0m [2mlarp_gpu::cardmem[0m[2m:[0m card memory: budget 14848 MB (--card-budget); the lower of it and the system's holds
+[2m2026-12-26T04:17:23.683751Z[0m [32m INFO[0m [2mlarp_hle::modules::gameinput::mnk[0m[2m:[0m mouse and keyboard: on, as bindings.ini binds them [3mfile[0m[2m=[0mD:\GTA6.CYBERLEEK\test-1225\g3-e1-taa-native\play\bindings.ini [3mbuttons[0m[2m=[0m20 [3msensitivity[0m[2m=[0m0.13500000536441803 [3msprint[0m[2m=[0mTapA
+[2m2026-12-26T04:17:23.690397Z[0m [32m INFO[0m [2mlarp_hle::modules::gameinput::sdl[0m[2m:[0m host pads: asked SDL to leave PlayStation pads to the HID reader (adaptive triggers, light bar, rumble). LARP_DS_SDL=1 selects SDL in Auto or Both mode only
+[2m2026-12-26T04:17:23.898566Z[0m [32m INFO[0m [2mlarp_hle::modules::gameinput::sdl[0m[2m:[0m host pads: from SDL 3.4.20 (D:\GTA6.CYBERLEEK\test-1225\g3-e1-taa-native\play\SDL3.dll)
+[2m2026-12-26T04:17:23.899932Z[0m [32m INFO[0m [2mlarp_hle::modules::gameinput::playstation[0m[2m:[0m adaptive triggers: hooks ready in standby (will activate automatically when a PlayStation pad connects; LARP_DS_TRIGGERS=0 disables)
+[2m2026-12-26T04:17:23.899966Z[0m [32m INFO[0m [2mlarp_hle::modules::gameinput::playstation[0m[2m:[0m PS5 rumble: the motors get the PS5 build's levels while a PlayStation pad is connected
+[2m2026-12-26T04:17:23.899991Z[0m [32m INFO[0m [2mlarp_hle::modules::gameinput::haptics[0m[2m:[0m haptics: gain: as on the PS5
+[2m2026-12-26T04:17:23.899994Z[0m [32m INFO[0m [2mlarp_hle::modules::gameinput::haptics[0m[2m:[0m haptics: engine settings: as on the PS5
+[2m2026-12-26T04:17:23.900021Z[0m [32m INFO[0m [2mlarp_hle::modules::gameinput::haptics[0m[2m:[0m controller speaker: ready (phone, calls and police radio play on a DualSense; LARP_DS_SPEAKER=both adds the main output, 0 disables)
+[2m2026-12-26T04:17:23.900509Z[0m [32m INFO[0m [2mlarp_hle::modules::gameinput::haptics[0m[2m:[0m haptics: mixer hook ready in standby (will start automatically when a DualSense connects; LARP_DS_HAPTICS=0 disables)
+[2m2026-12-26T04:17:23.900569Z[0m [32m INFO[0m [2mlarp_hle::modules::placement[0m[2m:[0m thread placement: selected title and background processors [3mbound[0m[2m=[0m"0-1, 6-9, 18-19" [3mfree[0m[2m=[0m"0-19" [3mbackground[0m[2m=[0mSome("2-5, 10-17")
+[2m2026-12-26T04:17:23.900788Z[0m [33m WARN[0m [2mlarp_hle::settings[0m[2m:[0m settings: D:\GTA6.CYBERLEEK\test-1225\g3-e1-taa-native\runs\e1\data\7952987A\settings.ini line 15: unknown key `language`, ignored
+[2m2026-12-26T04:17:23.900793Z[0m [33m WARN[0m [2mlarp_hle::settings[0m[2m:[0m settings: D:\GTA6.CYBERLEEK\test-1225\g3-e1-taa-native\runs\e1\data\7952987A\settings.ini line 19: resolution is given at the launch (LARP_RESOLUTION), not in this file; ignored
+[2m2026-12-26T04:17:23.900806Z[0m [33m WARN[0m [2mlarp_hle::settings[0m[2m:[0m settings: D:\GTA6.CYBERLEEK\test-1225\g3-e1-taa-native\runs\e1\data\7952987A\settings.ini line 39: unknown key `hud_placement`, ignored
+[2m2026-12-26T04:17:23.900808Z[0m [33m WARN[0m [2mlarp_hle::settings[0m[2m:[0m settings: D:\GTA6.CYBERLEEK\test-1225\g3-e1-taa-native\runs\e1\data\7952987A\settings.ini line 43: unknown key `hud_scale`, ignored
+[2m2026-12-26T04:17:23.900809Z[0m [33m WARN[0m [2mlarp_hle::settings[0m[2m:[0m settings: D:\GTA6.CYBERLEEK\test-1225\g3-e1-taa-native\runs\e1\data\7952987A\settings.ini line 47: unknown key `exposure`, ignored
+[2m2026-12-26T04:17:23.900810Z[0m [33m WARN[0m [2mlarp_hle::settings[0m[2m:[0m settings: D:\GTA6.CYBERLEEK\test-1225\g3-e1-taa-native\runs\e1\data\7952987A\settings.ini line 67: unknown key `nvapi_cvv`, ignored
+[2m2026-12-26T04:17:23.900817Z[0m [33m WARN[0m [2mlarp_hle::settings[0m[2m:[0m settings: D:\GTA6.CYBERLEEK\test-1225\g3-e1-taa-native\runs\e1\data\7952987A\settings.ini line 183: unknown key `decoration_texture_shift`, ignored
+[2m2026-12-26T04:17:23.900822Z[0m [33m WARN[0m [2mlarp_hle::settings[0m[2m:[0m settings: D:\GTA6.CYBERLEEK\test-1225\g3-e1-taa-native\runs\e1\data\7952987A\settings.ini line 211: unknown key `object_detail_distance`, ignored
+[2m2026-12-26T04:17:23.900823Z[0m [33m WARN[0m [2mlarp_hle::settings[0m[2m:[0m settings: D:\GTA6.CYBERLEEK\test-1225\g3-e1-taa-native\runs\e1\data\7952987A\settings.ini line 215: unknown key `texture_distance_all`, ignored
+[2m2026-12-26T04:17:23.900826Z[0m [33m WARN[0m [2mlarp_hle::settings[0m[2m:[0m settings: D:\GTA6.CYBERLEEK\test-1225\g3-e1-taa-native\runs\e1\data\7952987A\settings.ini line 219: unknown key `texture_distance_high_mat`, ignored
+[2m2026-12-26T04:17:23.900827Z[0m [33m WARN[0m [2mlarp_hle::settings[0m[2m:[0m settings: D:\GTA6.CYBERLEEK\test-1225\g3-e1-taa-native\runs\e1\data\7952987A\settings.ini line 223: unknown key `texture_distance_medium_mat`, ignored
+[2m2026-12-26T04:17:23.900828Z[0m [33m WARN[0m [2mlarp_hle::settings[0m[2m:[0m settings: D:\GTA6.CYBERLEEK\test-1225\g3-e1-taa-native\runs\e1\data\7952987A\settings.ini line 227: unknown key `texture_distance_low_mat`, ignored
+[2m2026-12-26T04:17:23.900828Z[0m [33m WARN[0m [2mlarp_hle::settings[0m[2m:[0m settings: D:\GTA6.CYBERLEEK\test-1225\g3-e1-taa-native\runs\e1\data\7952987A\settings.ini line 231: unknown key `texture_distance_buildings`, ignored
+[2m2026-12-26T04:17:23.900829Z[0m [33m WARN[0m [2mlarp_hle::settings[0m[2m:[0m settings: D:\GTA6.CYBERLEEK\test-1225\g3-e1-taa-native\runs\e1\data\7952987A\settings.ini line 235: unknown key `texture_distance_objects`, ignored
+[2m2026-12-26T04:17:23.900830Z[0m [33m WARN[0m [2mlarp_hle::settings[0m[2m:[0m settings: D:\GTA6.CYBERLEEK\test-1225\g3-e1-taa-native\runs\e1\data\7952987A\settings.ini line 239: unknown key `texture_distance_hd_models`, ignored
+[2m2026-12-26T04:17:23.900831Z[0m [33m WARN[0m [2mlarp_hle::settings[0m[2m:[0m settings: D:\GTA6.CYBERLEEK\test-1225\g3-e1-taa-native\runs\e1\data\7952987A\settings.ini line 243: unknown key `texture_distance_lone_hd`, ignored
+[2m2026-12-26T04:17:23.900832Z[0m [33m WARN[0m [2mlarp_hle::settings[0m[2m:[0m settings: D:\GTA6.CYBERLEEK\test-1225\g3-e1-taa-native\runs\e1\data\7952987A\settings.ini line 247: unknown key `texture_distance_distant`, ignored
+[2m2026-12-26T04:17:23.900833Z[0m [33m WARN[0m [2mlarp_hle::settings[0m[2m:[0m settings: D:\GTA6.CYBERLEEK\test-1225\g3-e1-taa-native\runs\e1\data\7952987A\settings.ini line 251: unknown key `texture_distance_far_1`, ignored
+[2m2026-12-26T04:17:23.900834Z[0m [33m WARN[0m [2mlarp_hle::settings[0m[2m:[0m settings: D:\GTA6.CYBERLEEK\test-1225\g3-e1-taa-native\runs\e1\data\7952987A\settings.ini line 255: unknown key `texture_distance_far_2`, ignored
+[2m2026-12-26T04:17:23.900835Z[0m [33m WARN[0m [2mlarp_hle::settings[0m[2m:[0m settings: D:\GTA6.CYBERLEEK\test-1225\g3-e1-taa-native\runs\e1\data\7952987A\settings.ini line 259: unknown key `texture_distance_far_3`, ignored
+[2m2026-12-26T04:17:23.900836Z[0m [33m WARN[0m [2mlarp_hle::settings[0m[2m:[0m settings: D:\GTA6.CYBERLEEK\test-1225\g3-e1-taa-native\runs\e1\data\7952987A\settings.ini line 263: unknown key `texture_distance_far_4`, ignored
+[2m2026-12-26T04:17:23.900837Z[0m [33m WARN[0m [2mlarp_hle::settings[0m[2m:[0m settings: D:\GTA6.CYBERLEEK\test-1225\g3-e1-taa-native\runs\e1\data\7952987A\settings.ini line 271: unknown key `texture_upgrades_a_frame`, ignored
+[2m2026-12-26T04:17:23.900838Z[0m [33m WARN[0m [2mlarp_hle::settings[0m[2m:[0m settings: D:\GTA6.CYBERLEEK\test-1225\g3-e1-taa-native\runs\e1\data\7952987A\settings.ini line 283: unknown key `people_texture_limit`, ignored
+[2m2026-12-26T04:17:23.900838Z[0m [33m WARN[0m [2mlarp_hle::settings[0m[2m:[0m settings: D:\GTA6.CYBERLEEK\test-1225\g3-e1-taa-native\runs\e1\data\7952987A\settings.ini line 287: unknown key `people_props_texture_limit`, ignored
+[2m2026-12-26T04:17:23.900842Z[0m [33m WARN[0m [2mlarp_hle::settings[0m[2m:[0m settings: D:\GTA6.CYBERLEEK\test-1225\g3-e1-taa-native\runs\e1\data\7952987A\settings.ini line 363: unknown key `vehicle_texture_limit`, ignored
+[2m2026-12-26T04:17:23.900845Z[0m [33m WARN[0m [2mlarp_hle::settings[0m[2m:[0m settings: D:\GTA6.CYBERLEEK\test-1225\g3-e1-taa-native\runs\e1\data\7952987A\settings.ini line 407: unknown key `weapon_texture_limit`, ignored
+[2m2026-12-26T04:17:23.900847Z[0m [33m WARN[0m [2mlarp_hle::settings[0m[2m:[0m settings: D:\GTA6.CYBERLEEK\test-1225\g3-e1-taa-native\runs\e1\data\7952987A\settings.ini line 427: unknown key `texture_level_bias`, ignored
+[2m2026-12-26T04:17:23.900871Z[0m [32m INFO[0m [2mlarp_gpu::frame::framepace[0m[2m:[0m frame pacer: adaptive blocking flip [3mon[0m[2m=[0mtrue
+[2m2026-12-26T04:17:23.900939Z[0m [32m INFO[0m [2mlarp_gpu::framewarp[0m[2m:[0m frame warp: effective tuning (LARP_FRAME_WARP_* overrides applied) [3mwith_fg[0m[2m=[0mtrue [3mfg_field[0m[2m=[0mtrue [3morbit[0m[2m=[0m0.0 [3mstick_pitch[0m[2m=[0m0.0 [3medge_pad[0m[2m=[0m96 [3mmax_deg[0m[2m=[0m1.899999976158142 [3minput_delay_ms[0m[2m=[0m0.0
+[2m2026-12-26T04:17:23.901060Z[0m [32m INFO[0m [2mvodka::run[0m[2m:[0m script guard on
+[2m2026-12-26T04:17:24.121464Z[0m [32m INFO[0m [2mvodka::subrender[0m[2m:[0m perf: critical-path priority boost for RT phase=78 (LARP_RT_PHASE_BOOST) on=true
+[2m2026-12-26T04:17:24.121533Z[0m [32m INFO[0m [2mvodka::subrender[0m[2m:[0m subrender wake: a wave's workers wake after its sentinels (LARP_SUBRENDER_DEFER_WAKE)
+[2m2026-12-26T04:17:24.121540Z[0m [32m INFO[0m [2mvodka::subrender[0m[2m:[0m perf: dynamic ready-aware subrender pop + collision-free EMA (LARP_LPT_DYNAMIC_POP) on=true
+[2m2026-12-26T04:17:24.121541Z[0m [32m INFO[0m [2mvodka::subrender[0m[2m:[0m subrender LPT: mode=Dynamic wave_lpt=true dyn_pop=true workers=6 lighting_boost=true rt_p78_boost=true skip_yield=false defer_wake=true
+[2m2026-12-26T04:17:24.121542Z[0m [32m INFO[0m [2mvodka::subrender[0m[2m:[0m recording threads: 6 (index bytes [21] for the added ones), 100 setters reach each; async compute off
+[2m2026-12-26T04:17:24.121600Z[0m [32m INFO[0m [2mlarp_gpu::bvh[0m[2m:[0m ray-tracing structure builder: the title's calls into it are hooked (prebuild, build, rehydrate, copy), and its structure memory's two functions (a block, a free); the host answers them while it has ray tracing
+[2m2026-12-26T04:17:24.121643Z[0m [32m INFO[0m [2mvodka::hooks[0m[2m:[0m hook: installed title fence wait (WaitOnAddress)
+[2m2026-12-26T04:17:24.121659Z[0m [32m INFO[0m [2mvodka::hooks[0m[2m:[0m hook: spatial audio initializer at title+0x1e7f580 hooked for COM diagnostics and endpoint fallback
+[2m2026-12-26T04:17:24.121674Z[0m [32m INFO[0m [2mvodka::hooks[0m[2m:[0m hook: audio mix unlocks when it has no output (title+0x5267747)
+[2m2026-12-26T04:17:24.122141Z[0m [32m INFO[0m [2mvodka::hooks[0m[2m:[0m hook: range allocator slot lock and free-node guard installed
+[2m2026-12-26T04:17:24.122574Z[0m [32m INFO[0m [2mlarp_hle::mouselook[0m[2m:[0m mouse aiming: 1:1 through the title's look (released on its menus, F10 and the weapon wheel) [3mat[0m[2m=[0m0x140e4e3d0 [3msensitivity[0m[2m=[0m0.001500000013038516 [3minvert_y[0m[2m=[0mfalse
+[2m2026-12-26T04:17:24.123261Z[0m [32m INFO[0m [2mlarp_hle::mouselook[0m[2m:[0m mouse aiming: dedicated raw-input thread active (decoupled from game window pump)
+[2m2026-12-26T04:17:24.124714Z[0m [32m INFO[0m [2mlarp_hle::mouselook[0m[2m:[0m menu mouse: map cursor, drag and wheel zoom hooked [3mzoom[0m[2m=[0mtrue [3mraycast[0m[2m=[0mtrue [3mhelpers[0m[2m=[0mtrue
+[2m2026-12-26T04:17:24.124954Z[0m [32m INFO[0m [2mlarp_hle::mouselook[0m[2m:[0m menu mouse: hover-to-select on the title's menus hooked
+[2m2026-12-26T04:17:24.125236Z[0m [32m INFO[0m [2mlarp_hle::mapmark[0m[2m:[0m map: a marker goes where the cursor is
+[2m2026-12-26T04:17:24.125242Z[0m [32m INFO[0m [2mlarp_hle::vehicle[0m[2m:[0m vehicle controls: keyboard driving on (W/S gas/brake, Space handbrake / boat jump, Q/E aircraft yaw, F5 on-foot toggle)
+[2m2026-12-26T04:17:24.125302Z[0m [32m INFO[0m [2mlarp_hle::vehicle[0m[2m:[0m vehicle controls: camera auto-center hook installed (F8 cycles auto/off/on) [3mmode[0m[2m=[0m"auto"
+[2m2026-12-26T04:17:24.125539Z[0m [32m INFO[0m [2mlarp_hle::native_actions[0m[2m:[0m native actions: hooked input update (instant minigame context + surgical PC actions) [3mnative_actions[0m[2m=[0mtrue [3mwheel_weapon_switch[0m[2m=[0mtrue
+[2m2026-12-26T04:17:24.125564Z[0m [32m INFO[0m [2mvodka::hooks[0m[2m:[0m pipelines: menu input enabled during startup, waiting at render phases
+[2m2026-12-26T04:17:24.125699Z[0m [32m INFO[0m [2mlarp_gpu::perf_flags[0m[2m:[0m perf: owned-copy slab heaps (LARP_COPY_SLAB) [3mon[0m[2m=[0mtrue
+[2m2026-12-26T04:17:24.125708Z[0m [32m INFO[0m [2mlarp_gpu::perf_flags[0m[2m:[0m perf: reuse freed copy-slab slots (LARP_COPY_SLAB_REUSE) [3mon[0m[2m=[0mtrue
+[2m2026-12-26T04:17:24.125712Z[0m [32m INFO[0m [2mlarp_gpu::ownedslab[0m[2m:[0m perf: bin bump copy slabs by producer and size (LARP_COPY_SLAB_BINS) [3mon[0m[2m=[0mfalse
+[2m2026-12-26T04:17:24.125716Z[0m [32m INFO[0m [2mlarp_gpu::ownedslab[0m[2m:[0m perf: gate copy slab growth on card budget (LARP_COPY_SLAB_BUDGET) [3mon[0m[2m=[0mfalse
+[2m2026-12-26T04:17:24.293791Z[0m [33m WARN[0m [2mlarp_gpu::nvprofile[0m[2m:[0m NVIDIA driver profile: the shader heap setting is not set, and writing it needs administrator rights: run `vodka.exe nvprofile` as administrator once, or set it by hand in this program's profile (NVIDIA Profile Inspector) [3msetting[0m[2m=[0m0x001abc0f [3mwhy[0m[2m=[0m"NvAPI_DRS_SetSetting: status -137"
+[2m2026-12-26T04:17:27.235629Z[0m [32m INFO[0m [2mlarp_gpu::host[0m[2m:[0m automatic GPU compatibility profile [3mmesh[0m[2m=[0mSome(false) [3mbarycentrics[0m[2m=[0mSome(false) [3mmesh_emulation[0m[2m=[0mtrue [3mno_barycentrics[0m[2m=[0mtrue
+[2m2026-12-26T04:17:27.235659Z[0m [32m INFO[0m [2mlarp_gpu::host[0m[2m:[0m host ray query policy [3mtier[0m[2m=[0mSome(10) [3mno_rt[0m[2m=[0mtrue [3mrt_miss[0m[2m=[0mtrue
+[2m2026-12-26T04:17:27.235843Z[0m [32m INFO[0m [2mlarp_gpu::vendor[0m[2m:[0m host device: vendor policy [3mvendor[0m[2m=[0mNvidia [3mfamily[0m[2m=[0mOther [3mrt_max_concurrent_builds[0m[2m=[0m0 [3mvendor_id[0m[2m=[0m0x10de [3mdevice[0m[2m=[0m0x1db1 [3mquirks[0m[2m=[0msampler-order,adaptive-cache,one-hardware-queue,tiled-alias-allowed,compact-prebuilt-rt [3mLARP_AMD_GLASS_PREPASS[0m[2m=[0m"n/a" [3mkills_go_on[0m[2m=[0m"off" [3mshader_opt[0m[2m=[0m32767 [3mfloat_bits[0m[2m=[0m0
+[2m2026-12-26T04:17:27.235869Z[0m [32m INFO[0m [2mlarp_gpu::host[0m[2m:[0m host device: selected hardware adapter [3mname[0m[2m=[0mNVIDIA Tesla V100-SXM2-16GB (RainCandy Technology) [3mluid[0m[2m=[0m00000000:006e9e5f [3musage[0m[2m=[0mGameplay [3mdriver_umd[0m[2m=[0m32.0.15.8278 [3mdriver_source[0m[2m=[0m"CheckInterfaceSupport" [3mnvidia[0m[2m=[0m"582.78" [3mvendor[0m[2m=[0m0x10de [3mdevice[0m[2m=[0m0x1db1 [3mvram_mib[0m[2m=[0m16144 [3mrdna2[0m[2m=[0mfalse
+[2m2026-12-26T04:17:27.235875Z[0m [32m INFO[0m [2mlarp_gpu::host[0m[2m:[0m host device: wave lanes [3mmin[0m[2m=[0m32 [3mmax[0m[2m=[0m32
+[2m2026-12-26T04:17:27.236092Z[0m [32m INFO[0m [2mlarp_gpu::host[0m[2m:[0m host device: resource binding [3mbinding_tier[0m[2m=[0m3
+[2m2026-12-26T04:17:27.260370Z[0m [32m INFO[0m [2mlarp_gpu::queues[0m[2m:[0m host queues: async compute [3menabled[0m[2m=[0mtrue [3mdefault[0m[2m=[0mtrue
+[2m2026-12-26T04:17:27.278535Z[0m [32m INFO[0m [2mlarp_gpu::host[0m[2m:[0m host device: D3D12 device made
+[2m2026-12-26T04:17:27.278552Z[0m [32m INFO[0m [2mlarp_gpu::sampler[0m[2m:[0m sampler: 16x anisotropic filtering (anisotropic_filtering, LARP_ANISO_16) [3mon[0m[2m=[0mtrue
+[2m2026-12-26T04:17:27.278837Z[0m [32m INFO[0m [2mlarp_gpu::pipeline::samplers[0m[2m:[0m static samplers: made first, in a fixed order (NVIDIA) [3msamplers[0m[2m=[0m31
+[2m2026-12-26T04:17:27.278863Z[0m [32m INFO[0m [2mlarp_gpu::ram[0m[2m:[0m PC memory: free, held by the layer, and let go for want of it since the last line (estimates) [3mpressure[0m[2m=[0m"at the start" [3mram_mb[0m[2m=[0m32238 [3mram_free_mb[0m[2m=[0m17607 [3mcommit_limit_mb[0m[2m=[0m97774 [3mcommit_free_mb[0m[2m=[0m71688 [3mgame_ram_mb[0m[2m=[0m425 [3mgame_commit_mb[0m[2m=[0m322 [3mheld_buffers_mb[0m[2m=[0m0 [3mof_them_free_mb[0m[2m=[0m0 [3mheld_pages_mb[0m[2m=[0mSome(0) [3mheld_reads_mb[0m[2m=[0mSome(0) [3mdriver_cache_mapped_mb[0m[2m=[0m0 [3mcard_copies[0m[2m=[0mtrue [3mlet_go_pages_mb[0m[2m=[0m0 [3mlet_go_reads_mb[0m[2m=[0m0 [3mlet_go_heaps_mb[0m[2m=[0m0
+[2m2026-12-26T04:17:27.288961Z[0m [32m INFO[0m [2mlarp_gpu::perf_flags[0m[2m:[0m perf: one heap creation per kind at a time, upload heaps ahead (LARP_HEAP_GROW_ONE) [3mon[0m[2m=[0mtrue
+[2m2026-12-26T04:17:27.293754Z[0m [32m INFO[0m [2mlarp_gpu::residency[0m[2m:[0m residency: WDDM tiered residency priorities (LARP_RESIDENCY_PRIORITY) [3mon[0m[2m=[0mtrue
+[2m2026-12-26T04:17:27.297084Z[0m [32m INFO[0m [2mlarp_gpu::host::fedscatter[0m[2m:[0m fed snapshots: one dispatch a batch
+[2m2026-12-26T04:17:27.297115Z[0m [32m INFO[0m [2mvodka::run[0m[2m:[0m quality levels: title code patched [3mpatch[0m[2m=[0m"GI: probe buffers sized for the current level"
+[2m2026-12-26T04:17:27.297275Z[0m [32m INFO[0m [2mvodka::hooks[0m[2m:[0m hook: motion vectors follow the camera through fast turns (title+0x8752d4)
+[2m2026-12-26T04:17:27.297337Z[0m [32m INFO[0m [2mvodka::batch_contexts[0m[2m:[0m frame batch take recovery enabled
+[2m2026-12-26T04:17:27.297911Z[0m [32m INFO[0m [2mlarp_hle::fov[0m[2m:[0m field of view: hook installed (F10, the four FOV rows)
+[2m2026-12-26T04:17:27.298703Z[0m [32m INFO[0m [2mvodka::rain[0m[2m:[0m rain fix: live toggle available [3menabled[0m[2m=[0mtrue
+[2m2026-12-26T04:17:27.299127Z[0m [32m INFO[0m [2mlarp_hle::modules::placement[0m[2m:[0m title threads: denormal floats flushed to zero as on the console (LARP_DENORMALS=keep turns it off) [3mflush[0m[2m=[0mtrue
+[2m2026-12-26T04:17:27.342147Z[0m [33m WARN[0m [2mlarp_hle::modules::kernel[0m[2m:[0m host DLL: outside the host policy, refused [3mdll[0m[2m=[0m"rpcrt4.dll"
+[2m2026-12-26T04:17:27.342303Z[0m [32m INFO[0m [2mlarp_hle::modules::placement[0m[2m:[0m title thread priority capped at ABOVE_NORMAL (+1) on <=12T bound/logical pool (MiniXS #501; LARP_TITLE_PRIORITY_MAX=off disables) [3mmax_priority[0m[2m=[0m1 [3mlogical[0m[2m=[0m8
+[2m2026-12-26T04:17:27.342755Z[0m [32m INFO[0m [2mlarp_hle::modules::placement[0m[2m:[0m audio: time-critical title thread [3meco_qos_disabled[0m[2m=[0mtrue [3mmmcss_opt_in[0m[2m=[0mfalse
+[2m2026-12-26T04:17:27.355607Z[0m [32m INFO[0m [2mlarp_hle::modules::dstorage[0m[2m:[0m dstorage: workers [3mworkers[0m[2m=[0m12 [3mrequested[0m[2m=[0m12 [3mburst[0m[2m=[0m0 [3mburst_pending_reads[0m[2m=[0mNone [3mparallelism[0m[2m=[0m20 [3mecores[0m[2m=[0m12 [3mram_gib[0m[2m=[0mSome(31) [3mtopology_v2[0m[2m=[0mfalse [3mbarrier_prio[0m[2m=[0mtrue [3mland_protect[0m[2m=[0mtrue [3mshield[0m[2m=[0mtrue
+[2m2026-12-26T04:17:27.355842Z[0m [32m INFO[0m [2mlarp_hle::modules::placement[0m[2m:[0m thread placement: background decompression & in-world pipeline workers offloaded to E-cores (LARP_BG_ECORES=1) [3mecores[0m[2m=[0m"2-5, 10-17" [3mcount[0m[2m=[0m12
+[2m2026-12-26T04:17:27.417047Z[0m [33m WARN[0m [2mlarp_hle::settings[0m[2m:[0m Series S native TAAU: using stock 2/3 scaling mode instead of unverified larger render pool
+[2m2026-12-26T04:17:27.417090Z[0m [32m INFO[0m [2mlarp_hle::settings[0m[2m:[0m settings: draw apply AppliedDraw { lod_scale: 1.0, grass_lod: 0.75, small_cull_threshold: 1.0 }
+[2m2026-12-26T04:17:27.417134Z[0m [32m INFO[0m [2mvodka::hooks[0m[2m:[0m hook: back-buffer block of 0x5200000 bytes for a 1920x1080 output, 2 of 2 budgets patched [3multrawide_ui[0m[2m=[0mNone
+[2m2026-12-26T04:17:27.435836Z[0m [32m INFO[0m [2mlarp_gpu::device[0m[2m:[0m device: D3D12.X device made [3mversion[0m[2m=[0m0x20004
+[2m2026-12-26T04:17:27.436260Z[0m [32m INFO[0m [2mlarp_gpu::list::thin[0m[2m:[0m deferred lists: list calls are written down and translated by threads of ours (LARP_DEFER_LISTS=1, or auto: as tried) [3mthreads[0m[2m=[0m8 [3mcap_16t[0m[2m=[0mfalse [3mearly_priority[0m[2m=[0mtrue [3mlargest_first[0m[2m=[0mtrue [3mearly_large[0m[2m=[0mtrue [3mpriority[0m[2m=[0m"demand_above_normal" [3mpriority_hold[0m[2m=[0mtrue [3mtail_boost[0m[2m=[0mtrue [3mspin_us[0m[2m=[0m0 [3mbackground_max[0m[2m=[0m0 [3mbackground_phase[0m[2m=[0mfalse [3madaptive_shed[0m[2m=[0mfalse [3mdisable_throttling[0m[2m=[0mtrue [3mcores[0m[2m=[0m"all"
+[2m2026-12-26T04:17:27.436380Z[0m [32m INFO[0m [2mlarp_gpu::perf_flags[0m[2m:[0m perf: retain transient tables across streaming (LARP_TRANSIENT_KEEP_ON_STREAM) [3mon[0m[2m=[0mtrue
+[2m2026-12-26T04:17:27.436385Z[0m [32m INFO[0m [2mlarp_gpu::perf_flags[0m[2m:[0m perf: prefetch staged descriptors (LARP_STAND_PREFETCH) [3mon[0m[2m=[0mtrue
+[2m2026-12-26T04:17:27.436405Z[0m [32m INFO[0m [2mlarp_gpu::draw[0m[2m:[0m perf: revalidate deferred CBV scratch across indirect epochs (LARP_CBV_SCRATCH_REUSE) [3mon[0m[2m=[0mfalse
+[2m2026-12-26T04:17:27.448434Z[0m [32m INFO[0m [2mlarp_gpu::dxgi[0m[2m:[0m display: the mode reported to the title [3mwidth[0m[2m=[0m3840 [3mheight[0m[2m=[0m2160
+[2m2026-12-26T04:17:27.448451Z[0m [32m INFO[0m [2mlarp_gpu::frame[0m[2m:[0m frame interval: asked by the title [3minterval[0m[2m=[0m16.667ms [3masked_us[0m[2m=[0m16667
+[2m2026-12-26T04:17:27.448473Z[0m [32m INFO[0m [2mlarp_hle::modules::xmem[0m[2m:[0m XMemVirtualAlloc: reserved 32-bit title placeholder [3msize[0m[2m=[0m193986560
+[2m2026-12-26T04:17:27.452823Z[0m [32m INFO[0m [2mlarp_gpu::perf_flags[0m[2m:[0m perf: group descriptor stripes (LARP_DESCRIPTOR_COARSE_STRIPES) [3mon[0m[2m=[0mtrue
+[2m2026-12-26T04:17:27.459788Z[0m [32m INFO[0m [2mlarp_gpu::perf_flags[0m[2m:[0m perf: evict views at the last texture release (LARP_PLACED_DROP_EVICT) [3mon[0m[2m=[0mtrue
+[2m2026-12-26T04:17:27.470173Z[0m [32m INFO[0m [2mlarp_gpu::cullfirst[0m[2m:[0m culling: the title's culling chain waits for its pipelines and is never skipped (LARP_CULL_FIRST) [3mon[0m[2m=[0mtrue
+[2m2026-12-26T04:17:27.473490Z[0m [32m INFO[0m [2mlarp_gpu::pipeline::make[0m[2m:[0m pipelines: selective startup for lazy compilation [3mdrawn[0m[2m=[0m0
+[2m2026-12-26T04:17:27.473996Z[0m [32m INFO[0m [2mlarp_gpu::perf_flags[0m[2m:[0m perf: report long texture drain waits (LARP_TEXEVENTS_WAIT_LOG) [3mon[0m[2m=[0mtrue
+[2m2026-12-26T04:17:27.474005Z[0m [32m INFO[0m [2mlarp_gpu::perf_flags[0m[2m:[0m perf: defer blocked texture addresses independently (LARP_TEXEVENTS_DEFER_BLOCKED) [3mon[0m[2m=[0mtrue
+[2m2026-12-26T04:17:27.474290Z[0m [32m INFO[0m [2mvodka::hooks[0m[2m:[0m native upscaler mode selection; resource creation not established [3mpicked[0m[2m=[0m7 [3manswered[0m[2m=[0m6 [3mcaps[0m[2m=[0m96
+[2m2026-12-26T04:17:27.474301Z[0m [32m INFO[0m [2mvodka::hooks[0m[2m:[0m upscaler: the title's own renders at 1280x720 of a 1920x1080 output (the title's own scale; set the render scale to change it)
+[2m2026-12-26T04:17:27.474377Z[0m [32m INFO[0m [2mlarp_gpu::perf_flags[0m[2m:[0m perf: streamed memory stays committed across reuse (LARP_STREAM_KEEP_COMMIT) [3mon[0m[2m=[0mtrue
+[2m2026-12-26T04:17:27.475553Z[0m [32m INFO[0m [2mlarp_gpu::perf_flags[0m[2m:[0m perf: placed textures' allocation info asked once (LARP_TEXTURE_ALLOC_INFO_CACHE) [3mon[0m[2m=[0mtrue
+[2m2026-12-26T04:17:27.475574Z[0m [32m INFO[0m [2mlarp_gpu::perf_flags[0m[2m:[0m perf: placed textures' heap search narrowed (LARP_TEXHEAP_FAST_SEARCH) [3mon[0m[2m=[0mtrue
+[2m2026-12-26T04:17:27.475618Z[0m [32m INFO[0m [2mlarp_gpu::texheap[0m[2m:[0m placed textures: host textures cut from D3D12 Memory Allocator's size-segregated pools (top block 128 MiB)
+[2m2026-12-26T04:17:27.477874Z[0m [32m INFO[0m [2mlarp_gpu::perf_flags[0m[2m:[0m perf: shared texture upload arenas (LARP_UPLOAD_ARENA_SHARED) [3mon[0m[2m=[0mtrue
+[2m2026-12-26T04:17:27.484663Z[0m [32m INFO[0m [2mlarp_gpu::perf_flags[0m[2m:[0m perf: background texture upload arena refill (LARP_UPLOAD_ARENA_AHEAD) [3mon[0m[2m=[0mtrue
+[2m2026-12-26T04:17:27.484752Z[0m [32m INFO[0m [2mlarp_gpu::texevents[0m[2m:[0m textures: views start at the first level whose bytes are there (LARP_FILLED_LEVELS) [3mon[0m[2m=[0mtrue
+[2m2026-12-26T04:17:27.498427Z[0m [32m INFO[0m [2mlarp_hle::modules::dstorage::inflate_cache[0m[2m:[0m dstorage: decoded zlib working set [3mmb[0m[2m=[0m512
+[2m2026-12-26T04:17:27.498864Z[0m [32m INFO[0m [2mlarp_hle::modules::dstorage[0m[2m:[0m dstorage: zlib streams inflated with libdeflate 1.27 (set LARP_INFLATE=zlib for zlib-rs)
+[2m2026-12-26T04:17:27.635253Z[0m [32m INFO[0m [2mlarp_gpu::pipeline::make[0m[2m:[0m host pipeline workers: started [3mworkers[0m[2m=[0m8 [3mwhile_held[0m[2m=[0m8 [3mlogical[0m[2m=[0m20 [3mram_gib[0m[2m=[0mSome(31) [3mavail_phys_mb[0m[2m=[0mSome(16634)
+[2m2026-12-26T04:17:27.635959Z[0m [32m INFO[0m [2mlarp_gpu::pipeline::make[0m[2m:[0m host pipeline workers: admission [3mworkers[0m[2m=[0m8 [3mceiling[0m[2m=[0m8 [3mavail_phys_mb[0m[2m=[0mSome(16634) [3mcause[0m[2m=[0m"fitted at start"
+[2m2026-12-26T04:17:27.636124Z[0m [32m INFO[0m [2mlarp_gpu::pipeline::make[0m[2m:[0m pipelines: graphics_no_depth startup preload mode [3mmode[0m[2m=[0mAuto
+[2m2026-12-26T04:17:27.636165Z[0m [32m INFO[0m [2mlarp_gpu::pipeline::make[0m[2m:[0m host pipeline workers: in-world concurrency caps [3mbackground[0m[2m=[0m3 [3mrequested[0m[2m=[0m4 [3mlogical[0m[2m=[0m20
+[2m2026-12-26T04:17:27.636711Z[0m [32m INFO[0m [2mlarp_gpu::descriptor::host[0m[2m:[0m large descriptor heap probe failed; using portable capacity [3mrequested[0m[2m=[0m2097152 [3merror[0m[2m=[0m参数错误。 (0x80070057) [3mhresult[0m[2m=[0mHRESULT(0x80070057)
+[2m2026-12-26T04:17:27.637133Z[0m [32m INFO[0m [2mlarp_gpu::descriptor::host[0m[2m:[0m host view heaps: hold 1000000 views, view indices are clamped to the null slot at the end from the first shader on [3mviews[0m[2m=[0m1000000
+[2m2026-12-26T04:17:27.637135Z[0m [32m INFO[0m [2mlarp_gpu::descriptor::host[0m[2m:[0m descriptor tables as lists of view slots: the title's slots end at 606782, a null slot; 131072 single slots and 262144 staged views follow [3mtitle_slots[0m[2m=[0m606782
+[2m2026-12-26T04:17:27.640337Z[0m [32m INFO[0m [2mlarp_gpu::formatviews[0m[2m:[0m format views: a texture shaders write in a format the pair table casts is made castable to the format it is read in, and the views placed at its memory in that format are views of it (without the host's answer: copied into a texture of their own) [3mrelaxed_format_casting[0m[2m=[0mtrue [3mdevice10[0m[2m=[0mtrue
+[2m2026-12-26T04:17:27.640906Z[0m [32m INFO[0m [2mlarp_gpu::cardmem[0m[2m:[0m streaming pressure: VRAM headroom percentage [3mpct[0m[2m=[0m5 [3mdedicated_mb[0m[2m=[0m16144
+[2m2026-12-26T04:17:27.641260Z[0m [32m INFO[0m [2mlarp_gpu::drivercache[0m[2m:[0m driver shader cache: already mapped, trimming at the start [3mmapped_mb[0m[2m=[0m4096
+[2m2026-12-26T04:17:27.643148Z[0m [32m INFO[0m [2mlarp_gpu::reflex[0m[2m:[0m Reflex: low latency mode on; the update thread sleeps before each game tick for as long as the driver says [3mboost[0m[2m=[0mtrue
+[2m2026-12-26T04:17:27.643254Z[0m [32m INFO[0m [2mlarp_gpu::host::sendprep[0m[2m:[0m send as prepared: each group of a submission goes to the queue once prepared [3mmode[0m[2m=[0m"1" [3mparts[0m[2m=[0m2 [3mmin_weight[0m[2m=[0m512 [3mmax_inflight[0m[2m=[0m2
+[2m2026-12-26T04:17:27.644978Z[0m [32m INFO[0m [2mlarp_gpu::residency[0m[2m:[0m residency: the shared alias pool's heaps at the render targets' priority (LARP_RESIDENCY_ALIAS_POOL) [3mon[0m[2m=[0mtrue
+[2m2026-12-26T04:17:27.645013Z[0m [32m INFO[0m [2mlarp_gpu::residency[0m[2m:[0m target residency priority [3mclass[0m[2m=[0m"Textures/writable" [3mrequested[0m[2m=[0m"high" [3mapplied[0m[2m=[0mtrue
+[2m2026-12-26T04:17:27.645955Z[0m [32m INFO[0m [2mlarp_gpu::host[0m[2m:[0m host submissions: in-flight list limit [3meffective[0m[2m=[0m256 [3mrequested[0m[2m=[0mNone
+[2m2026-12-26T04:17:27.646876Z[0m [32m INFO[0m [2mlarp_gpu::frame[0m[2m:[0m frame interval: asked by the title [3minterval[0m[2m=[0m16.667ms [3masked_us[0m[2m=[0m16667
+[2m2026-12-26T04:17:27.650972Z[0m [32m INFO[0m [2mlarp_gpu::shader_cache[0m[2m:[0m shader cache: translation identity [3mprofile[0m[2m=[0mNone [3msignature[0m[2m=[0m09a75681af6b92ef858f3e9b1368a16a [3mreason[0m[2m=[0m"host or build"
+[2m2026-12-26T04:17:27.658973Z[0m [32m INFO[0m [2mlarp_gpu::host[0m[2m:[0m host device: mesh shaders [3msupported[0m[2m=[0mfalse
+[2m2026-12-26T04:17:27.668873Z[0m [32m INFO[0m [2mlarp_gpu::wcheap[0m[2m:[0m write-combined heap: original ownership policy active [3mmode[0m[2m=[0m0
+[2m2026-12-26T04:17:27.691082Z[0m [32m INFO[0m [2mlarp_gpu::pipeline[0m[2m:[0m shader translations: shed DXIL blobs after warmup (reloaded from shader cache on demand) [3mcount[0m[2m=[0m42 [3mfreed_mb[0m[2m=[0m0.1
+[2m2026-12-26T04:17:27.731385Z[0m [32m INFO[0m [2mlarp_gpu::host[0m[2m:[0m display mode: windowed
+[2m2026-12-26T04:17:27.731707Z[0m [32m INFO[0m [2mlarp_gpu::host[0m[2m:[0m swap chain: presenting to a window [3mwidth[0m[2m=[0m1920 [3mheight[0m[2m=[0m1080 [3mformat[0m[2m=[0m28 [3mtearing[0m[2m=[0mtrue [3mvsync[0m[2m=[0mfalse [3msync_interval[0m[2m=[0m0
+[2m2026-12-26T04:17:27.830750Z[0m [32m INFO[0m [2mlarp_gpu::drivercache[0m[2m:[0m driver shader cache: checked views during pipeline creation [3mmapped_mb[0m[2m=[0m4096 [3mnew_views[0m[2m=[0m1 [3mretrim[0m[2m=[0mfalse [3mskipped[0m[2m=[0m0 [3melapsed_ms[0m[2m=[0m189
+[2m2026-12-26T04:17:27.884479Z[0m [33m WARN[0m [2mlarp_gpu::dlss[0m[2m:[0m Series S native TAAU: unverified scale above two thirds; preserving the title's render and resolve sizes
+[2m2026-12-26T04:17:27.884923Z[0m [32m INFO[0m [2mlarp_gpu::rt[0m[2m:[0m host ray tracing: the device's ray-tracing tier [3mtier[0m[2m=[0m1.0
+[2m2026-12-26T04:17:27.884929Z[0m [33m WARN[0m [2mlarp_gpu::rt[0m[2m:[0m host ray tracing: needs tier 1.1 (inline ray queries, the tier-1.1 vertex formats)
+[2m2026-12-26T04:17:27.884929Z[0m [33m WARN[0m [2mlarp_gpu::rt[0m[2m:[0m host ray tracing: off, the title's build, rehydrate and copy calls make no structures, and the dispatches of the programs translated with host queries are dropped
+larp: first-chance exception 0xc0000005 at larp-image-b99f876b74d4a77f.dll+0xbfb84c (read 0xc: nothing mapped there)
+  access fault instruction bytes: 8b 70 0c e8 dc b8 39 04 48 89 c1 48 89 c7 e8
+  rax 0x0 rbx 0x208d42d9188 rcx 0x40 rdx 0x0 rsi 0x90738a680 rdi 0x90738a5c0 rsp 0x1be18ff620 rbp 0x4000
+  r8 0x1 r9 0x2edc1900 r10 0x7ff67be4c400 r11 0x956fdfbfc r12 0x0 r13 0x88 r14 0x0 r15 0xffffffff00000000
+  #0  larp-image-b99f876b74d4a77f.dll+0xbfb84c
+  #1  larp-image-b99f876b74d4a77f.dll+0x24735e1
+  #2  larp-image-b99f876b74d4a77f.dll+0x23cf580
+  #3  larp-image-b99f876b74d4a77f.dll+0x23cf2d3
+  #4  larp-image-b99f876b74d4a77f.dll+0x23cf104
+  #5  larp-image-b99f876b74d4a77f.dll+0x2215eca
+  #6  vodka.exe+0xbef96e
+  #7  KERNEL32.DLL+0x2e8d7
+  #8  ntdll.dll+0x8c53c
+  script guard: handles of a missing object skipped 0 and 0 times, entity searches without a model answered 0 times, repeats given up 0
+larp: unhandled exception 0xc0000005 at larp-image-b99f876b74d4a77f.dll+0xbfb84c (read 0xc: nothing mapped there)
+  access fault instruction bytes: 8b 70 0c e8 dc b8 39 04 48 89 c1 48 89 c7 e8
+  rax 0x0 rbx 0x208d42d9188 rcx 0x40 rdx 0x0 rsi 0x90738a680 rdi 0x90738a5c0 rsp 0x1be18ff620 rbp 0x4000
+  r8 0x1 r9 0x2edc1900 r10 0x7ff67be4c400 r11 0x956fdfbfc r12 0x0 r13 0x88 r14 0x0 r15 0xffffffff00000000
+  #0  larp-image-b99f876b74d4a77f.dll+0xbfb84c
+  #1  larp-image-b99f876b74d4a77f.dll+0x24735e1
+  #2  larp-image-b99f876b74d4a77f.dll+0x23cf580
+  #3  larp-image-b99f876b74d4a77f.dll+0x23cf2d3
+  #4  larp-image-b99f876b74d4a77f.dll+0x23cf104
+  #5  larp-image-b99f876b74d4a77f.dll+0x2215eca
+  #6  vodka.exe+0xbef96e
+  #7  KERNEL32.DLL+0x2e8d7
+  #8  ntdll.dll+0x8c53c
+  script guard: handles of a missing object skipped 0 and 0 times, entity searches without a model answered 0 times, repeats given up 0
+[2m2026-12-26T04:17:27.887437Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\backtrace.cc:99:XSystemGetConsoleId(): 00000000000000000000000000000000000001
+[2m2026-12-26T04:17:27.887927Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `Build Type`, value: `vb`
+[2m2026-12-26T04:17:27.887935Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `Code Branch`, value: `sub_story`
+[2m2026-12-26T04:17:27.887937Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `Code Config`, value: `Master`
+[2m2026-12-26T04:17:27.887940Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `Data Branch`, value: `sub_story`
+[2m2026-12-26T04:17:27.887942Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `Data Version`, value: `930.048.020-vb_sub_story`
+[2m2026-12-26T04:17:27.887945Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `Game Environment`, value: `unknown`
+[2m2026-12-26T04:17:27.887946Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `Game Locale`, value: `US`
+[2m2026-12-26T04:17:27.887948Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `Game SKU`, value: `ROW`
+[2m2026-12-26T04:17:27.887949Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `Game Version`, value: `930.048.020`
+[2m2026-12-26T04:17:27.887951Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `Game Version Ext`, value: `930048`
+[2m2026-12-26T04:17:27.887953Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `Game Version Major`, value: `930`
+[2m2026-12-26T04:17:27.887954Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `Sandbox`, value: `RETAIL`
+[2m2026-12-26T04:17:27.887956Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `SharedId`, value: `042489fe94f011dd9ca953a7c66ee77d`
+[2m2026-12-26T04:17:27.887957Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `TitleID`, value: `7952987a`
+[2m2026-12-26T04:17:27.887959Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `build_type`, value: `Master`
+[2m2026-12-26T04:17:27.887961Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `build_version`, value: `930.048.020-vb_sub_story`
+[2m2026-12-26T04:17:27.887962Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `build_version_a`, value: `930`
+[2m2026-12-26T04:17:27.887964Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `build_version_b`, value: `48`
+[2m2026-12-26T04:17:27.887965Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `build_version_c`, value: `20`
+[2m2026-12-26T04:17:27.887966Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `device.model`, value: `Xbox Series S`
+[2m2026-12-26T04:17:27.887968Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `guid`, value: `00000000-0000-0000-0000-000000000000`
+[2m2026-12-26T04:17:27.887970Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `memory.load_percent`, value: `49`
+[2m2026-12-26T04:17:27.887971Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `platform`, value: `scarlett`
+[2m2026-12-26T04:17:27.887972Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `system.memory.free`, value: `16749976`
+[2m2026-12-26T04:17:27.887975Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `system.memory.swap.free`, value: `68908320`
+[2m2026-12-26T04:17:27.887978Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `system.memory.swap.total`, value: `100121496`
+[2m2026-12-26T04:17:27.887979Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `system.memory.total`, value: `33012632`
+[2m2026-12-26T04:17:27.887981Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `vm.vma.size`, value: `137438953344`
+[2m2026-12-26T04:17:27.887982Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `xbox.device_type`, value: `6`
+[2m2026-12-26T04:17:27.887983Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `xbox.family`, value: `Xbox`
+[2m2026-12-26T04:17:27.887985Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `xbox.id`, value: `00000000000000000000000000000000000001`
+[2m2026-12-26T04:17:27.887987Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `xbox.os.host_version`, value: `10.0.22000.0`
+[2m2026-12-26T04:17:27.887988Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:488:parameter `xbox.os.version`, value: `10.0.22000.0`
+[2m2026-12-26T04:17:27.888327Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:505:Added file 'crashcontext.log' (t:\game_scarlett_master-20261226-121727-28420.crash.log)
+[2m2026-12-26T04:17:27.939096Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:505:Added file 'upload_file_minidump' (T:\00000000-0000-0000-0000-000000000000.dmp)
+[2m2026-12-26T04:17:27.956079Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:291:URL: https://submit.backtrace.io/paradise/40d97e6dbe025ce8f3d1c0f146a90f6d7878fae3d7c57d20f10b5f9af6985ced/minidump
+[2m2026-12-26T04:17:27.956089Z[0m [32m INFO[0m [2mtitle[0m[2m:[0m BacktraceBreakpad:c:\code\xbox\breakpad\src\src\common\windows\http_upload.cc:292:Payload size: 50396836

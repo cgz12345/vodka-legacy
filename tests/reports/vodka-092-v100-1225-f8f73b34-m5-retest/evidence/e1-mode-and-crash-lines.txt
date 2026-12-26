@@ -1,0 +1,27 @@
+   73 2026-12-26T04:17:27.235659Z  INFO larp_gpu::host: host ray query policy tier=Some(10) no_rt=true rt_miss=true
+   75 2026-12-26T04:17:27.235869Z  INFO larp_gpu::host: host device: selected hardware adapter name=NVIDIA Tesla V100-SXM2-16GB (RainCandy Technology) luid=00000000:006e9e5f usage=Gameplay driver_umd=32.0.15.8278 driver_source="CheckInterfaceSupport" nvidia="582.78" vendor=0x10de device=0x1db1 vram_mib=16144 rdna2=false
+   97 2026-12-26T04:17:27.417047Z  WARN larp_hle::settings: Series S native TAAU: using stock 2/3 scaling mode instead of unverified larger render pool
+  114 2026-12-26T04:17:27.474290Z  INFO vodka::hooks: native upscaler mode selection; resource creation not established picked=7 answered=6 caps=96
+  115 2026-12-26T04:17:27.474301Z  INFO vodka::hooks: upscaler: the title's own renders at 1280x720 of a 1920x1080 output (the title's own scale; set the render scale to change it)
+  148 2026-12-26T04:17:27.884479Z  WARN larp_gpu::dlss: Series S native TAAU: unverified scale above two thirds; preserving the title's render and resolve sizes
+  150 2026-12-26T04:17:27.884929Z  WARN larp_gpu::rt: host ray tracing: needs tier 1.1 (inline ray queries, the tier-1.1 vertex formats)
+  151 2026-12-26T04:17:27.884929Z  WARN larp_gpu::rt: host ray tracing: off, the title's build, rehydrate and copy calls make no structures, and the dispatches of the programs translated with host queries are dropped
+  152 larp: first-chance exception 0xc0000005 at larp-image-b99f876b74d4a77f.dll+0xbfb84c (read 0xc: nothing mapped there)
+  153   access fault instruction bytes: 8b 70 0c e8 dc b8 39 04 48 89 c1 48 89 c7 e8
+  166 larp: unhandled exception 0xc0000005 at larp-image-b99f876b74d4a77f.dll+0xbfb84c (read 0xc: nothing mapped there)
+  167   access fault instruction bytes: 8b 70 0c e8 dc b8 39 04 48 89 c1 48 89 c7 e8
+----- crash block (err.txt lines 152..165) -----
+  152 larp: first-chance exception 0xc0000005 at larp-image-b99f876b74d4a77f.dll+0xbfb84c (read 0xc: nothing mapped there)
+  153   access fault instruction bytes: 8b 70 0c e8 dc b8 39 04 48 89 c1 48 89 c7 e8
+  154   rax 0x0 rbx 0x208d42d9188 rcx 0x40 rdx 0x0 rsi 0x90738a680 rdi 0x90738a5c0 rsp 0x1be18ff620 rbp 0x4000
+  155   r8 0x1 r9 0x2edc1900 r10 0x7ff67be4c400 r11 0x956fdfbfc r12 0x0 r13 0x88 r14 0x0 r15 0xffffffff00000000
+  156   #0  larp-image-b99f876b74d4a77f.dll+0xbfb84c
+  157   #1  larp-image-b99f876b74d4a77f.dll+0x24735e1
+  158   #2  larp-image-b99f876b74d4a77f.dll+0x23cf580
+  159   #3  larp-image-b99f876b74d4a77f.dll+0x23cf2d3
+  160   #4  larp-image-b99f876b74d4a77f.dll+0x23cf104
+  161   #5  larp-image-b99f876b74d4a77f.dll+0x2215eca
+  162   #6  vodka.exe+0xbef96e
+  163   #7  KERNEL32.DLL+0x2e8d7
+  164   #8  ntdll.dll+0x8c53c
+  165   script guard: handles of a missing object skipped 0 and 0 times, entity searches without a model answered 0 times, repeats given up 0

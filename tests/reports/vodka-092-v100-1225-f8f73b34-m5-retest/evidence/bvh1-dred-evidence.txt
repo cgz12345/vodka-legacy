@@ -1,0 +1,150 @@
+bvh1 DRED / breadcrumb / fence evidence
+launch 2026-12-26T04:12:45Z, rc=2289696773, total=117.8s, world=None
+
+[DRED enable] 2026-12-26T04:12:46.716845Z  INFO larp_gpu::host: device-removed data (DRED) on (LARP_D3D12_DRED): auto-breadcrumbs and page faults are recorded for a GPU crash's report, at a little GPU and CPU time
+[DRED collect] 2026-12-26T04:14:37.712230Z ERROR larp_gpu::host: device removal: collecting DRED data
+[DRED fault / page-fault address lines] 0
+
+[queue fence / card wait]
+  2026-12-26T04:14:30.031367Z  WARN larp_gpu::host::cardwait: card wait 1: the relay not finished after 5 s; it waits for the graphics queue to reach 15375; graphics queue reached 15374 of 15375 wanted; compute queue reached 0 of 0 wanted; copy queue reached 4109 of 4109 wanted; last cross-queue waits: graphics for compute 0, compute for graphics 0; submissions started 15070, finished 15069
+  2026-12-26T04:14:37.713486Z ERROR larp_gpu::host: in the line at the failure: 1 flights, oldest first (the order they land in): submissions [15070]
+  2026-12-26T04:14:37.713421Z ERROR larp_gpu::host: device removal: the submitting thread was between submissions (1 submissions started and not finished), of 0 lists, for 12684.2 ms; pipelines: no creation running; objects let go at once 10736 and after a running submission 191999; submissions started 15070 finished 15069; the last 96 things done, newest last:
+
+[breadcrumbs (done/count, list)] 85 entries
+   0 10/10 None
+   1 2/2 None
+   2 6/6 None
+   3 2/2 None
+   4 100/100 None
+   5 911/911 None
+   6 99/99 None
+   7 6/6 None
+   8 100/100 None
+   9 2/2 None
+  10 4/4 None
+  11 99/99 None
+  12 4/4 None
+  13 5/5 None
+  14 112/112 None
+  15 83/83 None
+  16 3/3 None
+  17 2/2 None
+  18 1938/1938 None
+  19 2/2 None
+  20 29/29 None
+  21 12/12 None
+  22 3/3 None
+  23 154/154 None
+  24 2/2 None
+  25 91/91 None
+  26 2/2 None
+  27 191/191 None
+  28 2/2 None
+  29 12/12 None
+  30 2/2 None
+  31 5/5 None
+  32 2/2 None
+  33 3/3 None
+  34 2/2 None
+  35 42/42 None
+  36 42/42 None
+  37 2/2 None
+  38 17/17 None
+  39 2/2 None
+  40 28/28 None
+  41 2/2 None
+  42 4/4 None
+  43 2/2 None
+  44 59/59 None
+  45 2/2 None
+  46 69/69 None
+  47 2/2 None
+  48 269/269 None
+  49 2/2 None
+  50 34/34 None
+  51 10/10 None
+  52 24/24 None
+  53 2/2 None
+  54 18/18 None
+  55 2/2 None
+  56 10/10 None
+  57 2/2 None
+  58 2/2 None
+  59 7/7 None
+  60 2/2 Some(1)
+  61 10/10 Some(2)
+  62 2/2 Some(3)
+  63 10/10 Some(4)
+  64 2/2 Some(5)
+  65 10/10 Some(6)
+  66 2/2 Some(7)
+  67 10/10 Some(8)
+  68 3/3 None
+  69 4157/9017 Some(13)
+  70 0/2 Some(14)
+  71 0/5 Some(15)
+  72 0/2 Some(16)
+  73 0/21 Some(17)
+  74 0/2 Some(18)
+  75 0/4 Some(19)
+  76 0/2 Some(20)
+  77 0/45 Some(21)
+  78 0/3 None
+  79 0/61 Some(24)
+  80 0/2 Some(25)
+  81 0/382 Some(26)
+  82 0/2 Some(27)
+  83 0/765 Some(28)
+  84 0/2 Some(29)
+
+[stopped list] command 4157 of 9017, op 6 Dispatch, list 13 (id 26081)
+  pipelines_all (31): ced45910ad577dcb 3cf39f4495b908d0 8f9eb68d0c6dd5cf 3cea4534bbc15632 f6e47efa50226beb 3b90165a77d95cdf 6f6a359d1166bb27 4b5aedc0e96b0770 198f6dfd2b81bcea cb9647e77864cb3a 3df629ffc3d0a2a6 f28a33a89eaa2caa ffd93c8a029ff016 5552dac6a2b7a1fd 162216b9cfd91aaf 4ddd6f9702fab2a7 5e68767498c57eb6 caa78b8ca62bc3d6 28918b7150a7aad5 f94e5d8bf4e1cf05 190fbf0ebe040169 a63e2dfc25ba3155 9205d2655bf8cc88 894c91654720595f 5c09eb42b7a3c362 35e51bb27a463294 c85822de2e41cfaa 7bb5b1b91d283a28 a197f50cd8481541 969c1cef8b783b39 e30970f1727063fd
+  in spilled builder set (26 of 52): 162216b9cfd91aaf 190fbf0ebe040169 198f6dfd2b81bcea 28918b7150a7aad5 35e51bb27a463294 3b90165a77d95cdf 3cea4534bbc15632 3df629ffc3d0a2a6 4b5aedc0e96b0770 4ddd6f9702fab2a7 5552dac6a2b7a1fd 5c09eb42b7a3c362 5e68767498c57eb6 6f6a359d1166bb27 7bb5b1b91d283a28 894c91654720595f 9205d2655bf8cc88 a197f50cd8481541 a63e2dfc25ba3155 c85822de2e41cfaa caa78b8ca62bc3d6 cb9647e77864cb3a f28a33a89eaa2caa f6e47efa50226beb f94e5d8bf4e1cf05 ffd93c8a029ff016
+  in raw-memory allowed set (19 of 19): 162216b9cfd91aaf 190fbf0ebe040169 198f6dfd2b81bcea 35e51bb27a463294 3cea4534bbc15632 3df629ffc3d0a2a6 4b5aedc0e96b0770 5e68767498c57eb6 6f6a359d1166bb27 7bb5b1b91d283a28 894c91654720595f 9205d2655bf8cc88 a197f50cd8481541 a63e2dfc25ba3155 c85822de2e41cfaa cb9647e77864cb3a f28a33a89eaa2caa f6e47efa50226beb ffd93c8a029ff016
+  commands 4141..4173 between barriers:
+    command 4153 (op 6 Dispatch): no marker
+    command 4154 (op 6 Dispatch): no marker
+    command 4155 (op 6 Dispatch): no marker
+    command 4156 (op 6 Dispatch): no marker
+    command 4157 (op 6 Dispatch): no marker
+    command 4158 (op 6 Dispatch): no marker
+    command 4159 (op 6 Dispatch): no marker
+    command 4160 (op 6 Dispatch): no marker
+    command 4161 (op 6 Dispatch): no marker
+    command 4162 (op 6 Dispatch): no marker
+    command 4163 (op 6 Dispatch): no marker
+    command 4164 (op 6 Dispatch): no marker
+
+[per-list pipeline sets at failure] 28 lists
+  list  0 ( 1 of 30): pipelines=0 in_spilled=0 in_rawmem=0
+  list  1 ( 2 of 30): pipelines=0 in_spilled=0 in_rawmem=0
+  list  2 ( 3 of 30): pipelines=3 in_spilled=0 in_rawmem=0
+  list  3 ( 4 of 30): pipelines=0 in_spilled=0 in_rawmem=0
+  list  4 ( 5 of 30): pipelines=3 in_spilled=0 in_rawmem=0
+  list  5 ( 6 of 30): pipelines=0 in_spilled=0 in_rawmem=0
+  list  6 ( 7 of 30): pipelines=3 in_spilled=0 in_rawmem=0
+  list  7 ( 8 of 30): pipelines=0 in_spilled=0 in_rawmem=0
+  list  8 ( 9 of 30): pipelines=3 in_spilled=0 in_rawmem=0
+  list  9 (10 of 30): pipelines=0 in_spilled=0 in_rawmem=0
+  list 10 (11 of 30): pipelines=0 in_spilled=0 in_rawmem=0
+  list 11 (12 of 30): pipelines=0 in_spilled=0 in_rawmem=0
+  list 12 (13 of 30): pipelines=0 in_spilled=0 in_rawmem=0
+  list 13 (14 of 30): pipelines=31 in_spilled=26 in_rawmem=19
+  list 14 (15 of 30): pipelines=0 in_spilled=0 in_rawmem=0
+  list 15 (16 of 30): pipelines=2 in_spilled=0 in_rawmem=0
+  list 16 (17 of 30): pipelines=0 in_spilled=0 in_rawmem=0
+  list 17 (18 of 30): pipelines=11 in_spilled=0 in_rawmem=0
+  list 18 (19 of 30): pipelines=0 in_spilled=0 in_rawmem=0
+  list 19 (20 of 30): pipelines=0 in_spilled=0 in_rawmem=0
+  list 20 (21 of 30): pipelines=0 in_spilled=0 in_rawmem=0
+  list 21 (22 of 30): pipelines=6 in_spilled=0 in_rawmem=0
+  list 22 (23 of 30): pipelines=0 in_spilled=0 in_rawmem=0
+  list 23 (24 of 30): pipelines=0 in_spilled=0 in_rawmem=0
+  list 24 (25 of 30): pipelines=13 in_spilled=0 in_rawmem=0
+  list 25 (26 of 30): pipelines=0 in_spilled=0 in_rawmem=0
+  list 27 (28 of 30): pipelines=0 in_spilled=0 in_rawmem=0
+  list 29 (30 of 30): pipelines=0 in_spilled=0 in_rawmem=0
+
+[builder sets] spilled lines=53 unique=52; raw-memory allowed lines=19 unique=19; raw-memory allowed subset of spilled=True
+  rawmem: 162216b9cfd91aaf 190fbf0ebe040169 198f6dfd2b81bcea 35e51bb27a463294 3cea4534bbc15632 3df629ffc3d0a2a6 4b5aedc0e96b0770 5e68767498c57eb6 6f6a359d1166bb27 7bb5b1b91d283a28 894c91654720595f 9205d2655bf8cc88 a197f50cd8481541 a63e2dfc25ba3155 c85822de2e41cfaa cb9647e77864cb3a f28a33a89eaa2caa f6e47efa50226beb ffd93c8a029ff016
+  spilled: 0dd520d405264736 0ddab4b63b1394e0 14394a322f6dd5c2 162216b9cfd91aaf 190fbf0ebe040169 198f6dfd2b81bcea 28918b7150a7aad5 35e51bb27a463294 39321a95223001ed 3b90165a77d95cdf 3cea4534bbc15632 3df629ffc3d0a2a6 4b5aedc0e96b0770 4ddd6f9702fab2a7 4f3227f524514cd8 5062bc7a48e842f8 5279ae36796c31fc 5326ef52f27f5a41 54b3e5465215e92e 5552dac6a2b7a1fd 5c09eb42b7a3c362 5e19e7c728d956df 5e68767498c57eb6 6b7cb8a6572efff1 6f6a359d1166bb27 77360df21e12ea43 7bb5b1b91d283a28 894c91654720595f 8bb4592836034757 9205d2655bf8cc88 93be497edd442293 9fc111d3be79364f a197f50cd8481541 a63e2dfc25ba3155 b0fc38d36f25b863 bb55c842c391589f be6862bb8ce8d9e9 c42a31951201f9a0 c85822de2e41cfaa caa78b8ca62bc3d6 cb9647e77864cb3a ce2fc10ab6471ab8 db36ed4ffef76056 e63d22c4def9ba6a e95858837a9aa22d eaaf3a4f6c87b080 eb89347fa4f5dc34 f28a33a89eaa2caa f6e47efa50226beb f6eb6498409ca974 f94e5d8bf4e1cf05 ffd93c8a029ff016
