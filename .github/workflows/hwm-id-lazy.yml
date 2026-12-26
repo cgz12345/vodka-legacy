@@ -1,0 +1,96 @@
+name: Mesh HWM demand allocation research
+on:
+  push:
+    branches: [vodka-dev]
+    paths:
+      - 'research/hwm-id-lazy/lazy-id.patch'
+      - '.github/workflows/hwm-id-lazy.yml'
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reconstruct exact maintenance-3 source and apply lazy feedback IDs
+        id: source
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+          git init vodka-base
+          git -C vodka-base fetch --depth=1 https://git.gtahub.st/github/git.vodka.build--skuza--vodka.git refs/tags/v0.9.2:refs/tags/v0.9.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git -C vodka-base fetch --depth=1 https://git.gtahub.st/github/git.vodka.build--skuza--vodka.git refs/tags/v0.8.1:refs/tags/v0.8.1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git fetch --depth=1 origin 72fb6f46659201501929ec3da67f8ab2fed0f60b
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((git rev-parse FETCH_HEAD) -ne '72fb6f46659201501929ec3da67f8ab2fed0f60b') { throw 'wrong research base' }
+          $fixed = Join-Path $env:RUNNER_TEMP "hwm-lazy-fixed092"
+          New-Item -ItemType Directory $fixed | Out-Null
+          git archive --format=tar --output=fixed092.tar FETCH_HEAD tools larp/shaders/replace
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          tar -xf fixed092.tar -C $fixed
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:VODKA_STAGE_BASE_WRAPPER = $fixed
+          python -B research/maintenance-3/test_stage.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python research/maintenance-3/stage.py --copied-wrapper $fixed
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python (Join-Path $fixed "tools/prepare-vodka092.py") --vodka vodka-base --out vodka-candidate --ledger candidate092.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $ledger = Get-Content candidate092.json -Raw | ConvertFrom-Json
+          if ($ledger.source_tree -ne "d19c803f83564302b541ce7de0c55944d8990308" -or $ledger.production_ready -or $ledger.maintenance_stage -ne "isolated-diagnostic-support-after-v100-retest") { throw "invalid isolated maintenance receipt" }
+          $patch=(Resolve-Path 'research/hwm-id-lazy/lazy-id.patch').Path
+          git archive --format=tar --output=lazy-id.tar HEAD research/hwm-id-lazy/lazy-id.patch
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory exact-patch | Out-Null
+          tar -xf lazy-id.tar -C exact-patch
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $patch=(Resolve-Path 'exact-patch/research/hwm-id-lazy/lazy-id.patch').Path
+          if ((Get-FileHash $patch -Algorithm SHA256).Hash.ToLowerInvariant() -ne '55ac803f1b4ba351086456461627a21c9b935e40ae81144d22718617e8053100') { throw 'wrong patch bytes' }
+          git -C vodka-candidate apply --index --whitespace=error-all $patch
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((git -C vodka-candidate write-tree) -ne '42494ea00b52456dd4ac8f4af4a90e88f72a09b4') { throw 'wrong final tree' }
+      - uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: vodka092-cargo-sources-${{ runner.os }}-${{ hashFiles('vodka-candidate/Cargo.lock', 'vodka-candidate/launcher/src-tauri/Cargo.lock', 'vodka-candidate/rust-toolchain.toml') }}
+          restore-keys: vodka092-cargo-sources-${{ runner.os }}-
+      - name: Verify SDK retry and cache integrity contract
+        working-directory: vodka-candidate
+        shell: powershell
+        run: ./tools/test-fetch-ffx.ps1
+      # The fetcher independently verifies every cached file, so reuse cannot
+      # introduce mismatched SDK bytes. Missing/invalid entries are fetched.
+      - uses: actions/cache@v4
+        continue-on-error: true # Cache transport is optional; verified fetch is mandatory.
+        with:
+          path: vodka-candidate/target/ffx-fg-v2.4.0/stock
+          key: vodka092-ffx-${{ runner.os }}-${{ hashFiles('vodka-candidate/crates/larp-gpu/build.rs') }}
+      - name: Fetch pinned shader SDK
+        working-directory: vodka-candidate
+        shell: powershell
+        run: ./tools/fetch-ffx.ps1
+      - name: Typecheck normal runtime
+        working-directory: vodka-candidate
+        run: cargo check --locked -p larp -p larp-gpu -p larp-hle -p larp-game --tests
+      - name: Typecheck diagnostic runtime
+        working-directory: vodka-candidate
+        run: cargo check --locked -p larp -p larp-gpu -p larp-hle -p larp-game --tests --features larp/diagnostics,larp/replay
+      - name: Exact lazy identity, overflow and native feedback regressions
+        working-directory: vodka-candidate
+        run: |
+          foreach ($test in @('hwm_lazy_ids_only_eligible_draws_allocate_and_concurrent_first_use_is_unique','hwm_ids_saturate_without_aliasing_and_untracked_budget_is_conservative','prep_feedback_floor_only_skips_already_observed_or_disabled_maxima','warp_hwm_readback_waits_for_each_native_queue_and_recording')) {
+            cargo test --locked -p larp-gpu --lib $test -- --nocapture 2>&1 | Tee-Object "$test.log"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if (-not (Select-String -Path "$test.log" -SimpleMatch '1 passed; 0 failed; 0 ignored')) { throw "exact test $test did not run" }
+          }

@@ -1,0 +1,205 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 4609b62..1fd1640 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -12987,7 +12987,7 @@ impl State {
+                     arena_index: 0,
+                     output_va: 0,
+                     output_bytes: crate::mesh_emu::direct_bytes(total, emu.info.group_bytes()),
+-                    emu_id: emu.emu_id,
++                    emu_id: crate::mesh_emu::HWM_UNTRACKED,
+                     direct_groups: total,
+                     direct_base: 0,
+                     args_base: 0,
+@@ -13032,7 +13032,7 @@ impl State {
+                         arena_index: 0,
+                         output_va: 0,
+                         output_bytes: crate::mesh_emu::direct_bytes(count, emu.info.group_bytes()),
+-                        emu_id: emu.emu_id,
++                        emu_id: crate::mesh_emu::HWM_UNTRACKED,
+                         direct_groups: count,
+                         direct_base: base,
+                         args_base: 0,
+@@ -13260,6 +13260,7 @@ impl State {
+         list: &HostList,
+         p: &HostPipeline,
+         emu: &crate::pipeline::host::EmulatedMeshPipeline,
++        emu_id: u32,
+         fast: &crate::pipeline::host::FastMeshPipeline,
+         bufs: &crate::mesh_emu::Buffers,
+         args_base: u64,
+@@ -13300,7 +13301,7 @@ impl State {
+         };
+         unsafe {
+             if single {
+-                let prep = [cap,emu.info.max_primitives,args_off,0,emu.emu_id,crate::mesh_emu::prep_feedback_floor(emu.emu_id)];
++                let prep = [cap,emu.info.max_primitives,args_off,0,emu_id,crate::mesh_emu::prep_feedback_floor(emu_id)];
+                 l.SetComputeRootSignature(&bufs.prep_fast_root);
+                 bufs.bind_prep_pso(l,&bufs.prep_fast_pso);
+                 l.SetComputeRoot32BitConstants(0, crate::mesh_emu::PREP_FAST_DWORDS, prep.as_ptr().cast(), 0);
+@@ -13447,6 +13448,8 @@ impl State {
+         list.keep(&args.buffer);
+ 
+         let single_fast = safe_max == 1 && counter.is_none();
++        // Reserve one permanent ID only for an eligible indirect recording.
++        let emu_id = emu.hwm_id.for_draw(single_fast);
+         let (count_base, count_off, has_count) = if let Some((c, c_addr)) = &counter {
+             c.refresh(list, *c_addr, 4, Ask::sized(Who::Indirect, 4));
+             list.keep(&c.buffer);
+@@ -13462,9 +13465,9 @@ impl State {
+             && let Some(fast) = emu.fast.as_ref()
+             && emu.fast_indirect_safe
+             && (single_fast || (emu.cs_base_param.is_some() && emu.cs_map_param.is_some()))
+-            && let Some(fast_cap) = bufs.fast_indirect_coverage_cap(&emu.info, cap, emu.emu_id, single_fast)
++            && let Some(fast_cap) = bufs.fast_indirect_coverage_cap(&emu.info, cap, emu_id, single_fast)
+         {
+-            return self.execute_indirect_mesh_fast(list, p, emu, fast, bufs, args_base, args_off, fast_cap, safe_max, stride, count_base, count_off, has_count, false);
++            return self.execute_indirect_mesh_fast(list, p, emu, emu_id, fast, bufs, args_base, args_off, fast_cap, safe_max, stride, count_base, count_off, has_count, false);
+         }
+         let batching = crate::mesh_emu::batch_enabled();
+         // Compact preparation uses its fourth constant for the direct count.
+@@ -13494,7 +13497,7 @@ impl State {
+             if let Some(groups) =
+                 crate::mesh_emu::wide_fast_cap(fast.indices_only, groups, dispatches, fast_cap)
+             {
+-                return self.execute_indirect_mesh_fast(list, p, emu, fast, bufs, args_base, args_off,
++                return self.execute_indirect_mesh_fast(list, p, emu, emu_id, fast, bufs, args_base, args_off,
+                     groups, safe_max, stride, count_base, count_off, has_count, true);
+             }
+             if fast.indices_only && dispatches == 1 && groups > fast_cap {
+@@ -13508,7 +13511,7 @@ impl State {
+                 let bytes = crate::mesh_emu::direct_bytes(c, emu.info.group_bytes()).min(bufs.arena_bytes);
+                 (c, l, bytes)
+             } else {
+-                let (c, bytes) = bufs.indirect_single_budget(emu.emu_id, emu.info.group_bytes());
++                let (c, bytes) = bufs.indirect_single_budget(emu_id, emu.info.group_bytes());
+                 (c, limit, bytes)
+             };
+             self.ensure_mesh_emu_heaps(list);
+@@ -13558,7 +13561,7 @@ impl State {
+                     arena_index: 0,
+                     output_va: 0,
+                     output_bytes: item_bytes,
+-                    emu_id: emu.emu_id,
++                    emu_id,
+                     direct_groups: 0,
+                     direct_base: first_group,
+                     args_base,
+@@ -13608,7 +13611,7 @@ impl State {
+         let (cap, limit) = if split_batch && !crate::mesh_emu::half_chunks() {
+             crate::mesh_emu::paired_chunks(bufs.output_bytes, emu.info.group_bytes(), cap, limit)
+         } else if !split && single_fast {
+-            let (c, _) = bufs.indirect_single_budget(emu.emu_id, emu.info.group_bytes());
++            let (c, _) = bufs.indirect_single_budget(emu_id, emu.info.group_bytes());
+             (c, limit)
+         } else {
+             (cap, limit)
+@@ -13636,7 +13639,7 @@ impl State {
+                 if !hwm_reused {
+                     crate::mesh_emu::transition(l, &bufs.hwm_gpu, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+                 }
+-                let fast_consts=[cap,emu.info.max_primitives,args_off,first_group,emu.emu_id,crate::mesh_emu::prep_feedback_floor(emu.emu_id)];
++                let fast_consts=[cap,emu.info.max_primitives,args_off,first_group,emu_id,crate::mesh_emu::prep_feedback_floor(emu_id)];
+                 // SAFETY: an open list with live fast prep root signature, PSO and buffers.
+                 unsafe {
+                     l.SetComputeRootSignature(&bufs.prep_fast_root);
+diff --git a/crates/larp-gpu/src/mesh_emu.rs b/crates/larp-gpu/src/mesh_emu.rs
+index c6b5816..2c5764f 100644
+--- a/crates/larp-gpu/src/mesh_emu.rs
++++ b/crates/larp-gpu/src/mesh_emu.rs
+@@ -316,14 +316,32 @@ static PIPELINE_HWM: [AtomicU32; MAX_EMU_PIPELINES] = [const { AtomicU32::new(0)
+ 
+ // No live pipeline may share the last valid feedback word merely because
+ // the table is full. The prep shader already rejects emu_id >= 16384.
+-const HWM_UNTRACKED:u32=MAX_EMU_PIPELINES as u32;
++pub(crate) const HWM_UNTRACKED:u32=MAX_EMU_PIPELINES as u32;
++
++/// A native mesh pipeline receives a never-reused feedback ID only on its
++/// first eligible one-record indirect draw. Precreated, unused, direct-only,
++/// counted and adaptive-disabled pipelines do not spend the finite table.
++pub(crate) struct LazyHwmId(OnceLock<u32>);
++
++impl LazyHwmId {
++    pub(crate) const fn new() -> Self { Self(OnceLock::new()) }
++
++    fn for_draw_with(&self, single:bool, adaptive:bool, allocate:impl FnOnce()->u32)->u32 {
++        if single && adaptive { *self.0.get_or_init(allocate) } else { HWM_UNTRACKED }
++    }
++
++    pub(crate) fn for_draw(&self,single:bool)->u32 {
++        self.for_draw_with(single,adaptive_wide_enabled(),alloc_emu_id)
++    }
++}
++
+ 
+ fn alloc_hwm_id(next:&AtomicU32)->u32 {
+     next.fetch_update(Ordering::Relaxed,Ordering::Relaxed,|id|
+         (id>0&&id<HWM_UNTRACKED).then(||id+1)).unwrap_or(HWM_UNTRACKED)
+ }
+ 
+-pub(crate) fn alloc_emu_id() -> u32 {
++fn alloc_emu_id() -> u32 {
+     let id=alloc_hwm_id(&NEXT_EMU_ID);
+     if id==HWM_UNTRACKED {
+         static WARNED:std::sync::atomic::AtomicBool=std::sync::atomic::AtomicBool::new(false);
+@@ -402,6 +420,38 @@ fn prep_feedback_floor_only_skips_already_observed_or_disabled_maxima() {
+     assert_eq!(feedback_floor(0,true,|_|panic!("reserved id")),65535);
+ }
+ 
++#[test]
++fn hwm_lazy_ids_only_eligible_draws_allocate_and_concurrent_first_use_is_unique() {
++    let next=std::sync::Arc::new(AtomicU32::new(1));
++    let cold:Vec<_>=(0..MAX_EMU_PIPELINES*2).map(|_|LazyHwmId::new()).collect();
++    for id in &cold {
++        assert_eq!(id.for_draw_with(false,true,||panic!("direct/counted allocation")),HWM_UNTRACKED);
++        assert_eq!(id.for_draw_with(true,false,||panic!("disabled allocation")),HWM_UNTRACKED);
++    }
++    assert_eq!(next.load(Ordering::Relaxed),1);
++    let shared=std::sync::Arc::new(LazyHwmId::new());
++    let start=std::sync::Arc::new(std::sync::Barrier::new(32));
++    let mut workers=Vec::new();
++    for _ in 0..32 {
++        let id=shared.clone();
++        let next=next.clone();
++        let start=start.clone();
++        workers.push(std::thread::spawn(move||{
++            start.wait();
++            id.for_draw_with(true,true,||alloc_hwm_id(&next))
++        }));
++    }
++    for worker in workers { assert_eq!(worker.join().unwrap(),1); }
++    assert_eq!(next.load(Ordering::Relaxed),2);
++    assert_eq!(cold[0].for_draw_with(true,true,||alloc_hwm_id(&next)),2);
++    assert_eq!(shared.for_draw_with(true,true,||panic!("reallocated")),1);
++    assert_eq!(shared.for_draw_with(false,true,||panic!("counted allocation")),HWM_UNTRACKED);
++    let exhausted=LazyHwmId::new();
++    next.store(HWM_UNTRACKED,Ordering::Relaxed);
++    assert_eq!(exhausted.for_draw_with(true,true,||alloc_hwm_id(&next)),HWM_UNTRACKED);
++    assert_eq!(exhausted.for_draw_with(true,true,||panic!("retried exhaustion")),HWM_UNTRACKED);
++}
++
+ #[test]
+ fn hwm_ids_saturate_without_aliasing_and_untracked_budget_is_conservative() {
+     let next=std::sync::Arc::new(AtomicU32::new(HWM_UNTRACKED-2));
+diff --git a/crates/larp-gpu/src/pipeline/host.rs b/crates/larp-gpu/src/pipeline/host.rs
+index 7105c7a..27eeed8 100644
+--- a/crates/larp-gpu/src/pipeline/host.rs
++++ b/crates/larp-gpu/src/pipeline/host.rs
+@@ -1286,7 +1286,7 @@ pub(crate) struct FusedMeshPipeline {
+ }
+ 
+ pub(crate) struct EmulatedMeshPipeline {
+-    pub(crate) emu_id: u32,
++    pub(crate) hwm_id: crate::mesh_emu::LazyHwmId,
+     pub(crate) pruned_outputs: bool,
+     pub(crate) batch_safe: bool,
+     pub(crate) fast_indirect_safe: bool,
+@@ -3229,7 +3229,7 @@ impl HostPipeline {
+                 card_name: std::sync::OnceLock::new(),
+                 group_base: None,
+                 mesh_emu: Some(EmulatedMeshPipeline {
+-                    emu_id: crate::mesh_emu::alloc_emu_id(),
++                    hwm_id: crate::mesh_emu::LazyHwmId::new(),
+                     pruned_outputs,
+                     batch_safe,
+                     fast_indirect_safe,
