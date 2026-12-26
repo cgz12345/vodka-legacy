@@ -1,0 +1,349 @@
+{
+ "report": "vodka-092-v100-1225-f1da2a0a-private-bvh-gpu-input",
+ "date": "2026-12-26",
+ "host": {
+  "gpu": "NVIDIA Tesla V100-SXM2-16GB (16384 MiB), driver 582.78 (32.0.15.8278), RT tier 1.0",
+  "console": "series-s",
+  "card_budget_mb": 14848,
+  "resolution": "1920x1080",
+  "upscaler": "xess balanced",
+  "display_mode": "borderless",
+  "frame_generation": "off"
+ },
+ "candidate": {
+  "build_id": "a6c54a0310b3-20261226145543",
+  "source_tree_expected": "f1da2a0a6bee2a7d2751acf3273c2a2c6cdbddc5",
+  "source_tree_actual": "f1da2a0a6bee2a7d2751acf3273c2a2c6cdbddc5",
+  "source_tree_match": true,
+  "stage": "isolated-private-bvh-gpu-input",
+  "production_ready": false,
+  "artifact_zip_sha256": "58eec863c883d7aaab819a116b14cf6626817b105bcb1251448fe249a6dfe830",
+  "vodka_exe_sha256": "0bd84c853c69b26da526c3a3a852ae57e2e732526976e491e623d1863859ba07"
+ },
+ "gpu_process_check": {
+  "pre_gpu": "112 MiB / 16384 MiB / 0 %; compute apps EpicGamesLauncher, EOSOverlayRenderer, [Insufficient Permissions] (no strata/AI process was running before this run, so nothing was stopped for it)",
+  "during_run": "not sampled with nvidia-smi; in-game bench local_used median 6254 MiB / peak 6392 MiB (budget 15376 MiB); session watch card in use 6253-6262 MiB",
+  "post_run": "game exited rc=0 on its own after 438 s; no vodka.exe left; post-run nvidia-smi 112 MiB / 16384 MiB / 0 %, no strata running"
+ },
+ "launch": {
+  "kind": "single manual play session, private GPU-input BVH route (LARP_PRIVATE_BVH_SSGI=1, LARP_PRIVATE_BVH_GPU_INPUT=1), original title GPU builder OFF",
+  "session": "20261226-234040-pbvh-gpuinput",
+  "pid": 43640,
+  "hwnd": 2103846,
+  "launched_utc": "2026-12-26T15:40:40Z",
+  "launched_local": "23:40:40",
+  "window": {
+   "hwnd": 2103846,
+   "title": "Americas",
+   "size": "1568x912",
+   "borderless": true
+  },
+  "world_entry_s_after_launch": 101,
+  "exit": {
+   "rc": 0,
+   "seconds": 438,
+   "line": "[play] game exited rc=0 after 438s",
+   "note": "window closed by the assistant with WM_CLOSE after ~7 min in the world; the game exited cleanly rc=0 on its own"
+  },
+  "env_key": {
+   "LARP_PRIVATE_BVH_SSGI": "1",
+   "LARP_PRIVATE_BVH_GPU_INPUT": "1",
+   "LARP_TITLE_BVH_SSGI": "0",
+   "LARP_TITLE_BVH_BUILD_PROBE": "0",
+   "LARP_RT": "off",
+   "LARP_RT_MISS": "1",
+   "LARP_AMBIENT_SSGI_BITMASK": "1",
+   "LARP_AMBIENT_REFLECTION_CONFIDENCE": "1",
+   "LARP_EXPOSURE_WAIT": "1",
+   "LARP_D3D12_DRED": "hw",
+   "LARP_TITLE_BVH_DRED_MARKERS": "1",
+   "LARP_TITLE_BVH_QUERY_STATS": "1",
+   "LARP_FRAME_GENERATION": "off"
+  }
+ },
+ "private_bvh_gpu_input": {
+  "input_refused_lines": 15,
+  "refused_counts": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   16,
+   32,
+   64,
+   128,
+   256,
+   512,
+   1024
+  ],
+  "refused_message": "unsupported or unproved source top=true count=... gpu_requested=true",
+  "all_refused_gpu_requested_true": true,
+  "receipts_total": 20,
+  "receipts_by_event": {
+   "PlanRefused": 3,
+   "Recorded": 15,
+   "UnprovedPiece": 2
+  },
+  "exact_gpu_input_readback_decoded_lines": 2031,
+  "readback_decoded_frames": [
+   3903,
+   6023
+  ],
+  "readback_decoded_gpu_spans_values": [
+   1
+  ],
+  "exact_gpu_instance_snapshot_landed": 1,
+  "landed_line": "2026-12-26T15:42:43.944420Z  INFO larp_gpu::bvh: private BVH exact GPU instance snapshot landed frame=4020 generation=239",
+  "opaque_geometry_snapshot_landed": 0,
+  "exact_cpu_instance_snapshot_landed": 0,
+  "ssgi_receipts": [
+   {
+    "ts": "2026-12-26T15:42:45.837684Z",
+    "missing_or_conflicting_trace": 11,
+    "bound_without_proved_scene": 109,
+    "scene_ready": 0
+   },
+   {
+    "ts": "2026-12-26T15:43:05.916993Z",
+    "missing_or_conflicting_trace": 15,
+    "bound_without_proved_scene": 105,
+    "scene_ready": 0
+   },
+   {
+    "ts": "2026-12-26T15:43:25.959902Z",
+    "missing_or_conflicting_trace": 7,
+    "bound_without_proved_scene": 113,
+    "scene_ready": 0
+   },
+   {
+    "ts": "2026-12-26T15:43:45.848247Z",
+    "missing_or_conflicting_trace": 7,
+    "bound_without_proved_scene": 113,
+    "scene_ready": 0
+   },
+   {
+    "ts": "2026-12-26T15:44:05.609893Z",
+    "missing_or_conflicting_trace": 3,
+    "bound_without_proved_scene": 117,
+    "scene_ready": 0
+   },
+   {
+    "ts": "2026-12-26T15:44:25.369956Z",
+    "missing_or_conflicting_trace": 12,
+    "bound_without_proved_scene": 108,
+    "scene_ready": 0
+   },
+   {
+    "ts": "2026-12-26T15:44:45.143426Z",
+    "missing_or_conflicting_trace": 4,
+    "bound_without_proved_scene": 116,
+    "scene_ready": 0
+   },
+   {
+    "ts": "2026-12-26T15:45:04.962666Z",
+    "missing_or_conflicting_trace": 2,
+    "bound_without_proved_scene": 118,
+    "scene_ready": 0
+   },
+   {
+    "ts": "2026-12-26T15:45:24.834602Z",
+    "missing_or_conflicting_trace": 2,
+    "bound_without_proved_scene": 118,
+    "scene_ready": 0
+   },
+   {
+    "ts": "2026-12-26T15:45:44.956108Z",
+    "missing_or_conflicting_trace": 2,
+    "bound_without_proved_scene": 118,
+    "scene_ready": 0
+   },
+   {
+    "ts": "2026-12-26T15:46:04.400653Z",
+    "missing_or_conflicting_trace": 2,
+    "bound_without_proved_scene": 118,
+    "scene_ready": 0
+   },
+   {
+    "ts": "2026-12-26T15:46:23.436139Z",
+    "missing_or_conflicting_trace": 5,
+    "bound_without_proved_scene": 115,
+    "scene_ready": 0
+   },
+   {
+    "ts": "2026-12-26T15:46:42.447973Z",
+    "missing_or_conflicting_trace": 6,
+    "bound_without_proved_scene": 114,
+    "scene_ready": 0
+   },
+   {
+    "ts": "2026-12-26T15:47:01.204552Z",
+    "missing_or_conflicting_trace": 3,
+    "bound_without_proved_scene": 117,
+    "scene_ready": 0
+   },
+   {
+    "ts": "2026-12-26T15:47:19.917241Z",
+    "missing_or_conflicting_trace": 4,
+    "bound_without_proved_scene": 116,
+    "scene_ready": 0
+   },
+   {
+    "ts": "2026-12-26T15:47:38.659390Z",
+    "missing_or_conflicting_trace": 8,
+    "bound_without_proved_scene": 112,
+    "scene_ready": 0
+   }
+  ],
+  "scene_ready": 0,
+  "known_opaque_hits_lines": 0,
+  "ssgi_partial_native_bvh_lines": 0,
+  "screen_only_fallback": 1,
+  "title_gpu_builder_evidence": {
+   "queued spilled": 0,
+   "direct compute dispatch recorded": 0,
+   "raw-memory bind allowed": 0,
+   "native BVH pipeline lookup": 0,
+   "UnprovenCpuOwnership": 0,
+   "PreflightNoCpuSource": 0,
+   "experimental native title BVH builder probe": 0
+  }
+ },
+ "performance": {
+  "world_window_s": [
+   101,
+   432
+  ],
+  "play_log_world_samples": 66,
+  "world_fps": [
+   5,
+   6,
+   6.0
+  ],
+  "world_ms": [
+   154.7,
+   218.0
+  ],
+  "world_draws": [
+   6880,
+   9251
+  ],
+  "session_watch_fps_by_minute": [
+   4.8,
+   6.0,
+   6.1,
+   6.0,
+   6.3,
+   6.4
+  ],
+  "session_watch_gpu_wait_ms_by_minute": [
+   152.0,
+   122.3,
+   121.0,
+   122.5,
+   114.7,
+   112.3
+  ],
+  "bench_world_frame_us": {
+   "n": 2075,
+   "min": 16473,
+   "p50": 164012,
+   "p95": 169678,
+   "p99": 216640,
+   "max": 222519,
+   "mean": 158247
+  },
+  "bench_world_local_used_mib": {
+   "median": 6254,
+   "peak": 6392
+  },
+  "hitch_world": {
+   "n": 2028,
+   "since": "2026-12-26T15:42:20 (world entry)",
+   "dt_ms_median": 164,
+   "gpu_wait_ms_median": 121,
+   "thin_wait_ms_median": 2,
+   "reflex_ms_median": 0,
+   "present_ms_median": 0.4,
+   "gpu_wait_share_median_pct": 73
+  },
+  "previous_private_run_same_route": {
+   "report": "vodka-092-v100-1225-758953e4-private-bvh-ssgi",
+   "build": "758953e4 / d7167befdef7-20261226142456",
+   "note": "CPU-only private BVH package, same base flags, FG off, XeSS balanced 1080p, one session 209 s",
+   "world_fps": "4-12 (typical 5-6)",
+   "bench_p50": 164706,
+   "bench_p95": 228711,
+   "bench_p99": 238438,
+   "hitch_n": 578,
+   "hitch_dt_ms_median": 185,
+   "hitch_gpu_wait_ms_median": 129
+  },
+  "baseline_same_host_previous_report": {
+   "report": "vodka-092-v100-1225-35088bb-raw-order",
+   "session": "20261226-220017",
+   "description": "raw-order 35088bb, all LARP_TITLE_BVH_*=0 (no BVH), FG off, same V100 base flags, XeSS balanced 1080p",
+   "play_log_world_samples": 24,
+   "world_fps": [
+    13,
+    29
+   ],
+   "world_ms": [
+    34.4,
+    76.5
+   ],
+   "world_draws": [
+    3974,
+    10505
+   ],
+   "bench_world_frame_us": {
+    "n": 3185,
+    "p50": 49735,
+    "p95": 64993,
+    "p99": 70303,
+    "max": 314346
+   },
+   "hitch_world": {
+    "n": 159,
+    "dt_ms_median": 67,
+    "gpu_wait_ms_median": 0,
+    "thin_wait_ms_median": 11,
+    "reflex_ms_median": 51
+   },
+   "world_local_used_mib": {
+    "median": 6597,
+    "peak": 7125
+   }
+  },
+  "ratio_this_over_baseline": {
+   "bench_p50": 3.3,
+   "bench_p95": 2.61,
+   "bench_p99": 3.08
+  }
+ },
+ "failures": {
+  "ERROR_lines": 0,
+  "card_wait": 0,
+  "stall_file_new_entries_pid_43640": 0,
+  "freeze": 1,
+  "av_0xc0000005": 0,
+  "device_removed": 0,
+  "raw_directory_fault_snapshot": 0,
+  "crash_log_new_blocks_pid_43640": 0
+ },
+ "conclusions": {
+  "package_and_route_as_requested": true,
+  "original_gpu_builder_not_dispatched": true,
+  "private_bvh_gpu_input_probe_active": true,
+  "gpu_input_readback_decoded_but_not_bound": "2031 decoded lines (frames 3903-6023), each \"still requires live destination and trace binding\"",
+  "exact_gpu_instance_snapshot_landed": 1,
+  "private_bvh_scene_coverage": false,
+  "ssgi_mode": "screen-only fallback (no validated game scene snapshot; scene_ready=0 in all 16 receipts)",
+  "entered_world_and_stable": true,
+  "no_crash_no_device_removal": true,
+  "laggy": "4-6 fps in world (play log 5-6 fps, 154.7-218.0 ms/frame; session watch 4.8-6.4 fps); bench p50 164.0 ms, p95 169.7 ms, p99 216.6 ms vs no-BVH baseline 13-29 fps / p50 49.7 ms / p95 65.0 ms -> p50 3.30x, p95 2.61x slower; hitch frames 121/164 ms (74%) in gpu_wait -> GPU-bound"
+ }
+}

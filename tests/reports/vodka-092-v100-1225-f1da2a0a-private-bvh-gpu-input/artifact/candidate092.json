@@ -1,0 +1,702 @@
+{
+  "upstream_commit": "330ec3044bb28214297d22537148ecd81efd78fd",
+  "upstream_tree": "f298391192a514a1f11ae6a69754fc774bd2d2e1",
+  "previous_legacy_tree": "3ec96f22c9cd5a36cf7ef46d810ba8e80e87e78f",
+  "composite_tree": "c2771b415c2caa37f93eb91fd61f1e9cae3211e6",
+  "source_tree": "f1da2a0a6bee2a7d2751acf3273c2a2c6cdbddc5",
+  "overlay_sha256": "12544aea7f655f6275cbeb43bd6f0dc24921d2be5f392efe9a0864956c21181c",
+  "uncompressed_sha256": "8c42606e4a0e7fd97db903914c4a2d73bed21c91eb654d3b8866f75d8fbeb1e8",
+  "parts": 13,
+  "candidate": true,
+  "production_ready": false,
+  "base_source_tree": "af3624ddb9559623e741c2d1e8fb37b852901709",
+  "post_patches": [
+    {
+      "name": "legacy-wine-compute-run.patch",
+      "sha256": "ddfa52632a0d3b3f96019b06f07eca661ee16c0ddbb0c18766762ea3a64a62ec",
+      "source_tree": "af590284000b1222c0059341f848233e629d004f"
+    },
+    {
+      "name": "windows-typecheck-fix1.patch",
+      "sha256": "238fa1d7aba2a31046e4782c718f30d744c682e343e391a5f57799a1b32fff4e",
+      "source_tree": "d1b0b4ed83b58e5fc5208eab29c98db2cab81019"
+    },
+    {
+      "name": "windows-regression-fix1.patch",
+      "sha256": "b9bab2f1116c514f723b8222a7666bc3a22c7210fb8c51c50abbd8973ef8bbb2",
+      "source_tree": "b55371e8ddaba56743ff7900235d36ba57ca0f74"
+    },
+    {
+      "name": "gpu-regression-isolation-and-updater.patch",
+      "sha256": "e97ca169ce5923ee89c43fab725dcb50818b087f341e4fdc92734ded99854a11",
+      "source_tree": "aeb697d3a9c51b5da494fdafcb1de633f7f7ae7e"
+    },
+    {
+      "name": "settings-launcher-regression-fix2.patch",
+      "sha256": "dd6a1bc45e5bd374f3f52410fc51de3d0f371e176de759b8e77cfe27121d38a6",
+      "source_tree": "bd8e59647ccc797d21a161a2870551123ff4d9fc"
+    },
+    {
+      "name": "rrraw-warp-and-release-proof.patch",
+      "sha256": "2253e3d16579fe2dfc642fa3323bd4294f45a6178ec26f795943d40ff3ffa2cc",
+      "source_tree": "a8add3a8167d18c124919a531accf57e2facdbb0"
+    },
+    {
+      "name": "rrraw-uniform-sync-and-padded-halo.patch",
+      "sha256": "6bb5c8435f17ec851b2d0fd7c208dee6f4faaf9a98c71bd9698ad6c600ee6d6f",
+      "source_tree": "783e8f376f5a6d7215259f8f03dbe84e71ed74f8"
+    },
+    {
+      "name": "developer-source-key-package.patch",
+      "sha256": "a33432a33ca6e7198e4adcfaeb8a88a1cbbcd466b39edac486f23737be15a1d1",
+      "source_tree": "212ae65ba8a76632a19e78897ca7087b0a120441"
+    },
+    {
+      "name": "wave64-gi-variant-1.patch",
+      "sha256": "0fc3e53bc7d5b3fa88642641d8cf18c58fba0d64931e0bbd2db13bdd1cc4b43c",
+      "source_tree": "52d8fde6323876b064ba8a1d95e53a8cc00f709c"
+    },
+    {
+      "name": "wave64-gi-variant-2.patch",
+      "sha256": "0e0de5eca8d4fe0b93d25423c2b42e126b07aa3f673d00a4bdc0d4b0a2fb2d71",
+      "source_tree": "21fcd0ad928bf5db6b05de169aeeb7093bc8968d"
+    },
+    {
+      "name": "wave64-gi-variant-3.patch",
+      "sha256": "bc25ef86f84c8d28fa9d2d429e80d432c2827fdee209f7c33f20c66dab595549",
+      "source_tree": "0c343da03ee700009ac679b8b3230fcde68e79da"
+    },
+    {
+      "name": "wave64-gi-variant-4.patch",
+      "sha256": "614ec092954667ae1c7601a89b7695bed18f6517a91d941054bf3bea783ad58e",
+      "source_tree": "f8eba6d345dca7c7c1b90ccb5e9008f63c957dac"
+    },
+    {
+      "name": "wave64-gi-variant-5.patch",
+      "sha256": "cce49241b735b3bbbb42cd80518fe399391ea3c4056f041d3cb118e90c1b214f",
+      "source_tree": "455abfc102a310950e3d41f282810b9838682b05"
+    },
+    {
+      "name": "wave64-gi-variant-6.patch",
+      "sha256": "b3ed4948486e061415e55c2d20bdb36d6ee5df2bebed438288d30b5194b95920",
+      "source_tree": "13f0082d9ce8055023e6952f16940394d775cf42"
+    },
+    {
+      "name": "wave64-gi-integration.patch",
+      "sha256": "e19517fb0b85387ef55b996b9e2a6cfc6379fa825090a2331beb5fa6710d5772",
+      "source_tree": "b9cc6f036ca09a118334050928b814cd8cdf1420"
+    },
+    {
+      "name": "rt-live-slab-accounting.patch",
+      "sha256": "c2d26a3f7d653d340c659eab3aac085cbe03920ba9c290ad82fb518bcb21a7d0",
+      "source_tree": "0e21e9412bb7cb1c135ce1539cf502a7c6cb9ef5"
+    },
+    {
+      "name": "wave64-fixture-freshness.patch",
+      "sha256": "a220ee89ccac3b200f1b40420c1c7fdcd13bc06e9b3ab08ff1995c4516d881da",
+      "source_tree": "76512a6aa72158b8d989e91e66ac822e01e08ac8"
+    },
+    {
+      "name": "compact-binding-and-slot-evidence.patch",
+      "sha256": "fa228bd66265cc9d495dfa5186814433a55d02bfc080cc0921df992385b00d23",
+      "source_tree": "da52583b3514fd126c175dfe75a3825f30c1cbca"
+    },
+    {
+      "name": "mesh-dred-root-evidence.patch",
+      "sha256": "9357799272bab6c1d4698e28ad2726aa944660c1f1d5908ab7c19174b13f676d",
+      "source_tree": "b0e6bebb893a2271f6b6c9a0191af32371dc446e"
+    },
+    {
+      "name": "promoted-root-zero-fail-closed.patch",
+      "sha256": "e026923f6e796960df44bad2f4e3aa8ce123036ae983cf5ac3447226c4dfa546",
+      "source_tree": "98952d42628fdbecab649327be041d493c96851d"
+    },
+    {
+      "name": "root-cbv-bounded-tail.patch",
+      "sha256": "e389e5ee2b6602c7ea73014044c3131e5e2cd79f36c1b19d022c13865b0f1be7",
+      "source_tree": "c4ae432b30134f9be076197645bad10be3cae3ee"
+    },
+    {
+      "name": "vega-eight-gib-cap.patch",
+      "sha256": "c10f1fde3bf2818cb6d2ccbd0042b77de7393a1f3fd4a78b47f13ae729db0a1f",
+      "source_tree": "9eb94e17225fc79ced21660cba20d4690af7136c"
+    },
+    {
+      "name": "immediate-split-scoped-barriers.patch",
+      "sha256": "3779294bf541229d25ab4bb83361c07594873e158db5545d40fc03258ae7cdcd",
+      "source_tree": "38cbec6dab7191082e37323e1c485912a7fe5ce0"
+    },
+    {
+      "name": "intentional-no-dxr-lighting-status.patch",
+      "sha256": "dc96eb0388a0b9440473829dcd34e42ec0720f561d10572e01b233adebaab2ea",
+      "source_tree": "de3bfefd42219d8831e3d28456ea8c4cce2ee066"
+    },
+    {
+      "name": "road-replacement-provenance.patch",
+      "sha256": "e60ebd79ef54cf548a62598699dd65011b2a8bd9caa96c412e704d2a457757ca",
+      "source_tree": "790fe398917c7864c4eb7eaed43085385a7fcede"
+    },
+    {
+      "name": "ambient-view-rejection-details.patch",
+      "sha256": "3f1b72719ddf93688669d7fb45f5ab884cf9edd638ceb3aa677daf4153cd6aa8",
+      "source_tree": "aac4349e7b03c451a703597a45693b8e140c0558"
+    },
+    {
+      "name": "vega-vendor-policy-centralization.patch",
+      "sha256": "642c2cae334a8a4ba84349b46ef369559f8f769836cc353d7669df9fd6f454ba",
+      "source_tree": "64a0515895e8918afd90b5348e781f29ff6a9836"
+    },
+    {
+      "name": "legacy-secondary-bias-alias.patch",
+      "sha256": "eedf529d5641c4eab114cf6d91d02d92e7ecee75884db28cd8c0fd4c1d384660",
+      "source_tree": "5034c327cf5ef5480cea54e0e60dcd05e4fa8c0b"
+    },
+    {
+      "name": "promoted-short-srv-upload-bound.patch",
+      "sha256": "1d1238c4d032921309d0a8b287c745c69c9af1354a44fc904e21db8141a4a979",
+      "source_tree": "5c2cf6948520bbebfa3e104e1443a8c2965efb05"
+    },
+    {
+      "name": "copy-dependency-watchdog.patch",
+      "sha256": "d281d5d0f31076052984b3c38c5721e5b92ec1ffbdd59217cd9d5f3dde7ffb44",
+      "source_tree": "7eb9e3af6bf30c0f21275a2cfb90455f079ba4a6"
+    },
+    {
+      "name": "root-srv-upload-padding.patch",
+      "sha256": "694c9b9167296f90802178662d1ff5abc15e68e6bb8a98bab8248531042b3d96",
+      "source_tree": "8841dada881d7f853a244511b846bf30e15b56b3"
+    },
+    {
+      "name": "per-heap-buffer-pass.patch",
+      "sha256": "513b976fa6eb23f957296db42afe67f41af7322097a013eb4fa94c3d7b279e2a",
+      "source_tree": "0251126165228753141751a6e15225f95628509c"
+    },
+    {
+      "name": "legacy-order-preserving-barrier-batch.patch",
+      "sha256": "95d0ed5a09142c976435437c35747a52eabc0f6fd63312f5ca0ecfd435f38d5b",
+      "source_tree": "b5e5dc4dfc414f0c020b0891d6f88e45355bf1dc"
+    },
+    {
+      "name": "legacy-readback-tail.patch",
+      "sha256": "25ca05dced1f7db3209df1d6baa233a0fd2b89e0809df651ec8dfd39aa64efb9",
+      "source_tree": "7b7e2ec05d86eba5f5cea1505f98271410fc7f7e"
+    },
+    {
+      "name": "runtime-attempt-identity.patch",
+      "sha256": "b6c6b477f2f6a0b6a0c680a139cf60ab4b97018a14cbffa9f37e770e987b304d",
+      "source_tree": "d79f6f047664857f61dbc7ca3f202f5917e44afa"
+    },
+    {
+      "name": "sdk-retry-verified-cache.patch",
+      "sha256": "10292d10cb426b8b01f8aad780399d0234a199f4e51d8360d93c9fe3cd11fea3",
+      "source_tree": "d8a4579ae039322cd7a9457cc152b42936e2f64f"
+    },
+    {
+      "name": "ambient-attempt-diagnostics.patch",
+      "sha256": "a78f012bcb62c443dd05ee7081b4b03a981a0d9c16b4bc9a8eba90f033ca7ba2",
+      "source_tree": "d6e8ccd0ba46efe35d44eda140ac18f93021ea53"
+    },
+    {
+      "name": "no-dxr-distant-shadow-miss.patch",
+      "sha256": "1d468a05e49f16b00fc3ad5b67da42dd667e2841482530980decb325ef1f76fd",
+      "source_tree": "00f6624d4d3e70e4d9ee27ae9fae053f68dd4fb3"
+    },
+    {
+      "name": "ambient-vendor-policy-repair.patch",
+      "sha256": "e8d44d01ae79966800152773a9b43fe74e68b7854bc2de691406a953f131846e",
+      "source_tree": "b59e68e7daa08646e64a38c25d198c7181833919"
+    },
+    {
+      "name": "descriptor-capacity-telemetry.patch",
+      "sha256": "f1c770c4e55d06f0c9b4f04a0fdee4bd5fb039b8548f2e71c363e2d030c03ced",
+      "source_tree": "19e76a0ddc94a811601974b3db0df6dec60e954e"
+    },
+    {
+      "name": "no-dxr-vbuffer-miss.patch",
+      "sha256": "9d6085876d1bcbbb4e2dc8baaae538c0d3615ee8104025142cab36d6b9b5e49d",
+      "source_tree": "70250b3768cd87806eb075e3cc5368b8313354b9"
+    },
+    {
+      "name": "legacy-texture-copy-write-order.patch",
+      "sha256": "d1c638542769269d24eaa99f2293ea3b6b4b21736f8e730e8b1d27b09e44fc13",
+      "source_tree": "aca0b18dd24ab8f20040426f55de51aa07edd50e"
+    },
+    {
+      "name": "memory-only-texture-barriers.patch",
+      "sha256": "cf6e777abd30f18707336899af0317a74306fe8245304dc13a3eacb445f66107",
+      "source_tree": "dd6128de3cc023dd8e4dfda9abfbdbe524dcc12a"
+    },
+    {
+      "name": "community-water-opt-in.patch",
+      "sha256": "01a798efb6e06a29dc097dd4dd15b9247e6b68771894a0bb061057621e660068",
+      "source_tree": "fd7dd9ca42ecb9d11c93990f209c0ed35b57a67c"
+    },
+    {
+      "name": "vega56-pr315-safe-shader-and-bookkeeping.patch",
+      "sha256": "e8cd4085befc6d9039d7b7354b22badb0b6176211a3f7cbed56cb2fd5be73047",
+      "source_tree": "8046b0e45cb885a78115c793922789c8647f03f3"
+    },
+    {
+      "name": "vega56-pr315-optional-amd-stub-refresh.patch",
+      "sha256": "9622c2f295550ca6794155219115819b9d89ff1ee2f94c330600dcd67254e012",
+      "source_tree": "c6062866ae40254bbd41be97b07a00f94d182803"
+    },
+    {
+      "name": "vega56-pr315-optional-scoped-uav-runs.patch",
+      "sha256": "aa830ced81dce540e262f8763a9b17ab35e312ab034f1d032a7e4d4a4a284f72",
+      "source_tree": "742fbcfd4409213c0969cb555d523542b9f48b42"
+    },
+    {
+      "name": "legacy-proved-memory-copy-order.patch",
+      "sha256": "a9e9db61080f1d8aedcccd6d5e61553b3a299dce7e844aa0c82fb9f75d3553c9",
+      "source_tree": "9425b98a2e9e2e41fff1af590056242066582f48"
+    },
+    {
+      "name": "shutdown-cache-phase-diagnostics.patch",
+      "sha256": "316ef62e5a4ddbcc023968eaff9be7d495411b2f9f0d4314600c9d79e59b6599",
+      "source_tree": "c84fe32f619db8ff1fc93b64bea3917b557105cb"
+    },
+    {
+      "name": "indirect-native-range-and-split-dred.patch",
+      "sha256": "697d915c8b7f29a830deefc46ca89dcecf4330a7642a3a2b84fdf0caeca2f9f2",
+      "source_tree": "b81af16a2ba500c355be6e9b2ea05921cfcf1eee"
+    },
+    {
+      "name": "indirect-resolved-copy-bounds.patch",
+      "sha256": "238f3d0a2c4f5d160a156cb232983c02034e051dfe972fb327ee97d827cde36a",
+      "source_tree": "6b79538ab5c0b7c7d8feae75c1ae61699dbc9ae1"
+    },
+    {
+      "name": "indirect-rect-native-span-compat.patch",
+      "sha256": "efbf72ab9e620540c81b530c5714a529c00e641cfc32f47b2e0da0457cb88a95",
+      "source_tree": "83dfcfac77743e152305cbd28bfb71321e703534"
+    },
+    {
+      "name": "legacy-cache-exit-fingerprint.patch",
+      "sha256": "d9eccd7eb7da3bbad7ce5d3fd7984b71b0ab3bac9cebb5f65fd46e7e8f683b60",
+      "source_tree": "a4bd17012f1e7520d36cabfcfbf368966726b31f"
+    },
+    {
+      "name": "barycentric-geometry-cache-identity.patch",
+      "sha256": "3353453f90bd6003ccb37fe1acf71f55c088bac73c7b77b72089b368f939e20f",
+      "source_tree": "680e69a28288098a3a8f62c721a725dcbf143f41"
+    },
+    {
+      "name": "pso-rejection-key-diagnostics.patch",
+      "sha256": "49365e0b0db1a2540bf3bce0d5fa22467c86548f972c2f0ac4361f1896bedfec",
+      "source_tree": "9917bf9f1d9dd56a370f20980fb06767cf5d23c9"
+    },
+    {
+      "name": "native-colour-resolve-validation.patch",
+      "sha256": "12599d68790877dc7e622a2e17d3d7b5ac165b35235f32c24fd4cc4ad1646c6c",
+      "source_tree": "3841f2d4371a32962bb82cb7ea358deabdf43883"
+    },
+    {
+      "name": "placed-footprint-checked-geometry.patch",
+      "sha256": "6868b6f8dec891097702f0b660adae993f8d592e95baf35be4e08bbb570be682",
+      "source_tree": "a5c3876b3ada079140a48a0cb9435aa713f12e1c"
+    },
+    {
+      "name": "native-texture-copy-geometry.patch",
+      "sha256": "e0e93d4c2ac23a77fba7321678d0c69aa00e6ea5c0571281b40d1cab63ab4436",
+      "source_tree": "a9d62fd9677ec2cf82239032484b01045b3f9a66"
+    },
+    {
+      "name": "texture-footprint-transfer-validation.patch",
+      "sha256": "2ce4495d849bc0fbfc35137a1bf3ea071b8b7c2bfe35b0629647351a0ca5a3a4",
+      "source_tree": "ce16a7cef4ff3c4d41522e00e8d68ff55313062f"
+    },
+    {
+      "name": "native-readback-item-validation.patch",
+      "sha256": "63e28431bd902f0bf84fe04d9adca317bac01fa61530a5cd2e88b125fc284f25",
+      "source_tree": "a7d09e31811d510a03323815ef75af22216e8257"
+    },
+    {
+      "name": "persistent-readback-native-geometry.patch",
+      "sha256": "5d33fbd8c01b7556a9b48876d554bb45b1d6ae2899b4fa5ca4832c7258f2384e",
+      "source_tree": "caef4d45bb39c78dbb6220a0034713f6b8deff56"
+    },
+    {
+      "name": "native-ordinary-copy-formats.patch",
+      "sha256": "af861a8c5df56f5981c1ddbce8c5ea8cc7a937a0ef3c9da9a4ceaf99d90625c8",
+      "source_tree": "1b2f5b89159083e061b30d9dec7e1b641f06d5ac"
+    },
+    {
+      "name": "deferred-pitched-readback-validation.patch",
+      "sha256": "788bdf0bc1de64f0cb7ab39ce0109aca1ebd3624baccef39150caed9a145acc8",
+      "source_tree": "c2f7030e1fd4510f3c43636be24d9cb488bfaedb"
+    },
+    {
+      "name": "implicit-typed-target-dimensions.patch",
+      "sha256": "554af05709893fe9a35f5d7113d582c93f1f756cfda48ad30cfe77d7495c6853",
+      "source_tree": "3608ce44526315352ca4a684a4a920f1ca01a61e"
+    },
+    {
+      "name": "native-target-clear-validation.patch",
+      "sha256": "189a48e1a1b0b3e7fb19acb79e1852db8fdce4f23c31108bf7bb45a8cf674fb8",
+      "source_tree": "f7c8a67cf65518376a7eace7d83c6c4d96ef3767"
+    },
+    {
+      "name": "native-om-target-safety.patch",
+      "sha256": "48fbc24e8c13662eb7d333a02692c406db73e71ce693c65657213ce09ba3c86f",
+      "source_tree": "9dd88e7345498a841281f6a6d38bbdfdcdb36eff"
+    },
+    {
+      "name": "explicit-null-rtv-pso-hints.patch",
+      "sha256": "c309be6ef369796e14452e28bcb365d7f52aaeef59c1625bd97a5896330ce3d2",
+      "source_tree": "8821d3c9f8dd9bd3b7f50c4a4864068f93eeaeaa"
+    },
+    {
+      "name": "recorded-null-rtv-validation.patch",
+      "sha256": "44c58c6da4ec5a7ed835a7148851012ed16ca35c4b57853bf5bfc21a7c901b00",
+      "source_tree": "9fdabc2046b421104cd87237f941b8348d04d327"
+    },
+    {
+      "name": "om-title-resource-pins.patch",
+      "sha256": "4e0d6805a8b508f2e9592b48ff67e7d7b2982d020424e651b4f6fbd1f42713b5",
+      "source_tree": "e788ada699a35ff662c9b03977a52cbdb4f4c4ec"
+    },
+    {
+      "name": "om-input-clear-lifetime.patch",
+      "sha256": "d35d4ca7c4c744215d1dfa4a985fcb8e2a1804f4d3407bee57c2066a259e0ff4",
+      "source_tree": "638ae1bde77254af482f23c5851e6d8db553709d"
+    },
+    {
+      "name": "local-shadow-exact-identity.patch",
+      "sha256": "8f550bc79ef0410daa7017ea3f75e0868360cd0eae0463b9d50587af6f3e1ca7",
+      "source_tree": "b25b489f416352f223c37af9811f81161bd66164"
+    },
+    {
+      "name": "guarded-native-target-records.patch",
+      "sha256": "785caf75510bfaa45a148e965f0da52c5ade12626a857cd1dff7c5addf7cc109",
+      "source_tree": "39086b2c0f992cb8bff809fafceaf89b903a2612"
+    },
+    {
+      "name": "native-om-sample-count.patch",
+      "sha256": "5282f80eeeb3a1d8b405fdd264b8951fb39cd34e17e2f6588472c8d1419a81c3",
+      "source_tree": "7813a973d177c204f0b7c4b32ab4e80baf66e50d"
+    },
+    {
+      "name": "native-om-pso-formats.patch",
+      "sha256": "feaaeb74442cfa849066c4b0a8381c9caea5778e7be11d8c6a86e897128fd8af",
+      "source_tree": "d8b11764aa51f74b4b63f93b806b7d9b6dcc1c93"
+    },
+    {
+      "name": "mesh-split-shared-bindings.patch",
+      "sha256": "60e380caee5593caa70a3963c76a6720ba39283901f74b7fa22c1adbf92ba499",
+      "source_tree": "3b7a13f3303ab37156ac23a73a58938af9c79704"
+    },
+    {
+      "name": "mesh-experimental-promoted-cbvs.patch",
+      "sha256": "3ac52c931f5fa711bc2ad67255c37634f19a0f79bb2576de0706fcb884b96af6",
+      "source_tree": "fdfefabfcec915af0594987b4bdcc2b1e6b983ee"
+    },
+    {
+      "name": "mesh-native-pso-first-bind.patch",
+      "sha256": "ff4532917396f4a262e544d2dd4e9e96a53f39acc01e72304131eff7aa493eef",
+      "source_tree": "b45a0c9f84b1bd8b93932c5d07fb28b19eed8ded"
+    },
+    {
+      "name": "mesh-hwm-readback-ownership.patch",
+      "sha256": "82ab73785ab2b791a5ae2b180e32c72855c49b407b30e8d9f84465af9b5ae278",
+      "source_tree": "30d1505266f3fbe41a6134d0c0424ac67902fce3"
+    },
+    {
+      "name": "mesh-hwm-only-actual-writes.patch",
+      "sha256": "461d3f2986ce07db1cf8c87b74f697595189c87e7a46e1c10962c9676c94c440",
+      "source_tree": "9ce6d2f958cf89b35d0b5c7260185d4af7008c2f"
+    },
+    {
+      "name": "mesh-om-inline-lazy.patch",
+      "sha256": "35d186ea17f4f4cb4b3ebefe000c821e992b3c5dd14e54f5aa0c381317e8d562",
+      "source_tree": "9bd0941921fdbd37022466ec3312870dd054063e"
+    },
+    {
+      "name": "mesh-hwm-id-budget-saturation.patch",
+      "sha256": "53b915633c473c735c32c1312b067c49118bf5a4b1a7fb78b51d5d5a4d42ac70",
+      "source_tree": "1c65bff9d5284e5768f0223fddcaa21b4647a30a"
+    },
+    {
+      "name": "mesh-hwm-known-floor.patch",
+      "sha256": "bfcd3d992e080c513ca6983503b8583dbc5b810b9f6df5cd50300567630d5089",
+      "source_tree": "c5c4ea9f36d9b5bdef47aa3244c3bc523d59fd6c"
+    },
+    {
+      "name": "mesh-hwm-readback-delta.patch",
+      "sha256": "949d624f2d8ef43ae64ac9a369edabc48eeb5a23c0bed8628e04154a3e616535",
+      "source_tree": "f0d3707b9001e7c303f82dbf8ec1421dfdbff4fe"
+    },
+    {
+      "name": "mesh-fast-observed-coverage.patch",
+      "sha256": "8917c60c00814637fe3cff7db0421985e8d3a88f55abf92a6cc92e990a553d68",
+      "source_tree": "671dadae3656ebf47770ce8bec9ba18b207d13d5"
+    },
+    {
+      "name": "mesh-low-budget-ring-retry.patch",
+      "sha256": "d3a03a34d1ec3caaa5787c3a042f4b11eb9870b8e5dc0b0b05c66a013516beda",
+      "source_tree": "92c3f84431d9e139796b1717d157d8abd2fcc076"
+    },
+    {
+      "name": "mesh-compact-allocation-retry.patch",
+      "sha256": "edec1cec2b68847674c0710c9401193fd53facbee3bd1dc80fc9de328640ebac",
+      "source_tree": "e1fda412587b27174ff479fcc7421f0d39e4bb6a"
+    },
+    {
+      "name": "launcher-core-discovery-test-isolation.patch",
+      "sha256": "24d6359b801950d6252406ac45f0c6a481f3364b185c183e85eb455894094895",
+      "source_tree": "95ee9554150bdeebcdf7cfa404bd0eb84f3d307b"
+    },
+    {
+      "name": "mesh-fast-pair-contract.patch",
+      "sha256": "600b939360fa9bf809c1d538488aa61763e402a7c614bae7a67f3d72da00c742",
+      "source_tree": "22fa2b1bae198dcbd3be8ddd055f8c151f1e17e8"
+    },
+    {
+      "name": "mesh-flush-reason-accounting.patch",
+      "sha256": "3ed4dfc2f36d5f6239444ee56974bbdd9ac33ee4fbe95c3185152b583976affe",
+      "source_tree": "be48b3d2fdb3f4bc73703fc9635e1c273f430572"
+    },
+    {
+      "name": "nonrt-world-visibility-diffuse.patch",
+      "sha256": "a541fba2e7fe37e2bfc5c6948bc0d540d2309b88028bc7433e4e26d5070a856e",
+      "source_tree": "0bb4c33f1ae92c8347e24a15641738a559e27de5"
+    },
+    {
+      "name": "nonrt-ssgi-and-runtime-capability.patch",
+      "sha256": "8eb4a6d26aeefcf33ffc7bd5c20bf4a79bcbf8971e9e89b94ddb5bf9f03356f3",
+      "source_tree": "e9eb759eea7c25b36a2b6f180571f4c80170c097"
+    },
+    {
+      "name": "nonrt-software-bvh-metadata.patch",
+      "sha256": "9ed330df4d2404397e20bddf43a503ff0c3d86f4fa93d5922404f130d4a2b2c2",
+      "source_tree": "dac5857f93ce2ac1ee50972a18eac17a78165728"
+    },
+    {
+      "name": "nonrt-native-builder-probe.patch",
+      "sha256": "819012c7a23e1c48330775d4852a80a3c6a5f919eacf09febd41ae5b908614be",
+      "source_tree": "8dfdce219d2f287aaa5887f102f1d14af1b6c0db"
+    },
+    {
+      "name": "nonrt-launcher-dlss-vm-fixture.patch",
+      "sha256": "31894ebe4351743f5c1dac979ae2bf146595ac8aa5dc5d91eb70c76ee267eba2",
+      "source_tree": "1948af1f7c932756d1716ea05241c8457a93a041"
+    },
+    {
+      "name": "nonrt-native-header-ssgi-ray-planner.patch",
+      "sha256": "c24509d6cb892880dc11cd471890e86a08d217e266be41f207c159fac2fac4b5",
+      "source_tree": "fe9b69aa59b73aec345a0213c745b5788a027044"
+    },
+    {
+      "name": "nonrt-integrated-title-bvh-ssgi.patch",
+      "sha256": "fb31c64bebb6ed46fd88f4e865a9f1fa8547d1c1c1952e138be3c2efc1a404ee",
+      "source_tree": "b8c67678a4ce135fda6a483db193988695ffbb2e"
+    },
+    {
+      "name": "nonrt-native-builder-ordering.patch",
+      "sha256": "6d3b8a739395f75acadd76402e27f0d99c7c43b60b2f607e1bd68ef222dd841c",
+      "source_tree": "147936e507428845fe6b0a5a8d2e6a6636d37a49"
+    },
+    {
+      "name": "nonrt-native-copy-provenance.patch",
+      "sha256": "2c5fe49b75137c095d9444f1a84db2eb49c188a81c2e788c0fcc4a07e816b81a",
+      "source_tree": "648a241769b4382d1de5c414efcde833ab9deda6"
+    },
+    {
+      "name": "nonrt-reflection-depth-confidence.patch",
+      "sha256": "00c39f5952faea6aff4a64483dbdf50c9ca34b87e4f59898278e2d7c483e1ef6",
+      "source_tree": "0bf75d3007fd78ac4652d1a0ecb58a7043f195c9"
+    },
+    {
+      "name": "legacy-readback-transition-batch.patch",
+      "sha256": "03474e9599c778c2ec3b89ba8c11ef7eee0da6d36307bb2c79b428cf5051ed6b",
+      "source_tree": "93ea93cc0dd3645773a68a730d83f8b8e50b978a"
+    },
+    {
+      "name": "launcher-nomesh-balanced-initial-prep.patch",
+      "sha256": "355917bca2e0981328632f4048640f427e67f6370b3661ae715b91700f7c5ae4",
+      "source_tree": "d2a9c6bf15fa3a59185a79256bc802279a438890"
+    },
+    {
+      "name": "nonrt-validated-feedback-receipts.patch",
+      "sha256": "045401f070cf7c28ccc76c5789dfaf4be8b5979828c14bca773d7c99fc005540",
+      "source_tree": "bc515b9f7471dfe0fbe871d69faa90007ca14e33"
+    },
+    {
+      "name": "nonrt-recorded-title-camera.patch",
+      "sha256": "0a4c2ab79de74d0dff5f270c2feb46458ce63e6b442818f31f9854fb6f65268e",
+      "source_tree": "55eeec44907f6b0166181b924d7629c1014c6007"
+    },
+    {
+      "name": "launcher-balanced-default-profile-receipt.patch",
+      "sha256": "241c0c4a32e2025ffa483202466d26bbaa9c69fc948420d963290244efff13b1",
+      "source_tree": "6b925e2ecccae66ec9a50ec80782d8b4029578e6"
+    },
+    {
+      "name": "native-taau-xess-fg-selective-capture.patch",
+      "sha256": "f0a180eb0b274d213d6e1e51ce2e6773da7e1551d61184a2c0111ffe624e6697",
+      "source_tree": "8fb195b90be388824ea0b82b750d49367b0b1882"
+    },
+    {
+      "name": "xefg-present-receipt-telemetry.patch",
+      "sha256": "71f1178ab9c76d72165c640750701689fd7246e719210e4d86287c4b7343d025",
+      "source_tree": "a272180724e750794be69a7a573a7d6495c4f58e"
+    },
+    {
+      "name": "external-upscaler-recording-frame.patch",
+      "sha256": "54b849ceaf835b0782e0470f18d5bd9271585e5a58da7464cacc12a87d94e6dc",
+      "source_tree": "bff76a83ea1a0692ea1d878984f0eab2e7c06cfe"
+    },
+    {
+      "name": "native-bvh-immutable-scene-payload.patch",
+      "sha256": "039ece8528f46bb52cb93fa1f35a0a8cb58a3f8cec62c93ba22b980a6507518b",
+      "source_tree": "91a896b7c21212d9e9181fd38f3b6b9e5c8bc3af"
+    },
+    {
+      "name": "native-bvh-diffuse-trace-provenance.patch",
+      "sha256": "d91160e7957a89a291dbc7d0082850a58448d8b80bd6d015337879fe22564c39",
+      "source_tree": "56acc60338329d1d5eaae2229528b82cf9459b7f"
+    },
+    {
+      "name": "native-bvh-tlas-input-provenance.patch",
+      "sha256": "69e0d9b8c6d18d39b794fe916b40c1914dab2c20551a34f7dd3b69843358dbca",
+      "source_tree": "2a0348b98be14bae03a85ac560e6e0e6fec7fd49"
+    },
+    {
+      "name": "maintenance-xess-resource-lock.patch",
+      "sha256": "ee1c9cecc4622ab4cbe9d9828c6a2a6deed081fed2e8c6b9f81c4964c1756786",
+      "source_tree": "d433e9c7b24152f29a86cdc08e16572734487ba2"
+    },
+    {
+      "name": "maintenance-early-stream-relief.patch",
+      "sha256": "d1586c6be933223bd8fb5f3e2fd0825e84a02e811da10b3ed6bf0adca9a42c5f",
+      "source_tree": "6b543361f672d40db027f4fd75d8e87f6c28ba92"
+    },
+    {
+      "name": "maintenance-stall-replay.patch",
+      "sha256": "2a2e3439ade3ea2d629b4aa7d663e4755a6e6456e97a0a21dabd2d35840efcae",
+      "source_tree": "dcfb99455becb40f9d279fe70979414725d8ea75"
+    },
+    {
+      "name": "native-bvh-exact-builder-raw-memory.patch",
+      "sha256": "50e14103c0470a29d32298287c5cd2a99a998b708f6cb9546636cd5d84fcca38",
+      "source_tree": "6278ffaac8b09a6aaeeb95a8f71499fe63d316ca"
+    },
+    {
+      "name": "native-taau-series-s-stock-scale.patch",
+      "sha256": "010d13a1426fa7da47a7464bc78dea13d2439b4310ef20ca2c368e9fc327ef93",
+      "source_tree": "0ec92a5faf7be3b9dd35204b4a8039087b284b7d"
+    },
+    {
+      "name": "native-bvh-strict-sendprep-retirement.patch",
+      "sha256": "1ac0094826277c3af968993c9ac764384d6acc4f35f135a07eb20b6c01c1d917",
+      "source_tree": "f5e7036d9f7408aa820262cb3779b3109368f17c"
+    },
+    {
+      "name": "maintenance-mesh-arena-probe.patch",
+      "sha256": "80e081ae1c56d34017e23de2015bba97bcdcf3b865dbfdd62927b06dc760fba9",
+      "source_tree": "945fd106bed1448c154b95239ed2dd91ffb78f8f"
+    },
+    {
+      "name": "maintenance-dstorage-reserve.patch",
+      "sha256": "3ee673cf7d00f8765ab9cf77680e69ad5d283a47253dc5596b124f9ceb4bd17a",
+      "source_tree": "a911666fab4246155c4164c5b98506df89f7cd45"
+    },
+    {
+      "name": "maintenance-virage-bundled-launcher.patch",
+      "sha256": "75a911352f6425855be174db84943ec194bf45f105e3b4612b1750257bda2259",
+      "source_tree": "b45fcee5b3fb6a39d9ae2cecfceb058a77ac0359"
+    },
+    {
+      "name": "maintenance-arena-runtime-only.patch",
+      "sha256": "974daead7dc1cb412657d7be21aa4be16a3b413ccb31e8670e6946c642230c8a",
+      "source_tree": "389e484680abdda4ab1136e26712bada22d0a33c"
+    },
+    {
+      "name": "maintenance-combined-traces.patch",
+      "sha256": "804e4f93da6d696de3de2c439653e1df3115abd66930c5193cabfc72ec1e53b9",
+      "source_tree": "1edff33d3a4f7a52b9e7e83864345c33d1672474"
+    },
+    {
+      "name": "maintenance-cpu-report-link.patch",
+      "sha256": "72a86fd551c10268e3b0d529ed31ac96f97e39a142c10171181580dfc5797a01",
+      "source_tree": "d19c803f83564302b541ce7de0c55944d8990308"
+    },
+    {
+      "name": "maintenance-hwm-lazy-id.patch",
+      "sha256": "55ac803f1b4ba351086456461627a21c9b935e40ae81144d22718617e8053100",
+      "source_tree": "42494ea00b52456dd4ac8f4af4a90e88f72a09b4"
+    },
+    {
+      "name": "maintenance-first-person-ownership.patch",
+      "sha256": "8db626b310eb83a36cdebb1b19e6c7a79be2bc20798b66f417887e55af102401",
+      "source_tree": "3242b43582a894664b6a9c2136c5f2bf44baff45"
+    },
+    {
+      "name": "maintenance-tla-input-and-fault-evidence.patch",
+      "sha256": "3e5c99989ca48ee4e2941039f88205905f36cfb793b97bf058070caecd8f6113",
+      "source_tree": "df46c44f2014e4a85d68f020f70ad486f50be48d"
+    },
+    {
+      "name": "maintenance-directory-and-builder-marker.patch",
+      "sha256": "e29935a06becffc0ae6e3db7d9b3d234e147a3b62d1861a723bba8bb21a728cc",
+      "source_tree": "0672e3b0c2dde25e65a506ea43bd087646175c3b"
+    },
+    {
+      "name": "maintenance-indexed-context.patch",
+      "sha256": "404b40d01a6f4e0e863e9f2d39df62aad96817bb22b5282bdf65357f140f00e0",
+      "source_tree": "157e34f38ee47453f0c6bc447fb388038d821328"
+    },
+    {
+      "name": "maintenance-raw-page-crossing.patch",
+      "sha256": "3d5f81d1d103ebadc18ca7c947e2de8afdca930f6239b4b86f6163943d078c79",
+      "source_tree": "672fe976891266f8ba6cb09692e0de0b544d7167"
+    },
+    {
+      "name": "maintenance-raw-table-view.patch",
+      "sha256": "b28456a4346393fef6f4b4b2ac5bb1e0704eb0c28b6cc60882d9d458c6cf4065",
+      "source_tree": "9e78da08bfc59d64ca428cf7a873a1d50e777b2e"
+    },
+    {
+      "name": "maintenance-raw-fault-snapshot.patch",
+      "sha256": "dc627611c6c8d6e4fa1a07ae6e907e20e65f6af2cd53bcf1a7c2067b6704919d",
+      "source_tree": "201154cb5172863d0932759ec4a8fd3e82d56ec3"
+    },
+    {
+      "name": "maintenance-global-cas.patch",
+      "sha256": "ea27b79a180bae1493d8ab46044b5242e671d3258e3fbf6a21b0a8e8a4f8990a",
+      "source_tree": "31a6e81a39c3fc5744f8a902daf958304890bc0e"
+    },
+    {
+      "name": "maintenance-raw-order.patch",
+      "sha256": "3fb88d01a243ca7111d77f66236f093c04b8592e6933f2016b40956688a00a38",
+      "source_tree": "35088bb512e26ebe95498c8826fe7be4efb426cf"
+    },
+    {
+      "name": "maintenance-private-bvh-ssgi.patch",
+      "sha256": "293caa82428796ce6240357c2429e089b3406a1805b689486a53c589a2e85d86",
+      "source_tree": "758953e41ffb0a92df47c54cd46258dfb9329847"
+    },
+    {
+      "name": "maintenance-private-bvh-cpu-registration.patch",
+      "sha256": "d7108a0a46ea6fd364c7795047cf2b512957088466e58790ce18ea545d10dd33",
+      "source_tree": "a129dbbc5a124dcf029f0513af4ef04b90c4a3ac"
+    },
+    {
+      "name": "maintenance-private-bvh-gpu-input.patch",
+      "sha256": "c1d0e951c970cbae26689e1e7e4c62f64b09d88be904ec6d74a1ab183ec31e82",
+      "source_tree": "f1da2a0a6bee2a7d2751acf3273c2a2c6cdbddc5"
+    }
+  ],
+  "compact_experiment": false,
+  "maintenance_stage": "isolated-private-bvh-gpu-input",
+  "hardware_test_base": "a129dbbc5a124dcf029f0513af4ef04b90c4a3ac",
+  "hardware_test_wrapper": "d362470f8729f9db7e40a7b6db4252ac49686ede",
+  "virage_bundle": {
+    "workflow_run": 51838008063,
+    "artifact": 17869320208,
+    "app_sha256": "fc12a27c282de7822a6bb8ef63298bf1a2efb0941b09b3d3c9ca279c8e3ccb6f",
+    "source_sha256": "a85bd44d33db0b56c2d46cc93df5a2561e220cdcd49fc01ddde15fe1291f646b"
+  },
+  "source_commit": "a6c54a0310b35e17c1097afd45c897ef07497484",
+  "shader_cache_identity": "source-only"
+}

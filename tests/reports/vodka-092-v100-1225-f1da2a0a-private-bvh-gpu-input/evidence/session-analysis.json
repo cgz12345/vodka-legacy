@@ -1,0 +1,370 @@
+{
+ "session": "20261226-234040-pbvh-gpuinput",
+ "err_lines": 5269,
+ "out_lines": 32,
+ "counts": {
+  "private BVH GPU input receipt": 20,
+  "e=Recorded": 15,
+  "e=PlanRefused": 3,
+  "e=UnprovedPiece": 2,
+  "private BVH input refused": 15,
+  "private BVH exact GPU input readback decoded": 2031,
+  "still requires live destination and trace binding": 2031,
+  "private BVH exact GPU instance snapshot landed": 1,
+  "private BVH opaque geometry snapshot landed": 0,
+  "private BVH exact CPU instance snapshot landed": 0,
+  "scene_ready=0": 16,
+  "scene_ready=1": 0,
+  "known_opaque_hits=": 0,
+  "SSGI partial native BVH": 0,
+  "screen-only fallback": 1,
+  "native BVH SSGI exact diffuse trace receipts": 16,
+  "ambient SSGI: sparse BVH request planner": 1,
+  "experimental visibility bitmask requested": 1,
+  "SSGI native BVH requested": 1,
+  "SSGI native BVH requested but no validated game scene snapshot yet": 1,
+  "queued spilled": 0,
+  "direct compute dispatch recorded": 0,
+  "raw-memory bind allowed": 0,
+  "native BVH pipeline lookup": 0,
+  "UnprovenCpuOwnership": 0,
+  "PreflightNoCpuSource": 0,
+  "experimental native title BVH builder probe": 0,
+  "raw directory fault snapshot": 0,
+  "ERROR": 0,
+  "WARN": 2094,
+  "stall:": 1,
+  "card wait": 0,
+  "freeze:": 1,
+  "exception 0xc0000005": 0,
+  "device removed": 0,
+  "session watch": 7
+ },
+ "private_bvh_input_refused": {
+  "lines": 15,
+  "counts_seq": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   16,
+   32,
+   64,
+   128,
+   256,
+   512,
+   1024
+  ],
+  "message": "unsupported or unproved source top=true count=... gpu_requested=true",
+  "first_ts": "2026-12-26T15:42:18.525761Z",
+  "last_ts": "2026-12-26T15:45:15.205516Z",
+  "all_gpu_requested_true": true,
+  "all_top_true": true
+ },
+ "gpu_input_receipts": {
+  "total": 20,
+  "by_event": {
+   "PlanRefused": 3,
+   "Recorded": 15,
+   "UnprovedPiece": 2
+  },
+  "receipts": [
+   {
+    "ts": "2026-12-26T15:42:18.525739Z",
+    "event": "Recorded",
+    "count": 1
+   },
+   {
+    "ts": "2026-12-26T15:42:18.654363Z",
+    "event": "Recorded",
+    "count": 2
+   },
+   {
+    "ts": "2026-12-26T15:42:18.886855Z",
+    "event": "Recorded",
+    "count": 3
+   },
+   {
+    "ts": "2026-12-26T15:42:19.072997Z",
+    "event": "Recorded",
+    "count": 4
+   },
+   {
+    "ts": "2026-12-26T15:42:19.301526Z",
+    "event": "Recorded",
+    "count": 5
+   },
+   {
+    "ts": "2026-12-26T15:42:19.457327Z",
+    "event": "Recorded",
+    "count": 6
+   },
+   {
+    "ts": "2026-12-26T15:42:19.677270Z",
+    "event": "Recorded",
+    "count": 7
+   },
+   {
+    "ts": "2026-12-26T15:42:19.877240Z",
+    "event": "Recorded",
+    "count": 8
+   },
+   {
+    "ts": "2026-12-26T15:42:21.572605Z",
+    "event": "Recorded",
+    "count": 16
+   },
+   {
+    "ts": "2026-12-26T15:42:25.000203Z",
+    "event": "Recorded",
+    "count": 32
+   },
+   {
+    "ts": "2026-12-26T15:42:30.614941Z",
+    "event": "PlanRefused",
+    "count": 1
+   },
+   {
+    "ts": "2026-12-26T15:42:31.463149Z",
+    "event": "UnprovedPiece",
+    "count": 1
+   },
+   {
+    "ts": "2026-12-26T15:42:31.463164Z",
+    "event": "PlanRefused",
+    "count": 2
+   },
+   {
+    "ts": "2026-12-26T15:42:31.893292Z",
+    "event": "Recorded",
+    "count": 64
+   },
+   {
+    "ts": "2026-12-26T15:42:42.672179Z",
+    "event": "UnprovedPiece",
+    "count": 2
+   },
+   {
+    "ts": "2026-12-26T15:42:42.672191Z",
+    "event": "PlanRefused",
+    "count": 3
+   },
+   {
+    "ts": "2026-12-26T15:42:47.551120Z",
+    "event": "Recorded",
+    "count": 128
+   },
+   {
+    "ts": "2026-12-26T15:43:08.938869Z",
+    "event": "Recorded",
+    "count": 256
+   },
+   {
+    "ts": "2026-12-26T15:43:51.462015Z",
+    "event": "Recorded",
+    "count": 512
+   },
+   {
+    "ts": "2026-12-26T15:45:15.867877Z",
+    "event": "Recorded",
+    "count": 1024
+   }
+  ]
+ },
+ "gpu_input_readback_decoded": {
+  "lines": 2031,
+  "frames_range": [
+   3903,
+   6023
+  ],
+  "all_top_true": true,
+  "gpu_spans_values": [
+   1
+  ],
+  "message": "private BVH exact GPU input readback decoded; still requires live destination and trace binding"
+ },
+ "landed_lines": [
+  "2026-12-26T15:42:43.944420Z  INFO larp_gpu::bvh: private BVH exact GPU instance snapshot landed frame=4020 generation=239"
+ ],
+ "ssgi_receipts": [
+  {
+   "ts": "2026-12-26T15:42:45.837684Z",
+   "missing_or_conflicting_trace": 11,
+   "bound_without_proved_scene": 109,
+   "scene_ready": 0
+  },
+  {
+   "ts": "2026-12-26T15:43:05.916993Z",
+   "missing_or_conflicting_trace": 15,
+   "bound_without_proved_scene": 105,
+   "scene_ready": 0
+  },
+  {
+   "ts": "2026-12-26T15:43:25.959902Z",
+   "missing_or_conflicting_trace": 7,
+   "bound_without_proved_scene": 113,
+   "scene_ready": 0
+  },
+  {
+   "ts": "2026-12-26T15:43:45.848247Z",
+   "missing_or_conflicting_trace": 7,
+   "bound_without_proved_scene": 113,
+   "scene_ready": 0
+  },
+  {
+   "ts": "2026-12-26T15:44:05.609893Z",
+   "missing_or_conflicting_trace": 3,
+   "bound_without_proved_scene": 117,
+   "scene_ready": 0
+  },
+  {
+   "ts": "2026-12-26T15:44:25.369956Z",
+   "missing_or_conflicting_trace": 12,
+   "bound_without_proved_scene": 108,
+   "scene_ready": 0
+  },
+  {
+   "ts": "2026-12-26T15:44:45.143426Z",
+   "missing_or_conflicting_trace": 4,
+   "bound_without_proved_scene": 116,
+   "scene_ready": 0
+  },
+  {
+   "ts": "2026-12-26T15:45:04.962666Z",
+   "missing_or_conflicting_trace": 2,
+   "bound_without_proved_scene": 118,
+   "scene_ready": 0
+  },
+  {
+   "ts": "2026-12-26T15:45:24.834602Z",
+   "missing_or_conflicting_trace": 2,
+   "bound_without_proved_scene": 118,
+   "scene_ready": 0
+  },
+  {
+   "ts": "2026-12-26T15:45:44.956108Z",
+   "missing_or_conflicting_trace": 2,
+   "bound_without_proved_scene": 118,
+   "scene_ready": 0
+  },
+  {
+   "ts": "2026-12-26T15:46:04.400653Z",
+   "missing_or_conflicting_trace": 2,
+   "bound_without_proved_scene": 118,
+   "scene_ready": 0
+  },
+  {
+   "ts": "2026-12-26T15:46:23.436139Z",
+   "missing_or_conflicting_trace": 5,
+   "bound_without_proved_scene": 115,
+   "scene_ready": 0
+  },
+  {
+   "ts": "2026-12-26T15:46:42.447973Z",
+   "missing_or_conflicting_trace": 6,
+   "bound_without_proved_scene": 114,
+   "scene_ready": 0
+  },
+  {
+   "ts": "2026-12-26T15:47:01.204552Z",
+   "missing_or_conflicting_trace": 3,
+   "bound_without_proved_scene": 117,
+   "scene_ready": 0
+  },
+  {
+   "ts": "2026-12-26T15:47:19.917241Z",
+   "missing_or_conflicting_trace": 4,
+   "bound_without_proved_scene": 116,
+   "scene_ready": 0
+  },
+  {
+   "ts": "2026-12-26T15:47:38.659390Z",
+   "missing_or_conflicting_trace": 8,
+   "bound_without_proved_scene": 112,
+   "scene_ready": 0
+  }
+ ],
+ "screen_only_fallback_lines": [
+  "2026-12-26T15:42:18.530636Z  WARN larp_gpu::ambient: SSGI native BVH requested but no validated game scene snapshot yet; screen-only fallback"
+ ],
+ "freeze": "2026-12-26T15:42:18.504244Z  WARN larp_gpu::stall::freeze: freeze: frame 3901 took 2608 ms; longest waits: PipelineMake 101 ms (thread 22924 \"larp-list-6\"), ThinWait 101 ms (thread 43152 \"\"), PipelineWait 101 ms (thread 35560 \"larp-list-0\"), PipelineWait 101 ms (thread 21764 \"larp-list-4\"), PipelineMake 101 ms (thread 34020 \"larp-list-1\")",
+ "session_watch": [
+  " INFO larp_gpu::sessionwatch: session watch (LARP_SESSION_WATCH=0 for none): minute 1: no second of it in the world; MB and counts now, with the change since the last line: the card's own in use 1189, its budget 15376, the PC's shared with the card in use 497,",
+  " INFO larp_gpu::sessionwatch: session watch (LARP_SESSION_WATCH=0 for none): minute 2: in the world 4.8 fps with 152.0 ms a frame waiting for the GPU; MB and counts now, with the change since the last line: the card's own in use 6237 (+5048), its budget 15376,",
+  " INFO larp_gpu::sessionwatch: session watch (LARP_SESSION_WATCH=0 for none): minute 3: in the world 6.0 fps with 122.3 ms a frame waiting for the GPU (the run's best minute: 4.8 fps with 152.0 ms); MB and counts now, with the change since the last line: the ca",
+  " INFO larp_gpu::sessionwatch: session watch (LARP_SESSION_WATCH=0 for none): minute 4: in the world 6.1 fps with 121.0 ms a frame waiting for the GPU (the run's best minute: 6.0 fps with 122.3 ms); MB and counts now, with the change since the last line: the ca",
+  " INFO larp_gpu::sessionwatch: session watch (LARP_SESSION_WATCH=0 for none): minute 5: in the world 6.0 fps with 122.5 ms a frame waiting for the GPU (the run's best minute: 6.1 fps with 121.0 ms); MB and counts now, with the change since the last line: the ca",
+  " INFO larp_gpu::sessionwatch: session watch (LARP_SESSION_WATCH=0 for none): minute 6: in the world 6.3 fps with 114.7 ms a frame waiting for the GPU (the run's best minute: 6.1 fps with 121.0 ms); MB and counts now, with the change since the last line: the ca",
+  " INFO larp_gpu::sessionwatch: session watch (LARP_SESSION_WATCH=0 for none): minute 7: in the world 6.4 fps with 112.3 ms a frame waiting for the GPU (the run's best minute: 6.3 fps with 114.7 ms); MB and counts now, with the change since the last line: the ca"
+ ],
+ "shader_cache": {
+  "first_render_phases": " INFO larp_gpu::pipeline::blobs: pipelines: render phases cache reuse checkpoint=\"render phases\" shader_hits=0 shader_misses=2704 shader_store_failures=0 loaded_with_blob=143 made_without=2565 no_entry=2565 damaged=0 ref",
+  "startup": " INFO larp_gpu::pipeline::blobs: pipelines: startup cache reuse checkpoint=\"startup\" shader_hits=0 shader_misses=2710 shader_store_failures=0 loaded_with_blob=143 made_without=2568 no_entry=2568 damaged=0 refused=0 writt"
+ },
+ "bench": {
+  "rows": 6019,
+  "span_s": 429.3,
+  "frame_us_all": {
+   "n": 6019,
+   "min": 125492,
+   "p50": 16656,
+   "p95": 152393,
+   "p99": 156500,
+   "max": 156982,
+   "mean": 71353
+  },
+  "frame_us_world_window_s101": {
+   "n": 2075,
+   "min": 16473,
+   "p50": 164012,
+   "p95": 169678,
+   "p99": 216640,
+   "max": 222519,
+   "mean": 158247
+  },
+  "world_window_s": 101,
+  "world_local_used_median_mib": 6254,
+  "world_local_used_peak_mib": 6392
+ },
+ "hitch_world": {
+  "n": 2028,
+  "since": "2026-12-26T15:42:20 (world entry)",
+  "dt_ms_median": 164,
+  "gpu_wait_ms_median": 121,
+  "thin_wait_ms_median": 2,
+  "reflex_ms_median": 0,
+  "present_ms_median": 0.4,
+  "gpu_wait_share_median_pct": 73
+ },
+ "play_log": {
+  "rows_total": 85,
+  "world_samples": 66,
+  "world_t_range_s": [
+   101,
+   432
+  ],
+  "world_fps": [
+   5,
+   6,
+   6.0
+  ],
+  "world_ms": [
+   154.7,
+   218.0
+  ],
+  "world_draws": [
+   6880,
+   9251
+  ],
+  "tail": [
+   "[play] +432s title='Americas | VODKA 6 fps 155.7 ms/frame 6945 draws/frame' foreground=True",
+   "[play] +437s title='?' foreground=False",
+   "[play] game exited rc=0 after 438s",
+   "[play] logs: C:\\v100-work-pbvh2\\pbvh-f1da2a0a\\runs\\play\\sessions\\20261226-234040-pbvh-gpuinput\\out.txt / C:\\v100-work-pbvh2\\pbvh-f1da2a0a\\runs\\play\\sessions\\20261226-234040-pbvh-gpuinput\\err.txt / C:\\v100-work-pbvh2\\pbvh-f1da2a0a\\runs\\play\\sessions\\20261226-234040-pbvh-gpuinput\\bench.csv"
+  ]
+ }
+}

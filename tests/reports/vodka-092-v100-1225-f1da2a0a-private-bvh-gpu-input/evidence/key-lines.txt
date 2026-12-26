@@ -1,0 +1,102 @@
+[err:331] 2026-12-26T15:41:46.580234Z  INFO larp_gpu::sessionwatch: session watch (LARP_SESSION_WATCH=0 for none): minute 1: no second of it in the world; MB and counts now, with the change since the last line: the card's own in use 1189, its budget 15376, the PC's shared with the card in use 497, on the card in no pool 111, the layer's pools on the card 1077, texture objects 325, streamed textures 231, fed graphics heap 174, title memory copies 17, bind scratch, tables 16, geometry pieces 8, free in the 
+[err:394] 2026-12-26T15:42:12.465763Z  WARN larp_gpu::host: hitch: frame interval exceeded threshold dt_ms=72.1 present_ms=0.3 dlssfg_ms=0.0 prep_ms=7.8 pre_prep_ms=0.2 gpu_wait_ms=0.0 thin_wait_ms=63.0 reflex_ms=0.0 frame_wait_ms=0.0 heapfeed_ms=0.0 pso_wait_ms=0.0 residency_ms=0.0 copies_ms=0.0 copies_mb=0.00 copyback_ms=0.0 copyback_mb=0.00 fg_lock_ms=0.0 fg_submit_ms=0.0 fg_present_ms=0.0 draws=19 card_copies=0 card_barriers=0 making=0
+[err:395] 2026-12-26T15:42:12.542495Z  WARN larp_gpu::host: hitch: frame interval exceeded threshold dt_ms=76.6 present_ms=0.4 dlssfg_ms=0.0 prep_ms=64.8 pre_prep_ms=0.1 gpu_wait_ms=0.0 thin_wait_ms=0.0 reflex_ms=0.0 frame_wait_ms=10.0 heapfeed_ms=0.0 pso_wait_ms=0.0 residency_ms=0.0 copies_ms=0.0 copies_mb=0.00 copyback_ms=0.0 copyback_mb=0.00 fg_lock_ms=0.0 fg_submit_ms=0.0 fg_present_ms=0.0 draws=16 card_copies=0 card_barriers=0 making=0
+[err:433] 2026-12-26T15:42:16.223631Z  INFO larp_gpu::ambient: ambient SSGI: sparse BVH request planner; traversal requires verified native scene native_query_requested=true
+[err:434] 2026-12-26T15:42:16.223640Z  INFO larp_gpu::ambient: ambient SSGI: experimental visibility bitmask requested (8x32 sectors)
+[err:456] 2026-12-26T15:42:18.474794Z  WARN larp_gpu::host: hitch: frame interval exceeded threshold dt_ms=2622.2 present_ms=1.1 dlssfg_ms=0.0 prep_ms=43.0 pre_prep_ms=6.5 gpu_wait_ms=0.0 thin_wait_ms=2447.7 reflex_ms=5.6 frame_wait_ms=0.0 heapfeed_ms=0.0 pso_wait_ms=6253.3 residency_ms=0.9 copies_ms=0.1 copies_mb=0.23 copyback_ms=0.0 copyback_mb=0.00 fg_lock_ms=0.0 fg_submit_ms=0.0 fg_present_ms=0.0 draws=7420 card_copies=40 card_barriers=80 making=332
+[err:466] 2026-12-26T15:42:18.504244Z  WARN larp_gpu::stall::freeze: freeze: frame 3901 took 2608 ms; longest waits: PipelineMake 101 ms (thread 22924 "larp-list-6"), ThinWait 101 ms (thread 43152 ""), PipelineWait 101 ms (thread 35560 "larp-list-0"), PipelineWait 101 ms (thread 21764 "larp-list-4"), PipelineMake 101 ms (thread 34020 "larp-list-1"), PipelineMake 101 ms (thread 21764 "larp-list-4"), PipelineWait 101 ms (thread 34020 "larp-list-1"), 0 more; storage requests waiting: most 0, oldest 0 ms; pip
+[err:467] 2026-12-26T15:42:18.525739Z  INFO larp_gpu::rt::private_gpu_inputs: private BVH GPU input receipt e=Recorded count=1
+[err:468] 2026-12-26T15:42:18.525761Z  INFO larp_gpu::rt: private BVH input refused: unsupported or unproved source top=true count=1 gpu_requested=true
+[err:475] 2026-12-26T15:42:18.530636Z  WARN larp_gpu::ambient: SSGI native BVH requested but no validated game scene snapshot yet; screen-only fallback
+[err:481] 2026-12-26T15:42:18.654363Z  INFO larp_gpu::rt::private_gpu_inputs: private BVH GPU input receipt e=Recorded count=2
+[err:482] 2026-12-26T15:42:18.654376Z  INFO larp_gpu::rt: private BVH input refused: unsupported or unproved source top=true count=2 gpu_requested=true
+[err:484] 2026-12-26T15:42:18.816742Z  INFO larp_gpu::rt::private_gpu_inputs: private BVH exact GPU input readback decoded; still requires live destination and trace binding top=true gpu_spans=1 frame=3903
+[err:487] 2026-12-26T15:42:18.886855Z  INFO larp_gpu::rt::private_gpu_inputs: private BVH GPU input receipt e=Recorded count=3
+[err:488] 2026-12-26T15:42:18.886867Z  INFO larp_gpu::rt: private BVH input refused: unsupported or unproved source top=true count=3 gpu_requested=true
+[err:490] 2026-12-26T15:42:19.006411Z  INFO larp_gpu::rt::private_gpu_inputs: private BVH exact GPU input readback decoded; still requires live destination and trace binding top=true gpu_spans=1 frame=3904
+[err:492] 2026-12-26T15:42:19.072997Z  INFO larp_gpu::rt::private_gpu_inputs: private BVH GPU input receipt e=Recorded count=4
+[err:493] 2026-12-26T15:42:19.073011Z  INFO larp_gpu::rt: private BVH input refused: unsupported or unproved source top=true count=4 gpu_requested=true
+[err:495] 2026-12-26T15:42:19.215284Z  INFO larp_gpu::rt::private_gpu_inputs: private BVH exact GPU input readback decoded; still requires live destination and trace binding top=true gpu_spans=1 frame=3905
+[err:497] 2026-12-26T15:42:19.301526Z  INFO larp_gpu::rt::private_gpu_inputs: private BVH GPU input receipt e=Recorded count=5
+[err:498] 2026-12-26T15:42:19.301543Z  INFO larp_gpu::rt: private BVH input refused: unsupported or unproved source top=true count=5 gpu_requested=true
+[err:502] 2026-12-26T15:42:19.457327Z  INFO larp_gpu::rt::private_gpu_inputs: private BVH GPU input receipt e=Recorded count=6
+[err:503] 2026-12-26T15:42:19.457343Z  INFO larp_gpu::rt: private BVH input refused: unsupported or unproved source top=true count=6 gpu_requested=true
+[err:506] 2026-12-26T15:42:19.677270Z  INFO larp_gpu::rt::private_gpu_inputs: private BVH GPU input receipt e=Recorded count=7
+[err:507] 2026-12-26T15:42:19.677284Z  INFO larp_gpu::rt: private BVH input refused: unsupported or unproved source top=true count=7 gpu_requested=true
+[err:510] 2026-12-26T15:42:19.877240Z  INFO larp_gpu::rt::private_gpu_inputs: private BVH GPU input receipt e=Recorded count=8
+[err:511] 2026-12-26T15:42:19.877253Z  INFO larp_gpu::rt: private BVH input refused: unsupported or unproved source top=true count=8 gpu_requested=true
+[err:534] 2026-12-26T15:42:21.572605Z  INFO larp_gpu::rt::private_gpu_inputs: private BVH GPU input receipt e=Recorded count=16
+[err:535] 2026-12-26T15:42:21.572618Z  INFO larp_gpu::rt: private BVH input refused: unsupported or unproved source top=true count=16 gpu_requested=true
+[err:579] 2026-12-26T15:42:25.000203Z  INFO larp_gpu::rt::private_gpu_inputs: private BVH GPU input receipt e=Recorded count=32
+[err:580] 2026-12-26T15:42:25.000218Z  INFO larp_gpu::rt: private BVH input refused: unsupported or unproved source top=true count=32 gpu_requested=true
+[err:646] 2026-12-26T15:42:30.614941Z  INFO larp_gpu::rt::private_gpu_inputs: private BVH GPU input receipt e=PlanRefused count=1
+[err:656] 2026-12-26T15:42:31.463149Z  INFO larp_gpu::rt::private_gpu_inputs: private BVH GPU input receipt e=UnprovedPiece count=1
+[err:657] 2026-12-26T15:42:31.463164Z  INFO larp_gpu::rt::private_gpu_inputs: private BVH GPU input receipt e=PlanRefused count=2
+[err:658] 2026-12-26T15:42:31.463215Z  INFO larp_gpu::rt: private BVH input refused: unsupported or unproved source top=true count=64 gpu_requested=true
+[err:663] 2026-12-26T15:42:31.893292Z  INFO larp_gpu::rt::private_gpu_inputs: private BVH GPU input receipt e=Recorded count=64
+[err:785] 2026-12-26T15:42:42.672179Z  INFO larp_gpu::rt::private_gpu_inputs: private BVH GPU input receipt e=UnprovedPiece count=2
+[err:786] 2026-12-26T15:42:42.672191Z  INFO larp_gpu::rt::private_gpu_inputs: private BVH GPU input receipt e=PlanRefused count=3
+[err:800] 2026-12-26T15:42:43.944420Z  INFO larp_gpu::bvh: private BVH exact GPU instance snapshot landed frame=4020 generation=239
+[err:815] 2026-12-26T15:42:45.837684Z  INFO larp_gpu::bvh: native BVH SSGI exact diffuse trace receipts missing_or_conflicting_trace=11 bound_without_proved_scene=109 scene_ready=0
+[err:832] 2026-12-26T15:42:46.884957Z  INFO larp_gpu::rt: private BVH input refused: unsupported or unproved source top=true count=128 gpu_requested=true
+[err:841] 2026-12-26T15:42:47.511762Z  INFO larp_gpu::sessionwatch: session watch (LARP_SESSION_WATCH=0 for none): minute 2: in the world 4.8 fps with 152.0 ms a frame waiting for the GPU; MB and counts now, with the change since the last line: the card's own in use 6237 (+5048), its budget 15376, the PC's shared with the card in use 1204 (+707), on the card in no pool 970 (+859), the layer's pools on the card 5266 (+4189), texture objects 1576 (+1251), streamed textures 1418 (+1187), title memory copies 
+[err:842] 2026-12-26T15:42:47.551120Z  INFO larp_gpu::rt::private_gpu_inputs: private BVH GPU input receipt e=Recorded count=128
+[err:1097] 2026-12-26T15:43:05.916993Z  INFO larp_gpu::bvh: native BVH SSGI exact diffuse trace receipts missing_or_conflicting_trace=15 bound_without_proved_scene=105 scene_ready=0
+[err:1135] 2026-12-26T15:43:08.271844Z  INFO larp_gpu::rt: private BVH input refused: unsupported or unproved source top=true count=256 gpu_requested=true
+[err:1144] 2026-12-26T15:43:08.938869Z  INFO larp_gpu::rt::private_gpu_inputs: private BVH GPU input receipt e=Recorded count=256
+[err:1379] 2026-12-26T15:43:25.959902Z  INFO larp_gpu::bvh: native BVH SSGI exact diffuse trace receipts missing_or_conflicting_trace=7 bound_without_proved_scene=113 scene_ready=0
+[err:1660] 2026-12-26T15:43:45.848247Z  INFO larp_gpu::bvh: native BVH SSGI exact diffuse trace receipts missing_or_conflicting_trace=7 bound_without_proved_scene=113 scene_ready=0
+[err:1694] 2026-12-26T15:43:48.295538Z  INFO larp_gpu::sessionwatch: session watch (LARP_SESSION_WATCH=0 for none): minute 3: in the world 6.0 fps with 122.3 ms a frame waiting for the GPU (the run's best minute: 4.8 fps with 152.0 ms); MB and counts now, with the change since the last line: the card's own in use 6254 (+17), its budget 15376, the PC's shared with the card in use 1205 (+1), on the card in no pool 980 (+10), the layer's pools on the card 5274 (+8), texture objects 1582 (+6), streamed texture
+[err:1735] 2026-12-26T15:43:50.802491Z  INFO larp_gpu::rt: private BVH input refused: unsupported or unproved source top=true count=512 gpu_requested=true
+[err:1744] 2026-12-26T15:43:51.462015Z  INFO larp_gpu::rt::private_gpu_inputs: private BVH GPU input receipt e=Recorded count=512
+[err:1937] 2026-12-26T15:44:05.609893Z  INFO larp_gpu::bvh: native BVH SSGI exact diffuse trace receipts missing_or_conflicting_trace=3 bound_without_proved_scene=117 scene_ready=0
+[err:2216] 2026-12-26T15:44:25.369956Z  INFO larp_gpu::bvh: native BVH SSGI exact diffuse trace receipts missing_or_conflicting_trace=12 bound_without_proved_scene=108 scene_ready=0
+[err:2488] 2026-12-26T15:44:45.143426Z  INFO larp_gpu::bvh: native BVH SSGI exact diffuse trace receipts missing_or_conflicting_trace=4 bound_without_proved_scene=116 scene_ready=0
+[err:2553] 2026-12-26T15:44:49.390584Z  INFO larp_gpu::sessionwatch: session watch (LARP_SESSION_WATCH=0 for none): minute 4: in the world 6.1 fps with 121.0 ms a frame waiting for the GPU (the run's best minute: 6.0 fps with 122.3 ms); MB and counts now, with the change since the last line: the card's own in use 6254, its budget 15376, the PC's shared with the card in use 1205, on the card in no pool 980, the layer's pools on the card 5274, texture objects 1582, streamed textures 1371 (+2), title memory c
+[err:2764] 2026-12-26T15:45:04.962666Z  INFO larp_gpu::bvh: native BVH SSGI exact diffuse trace receipts missing_or_conflicting_trace=2 bound_without_proved_scene=118 scene_ready=0
+[err:2910] 2026-12-26T15:45:15.205516Z  INFO larp_gpu::rt: private BVH input refused: unsupported or unproved source top=true count=1024 gpu_requested=true
+[err:2919] 2026-12-26T15:45:15.867877Z  INFO larp_gpu::rt::private_gpu_inputs: private BVH GPU input receipt e=Recorded count=1024
+[err:3047] 2026-12-26T15:45:24.834602Z  INFO larp_gpu::bvh: native BVH SSGI exact diffuse trace receipts missing_or_conflicting_trace=2 bound_without_proved_scene=118 scene_ready=0
+[err:3326] 2026-12-26T15:45:44.956108Z  INFO larp_gpu::bvh: native BVH SSGI exact diffuse trace receipts missing_or_conflicting_trace=2 bound_without_proved_scene=118 scene_ready=0
+[err:3398] 2026-12-26T15:45:49.938253Z  INFO larp_gpu::sessionwatch: session watch (LARP_SESSION_WATCH=0 for none): minute 5: in the world 6.0 fps with 122.5 ms a frame waiting for the GPU (the run's best minute: 6.1 fps with 121.0 ms); MB and counts now, with the change since the last line: the card's own in use 6262 (+8), its budget 15376, the PC's shared with the card in use 1205, on the card in no pool 980, the layer's pools on the card 5282 (+8), texture objects 1591 (+9), streamed textures 1369 (-2),
+[err:3608] 2026-12-26T15:46:04.400653Z  INFO larp_gpu::bvh: native BVH SSGI exact diffuse trace receipts missing_or_conflicting_trace=2 bound_without_proved_scene=118 scene_ready=0
+[err:3882] 2026-12-26T15:46:23.436139Z  INFO larp_gpu::bvh: native BVH SSGI exact diffuse trace receipts missing_or_conflicting_trace=5 bound_without_proved_scene=115 scene_ready=0
+[err:4153] 2026-12-26T15:46:42.447973Z  INFO larp_gpu::bvh: native BVH SSGI exact diffuse trace receipts missing_or_conflicting_trace=6 bound_without_proved_scene=114 scene_ready=0
+[err:4275] 2026-12-26T15:46:50.445070Z  INFO larp_gpu::sessionwatch: session watch (LARP_SESSION_WATCH=0 for none): minute 6: in the world 6.3 fps with 114.7 ms a frame waiting for the GPU (the run's best minute: 6.1 fps with 121.0 ms); MB and counts now, with the change since the last line: the card's own in use 6254 (-8), its budget 15376, the PC's shared with the card in use 1214 (+9), on the card in no pool 980, the layer's pools on the card 5274 (-8), texture objects 1582 (-9), streamed textures 1368 
+[err:4434] 2026-12-26T15:47:01.204552Z  INFO larp_gpu::bvh: native BVH SSGI exact diffuse trace receipts missing_or_conflicting_trace=3 bound_without_proved_scene=117 scene_ready=0
+[err:4706] 2026-12-26T15:47:19.917241Z  INFO larp_gpu::bvh: native BVH SSGI exact diffuse trace receipts missing_or_conflicting_trace=4 bound_without_proved_scene=116 scene_ready=0
+[err:4984] 2026-12-26T15:47:38.659390Z  INFO larp_gpu::bvh: native BVH SSGI exact diffuse trace receipts missing_or_conflicting_trace=8 bound_without_proved_scene=112 scene_ready=0
+[err:5159] 2026-12-26T15:47:50.468192Z  INFO larp_gpu::sessionwatch: session watch (LARP_SESSION_WATCH=0 for none): minute 7: in the world 6.4 fps with 112.3 ms a frame waiting for the GPU (the run's best minute: 6.3 fps with 114.7 ms); MB and counts now, with the change since the last line: the card's own in use 6253 (-1), its budget 15376, the PC's shared with the card in use 1214, on the card in no pool 980, the layer's pools on the card 5273 (-1), texture objects 1582, streamed textures 1364 (-4), titl
+[err:5247] 2026-12-26T15:47:56.553264Z  INFO larp_gpu::rt::private_gpu_inputs: private BVH exact GPU input readback decoded; still requires live destination and trace binding top=true gpu_spans=1 frame=6023
+[out:1] build          Series X 1.0.2.1 (b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93)
+[out:2] mapped at      0x7ffac9b50000 (preferred 0x140000000)
+[out:3] title          7952987A, storage C:\v100-work-pbvh2\pbvh-f1da2a0a\runs\play\data\7952987A/storage (2048 MB)
+[out:4] console        Xbox Series S
+[out:5] title dll      xboxbvhbuilder.dll at 0x7ffbdd4f0000
+[out:6] title dll      amd_fidelityfx_loader_xbox.dll at 0x7ffc2f4d0000
+[out:7] title dll      libhttpclient.gdk.dll at 0x7ffbdc380000
+[out:8] title dll      bink2scarlett.dll at 0x7ffc14210000
+[out:9] bound          xboxbvhbuilder.dll: 9 hle, 48 host, 0 title, 0 missing
+[out:10] bound          amd_fidelityfx_loader_xbox.dll: 4 hle, 18 host, 0 title, 0 missing
+[out:11] bound          libhttpclient.gdk.dll: 27 hle, 171 host, 0 title, 0 missing
+[out:12] bound          bink2scarlett.dll: 10 hle, 50 host, 0 title, 0 missing
+[out:13] bound          game_scarlett_master.exe: 97 hle, 418 host, 72 title, 0 missing
+[out:14] prompts        live auto (KBM / PlayStation / Xbox): hook placed
+[out:15] settings       C:\v100-work-pbvh2\pbvh-f1da2a0a\runs\play\data\7952987A\settings.ini: 52 of 265 options set: frame_rate=60, upscaler=xess, upscaler_mode=balanced, upscaler_sharpening=0.6, frame_generation=2x, frame_generator=xess, reflex=boost, scaling_mode=1/1, desired_fps=60, directional_shadow_quality=medium, lighting_quality=medium, local_shadow_quality=medium, mirror_quality=low, particle_quality=medium, reflection_quality=medium, subsurface_scatter_quality=medium, tessellation=low, volumet
+[out:16] resolution     the title's output size this run: 1920x1080 from LARP_RESOLUTION
+[out:17] dlss           DLSS not there: NGX init refused (0xbad00001; core C:\Windows\System32\DriverStore\FileRepository\nvac.inf_amd64_e9dc1dc1bb7048b1\_nvngx.dll)
+[out:18] dlss           FSR: FidelityFX loader C:\v100-work-pbvh2\pbvh-f1da2a0a\play\fsr\amd_fidelityfx_loader_dx12.dll; upscaler versions 3.1.6, 2.3.4; frame generation versions 3.1.6
+[out:19] dlss           XeSS: XeSS 2.0.2 at C:\v100-work-pbvh2\pbvh-f1da2a0a\play\xess\libxess.dll
+[out:20] dlss           frame generation by DLSS not there: skipped at startup (frame generation off)
+[out:21] dlss           frame generation by FSR available: at most 1 generated to each frame of the title (2x); versions 3.1.6
+[out:22] dlss           frame generation by MVFG available: at most 1 generated to each frame of the title (2x)
+[out:23] dlss           frame generation off at the start; changed in the layer's menu, made at the first present it is on for
+[out:24] ui layout      output 1920x1080; the title's UI plane as it came: on 1, 3840x2160
+[out:25] settings       the title's first settings apply: ours put in: resolution 1920x1080 (the title's 1920x1080), frame_rate 60 (the title's 30), scaling_mode 1/1 (the title's 1/1), desired_fps 60 (the title's 30), directional_shadow_quality medium (the title's medium), lighting_quality medium (the title's medium), local_shadow_quality medium (the title's low), mirror_quality low (the title's high), particle_quality medium (the title's medium), reflection_quality medium (the title's low), subsurface_s
+[out:26] RT-HOST 32ed072b9f845048: 1 sites as host ray queries, in place of the walks
+[out:27] RT-HOST f22a76fcb967ee59: 5 sites as host ray queries, in place of the walks
+[out:28] RT-HOST f607780aa8e502d0: 2 sites as host ray queries, in place of the walks
+[out:29] RT-HOST 3592426e3e9142d8: 8 sites as host ray queries, in place of the walks
+[out:30] RT-HOST 36f04a4ed0ad1d9b: 4 sites as host ray queries, in place of the walks
+[out:31] RT-HOST b58eb3ca6ee46427: 8 sites as host ray queries, in place of the walks
+[out:32] RT-HOST 0873f80dd84a3c5c: 3 sites as host ray queries, in place of the walks
