@@ -1,0 +1,303 @@
+diff --git a/crates/larp-gpu/src/indirect/nomesh_window.rs b/crates/larp-gpu/src/indirect/nomesh_window.rs
+index 2fc5080..45327b0 100644
+--- a/crates/larp-gpu/src/indirect/nomesh_window.rs
++++ b/crates/larp-gpu/src/indirect/nomesh_window.rs
+@@ -103,7 +103,7 @@ pub(crate) fn nomesh_window_plans(max: u32, stride: u32, cap: u32, vertices: u32
+     Some((plans, span))
+ }
+ 
+-// One thread per bounded record window. Budget reservation is the same
++// One 32-lane group per bounded record window. Budget reservation is the same
+ // saturating whole-record rule as the native argument clamp. Only active
+ // title records are read, including when max is much larger than count.
+ // Prefix[record] is the EXCLUSIVE end; equal ends mark empty records.
+@@ -123,23 +123,60 @@ RWStructuredBuffer<uint> budget : register(u1);
+ static const uint BUDGET = 1u << 27;
+ groupshared uint shared_active;
+ groupshared uint shared_total;
++// The CPU planner bounds one window to exactly 1024 records. Each
++// active record is read by one lane; the low half of staged_count
++// carries its sanitized group count, bit 16 its pre-budget change flag.
++groupshared uint staged_asked[1024];
++groupshared uint staged_count[1024];
+ [numthreads(32,1,1)]
+ void main(uint lane : SV_GroupIndex) {
+-    // Keep budgeting and the active prefix in original title order.
+-    // Only the inactive tail is parallelized; no source read for inactive
+-    // records and no change in budget reservation order.
+     if (lane == 0u) {
+         uint active = records;
+         if (counted != 0u) {
+             uint count = count_buf[0];
+             active = count > first ? min(records, count - first) : 0u;
+         }
+-        uint total = 0;
++        shared_active = active;
++    }
++    GroupMemoryBarrierWithGroupSync();
++    uint active = shared_active;
++    // Empty windows neither read title source words nor touch the
++    // budget/statistics. Every output prefix word is still initialized.
++    if (active == 0u) {
++        if (lane == 0u) {
++            dst[0] = 0u;
++            dst[1] = 1u;
++            dst[2] = 1u;
++            dst[3] = 0u;
++        }
++        for (uint i = lane; i < records; i += 32u)
++            dst[4u + i] = 0u;
++        return;
++    }
++    for (uint i = lane; i < active; i += 32u) {
++        uint at = i * stride_words;
++        uint3 g = uint3(src_args[at], src_args[at + 1u], src_args[at + 2u]);
++        uint asked = g.x <= 65535u ? g.x : 0u;
++        uint n = g.y != 0u && g.z != 0u ? asked : 0u;
++        staged_asked[i] = asked;
++        staged_count[i] = n | ((n != g.x || g.y != 1u || g.z != 1u) ? 0x10000u : 0u);
++    }
++    GroupMemoryBarrierWithGroupSync();
++
++    // Keep the SAME per-record budget CAS, saturation and title order.
++    // Do not aggregate the budget reservation: the existing unordered
++    // inter-clamp budget must not acquire a new reservation granularity.
++    // The other words are telemetry only, read after list completion;
++    // max and modulo-u32 addition can be aggregated without changing them.
++    if (lane == 0u) {
++        uint total = 0u;
++        uint largest_asked = 0u;
++        uint all_asked = 0u;
++        uint changed = 0u;
+         for (uint i = 0; i < active; i++) {
+-            uint at = i * stride_words;
+-            uint3 g = uint3(src_args[at], src_args[at + 1u], src_args[at + 2u]);
+-            uint asked = g.x <= 65535u ? g.x : 0u;
+-            uint n = g.y != 0u && g.z != 0u ? asked : 0u;
++            uint asked = staged_asked[i];
++            uint n = staged_count[i] & 0xffffu;
++            uint original_n = n;
+             uint cost = n * 128u;
+             if (cost != 0u) {
+                 uint before;
+@@ -158,25 +195,28 @@ void main(uint lane : SV_GroupIndex) {
+                 if (!fit) n = 0u;
+             }
+             total += n;
+-            uint old;
+-            InterlockedMax(budget[1], asked, old);
+-            InterlockedAdd(budget[2], asked, old);
+-            InterlockedAdd(budget[6], 1u, old);
+-            if (n != g.x || g.y != 1u || g.z != 1u)
+-                InterlockedAdd(budget[5], 1u, old);
++            largest_asked = max(largest_asked, asked);
++            // 1024 * 65535 fits u32 even before the atomic wrap semantics.
++            all_asked += asked;
++            if ((staged_count[i] & 0x10000u) != 0u || n != original_n)
++                changed++;
+             dst[4u + i] = total;
+         }
+-        // Actual GPU-generated dispatch arguments for the parallel map.
++        uint old;
++        InterlockedMax(budget[1], largest_asked, old);
++        InterlockedAdd(budget[2], all_asked, old);
++        InterlockedAdd(budget[6], active, old);
++        if (changed != 0u) InterlockedAdd(budget[5], changed, old);
++
+         dst[0] = (total + 63u) / 64u;
+         dst[1] = 1u;
+         dst[2] = 1u;
+         dst[3] = total;
+-        shared_active=active;
+-        shared_total=total;
++        shared_total = total;
+     }
+     GroupMemoryBarrierWithGroupSync();
+-    for (uint i=shared_active+lane;i<records;i+=32u)
+-        dst[4u+i]=shared_total;
++    for (uint i = active + lane; i < records; i += 32u)
++        dst[4u + i] = shared_total;
+ }
+ "#;
+ 
+@@ -432,6 +472,98 @@ impl NomeshWindowOutput {
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn nomesh_prefix_parallel_telemetry_matches_serial_record_policy() {
++        const LIMIT: u32 = 1 << 27;
++        // Exact existing budget reservation when commands are evaluated
++        // serially. The actual shader retains the per-record CAS loop.
++        fn charge(spent: &mut u32, n: u32) -> u32 {
++            let cost=n*128;
++            let fits=cost <= LIMIT-*spent;
++            *spent += cost.min(LIMIT-*spent);
++            if fits {n} else {0}
++        }
++        fn serial(given: &[[u32;3]], active: usize, mut words: [u32;7]) -> (Vec<u32>,[u32;7]) {
++            let mut prefix=Vec::with_capacity(given.len());
++            let mut total=0u32;
++            for (i,g) in given.iter().enumerate() {
++                if i < active {
++                    let asked=if g[0]<=65535 {g[0]}else{0};
++                    let n=if g[1]!=0 && g[2]!=0 {asked}else{0};
++                    let n=charge(&mut words[0],n);
++                    total+=n;
++                    words[1]=words[1].max(asked);
++                    words[2]=words[2].wrapping_add(asked);
++                    words[6]=words[6].wrapping_add(1);
++                    if n!=g[0] || g[1]!=1 || g[2]!=1 {words[5]=words[5].wrapping_add(1);}
++                }
++                prefix.push(total);
++            }
++            (prefix,words)
++        }
++        fn staged(given: &[[u32;3]], active: usize, mut words: [u32;7]) -> (Vec<u32>,[u32;7]) {
++            let mut staged=vec![None;given.len()];
++            for lane in 0..32 {
++                for i in (lane..active).step_by(32) {
++                    let g=given[i];
++                    let asked=if g[0]<=65535 {g[0]}else{0};
++                    let n=if g[1]!=0 && g[2]!=0 {asked}else{0};
++                    let flag=u32::from(n!=g[0] || g[1]!=1 || g[2]!=1)<<16;
++                    assert!(staged[i].replace((asked,n|flag)).is_none());
++                }
++            }
++            let mut prefix=Vec::with_capacity(given.len());
++            let mut total=0u32;
++            let mut largest=0u32;
++            let mut sum=0u32;
++            let mut changed=0u32;
++            for (i,entry) in staged.into_iter().enumerate() {
++                if i<active {
++                    let (asked,packed)=entry.expect("active record initialized once");
++                    let original=packed&0xffff;
++                    let n=charge(&mut words[0],original);
++                    total+=n;
++                    largest=largest.max(asked);
++                    sum=sum.checked_add(asked).unwrap();
++                    changed+=u32::from(packed&0x10000!=0 || n!=original);
++                } else {
++                    assert!(entry.is_none(),"no source read for inactive record");
++                }
++                prefix.push(total);
++            }
++            if active!=0 {
++                words[1]=words[1].max(largest);
++                words[2]=words[2].wrapping_add(sum);
++                words[5]=words[5].wrapping_add(changed);
++                words[6]=words[6].wrapping_add(active as u32);
++            }
++            (prefix,words)
++        }
++        let mut seed=0x12345678u32;
++        let mut rand=|| {seed=seed.wrapping_mul(1664525).wrapping_add(1013904223); seed};
++        for records in [1,2,31,32,33,70,1024] {
++            for _ in 0..32 {
++                let given: Vec<_>=(0..records).map(|_| {
++                    let v=rand();
++                    let x=match v%6 {0=>0,1=>u32::MAX,2=>65535,_=>v&0x3fff};
++                    [x,(rand()>>8)%4,(rand()>>16)%4]
++                }).collect();
++                for active in [0,1,records/2,records] {
++                    for budget in [0,LIMIT-1,LIMIT-127,LIMIT-128,LIMIT-16381*128,LIMIT] {
++                        let words=[budget,rand(),u32::MAX-10,0,0,u32::MAX-2,u32::MAX-20];
++                        assert_eq!(serial(&given,active,words),staged(&given,active,words));
++                    }
++                }
++            }
++        }
++        // The largest possible active window also exercises the proven
++        // bound on the private asked sum and repeated budget saturation.
++        let all_max=vec![[65535,1,1];1024];
++        let words=[0,0,u32::MAX-1,0,0,0,0];
++        assert_eq!(serial(&all_max,1024,words),staged(&all_max,1024,words));
++        assert_eq!(1024u32.checked_mul(65535),Some(67_107_840));
++    }
++
+     #[test]
+     fn nomesh_window_plan_bounds_every_packet_map_and_source_word() {
+         // The active prefix remains serial. Every inactive tail index is
+@@ -499,15 +631,23 @@ mod tests {
+         use windows::core::Interface;
+         const BUDGET: u32 = 1 << 27;
+         const SENTINEL: u32 = 0xcafe_babe;
+-        let mut given = [[0u32,1,1];40];
++        let mut given = [[0u32,1,1];70];
+         given[..6].copy_from_slice(&[[16380,1,1], [5,2,3], [u32::MAX,1,1], [1,0,1], [2,1,1], [65535,1,1]]);
++        // Nonzero and malformed records across every active staging stride.
++        given[31]=[9,1,1]; given[32]=[7,1,1]; given[33]=[4,2,1];
++        given[63]=[8,1,1]; given[64]=[3,1,0]; given[69]=[6,1,1];
+         // Separate 16-byte title records, GPU count, budget and sentinel map.
+-        const COUNT_AT:u64=1024;
+-        const BUDGET_AT:u64=1152;
+-        const MAP_AT:u64=1408;
++        const COUNT_AT:u64=2048;
++        const BUDGET_AT:u64=2176;
++        const MAP_AT:u64=2432;
++        const INITIAL_LARGEST:u32=17;
++        const INITIAL_ASKED:u32=u32::MAX-17;
++        const INITIAL_CHANGED:u32=u32::MAX-2;
++        const INITIAL_RECORDS:u32=u32::MAX-35;
+         let plan = NomeshWindow::new(7, given.len() as u32, 16, 16381, 12).unwrap();
+         let cases = [(None,0u32), (Some(9),0), (Some(7),0), (Some(0),0),
+-            (None, BUDGET - 16381 * 128), (Some(u32::MAX), 0)];
++            (Some(40),0), (Some(72),0), (None, BUDGET - 16381 * 128),
++            (None,BUDGET-1), (Some(u32::MAX), 0)];
+         unsafe {
+             let factory: IDXGIFactory4 = CreateDXGIFactory1().unwrap();
+             let adapter: IDXGIAdapter = factory.EnumWarpAdapter().unwrap();
+@@ -557,16 +697,28 @@ void main() { uint old; InterlockedAdd(budget[10], 1u, old); }
+                 // Native budget whole-record policy, in title order.
+                 let active = count.map_or(plan.records, |c| c.saturating_sub(plan.first).min(plan.records));
+                 let mut expected_budget = initial_budget;
++                let mut expected_largest = INITIAL_LARGEST;
++                let mut expected_asked = INITIAL_ASKED;
++                let mut expected_changed = INITIAL_CHANGED;
++                let expected_records = INITIAL_RECORDS.wrapping_add(active);
+                 let mut expected_prefix = Vec::new();
+                 let mut expected_map = vec![SENTINEL; (plan.map_bytes / 4) as usize];
+                 let mut total = 0u32;
+                 let mut expected_group_sum = 0u32;
+                 for (i,g) in given.iter().enumerate() {
+-                    let n = if i < active as usize && g[0] <= 65535 && g[1] != 0 && g[2] != 0 { g[0] } else { 0 };
++                    let asked = if i < active as usize && g[0] <= 65535 {g[0]} else {0};
++                    let n = if g[1] != 0 && g[2] != 0 {asked}else{0};
+                     let cost = n * 128;
+                     let fit = cost <= BUDGET - expected_budget;
+                     expected_budget += cost.min(BUDGET - expected_budget);
+                     let n = if fit { n } else { 0 };
++                    if i < active as usize {
++                        expected_largest=expected_largest.max(asked);
++                        expected_asked=expected_asked.wrapping_add(asked);
++                        if n!=g[0] || g[1]!=1 || g[2]!=1 {
++                            expected_changed=expected_changed.wrapping_add(1);
++                        }
++                    }
+                     for group in 0..n {
+                         let packed = total + group;
+                         let at = packed / plan.cap * plan.map_stride + packed % plan.cap;
+@@ -590,6 +742,10 @@ void main() { uint old; InterlockedAdd(budget[10], 1u, old); }
+                 let budget_word=(BUDGET_AT/4) as usize;
+                 words[budget_word..budget_word+12].fill(0);
+                 words[budget_word] = initial_budget;
++                words[budget_word+1] = INITIAL_LARGEST;
++                words[budget_word+2] = INITIAL_ASKED;
++                words[budget_word+5] = INITIAL_CHANGED;
++                words[budget_word+6] = INITIAL_RECORDS;
+                 upload.Unmap(0, None);
+                 let src = make(D3D12_HEAP_TYPE_DEFAULT, COUNT_AT+4, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST);
+                 let budget = make(D3D12_HEAP_TYPE_DEFAULT, 256, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_DEST);
+@@ -666,7 +822,10 @@ void main() { uint old; InterlockedAdd(budget[10], 1u, old); }
+                     panic!("map[{i}] = {got:#x}, expected {want:#x}; count={count:?}, budget={initial_budget}");
+                 }
+                 assert_eq!(actual[budget_start], expected_budget);
+-                assert_eq!(actual[budget_start+6], active);
++                assert_eq!(actual[budget_start+1], expected_largest, "largest asked");
++                assert_eq!(actual[budget_start+2], expected_asked, "asked sum modulo u32");
++                assert_eq!(actual[budget_start+5], expected_changed, "changed count modulo u32");
++                assert_eq!(actual[budget_start+6], expected_records, "active record count modulo u32");
+                 assert_eq!(actual[budget_start+10], total, "actual packet dispatch group count");
+                 assert_eq!(actual[budget_start+11], expected_group_sum, "actual packet dispatch mapped GroupID sum");
+                 back.Unmap(0, None);

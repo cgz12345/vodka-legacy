@@ -733,3 +733,42 @@ Independent source reconstruction reproduced the exact patched tree
 and changed file. The Windows gate requires this specific test alongside
 prior native WARP fixtures. Whole-runtime Windows typechecking and
 physical V100 verification are pending. No release or gameplay claim.
+
+### Stage 54: parallel active argument staging in the packed GPU prefix
+
+In the current packed NoMesh prefix shader a single lane fetched all
+three words of each active title argument (up to 1,024 records per
+window), then performed 3–4 global telemetry atomics per record in
+addition to the mandatory saturating budget reservation. That is a
+concrete serialized GPU preparation cost. The last physical V100 world
+measurement is still Stage 41 (0.1–0.2 FPS); this cost has not been timed
+on the latest build and is not claimed to explain all of the stall.
+
+One 32-lane group stages the actual active records into 8 KiB of bounded
+group-shared storage plus two scalar words. All lanes use the exact
+same GPU count-derived active prefix, never reading inactive arguments.
+Lane zero retains the original per-record budget CAS (including its
+reservation granularity, original title order, saturating refusal, and
+prefix output), so the new path does not shrink the geometry envelope
+or guess GPU counts. The four telemetry words are associative max/add
+operations read at list completion; aggregate them once per nonempty
+window, with exact modulo-u32 addition semantics. This avoids up to
+3,068–4,092 global telemetry atomics for a 1,024-record window, without
+weakening budget reservation or any barriers. Zero-count windows still
+initialize every prefix word and the header, but return without title
+reads or budget/statistics writes. Packet construction and optional
+packed GroupID map are unchanged.
+
+The extracted actual Rust test passed under official Rust 1.98.1,
+comparing staged versus serial prefix and all telemetry words over
+representative and randomized inputs, inactive/active boundaries, max
+window size, invalid axes/counts, saturated/nonaligned budget and
+counter wrap. Actual HLSL was compiled to CS 6.0 by checksum-verified
+DXC 1.10.2611 and validated by DXV; compiled DXIL contains both bounded
+group-shared arrays, existing CAS, and the four aggregated budget-stat
+atomics. The Windows native WARP fixture now uses 70 title records with
+valid/invalid entries across lane 31/32 and 63/64 boundaries; active
+count clips, zero count, saturated budget, wrapped real telemetry
+words, exact packet arguments and mapped/unmapped actual group readback
+are required. This is not a Windows FXC/WARP result yet; the native CI
+will run those actual fixtures before packaging. No formal release.
