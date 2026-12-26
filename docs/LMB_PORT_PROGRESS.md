@@ -841,3 +841,29 @@ it reports the actual compiler error if any, independently of the full
 Windows runtime job. The existing actual
 WARP map/packet/marker/sentinel fixture and >=20 exact NoMesh gate
 remain intact. No weakening of test, geometry coverage, or safety.
+
+### Stage 57: share exact live private compute PSO/root objects across graphics states
+
+The title creates tens of thousands of PSOs during startup. The Stage44
+translation cache already retains the private compute bytecode per exact
+original title shader and mode, but `nomesh_pair_target` still rebuilt a
+complete native scratch compute PSO and root signature for every compatible
+graphics state. That compute pipeline takes no pixel or graphics state.
+Share its live `Arc<HostPipeline>` per original shader (full content registry
+identity, not short log hash), lean/mapped slot, exact private shader Arc
+and exact scratch ABI. This also makes consecutive bindings of the same
+root object possible. Raster pipeline creation and layout/proof checks
+remain unchanged. An expired weak entry is recreated normally, failures are
+retryable, and the dynamic HDR/vignette, replacement, fallback, specialized
+or otherwise exceptional root variants never enter the cache.
+
+Actual extracted Rust production helper test passed: eight simultaneous
+same-source users and four modes create exactly four objects, retain exact
+identity, do not share across different source owners and recover after
+weak expiry, failure and ineligible object creation. Mandatory Windows
+NoMesh tests additionally create actual native WARP compute PSO and
+root objects and assert COM identity on reuse, separate mode ownership
+and expiration/recreation. Both new fixtures are required by name and
+the gate increases to >=22 passed, no skips; existing indirect GPU
+readback fixtures stay unchanged. No physical V100 launch or FPS gain
+has been measured by Stage57 itself.

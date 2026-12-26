@@ -1,0 +1,180 @@
+diff --git a/crates/larp-gpu/src/pipeline.rs b/crates/larp-gpu/src/pipeline.rs
+index f3eb160..7dee990 100644
+--- a/crates/larp-gpu/src/pipeline.rs
++++ b/crates/larp-gpu/src/pipeline.rs
+@@ -63,6 +63,113 @@ pub(crate) struct ComputeHead {
+ struct NoMeshVariants {
+     compute: [OnceLock<Result<(Arc<Shader>, larp_shader::emit::MeshEmu), String>>;4],
+     pixel: [OnceLock<Result<Arc<Shader>, String>>;4],
++    compute_pso: NoMeshWeakSlots<host::HostPipeline>,
++}
++
++/// Cache only a live, exact private compute pipeline. Unlike translated
++/// bytecode, native PSOs must not be retained for the whole shader registry
++/// lifetime. Separate title shaders own separate instances, even if their
++/// abbreviated log hashes happen to agree.
++struct NoMeshWeakSlots<T> {
++    slots: [Mutex<Weak<T>>; 4],
++}
++
++impl<T> Default for NoMeshWeakSlots<T> {
++    fn default() -> Self {
++        Self { slots: std::array::from_fn(|_| Mutex::new(Weak::new())) }
++    }
++}
++
++impl<T> NoMeshWeakSlots<T> {
++    fn get_or_build(&self, index: usize, valid: impl Fn(&T) -> bool,
++        create: impl FnOnce() -> Option<T>) -> Option<Arc<T>> {
++        let mut slot = self.slots[index].lock().unwrap_or_else(|e| e.into_inner());
++        if let Some(live) = slot.upgrade().filter(|p| valid(p)) {
++            return Some(live);
++        }
++        // Refusals are retryable. An exceptional ABI can use its ordinary
++        // newly built pipeline but is deliberately not shared.
++        let made = Arc::new(create()?);
++        if valid(&made) {
++            *slot = Arc::downgrade(&made);
++        }
++        Some(made)
++    }
++}
++
++pub(super) fn nomesh_compute_pso(source: &Shader, lean: bool, mapped: bool,
++    valid: impl Fn(&host::HostPipeline) -> bool,
++    create: impl FnOnce() -> Option<host::HostPipeline>) -> Option<Arc<host::HostPipeline>> {
++    let variants = source.nomesh_variants.get_or_init(|| Box::new(NoMeshVariants::default()));
++    variants.compute_pso.get_or_build(nomesh_variant_index(lean, mapped), valid, create)
++}
++
++#[test]
++fn nomesh_compute_pso_slots_share_live_exact_variant_and_retry() {
++    use std::sync::{Barrier, atomic::AtomicUsize};
++    let slots = NoMeshWeakSlots::default();
++    let other = NoMeshWeakSlots::default();
++    let calls = AtomicUsize::new(0);
++    let barrier = Barrier::new(8);
++    std::thread::scope(|scope| {
++        for _ in 0..8 {
++            let slots = &slots;
++            let calls = &calls;
++            let barrier = &barrier;
++            scope.spawn(move || {
++                let all: Vec<_> = (0..4).map(|index| slots.get_or_build(index, |v| *v == index,
++                    || { calls.fetch_add(1, Relaxed); Some(index) }).unwrap()).collect();
++                barrier.wait(); // every exact variant simultaneously alive
++                for (index, live) in all.iter().enumerate() {
++                    let cached = slots.get_or_build(index, |v| *v == index, || panic!("duplicate PSO")).unwrap();
++                    assert!(Arc::ptr_eq(live, &cached));
++                }
++                barrier.wait();
++            });
++        }
++    });
++    assert_eq!(calls.load(Relaxed), 4);
++    assert!(slots.slots.iter().all(|s| s.lock().unwrap().upgrade().is_none()));
++    assert!(slots.get_or_build(0, |_| true, || None).is_none());
++    let first = slots.get_or_build(0, |_| true, || Some(9)).unwrap();
++    let distinct = other.get_or_build(0, |_| true, || Some(9)).unwrap();
++    assert!(!Arc::ptr_eq(&first, &distinct));
++    let exceptional = slots.get_or_build(0, |_| false, || Some(10)).unwrap();
++    assert_eq!(*exceptional, 10);
++    assert!(Arc::ptr_eq(&first, &slots.get_or_build(0, |_| true, || panic!("exceptional cached")).unwrap()));
++    drop(first);
++    assert_eq!(*slots.get_or_build(0, |_| true, || Some(11)).unwrap(), 11);
++}
++
++#[test]
++fn nomesh_compute_pso_slots_warp_native_identity() {
++    crate::host::verify_nomesh_system_test_runtime();
++    use windows::Win32::Graphics::{Direct3D::D3D_FEATURE_LEVEL_12_0,
++        Direct3D12::{ID3D12Device, D3D12CreateDevice},
++        Dxgi::{CreateDXGIFactory1, IDXGIAdapter, IDXGIFactory4}};
++    use windows::core::Interface;
++    let device = unsafe {
++        let factory: IDXGIFactory4 = CreateDXGIFactory1().unwrap();
++        let adapter: IDXGIAdapter = factory.EnumWarpAdapter().unwrap();
++        let mut device: Option<ID3D12Device> = None;
++        D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_12_0, &mut device).expect("WARP device");
++        device.unwrap()
++    };
++    let slots = NoMeshWeakSlots::default();
++    let create = || Some(crate::indirect::test_make_clamp(&device).expect("native clamp PSO"));
++    let first = slots.get_or_build(0, |_| true, create).unwrap();
++    let again = slots.get_or_build(0, |_| true, || panic!("duplicate WARP PSO")).unwrap();
++    assert!(Arc::ptr_eq(&first, &again));
++    assert_eq!(first.0.as_raw(), again.0.as_raw());
++    assert_eq!(first.1.as_raw(), again.1.as_raw());
++    let alternate = slots.get_or_build(2, |_| true, create).unwrap();
++    assert!(!Arc::ptr_eq(&first, &alternate));
++    drop(first);
++    drop(again);
++    assert!(slots.slots[0].lock().unwrap().upgrade().is_none());
++    let rebuilt = slots.get_or_build(0, |_| true, create).unwrap();
++    assert!(!rebuilt.0.as_raw().is_null() && !rebuilt.1.as_raw().is_null());
++    assert!(Arc::ptr_eq(&alternate, &slots.get_or_build(2, |_| true, || panic!("alternate lost")).unwrap()));
+ }
+ 
+ fn nomesh_variant_index(lean:bool,alternate:bool)->usize {
+diff --git a/crates/larp-gpu/src/pipeline/host.rs b/crates/larp-gpu/src/pipeline/host.rs
+index c496aed..a5c9cd3 100644
+--- a/crates/larp-gpu/src/pipeline/host.rs
++++ b/crates/larp-gpu/src/pipeline/host.rs
+@@ -1125,13 +1125,13 @@ fn nomesh_private_roots_serialize_alongside_flat_cbv_space3() {
+ #[allow(dead_code)]
+ pub(crate) struct NoMeshPipelines {
+     pub(crate) layout: larp_shader::emit::MeshEmu,
+-    pub(crate) compute: HostPipeline,
++    pub(crate) compute: Arc<HostPipeline>,
+     pub(crate) raster: HostPipeline,
+ }
+ 
+ pub(crate) struct NoMeshDirect {
+     pub(crate) layout: larp_shader::emit::MeshEmu,
+-    pub(crate) compute: HostPipeline,
++    pub(crate) compute: Arc<HostPipeline>,
+     /// Read-only packed sibling, never selected by direct/single draws.
+     pub(crate) packed: Option<Box<NoMeshPipelines>>,
+     /// GroupID-independent, read-only title stages need no mapped root or
+@@ -1860,6 +1860,25 @@ impl HostPipeline {
+         Self::nomesh_pair_target(shaders, g, true)
+     }
+ 
++    fn nomesh_compute_pso_matches(p: &HostPipeline, mesh: &Arc<Shader>, scratch: ScratchRoot) -> bool {
++        // The host is selected once; dynamic shader replacement layer
++        // metadata is not immutable. An exceptional HDR/vignette binding
++        // must follow the normal construction route, not a cached no-layer ABI.
++        !hdr_layer_constants(&mesh.hash)
++            && crate::tonemap::vignette_cb_target(&mesh.hash).is_none()
++            && p.compute && !p.mesh && p.nomesh_direct.is_none() && p.uber.is_none()
++            && p.sibling.is_none() && p.vignette_cb.is_none() && !p.gfx_canon
++            && matches!(p.stages.as_slice(), [stage] if Arc::ptr_eq(&stage.shader, mesh)
++                && stage.layer_constants.is_none() && !stage.plan.replaced && !stage.fallback
++                && stage.specialized.is_none())
++            && p.scratch_binding.is_some_and(|b| match scratch {
++                ScratchRoot::Compute { group_id } => b.map_param.is_none() &&
++                    b.group_param.is_some() == group_id,
++                ScratchRoot::ComputeMapped => b.map_param.is_some() && b.group_param.is_none(),
++                _ => false,
++            })
++    }
++
+     fn nomesh_pair_target(shaders: &[Arc<Shader>], g: &GraphicsState, mapped: bool) -> Option<NoMeshPipelines> {
+         let source = shaders.iter().find(|s| s.stage == "mesh")?;
+         let pixel = shaders.iter().find(|s| s.stage == "pixel").map(AsRef::as_ref);
+@@ -1895,8 +1914,13 @@ impl HostPipeline {
+             // signature and compute DXIL enter the existing PSO identity.
+             let scratch_root = if layout.mapped_group_id { ScratchRoot::ComputeMapped }
+                 else { ScratchRoot::Compute { group_id: layout.reads_group_id } };
+-            let Some(compute) = Self::build_target(&[mesh], None, false, false, false, false, None,
+-                scratch_root, false) else { continue; };
++            // The scratch compute PSO is independent of pixel/graphics state.
++            // Reuse only the exact private translation and root ABI; the
++            // raster PSO is still made for every actual graphics state.
++            let Some(compute) = super::nomesh_compute_pso(source, lean, mapped,
++                |p| Self::nomesh_compute_pso_matches(p, &mesh, scratch_root),
++                || Self::build_target(&[mesh.clone()], None, false, false, false, false, None,
++                    scratch_root, false)) else { continue; };
+             let dynamic = g.host_raster(true).1.is_some() && host()?.dynamic_depth_bias;
+             let raster = Self::build_target(&raster_shaders, Some(g), false, dynamic, false, false, None, ScratchRoot::Raster, false)
+                 .or_else(|| dynamic.then(|| Self::build_target(&raster_shaders, Some(g), false, false, false, false, None, ScratchRoot::Raster, false)).flatten());
