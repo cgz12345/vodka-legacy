@@ -1,0 +1,229 @@
+#!/usr/bin/env python
+"""Manual play launch for the isolated private CPU-built BVH candidate.
+
+Candidate: BUILD-ID d7167befdef7-20261226142456, source tree 758953e4...,
+GitHub Actions artifact 17917198709 (run 51959658475, vodka-dev 7e5f816).
+Route: private CPU-built BVH + SSGI; the original title GPU builder stays OFF.
+
+Environment (same V100 base as the previous raw-order manual play):
+    LARP_RT=off LARP_RT_MISS=1 LARP_ALLOW_NO_RT=1
+    LARP_AMBIENT_SSGI_BITMASK=1 LARP_AMBIENT_REFLECTION_CONFIDENCE=1
+    LARP_EXPOSURE_WAIT=1
+    LARP_PRIVATE_BVH_SSGI=1
+    LARP_TITLE_BVH_SSGI=0 LARP_TITLE_BVH_BUILD_PROBE=0 (and other TITLE_BVH_*=0)
+    XeSS balanced 1920x1080, frame generation off (default), borderless
+    LARP_D3D12_DRED=hw LARP_TITLE_BVH_DRED_MARKERS=1
+
+This script does NOT press Enter or drive the game. It launches, waits for the
+window, makes it visible/foreground, then leaves control to the player.
+Each launch writes its own logs under runs/play/sessions/<timestamp>/.
+Save data is an isolated copy at runs/play/data and persists between launches;
+the shared master and the original game directory are never written.
+"""
+import argparse
+import ctypes
+import ctypes.wintypes as wt
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+ROOT = r'C:\v100-work-pbvh\pbvh-758953'
+PLAY = os.path.join(ROOT, 'play')
+RUND = os.path.join(ROOT, 'runs', 'play')
+DATA = os.path.join(RUND, 'data')
+GAME = r'D:\GTA6.CYBERLEEK\GTA6.Xbox.v1.0.2.1-CYBERLEEK'
+GAME_EXE = os.path.join(GAME, 'game_scarlett_master.exe')
+MASTER = r'D:\GTA6.CYBERLEEK\test-1225\shared\data-master'
+TOOLS = r'D:\GTA6.CYBERLEEK\test-1225\tools'
+EXPECTED_BUILD = 'd7167befdef7-20261226142456'
+
+sys.path.insert(0, TOOLS)
+import harness  # noqa: E402
+
+user32 = harness.user32
+user32.GetWindowTextW.argtypes = [wt.HWND, wt.LPWSTR, ctypes.c_int]
+user32.GetWindowTextW.restype = ctypes.c_int
+user32.GetWindowRect.argtypes = [wt.HWND, ctypes.POINTER(wt.RECT)]
+user32.GetWindowRect.restype = wt.BOOL
+WNDENUMPROC = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+user32.EnumWindows.argtypes = [WNDENUMPROC, wt.LPARAM]
+user32.EnumWindows.restype = wt.BOOL
+
+BASE_ENV = {
+    # V100 no-raytracing base
+    'LARP_RT': 'off',
+    'LARP_RT_MISS': '1',
+    'LARP_ALLOW_NO_RT': '1',
+    'LARP_AMBIENT_EXACT_DEPTH': '0',
+    'LARP_AMBIENT_WORLD_VISIBILITY': '0',
+    'LARP_AMBIENT_WORLD_DIFFUSE': '0',
+    'LARP_AMBIENT_WORLD_CACHE': '0',
+    'LARP_AMBIENT_SSGI_BITMASK': '1',
+    'LARP_AMBIENT_SSGI_BVH_REQUESTS': '0',
+    'LARP_AMBIENT_HISTORY': '0',
+    'LARP_AMBIENT_ONCE': '0',
+    'LARP_AMBIENT_STABLE': '0',
+    'LARP_AMBIENT_TINTED_FILL': '0',
+    'LARP_AMBIENT_REFLECTION_CONFIDENCE': '1',
+    'LARP_EXPOSURE_WAIT': '1',
+    # Private CPU BVH route: original title GPU builder stays OFF
+    'LARP_PRIVATE_BVH_SSGI': '1',
+    'LARP_TITLE_BVH_SSGI': '0',
+    'LARP_TITLE_BVH_QUERY_STATS': '1',
+    'LARP_TITLE_BVH_BUILD_PROBE': '0',
+    'LARP_TITLE_BVH_FULL_CAPTURE': '0',
+    'LARP_TITLE_BVH_HEADER_PROBE': '0',
+    'LARP_TITLE_BVH_RELAXED_SUBMIT': '0',
+    'LARP_SOFTWARE_BVH_CAPTURE_STATS': '0',
+    # XeSS balanced 1080p, frame generation off
+    'LARP_RESOLUTION': '1920x1080',
+    'LARP_UPSCALER': 'xess',
+    'LARP_UPSCALER_SCALE': 'balanced',
+    'LARP_FRAME_GENERATION': 'off',
+    # standard V100 test environment
+    'LARP_ADAPTER': 'V100',
+    'LARP_SKIP_SHADOW_MESH': '0',
+    'LARP_PROMPTS': 'auto',
+    'LARP_DSP_REVERB': '1',
+    'LARP_LANGUAGE': 'zh-CN',
+    'LARP_LAZY_PIPELINES': '1',
+    'LARP_DISPLAY_MODE': 'borderless',
+    'LARP_LOG': 'info',
+}
+
+
+def windows_of_pid(pid):
+    res = []
+
+    def cb(hwnd, lparam):
+        p = ctypes.c_uint(0)
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(p))
+        if p.value == pid:
+            buf = ctypes.create_unicode_buffer(256)
+            user32.GetWindowTextW(hwnd, buf, 256)
+            r = wt.RECT()
+            ok = bool(user32.GetWindowRect(hwnd, ctypes.byref(r)))
+            res.append({'hwnd': hwnd, 'title': buf.value,
+                        'w': (r.right - r.left) if ok else 0,
+                        'h': (r.bottom - r.top) if ok else 0,
+                        'visible': bool(user32.IsWindowVisible(hwnd)),
+                        'area': ((r.right - r.left) * (r.bottom - r.top)) if ok else 0})
+        return True
+
+    user32.EnumWindows(WNDENUMPROC(cb), 0)
+    return res
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--fg', choices=['off', '2x', '3x', '4x'], default='off')
+    ap.add_argument('--generator', default='xess')
+    ap.add_argument('--tag', default='')
+    args = ap.parse_args()
+
+    build_id = open(os.path.join(PLAY, 'BUILD-ID.txt'), encoding='utf-8').read().strip()
+    print(f'[play] BUILD-ID {build_id}', flush=True)
+    if build_id != EXPECTED_BUILD:
+        print(f'[play] WARNING: expected {EXPECTED_BUILD}', flush=True)
+    if not os.path.isfile(os.path.join(PLAY, 'vodka.exe')):
+        print('[play] vodka.exe missing in', PLAY, flush=True)
+        return 2
+    if not os.path.isfile(GAME_EXE):
+        print('[play] game exe missing:', GAME_EXE, flush=True)
+        return 2
+
+    os.makedirs(os.path.join(RUND, 'sessions'), exist_ok=True)
+    if not os.path.isdir(DATA):
+        print('[play] first launch: seeding save from shared/data-master', flush=True)
+        shutil.copytree(MASTER, DATA)
+
+    stamp = time.strftime('%Y%m%d-%H%M%S')
+    if args.tag:
+        stamp += f'-{args.tag}'
+    session = os.path.join(RUND, 'sessions', stamp)
+    os.makedirs(session, exist_ok=True)
+
+    out_path = os.path.join(session, 'out.txt')
+    err_path = os.path.join(session, 'err.txt')
+    bench_path = os.path.join(session, 'bench.csv')
+    out_f = open(out_path, 'w', encoding='utf-8', errors='replace')
+    err_f = open(err_path, 'w', encoding='utf-8', errors='replace')
+
+    env = dict(os.environ)
+    for k in list(env):
+        if k.startswith('LARP_') or k.startswith('LMB_'):
+            env.pop(k)
+    env.update({
+        'LARP_HOME': RUND,
+        'LARP_DATA_DIR': DATA,
+        'LARP_GAME_DIR': GAME,
+        'LARP_CACHE_DIR': os.path.join(ROOT, 'cache'),
+        'LARP_SHADER_REPLACE': os.path.join(PLAY, 'shader-replace'),
+        'LARP_XESS_PATH': os.path.join(PLAY, 'xess'),
+        'LARP_FSR_PATH': os.path.join(PLAY, 'fsr'),
+        'LARP_BENCH_CSV': bench_path,
+    })
+    env.update(BASE_ENV)
+    env['LARP_D3D12_DRED'] = 'hw'
+    env['LARP_TITLE_BVH_DRED_MARKERS'] = '1'
+    env['LARP_FRAME_GENERATION'] = args.fg
+    if args.fg != 'off':
+        env['LARP_FRAME_GENERATOR'] = args.generator
+
+    exe = os.path.join(PLAY, 'vodka.exe')
+    argv = [exe, 'run', '--execute', '--console', 'series-s', '--card-budget', '14848', GAME_EXE]
+    with open(os.path.join(session, 'env.txt'), 'w', encoding='utf-8') as f:
+        f.write('argv=' + json.dumps(argv) + '\n')
+        for k in sorted(env):
+            if k.startswith('LARP_') or k.startswith('LMB_'):
+                f.write(f'{k}={env[k]}\n')
+    print(f'[play] session {session}', flush=True)
+    print(f'[play] save data {DATA}  cache {os.path.join(ROOT, "cache")}', flush=True)
+    print(f'[play] private BVH candidate: PRIVATE_BVH_SSGI=1 TITLE_BVH_SSGI=0 TITLE_BVH_BUILD_PROBE=0 '
+          f'fg={args.fg}/{args.generator} SSGI_BITMASK=1 REFLECTION_CONFIDENCE=1 EXPOSURE_WAIT=1 '
+          f'DRED=hw borderless xess balanced', flush=True)
+
+    t0 = time.time()
+    proc = subprocess.Popen(argv, cwd=PLAY, env=env, stdout=out_f, stderr=err_f)
+    print(f'[play] launched pid={proc.pid} build={build_id} at {time.strftime("%H:%M:%S")}', flush=True)
+
+    hwnd = None
+    focused = False
+    focus_deadline = None
+    last_note = 0.0
+    while proc.poll() is None:
+        now = time.time()
+        if hwnd is None:
+            wins = [w for w in windows_of_pid(proc.pid) if w['area'] >= 200 * 150]
+            if wins:
+                best = max(wins, key=lambda w: w['area'])
+                hwnd = best['hwnd']
+                show = harness.make_visible(hwnd)
+                print(f'[play] window up at +{now - t0:.1f}s hwnd={hwnd} title={best["title"]!r} '
+                      f'size={best["w"]}x{best["h"]} show={show}', flush=True)
+                focus_deadline = now + 75.0
+        if hwnd is not None and not focused and now < focus_deadline:
+            if harness.focus_game(hwnd):
+                focused = True
+                print(f'[play] foreground ok at +{now - t0:.1f}s', flush=True)
+        if hwnd is not None and now - last_note >= 5.0:
+            last_note = now
+            cur = [w for w in windows_of_pid(proc.pid) if w['hwnd'] == hwnd]
+            title = cur[0]['title'] if cur else '?'
+            fg = bool(user32.GetForegroundWindow() == hwnd)
+            print(f'[play] +{now - t0:.0f}s title={title!r} foreground={fg}', flush=True)
+        time.sleep(0.5)
+
+    rc = proc.returncode
+    print(f'[play] game exited rc={rc} after {time.time() - t0:.0f}s', flush=True)
+    print(f'[play] logs: {out_path} / {err_path} / {bench_path}', flush=True)
+    out_f.close()
+    err_f.close()
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

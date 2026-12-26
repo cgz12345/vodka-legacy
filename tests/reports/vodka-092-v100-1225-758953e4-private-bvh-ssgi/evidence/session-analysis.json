@@ -1,0 +1,142 @@
+{
+ "session": "20261226-224644-pbvh-nofg",
+ "err_lines": 1333,
+ "out_lines": 34,
+ "counts": {
+  "private BVH input refused": 15,
+  "private BVH opaque geometry snapshot landed": 0,
+  "private BVH exact CPU instance snapshot landed": 0,
+  "queued spilled": 0,
+  "experimental native title BVH builder probe": 0,
+  "direct compute dispatch recorded": 0,
+  "raw-memory bind allowed": 0,
+  "native BVH pipeline lookup": 0,
+  "UnprovenCpuOwnership": 0,
+  "PreflightNoCpuSource": 0,
+  "scene_ready=0": 4,
+  "scene_ready=1": 0,
+  "known_opaque_hits": 0,
+  "SSGI partial native BVH": 0,
+  "screen-only fallback": 1,
+  "native BVH SSGI exact diffuse trace receipts": 4,
+  "ambient SSGI: sparse BVH request planner": 1,
+  "experimental visibility bitmask requested": 1,
+  "SSGI native BVH requested": 1,
+  "ERROR": 0,
+  "WARN": 633,
+  "stall:": 1,
+  "card wait": 0,
+  "freeze:": 1,
+  "exception 0xc0000005": 0,
+  "device removed": 0,
+  "raw directory fault snapshot": 0,
+  "session watch": 3
+ },
+ "private_bvh_input_refused": {
+  "lines": 15,
+  "counts_seq": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   16,
+   32,
+   64,
+   128,
+   256,
+   512,
+   1024
+  ],
+  "message": "unsupported or unproved CPU source top=true",
+  "first_ts": "2026-12-26T14:48:23.410599Z",
+  "last_ts": "2026-12-26T14:50:00.749930Z"
+ },
+ "ssgi_receipts": [
+  {
+   "ts": "2026-12-26T14:48:51.716549Z",
+   "missing_or_conflicting_trace": 11,
+   "bound_without_proved_scene": 109,
+   "scene_ready": 0
+  },
+  {
+   "ts": "2026-12-26T14:49:11.377225Z",
+   "missing_or_conflicting_trace": 9,
+   "bound_without_proved_scene": 111,
+   "scene_ready": 0
+  },
+  {
+   "ts": "2026-12-26T14:49:32.522321Z",
+   "missing_or_conflicting_trace": 13,
+   "bound_without_proved_scene": 107,
+   "scene_ready": 0
+  },
+  {
+   "ts": "2026-12-26T14:49:55.146143Z",
+   "missing_or_conflicting_trace": 9,
+   "bound_without_proved_scene": 111,
+   "scene_ready": 0
+  }
+ ],
+ "freeze": "2026-12-26T14:48:23.425644Z  WARN larp_gpu::stall::freeze: freeze: frame 3931 took 2708 ms; longest waits: ThinWait 101 ms (thread 32860 \"\"), PipelineMake 101 ms (thread 42620 \"larp-list-7\"), PipelineMake 101 ms (thread 41788 \"larp-list-1\"), PipelineWait 101 ms (thread 43240 \"larp-list-5\"), PipelineWait 101 ms (thread 40264 \"larp-list-0\")",
+ "session_watch": [
+  " INFO larp_gpu::sessionwatch: session watch (LARP_SESSION_WATCH=0 for none): minute 1: no second of it in the world; MB and counts now, with the change since the last line: the card's own in use 1190,",
+  " INFO larp_gpu::sessionwatch: session watch (LARP_SESSION_WATCH=0 for none): minute 2: in the world 4.8 fps with 162.2 ms a frame waiting for the GPU; MB and counts now, with the change since the last",
+  " INFO larp_gpu::sessionwatch: session watch (LARP_SESSION_WATCH=0 for none): minute 3: in the world 6.0 fps with 129.7 ms a frame waiting for the GPU (the run's best minute: 4.8 fps with 162.2 ms); MB"
+ ],
+ "bench": {
+  "rows": 4591,
+  "span_s": 200.4,
+  "frame_us_all": {
+   "n": 4591,
+   "min": 145748,
+   "p50": 16666,
+   "p95": 212869,
+   "p99": 116727,
+   "max": 180011,
+   "mean": 43684
+  },
+  "frame_us_world_window_s101": {
+   "n": 620,
+   "min": 16571,
+   "p50": 164706,
+   "p95": 228711,
+   "p99": 238438,
+   "max": 244476,
+   "mean": 160450
+  },
+  "world_window_s": 101,
+  "world_local_used_median_mib": 6551,
+  "world_local_used_peak_mib": 6627
+ },
+ "play_log": {
+  "world_samples": 22,
+  "world_t_range_s": [
+   101,
+   206
+  ],
+  "world_fps": [
+   4,
+   12,
+   5.0
+  ],
+  "world_ms": [
+   86.9,
+   227.0
+  ],
+  "world_draws": [
+   1307,
+   9686
+  ],
+  "menu_samples": 18,
+  "tail": [
+   "[play] +201s title='Americas | VODKA 5 fps 185.0 ms/frame 8530 draws/frame' foreground=True",
+   "[play] +206s title='Americas | VODKA 5 fps 186.6 ms/frame 7800 draws/frame' foreground=False",
+   "[play] game exited rc=0 after 209s",
+   "[play] logs: C:\\v100-work-pbvh\\pbvh-758953\\runs\\play\\sessions\\20261226-224644-pbvh-nofg\\out.txt / C:\\v100-work-pbvh\\pbvh-758953\\runs\\play\\sessions\\20261226-224644-pbvh-nofg\\err.txt / C:\\v100-work-pbvh\\pbvh-758953\\runs\\play\\sessions\\20261226-224644-pbvh-nofg\\bench.csv"
+  ]
+ }
+}

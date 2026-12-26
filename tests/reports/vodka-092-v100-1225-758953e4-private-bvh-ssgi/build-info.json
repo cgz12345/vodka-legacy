@@ -1,0 +1,175 @@
+{
+ "build_kind": "github_actions_artifact_download",
+ "workflow": ".github/workflows/private-bvh-ssgi.yml",
+ "workflow_name": "Isolated private CPU-built BVH and SSGI",
+ "repo": "cgz12345/vodka-legacy",
+ "branch": "vodka-dev",
+ "repo_commit": "7e5f8167ef826591a3da5af6c4c121cc4ae7e6fc",
+ "repo_commit_subject": "Build private software BVH from real title geometry without the origi…",
+ "run": {
+  "id": 51959658475,
+  "run_attempt": 1,
+  "event": "push",
+  "created_at": "2026-12-26T14:14:47Z",
+  "html_url": "https://github.com/cgz12345/vodka-legacy/actions/runs/51959658475",
+  "status_at_download": "in_progress",
+  "conclusion_at_download": null
+ },
+ "artifact": {
+  "id": 17917198709,
+  "name": "vodka-legacy-092-private-bvh-ssgi-research-7e5f8167ef826591a3da5af6c4c121cc4ae7e6fc",
+  "size_in_bytes": 59778312,
+  "digest": "sha256:97639a9d319c2832b903aa5a0d69aff6a33d2e648b64f28d463d2f1fad570f16",
+  "created_at": "2026-12-26T14:40:39Z",
+  "archive_download_url": "https://api.github.com/repos/cgz12345/vodka-legacy/actions/artifacts/17917198709/zip"
+ },
+ "candidate": {
+  "source_commit": "d7167befdef7b255ccd08a937527fa71ca98d4e6",
+  "source_tree": "758953e41ffb0a92df47c54cd46258dfb9329847",
+  "maintenance_stage": "isolated-private-bvh-ssgi",
+  "hardware_test_base": "35088bb512e26ebe95498c8826fe7be4efb426cf",
+  "hardware_test_wrapper": "e74154a631e110179057dcc5ca38d166a2659f2b",
+  "base_source_tree": "af3624ddb9559623e741c2d1e8fb37b852901709",
+  "upstream_commit": "330ec3044bb28214297d22537148ecd81efd78fd",
+  "composite_tree": "c2771b415c2caa37f93eb91fd61f1e9cae3211e6",
+  "overlay_sha256": "12544aea7f655f6275cbeb43bd6f0dc24921d2be5f392efe9a0864956c21181c",
+  "uncompressed_sha256": "8c42606e4a0e7fd97db903914c4a2d73bed21c91eb654d3b8866f75d8fbeb1e8",
+  "parts": 13,
+  "candidate": true,
+  "production_ready": false,
+  "shader_cache_identity": "source-only",
+  "post_patches_count": 133,
+  "post_patches_tail": [
+   {
+    "name": "maintenance-raw-fault-snapshot.patch",
+    "sha256": "dc627611c6c8d6e4fa1a07ae6e907e20e65f6af2cd53bcf1a7c2067b6704919d",
+    "source_tree": "201154cb5172863d0932759ec4a8fd3e82d56ec3"
+   },
+   {
+    "name": "maintenance-global-cas.patch",
+    "sha256": "ea27b79a180bae1493d8ab46044b5242e671d3258e3fbf6a21b0a8e8a4f8990a",
+    "source_tree": "31a6e81a39c3fc5744f8a902daf958304890bc0e"
+   },
+   {
+    "name": "maintenance-raw-order.patch",
+    "sha256": "3fb88d01a243ca7111d77f66236f093c04b8592e6933f2016b40956688a00a38",
+    "source_tree": "35088bb512e26ebe95498c8826fe7be4efb426cf"
+   },
+   {
+    "name": "maintenance-private-bvh-ssgi.patch",
+    "sha256": "293caa82428796ce6240357c2429e089b3406a1805b689486a53c589a2e85d86",
+    "source_tree": "758953e41ffb0a92df47c54cd46258dfb9329847"
+   }
+  ]
+ },
+ "artifacts": {
+  "dist/vodka-win64.zip": {
+   "bytes": 59882038,
+   "sha256": "43caa89152e3c3787d6744b52b74829d515d4ab98e9a15635290abaeca2c3faa"
+  },
+  "artifact/BUILD-ID.txt": {
+   "bytes": 28,
+   "sha256": "b4756d9f6e1ee547dc43f225fc5dc753aafd5d123f483bbb4058467f597a030e"
+  },
+  "artifact/SHA256SUMS.txt": {
+   "bytes": 83,
+   "sha256": "31995bd4aa2ab052390ea8e49f611111722c2dae992ed66747797ee67e7d81a8"
+  },
+  "artifact/candidate092.json": {
+   "bytes": 30346,
+   "sha256": "89d1e0c3faaa80be7bb4861599cac0a2c2e778954781a47540d1499769a0fbff"
+  },
+  "artifact/artifact-metadata.json": {
+   "bytes": 760,
+   "sha256": "342d29b4e8d33b4c3a73265b5ee6d2af0bf4cd21ee375beecf505f95d1790e13"
+  },
+  "artifact/run-metadata.json": {
+   "bytes": 12703,
+   "sha256": "52022e4ba84740c2e176aac633e18eef146df557900dd80080e25ea891fdbbaa"
+  }
+ },
+ "zip_listing": {
+  "files": 360,
+  "uncompressed_bytes": 104456960,
+  "shader_replace_files": 342,
+  "contains_runtime_dirs": false
+ },
+ "unpacked_play": {
+  "BUILD-ID.txt": {
+   "bytes": 28,
+   "sha256": "b4756d9f6e1ee547dc43f225fc5dc753aafd5d123f483bbb4058467f597a030e",
+   "content": "d7167befdef7-20261226142456"
+  },
+  "vodka.exe": {
+   "bytes": 40027136,
+   "sha256": "4a6a873acc626eb79f44bac732d1a8068b202a9eeac65a6ab106292d61719558"
+  },
+  "vodka-launcher.exe": {
+   "bytes": 21387776,
+   "sha256": "279639a1ca4d5dbe49df6a1632c2c9850cc7a4cf53338a48c5bf27619d80ed9c"
+  },
+  "shader-replace_files": 342,
+  "shader_replace_files_expected": 342,
+  "shader_replace_usable_logged": 98,
+  "virage_bundle": {
+   "virage-v0.7.3.legacy1-win-x64.zip": "fc12a27c282de7822a6bb8ef63298bf1a2efb0941b09b3d3c9ca279c8e3ccb6f",
+   "virage-v0.7.3.legacy1-source.zip": "a85bd44d33db0b56c2d46cc93df5a2561e220cdcd49fc01ddde15fe1291f646b",
+   "expected_from_candidate": {
+    "app": "fc12a27c282de7822a6bb8ef63298bf1a2efb0941b09b3d3c9ca279c8e3ccb6f",
+    "source": "a85bd44d33db0b56c2d46cc93df5a2561e220cdcd49fc01ddde15fe1291f646b"
+   }
+  }
+ },
+ "runtimes": {
+  "source": "zip ships none of xess/fsr/dlss/mfg/streamline/D3D12; copied byte-identically from the previous local deployment C:/v100-work-raworder/raworder-35088bb/play (same scripts/get-runtimes.ps1 sha256)",
+  "get_runtimes_ps1_sha256": "3acfcedc49a78e6fd018aab5b19c3323dcbcc6accb43fe3faeab0591547e7954",
+  "items": {
+   "xess": {
+    "files": 5,
+    "tree_sha256": "678caebfc1a3f4fd5f28ae14c364becf71c781fc04e342933a903f1da30a760e",
+    "identical_to_previous_local_deployment": true
+   },
+   "fsr": {
+    "files": 4,
+    "tree_sha256": "6a1e8d35e50a4719add441577fa0041a6ff563134e069a0e911100f9590e2a9a",
+    "identical_to_previous_local_deployment": true
+   },
+   "dlss": {
+    "files": 2,
+    "tree_sha256": "0b05a49517dd2c7175670bd13de7231e2fe541ce982aa69eb95659440d4a4844",
+    "identical_to_previous_local_deployment": true
+   },
+   "mfg": {
+    "files": 1,
+    "tree_sha256": "7634ec9bf6fefe2691d8386cc516ff4c88c3ca536961b57757241361c5e50b95",
+    "identical_to_previous_local_deployment": true
+   },
+   "streamline": {
+    "files": 10,
+    "tree_sha256": "b08621b280d88e75f1e3439e459db9002d938110c8d8b924f91f23207c9d6be1",
+    "identical_to_previous_local_deployment": true
+   },
+   "D3D12": {
+    "files": 3,
+    "tree_sha256": "2bd8572bf29a1803946c28178625b6eed0e498a370fdbd7f080e1f62b23b7645",
+    "identical_to_previous_local_deployment": true
+   }
+  },
+  "SDL3": {
+   "sha256": "66844f10251cc1c10619ed5d8e4e3224f564900ee6d69ba87d63de782addae40",
+   "bytes": 2848768
+  }
+ },
+ "local_build_info": {
+  "built_locally": false,
+  "ci_tests": "Stated by maintainer in the request: package program/shader coherence checks passed, full regression still finishing; no CI logs are stored in this report and no CI test was rerun locally.",
+  "local_checks": [
+   "zip sha256 == SHA256SUMS.txt entry",
+   "BUILD-ID.txt matches candidate source_commit prefix + artifact time",
+   "unpacked vodka.exe / vodka-launcher.exe hashes recorded",
+   "shader-replace 342 files == zip count",
+   "virage bundle hashes == candidate092.json virage_bundle",
+   "runtimes tree hashes == previous local deployment"
+  ]
+ }
+}
