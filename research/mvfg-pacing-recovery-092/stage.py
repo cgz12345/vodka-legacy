@@ -9,9 +9,9 @@ BASE_WRAPPER = '492e344a1eae33a7f30a91b618c6f530695b7ccc'
 BASE_MANIFEST_SHA = '7aede7ec7cfd18ebeddfb94f8521754232d43582d1d648a1c92cbed6cbb1b786'
 PATCH = 'research/mvfg-pacing-recovery-092/pacing-recovery.patch.gz'
 PATCH_NAME = 'maintenance-mvfg-pacing-recovery.patch'
-GZIP_SHA = '1f48a8d7dd37ee215188c101dcf51d744311e92c7b98006d2ee227437bd213af'
-PATCH_SHA = 'f567d93773011568a5d3a370ac7a04598723641ad7efe06f9dfbafba34d58145'
-TREE = '4750fece243d681d189114929d2dcb895b198890'
+GZIP_SHA = '7b1eefa6aa182f519b94c599ff80288c3fa96c596c7a583d2aab31ccbf29d912'
+PATCH_SHA = '3c4a428784d35019de0d3b16bc806ecdff2943aa9cc8e53701ef43d6067c0ceb'
+TREE = '7970c52de8a9fdfad9b6251711876273ea4c5fdd'
 STAGE = 'isolated-mvfg-pacing-recovery-092'
 
 def digest(data):
