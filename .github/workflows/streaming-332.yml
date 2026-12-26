@@ -1,0 +1,127 @@
+name: Isolated streaming retention and piece receipts (#332)
+on:
+  workflow_dispatch:
+  push:
+    branches: [vodka-dev]
+    paths:
+      - 'research/streaming-332/*.py'
+      - 'research/streaming-332/streaming-receipts.patch.gz'
+      - '.github/workflows/streaming-332.yml'
+
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: vodka092-streaming-332-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reconstruct pinned source plus isolated maintenance fixes
+        id: source
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+          git init vodka-base
+          git -C vodka-base fetch --depth=1 https://git.gtahub.st/github/git.vodka.build--skuza--vodka.git refs/tags/v0.9.2:refs/tags/v0.9.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git -C vodka-base fetch --depth=1 https://git.gtahub.st/github/git.vodka.build--skuza--vodka.git refs/tags/v0.8.1:refs/tags/v0.8.1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git fetch --depth=1 origin 72fb6f46659201501929ec3da67f8ab2fed0f60b
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((git rev-parse FETCH_HEAD) -ne '72fb6f46659201501929ec3da67f8ab2fed0f60b') { throw 'wrong research base' }
+          $fixed = Join-Path $env:RUNNER_TEMP "streaming-332-fixed092"
+          New-Item -ItemType Directory $fixed | Out-Null
+          git archive --format=tar --output=fixed092.tar FETCH_HEAD tools larp/shaders/replace
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          tar -xf fixed092.tar -C $fixed
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:VODKA_STAGE_BASE_WRAPPER = $fixed
+          python -B research/maintenance-5/test_stage.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python research/maintenance-5/stage.py --copied-wrapper $fixed
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B research/maintenance-6/test_stage.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python research/maintenance-6/stage.py --copied-wrapper $fixed
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B research/maintenance-7/test_stage.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python research/maintenance-7/stage.py --copied-wrapper $fixed
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B research/maintenance-8/test_stage.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python research/maintenance-8/stage.py --copied-wrapper $fixed
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B research/raw-fault-crash-snapshot/test_stage.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python research/raw-fault-crash-snapshot/stage.py --copied-wrapper $fixed
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B research/native-bvh-global-cas/test_stage.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python research/native-bvh-global-cas/stage.py --copied-wrapper $fixed
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B research/native-bvh-raw-order/test_stage.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python research/native-bvh-raw-order/stage.py --copied-wrapper $fixed
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B research/streaming-332/test_stage.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python research/streaming-332/stage.py --copied-wrapper $fixed
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python (Join-Path $fixed "tools/prepare-vodka092.py") --vodka vodka-base --out vodka-candidate --ledger candidate092.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $ledger = Get-Content candidate092.json -Raw | ConvertFrom-Json
+          if ($ledger.source_tree -ne "954de253571eb34cef576e4676a56e0331c245f6" -or $ledger.production_ready -or $ledger.maintenance_stage -ne "isolated-streaming-332-receipts") { throw "invalid isolated maintenance receipt" }
+          python tools/test-verify-vodka-package-coherence.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B tools/test-verify-vodka-symbols.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B -m unittest discover -s vodka-candidate/scripts/evidence -p test_package_guard.py
+      - uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: vodka092-cargo-sources-${{ runner.os }}-${{ hashFiles('vodka-candidate/Cargo.lock', 'vodka-candidate/launcher/src-tauri/Cargo.lock', 'vodka-candidate/rust-toolchain.toml') }}
+          restore-keys: vodka092-cargo-sources-${{ runner.os }}-
+      - name: Verify SDK retry and cache integrity contract
+        working-directory: vodka-candidate
+        shell: powershell
+        run: ./tools/test-fetch-ffx.ps1
+      # The fetcher independently verifies every cached file, so reuse cannot
+      # introduce mismatched SDK bytes. Missing/invalid entries are fetched.
+      - uses: actions/cache@v4
+        continue-on-error: true # Cache transport is optional; verified fetch is mandatory.
+        with:
+          path: vodka-candidate/target/ffx-fg-v2.4.0/stock
+          key: vodka092-ffx-${{ runner.os }}-${{ hashFiles('vodka-candidate/crates/larp-gpu/build.rs') }}
+      - name: Fetch pinned shader SDK
+        working-directory: vodka-candidate
+        shell: powershell
+        run: ./tools/fetch-ffx.ps1
+      - name: Typecheck normal runtime
+        working-directory: vodka-candidate
+        run: cargo check --locked -p larp -p larp-gpu -p larp-hle -p larp-game --tests
+      - name: Typecheck diagnostic runtime
+        working-directory: vodka-candidate
+        run: cargo check --locked -p larp -p larp-gpu -p larp-hle -p larp-game --tests --features larp/diagnostics,larp/replay
+      - name: Verify release streaming receipts and kept-burst policy
+        working-directory: vodka-candidate
+        env:
+          RUST_TEST_THREADS: '1'
+        run: |
+          foreach ($test in @('kept_burst_mode_scopes_only_automatic_extra_trim','release_burst_needs_recent_samples_and_pressure_and_expires','release_windows_expire_by_frame_number_even_when_no_textures_are_kept','release_counter_wrap_preserves_the_threshold','streaming_receipts_interval_is_bounded_and_wrap_safe','streaming_receipts_counter_intervals_drain_independently')) {
+            cargo test --locked -p larp-gpu --lib $test -- --nocapture 2>&1 | Tee-Object "$test.log"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if (-not (Select-String -Path "$test.log" -SimpleMatch '1 passed; 0 failed; 0 ignored')) { throw "exact test did not execute: $test" }
+          }
