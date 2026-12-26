@@ -1,0 +1,510 @@
+diff --git a/crates/larp-gpu/src/dlss.rs b/crates/larp-gpu/src/dlss.rs
+index a4fc854..c27be95 100644
+--- a/crates/larp-gpu/src/dlss.rs
++++ b/crates/larp-gpu/src/dlss.rs
+@@ -791,11 +791,19 @@ pub(super) fn registry_text(key: &str, value: &str) -> Option<String> {
+ }
+ 
+ /// Loads NGX's core: from the registry's folders, else by name.
++/// The NGX core `LARP_NGX_CORE` names: a DLL with NGX's D3D12 exports in
++/// place of NVIDIA's, such as HelixSR's `helixsr.dll` on cards without DLSS
++/// (as LumeGX does). Loaded before NVIDIA's; it lifts the NVIDIA-only
++/// check, since such a core runs on any adapter.
++fn asked_core() -> Option<String> {
++    std::env::var("LARP_NGX_CORE").ok().map(|p| p.trim().to_owned()).filter(|p| !p.is_empty())
++}
++
+ fn load_core() -> Result<(usize, String), String> {
+     use windows_sys::Win32::System::LibraryLoader::LoadLibraryW;
+     let mut tried = Vec::new();
+     let named = core_folders().into_iter().map(|folder| format!(r"{}\_nvngx.dll", folder.trim_end_matches('\\')));
+-    for path in named.chain(["_nvngx.dll".to_owned(), "nvngx.dll".to_owned()]) {
++    for path in asked_core().into_iter().chain(named).chain(["_nvngx.dll".to_owned(), "nvngx.dll".to_owned()]) {
+         let w = wide(&path);
+         // SAFETY: a terminated path.
+         let module = unsafe { LoadLibraryW(w.as_ptr()) };
+@@ -897,8 +905,8 @@ fn rr_runtime_present(model: Option<&str>) -> bool {
+ pub fn prepare() -> Result<String, String> {
+     let _zone = larp_tracy::zone!("upscaler: prepare");
+     let host = crate::host::host().ok_or("no host D3D12 device")?;
+-    if crate::vendor::policy().vendor != crate::vendor::Vendor::Nvidia {
+-        return Err("DLSS requires an NVIDIA adapter".to_owned());
++    if crate::vendor::policy().vendor != crate::vendor::Vendor::Nvidia && asked_core().is_none() {
++        return Err("DLSS requires an NVIDIA adapter (or an NGX core in LARP_NGX_CORE)".to_owned());
+     }
+     let (module, core) = load_core()?;
+     let init = export(module, c"NVSDK_NGX_D3D12_Init_ProjectID")?;
+diff --git a/crates/larp-gpu/src/vendor.rs b/crates/larp-gpu/src/vendor.rs
+index eeae0d4..165ca13 100644
+--- a/crates/larp-gpu/src/vendor.rs
++++ b/crates/larp-gpu/src/vendor.rs
+@@ -1368,7 +1368,7 @@ mod tests {
+             // Vendor-specific SDK eligibility and replay adapter verification.
+             (
+                 "dlss.rs",
+-                "if crate::vendor::policy().vendor != crate::vendor::Vendor::Nvidia {",
++                "if crate::vendor::policy().vendor != crate::vendor::Vendor::Nvidia && asked_core().is_none() {",
+             ),
+             ("dlss/nr/runtime.rs", "if vendor != Vendor::Nvidia || wine {"),
+             (
+diff --git a/launcher/src-tauri/src/config.rs b/launcher/src-tauri/src/config.rs
+index 689f17c..d3d5323 100644
+--- a/launcher/src-tauri/src/config.rs
++++ b/launcher/src-tauri/src/config.rs
+@@ -89,6 +89,12 @@ pub struct LaunchOptions {
+     pub vice_city_pack: bool,
+     pub dlss_preset: String,
+     pub dlss_int8: String,
++    /// HelixSR as DLSS on cards without NVIDIA's: "off", "default" (helixsr\helixsr.dll)
++    /// or "k" (helixsr\k\helixsr.dll, Preset K). Passed as `LARP_NGX_CORE`.
++    pub helix_dlss: String,
++    /// Which FSR upscaler: "amd" (fsr\), "hlx" (fsr-hlx\, HLX FSR 4 Lite) or
++    /// "hlx-full" (fsr-hlx-full\, HLX FSR 4 Full). Passed as `LARP_FSR_PATH`.
++    pub fsr_version: String,
+     pub rt: String,
+     pub mip_bias: Option<f32>,
+     /// Zero lets the runtime choose based on the available CPU threads.
+@@ -168,6 +174,8 @@ impl Default for LaunchOptions {
+             vice_city_pack: false,
+             dlss_preset: DEFAULT.into(),
+             dlss_int8: "off".into(),
++            helix_dlss: "off".into(),
++            fsr_version: "amd".into(),
+             rt: "hardware".into(),
+             mip_bias: None,
+             subrender_workers: 0,
+@@ -398,6 +406,14 @@ impl Config {
+             ),
+             "Choose a supported DLSS INT8 mode"
+         );
++        ensure!(
++            matches!(options.helix_dlss.as_str(), "off" | "default" | "k"),
++            "Choose a supported HelixSR DLSS version"
++        );
++        ensure!(
++            matches!(options.fsr_version.as_str(), "amd" | "hlx" | "hlx-full"),
++            "Choose a supported FSR version"
++        );
+         ensure!(
+             matches!(options.rt.as_str(), "hardware" | "off"),
+             "Choose a ray tracing mode"
+diff --git a/launcher/src-tauri/src/process/environment.rs b/launcher/src-tauri/src/process/environment.rs
+index 761aeaa..b88349f 100644
+--- a/launcher/src-tauri/src/process/environment.rs
++++ b/launcher/src-tauri/src/process/environment.rs
+@@ -78,6 +78,7 @@ pub(super) const MANAGED_LARP_ENV_KEYS: &[&str] = &[
+     "LARP_XESS_FG",
+     "LARP_MFG_UNLOCKER",
+     "LARP_DLSS_PRESET",
++    "LARP_NGX_CORE",
+     "LARP_DLSS_INT8",
+     "LARP_DLSS_INT8_DIR",
+     "LARP_OWNED",
+@@ -115,6 +116,18 @@ pub(crate) fn is_managed_larp_env(upper_name: &str) -> bool {
+             .any(|key| key.eq_ignore_ascii_case(upper_name))
+ }
+ 
++/// HelixSR's `helixsr.dll` for the version picked in Settings, if it is there:
++/// `helixsr\helixsr.dll`, or `helixsr\k\helixsr.dll` for Preset K.
++pub(super) fn helix_core(root: &Path, version: &str) -> Option<std::path::PathBuf> {
++    let dir = root.join("helixsr");
++    let dll = match version {
++        "default" => dir.join("helixsr.dll"),
++        "k" => dir.join("k").join("helixsr.dll"),
++        _ => return None,
++    };
++    dll.is_file().then_some(dll)
++}
++
+ pub(super) const NATIVE_MODS_OVERRIDE: &str = "LARP_NO_MODS";
+ 
+ #[cfg(all(windows, test))]
+@@ -279,6 +292,21 @@ pub(super) fn build(
+         "amd_fidelityfx_loader_dx12.dll",
+     )
+     .unwrap_or_else(|| root.join("fsr"));
++    // FSR version picked in Settings: a folder of its own beside fsr\ holding the
++    // loader and a replaced upscaler (HLX FSR 4). Falls back to fsr\ when missing.
++    let fsr_dir = match config.launch.fsr_version.as_str() {
++        "hlx" | "hlx-full" => {
++            let alt = root.join(format!("fsr-{}", config.launch.fsr_version));
++            if alt.join("amd_fidelityfx_loader_dx12.dll").is_file()
++                && alt.join("amd_fidelityfx_upscaler_dx12.dll").is_file()
++            {
++                alt
++            } else {
++                fsr_dir
++            }
++        }
++        _ => fsr_dir,
++    };
+     let xess_dir = resolve_runtime_dir(root, &paths.game_dir, "xess", "libxess.dll")
+         .or_else(|| resolve_runtime_dir(root, &paths.game_dir, "xess", "libxess_fg.dll"))
+         .unwrap_or_else(|| root.join("xess"));
+@@ -400,6 +428,9 @@ pub(super) fn build(
+     if launch.dlss_preset != DEFAULT {
+         child.env("LARP_DLSS_PRESET", &launch.dlss_preset);
+     }
++    if let Some(core) = helix_core(root, &launch.helix_dlss) {
++        child.env("LARP_NGX_CORE", core);
++    }
+     let owned = [
+         (launch.ultimate_edition, "9PN4LLBR8RCH"),
+         (launch.vice_city_pack, "9PLVSSH8849X"),
+diff --git a/launcher/src/budget.ts b/launcher/src/budget.ts
+index 777ec94..02f8739 100644
+--- a/launcher/src/budget.ts
++++ b/launcher/src/budget.ts
+@@ -49,11 +49,13 @@ function measure(hw: Hardware | undefined, launch: LaunchOptions, values: Values
+   const output = outputSize(launch.console, launch.resolution)
+   const nvidia = hw?.vendorId === 0x10de || ['turing', 'ampere', 'ada', 'blackwell'].includes(arch)
+   const up = values.upscaler ?? 'default'
+-  const dlss = nvidia && (up === 'dlss' || up === 'default')
++  // HelixSR runs DLSS (and DLAA) upscaling on other cards when picked explicitly.
++  const helix = (launch.helixDlss ?? 'off') !== 'off'
++  const dlss = (nvidia && (up === 'dlss' || up === 'default')) || (helix && up === 'dlss')
+   const rr = dlss && values.ray_reconstruction === 'on'
+   const mode = values.upscaler_mode ?? 'default'
+   const effective = mode === 'default' || mode === 'auto' ? defaultUpscalerMode(launch.console)
+-    : mode === 'native' && !allowsNative(launch.console, launch.resolution, up, nvidia) ? 'quality' : mode
++    : mode === 'native' && !allowsNative(launch.console, launch.resolution, up, nvidia || helix) ? 'quality' : mode
+   const fg = values.frame_generation === '2x' ? 45 : values.frame_generation === '3x' ? 60 : values.frame_generation === '4x' ? 75 : 0
+   const segments: Segment[] = []
+   let estimate = 0
+diff --git a/launcher/src/controls.ts b/launcher/src/controls.ts
+index a8300b1..51d6ad8 100644
+--- a/launcher/src/controls.ts
++++ b/launcher/src/controls.ts
+@@ -269,6 +269,28 @@ export const launchFields: LaunchFieldMeta[] = [
+     control: 'select',
+     choices: [['default', 'Default (K)'], ...pairChoices('M', 'L', 'K', 'J', 'E', 'D', 'C', 'B', 'A')],
+   },
++  {
++    key: 'helixDlss',
++    label: 'DLSS on AMD/Intel (HelixSR)',
++    description: 'Runs DLSS through HelixSR on cards without NVIDIA DLSS. Needs helixsr.dll in the helixsr folder (k subfolder for Preset K). Then pick DLSS as the upscaler.',
++    control: 'select',
++    choices: [
++      ['off', 'Off'],
++      ['default', 'HelixSR (Model E)'],
++      ['k', 'HelixSR Preset K'],
++    ],
++  },
++  {
++    key: 'fsrVersion',
++    label: 'FSR version',
++    description: 'Which FSR upscaler runs when FSR is picked. HLX FSR 4 needs the fsr-hlx or fsr-hlx-full folder; without it AMD FSR 3.1 is used.',
++    control: 'select',
++    choices: [
++      ['amd', 'AMD FSR 3.1'],
++      ['hlx', 'HLX FSR 4 Lite'],
++      ['hlx-full', 'HLX FSR 4 Full (experimental)'],
++    ],
++  },
+   {
+     key: 'dlssInt8',
+     label: 'DLSS INT8 Acceleration (RTX 20/30)',
+@@ -527,6 +549,8 @@ export const worldFields: string[] = ['texture_detail', 'draw_scale', 'crowd_den
+ /** Dedicated Upscaling & Frame Gen tab fields. */
+ export const upscalingTabFields: string[] = [
+   'upscaler',
++  'helixDlss',
++  'fsrVersion',
+   'upscaler_mode',
+   'ray_reconstruction',
+   'neural_rendering',
+diff --git a/launcher/src/locales/ar.ts b/launcher/src/locales/ar.ts
+index 01818c7..eb5d2d9 100644
+--- a/launcher/src/locales/ar.ts
++++ b/launcher/src/locales/ar.ts
+@@ -1,4 +1,13 @@
+ export default {
++  "DLSS on AMD/Intel (HelixSR)": "DLSS on AMD/Intel (HelixSR)",
++  "Runs DLSS through HelixSR on cards without NVIDIA DLSS. Needs helixsr.dll in the helixsr folder (k subfolder for Preset K). Then pick DLSS as the upscaler.": "Runs DLSS through HelixSR on cards without NVIDIA DLSS. Needs helixsr.dll in the helixsr folder (k subfolder for Preset K). Then pick DLSS as the upscaler.",
++  "HelixSR (Model E)": "HelixSR (Model E)",
++  "HelixSR Preset K": "HelixSR Preset K",
++  "FSR version": "FSR version",
++  "Which FSR upscaler runs when FSR is picked. HLX FSR 4 needs the fsr-hlx or fsr-hlx-full folder; without it AMD FSR 3.1 is used.": "Which FSR upscaler runs when FSR is picked. HLX FSR 4 needs the fsr-hlx or fsr-hlx-full folder; without it AMD FSR 3.1 is used.",
++  "AMD FSR 3.1": "AMD FSR 3.1",
++  "HLX FSR 4 Lite": "HLX FSR 4 Lite",
++  "HLX FSR 4 Full (experimental)": "HLX FSR 4 Full (experimental)",
+   "NVIDIA shader heap request": "طلب مساحة كومة تظليل NVIDIA",
+   "Requests a driver virtual address space size, not physical VRAM. Requires administrator approval and a game restart.": "يطلب حجم مساحة العناوين الافتراضية لبرنامج التشغيل، وليس ذاكرة الفيديو الفعلية. يتطلب موافقة المسؤول وإعادة تشغيل اللعبة.",
+   "1 GiB (default)": "1 GiB (افتراضي)",
+diff --git a/launcher/src/locales/de.ts b/launcher/src/locales/de.ts
+index d6ade44..5f0f7e4 100644
+--- a/launcher/src/locales/de.ts
++++ b/launcher/src/locales/de.ts
+@@ -1,4 +1,13 @@
+ export default {
++  "DLSS on AMD/Intel (HelixSR)": "DLSS on AMD/Intel (HelixSR)",
++  "Runs DLSS through HelixSR on cards without NVIDIA DLSS. Needs helixsr.dll in the helixsr folder (k subfolder for Preset K). Then pick DLSS as the upscaler.": "Runs DLSS through HelixSR on cards without NVIDIA DLSS. Needs helixsr.dll in the helixsr folder (k subfolder for Preset K). Then pick DLSS as the upscaler.",
++  "HelixSR (Model E)": "HelixSR (Model E)",
++  "HelixSR Preset K": "HelixSR Preset K",
++  "FSR version": "FSR version",
++  "Which FSR upscaler runs when FSR is picked. HLX FSR 4 needs the fsr-hlx or fsr-hlx-full folder; without it AMD FSR 3.1 is used.": "Which FSR upscaler runs when FSR is picked. HLX FSR 4 needs the fsr-hlx or fsr-hlx-full folder; without it AMD FSR 3.1 is used.",
++  "AMD FSR 3.1": "AMD FSR 3.1",
++  "HLX FSR 4 Lite": "HLX FSR 4 Lite",
++  "HLX FSR 4 Full (experimental)": "HLX FSR 4 Full (experimental)",
+   "NVIDIA shader heap request": "NVIDIA-Shader-Heap-Anforderung",
+   "Requests a driver virtual address space size, not physical VRAM. Requires administrator approval and a game restart.": "Fordert virtuellen Adressraum des Treibers an, keinen physischen VRAM. Administratorfreigabe und Spielneustart erforderlich.",
+   "1 GiB (default)": "1 GiB (Standard)",
+diff --git a/launcher/src/locales/es.ts b/launcher/src/locales/es.ts
+index 15bc912..571dc3d 100644
+--- a/launcher/src/locales/es.ts
++++ b/launcher/src/locales/es.ts
+@@ -1,4 +1,13 @@
+ export default {
++  "DLSS on AMD/Intel (HelixSR)": "DLSS on AMD/Intel (HelixSR)",
++  "Runs DLSS through HelixSR on cards without NVIDIA DLSS. Needs helixsr.dll in the helixsr folder (k subfolder for Preset K). Then pick DLSS as the upscaler.": "Runs DLSS through HelixSR on cards without NVIDIA DLSS. Needs helixsr.dll in the helixsr folder (k subfolder for Preset K). Then pick DLSS as the upscaler.",
++  "HelixSR (Model E)": "HelixSR (Model E)",
++  "HelixSR Preset K": "HelixSR Preset K",
++  "FSR version": "FSR version",
++  "Which FSR upscaler runs when FSR is picked. HLX FSR 4 needs the fsr-hlx or fsr-hlx-full folder; without it AMD FSR 3.1 is used.": "Which FSR upscaler runs when FSR is picked. HLX FSR 4 needs the fsr-hlx or fsr-hlx-full folder; without it AMD FSR 3.1 is used.",
++  "AMD FSR 3.1": "AMD FSR 3.1",
++  "HLX FSR 4 Lite": "HLX FSR 4 Lite",
++  "HLX FSR 4 Full (experimental)": "HLX FSR 4 Full (experimental)",
+   "NVIDIA shader heap request": "Solicitud de heap de sombreadores NVIDIA",
+   "Requests a driver virtual address space size, not physical VRAM. Requires administrator approval and a game restart.": "Solicita espacio de direcciones virtuales del controlador, no VRAM física. Requiere autorización de administrador y reiniciar el juego.",
+   "1 GiB (default)": "1 GiB (predeterminado)",
+diff --git a/launcher/src/locales/fr.ts b/launcher/src/locales/fr.ts
+index 462f381..7f5662a 100644
+--- a/launcher/src/locales/fr.ts
++++ b/launcher/src/locales/fr.ts
+@@ -1,6 +1,15 @@
+ // Traduction française du lanceur VODKA.
+ // La clé est le texte anglais source ; utilisez les mêmes arguments numérotés ({0}, {1}…) dans la traduction.
+ export default {
++  "DLSS on AMD/Intel (HelixSR)": "DLSS on AMD/Intel (HelixSR)",
++  "Runs DLSS through HelixSR on cards without NVIDIA DLSS. Needs helixsr.dll in the helixsr folder (k subfolder for Preset K). Then pick DLSS as the upscaler.": "Runs DLSS through HelixSR on cards without NVIDIA DLSS. Needs helixsr.dll in the helixsr folder (k subfolder for Preset K). Then pick DLSS as the upscaler.",
++  "HelixSR (Model E)": "HelixSR (Model E)",
++  "HelixSR Preset K": "HelixSR Preset K",
++  "FSR version": "FSR version",
++  "Which FSR upscaler runs when FSR is picked. HLX FSR 4 needs the fsr-hlx or fsr-hlx-full folder; without it AMD FSR 3.1 is used.": "Which FSR upscaler runs when FSR is picked. HLX FSR 4 needs the fsr-hlx or fsr-hlx-full folder; without it AMD FSR 3.1 is used.",
++  "AMD FSR 3.1": "AMD FSR 3.1",
++  "HLX FSR 4 Lite": "HLX FSR 4 Lite",
++  "HLX FSR 4 Full (experimental)": "HLX FSR 4 Full (experimental)",
+   "NVIDIA shader heap request": "Taille de heap des shaders NVIDIA",
+   "Requests a driver virtual address space size, not physical VRAM. Requires administrator approval and a game restart.": "Demande un espace d’adresses virtuelles au pilote, pas de VRAM physique. Autorisation administrateur et redémarrage du jeu requis.",
+   "1 GiB (default)": "1 GiB (par défaut)",
+diff --git a/launcher/src/locales/it.ts b/launcher/src/locales/it.ts
+index ae618f5..6d60bee 100644
+--- a/launcher/src/locales/it.ts
++++ b/launcher/src/locales/it.ts
+@@ -1,4 +1,13 @@
+ export default {
++  "DLSS on AMD/Intel (HelixSR)": "DLSS on AMD/Intel (HelixSR)",
++  "Runs DLSS through HelixSR on cards without NVIDIA DLSS. Needs helixsr.dll in the helixsr folder (k subfolder for Preset K). Then pick DLSS as the upscaler.": "Runs DLSS through HelixSR on cards without NVIDIA DLSS. Needs helixsr.dll in the helixsr folder (k subfolder for Preset K). Then pick DLSS as the upscaler.",
++  "HelixSR (Model E)": "HelixSR (Model E)",
++  "HelixSR Preset K": "HelixSR Preset K",
++  "FSR version": "FSR version",
++  "Which FSR upscaler runs when FSR is picked. HLX FSR 4 needs the fsr-hlx or fsr-hlx-full folder; without it AMD FSR 3.1 is used.": "Which FSR upscaler runs when FSR is picked. HLX FSR 4 needs the fsr-hlx or fsr-hlx-full folder; without it AMD FSR 3.1 is used.",
++  "AMD FSR 3.1": "AMD FSR 3.1",
++  "HLX FSR 4 Lite": "HLX FSR 4 Lite",
++  "HLX FSR 4 Full (experimental)": "HLX FSR 4 Full (experimental)",
+   "NVIDIA shader heap request": "Richiesta heap shader NVIDIA",
+   "Requests a driver virtual address space size, not physical VRAM. Requires administrator approval and a game restart.": "Richiede spazio di indirizzi virtuale al driver, non VRAM fisica. Richiede autorizzazione amministratore e riavvio del gioco.",
+   "1 GiB (default)": "1 GiB (predefinito)",
+diff --git a/launcher/src/locales/ja.ts b/launcher/src/locales/ja.ts
+index 914c1f7..27b15c8 100644
+--- a/launcher/src/locales/ja.ts
++++ b/launcher/src/locales/ja.ts
+@@ -1,6 +1,15 @@
+ // Full Japanese (ja) launcher translations for VODKA.
+ // English source text is the fallback and the lookup key. Keep numbered placeholders ({0}, {1}, ...) intact.
+ export default {
++  "DLSS on AMD/Intel (HelixSR)": "DLSS on AMD/Intel (HelixSR)",
++  "Runs DLSS through HelixSR on cards without NVIDIA DLSS. Needs helixsr.dll in the helixsr folder (k subfolder for Preset K). Then pick DLSS as the upscaler.": "Runs DLSS through HelixSR on cards without NVIDIA DLSS. Needs helixsr.dll in the helixsr folder (k subfolder for Preset K). Then pick DLSS as the upscaler.",
++  "HelixSR (Model E)": "HelixSR (Model E)",
++  "HelixSR Preset K": "HelixSR Preset K",
++  "FSR version": "FSR version",
++  "Which FSR upscaler runs when FSR is picked. HLX FSR 4 needs the fsr-hlx or fsr-hlx-full folder; without it AMD FSR 3.1 is used.": "Which FSR upscaler runs when FSR is picked. HLX FSR 4 needs the fsr-hlx or fsr-hlx-full folder; without it AMD FSR 3.1 is used.",
++  "AMD FSR 3.1": "AMD FSR 3.1",
++  "HLX FSR 4 Lite": "HLX FSR 4 Lite",
++  "HLX FSR 4 Full (experimental)": "HLX FSR 4 Full (experimental)",
+   "1 GiB (default)": "1 GiB（既定）",
+   "2 GiB": "2 GiB",
+   "Dittosr": "DittoSR",
+diff --git a/launcher/src/locales/ko.ts b/launcher/src/locales/ko.ts
+index 1cbf5d6..dbbbdc7 100644
+--- a/launcher/src/locales/ko.ts
++++ b/launcher/src/locales/ko.ts
+@@ -1,6 +1,15 @@
+ // Full Korean (ko) launcher translations for VODKA.
+ // English source text is the fallback and the lookup key. Keep numbered placeholders ({0}, {1}, ...) intact.
+ export default {
++  "DLSS on AMD/Intel (HelixSR)": "DLSS on AMD/Intel (HelixSR)",
++  "Runs DLSS through HelixSR on cards without NVIDIA DLSS. Needs helixsr.dll in the helixsr folder (k subfolder for Preset K). Then pick DLSS as the upscaler.": "Runs DLSS through HelixSR on cards without NVIDIA DLSS. Needs helixsr.dll in the helixsr folder (k subfolder for Preset K). Then pick DLSS as the upscaler.",
++  "HelixSR (Model E)": "HelixSR (Model E)",
++  "HelixSR Preset K": "HelixSR Preset K",
++  "FSR version": "FSR version",
++  "Which FSR upscaler runs when FSR is picked. HLX FSR 4 needs the fsr-hlx or fsr-hlx-full folder; without it AMD FSR 3.1 is used.": "Which FSR upscaler runs when FSR is picked. HLX FSR 4 needs the fsr-hlx or fsr-hlx-full folder; without it AMD FSR 3.1 is used.",
++  "AMD FSR 3.1": "AMD FSR 3.1",
++  "HLX FSR 4 Lite": "HLX FSR 4 Lite",
++  "HLX FSR 4 Full (experimental)": "HLX FSR 4 Full (experimental)",
+   "NVIDIA shader heap request": "NVIDIA 셰이더 힙 요청",
+   "Requests a driver virtual address space size, not physical VRAM. Requires administrator approval and a game restart.": "물리 VRAM이 아닌 드라이버 가상 주소 공간의 크기를 요청합니다. 관리자 승인 및 게임 재시작이 필요합니다.",
+   "1 GiB (default)": "1 GiB (기본값)",
+diff --git a/launcher/src/locales/pl.ts b/launcher/src/locales/pl.ts
+index ff13d06..3d0e199 100644
+--- a/launcher/src/locales/pl.ts
++++ b/launcher/src/locales/pl.ts
+@@ -1,4 +1,13 @@
+ export default {
++  "DLSS on AMD/Intel (HelixSR)": "DLSS on AMD/Intel (HelixSR)",
++  "Runs DLSS through HelixSR on cards without NVIDIA DLSS. Needs helixsr.dll in the helixsr folder (k subfolder for Preset K). Then pick DLSS as the upscaler.": "Runs DLSS through HelixSR on cards without NVIDIA DLSS. Needs helixsr.dll in the helixsr folder (k subfolder for Preset K). Then pick DLSS as the upscaler.",
++  "HelixSR (Model E)": "HelixSR (Model E)",
++  "HelixSR Preset K": "HelixSR Preset K",
++  "FSR version": "FSR version",
++  "Which FSR upscaler runs when FSR is picked. HLX FSR 4 needs the fsr-hlx or fsr-hlx-full folder; without it AMD FSR 3.1 is used.": "Which FSR upscaler runs when FSR is picked. HLX FSR 4 needs the fsr-hlx or fsr-hlx-full folder; without it AMD FSR 3.1 is used.",
++  "AMD FSR 3.1": "AMD FSR 3.1",
++  "HLX FSR 4 Lite": "HLX FSR 4 Lite",
++  "HLX FSR 4 Full (experimental)": "HLX FSR 4 Full (experimental)",
+   "NVIDIA shader heap request": "Żądanie sterty shaderów NVIDIA",
+   "Requests a driver virtual address space size, not physical VRAM. Requires administrator approval and a game restart.": "Żąda przestrzeni adresów wirtualnych sterownika, nie fizycznej pamięci VRAM. Wymaga zgody administratora i ponownego uruchomienia gry.",
+   "1 GiB (default)": "1 GiB (domyślnie)",
+diff --git a/launcher/src/locales/pt-BR.ts b/launcher/src/locales/pt-BR.ts
+index b79aac0..240258c 100644
+--- a/launcher/src/locales/pt-BR.ts
++++ b/launcher/src/locales/pt-BR.ts
+@@ -1,4 +1,13 @@
+ export default {
++  "DLSS on AMD/Intel (HelixSR)": "DLSS on AMD/Intel (HelixSR)",
++  "Runs DLSS through HelixSR on cards without NVIDIA DLSS. Needs helixsr.dll in the helixsr folder (k subfolder for Preset K). Then pick DLSS as the upscaler.": "Runs DLSS through HelixSR on cards without NVIDIA DLSS. Needs helixsr.dll in the helixsr folder (k subfolder for Preset K). Then pick DLSS as the upscaler.",
++  "HelixSR (Model E)": "HelixSR (Model E)",
++  "HelixSR Preset K": "HelixSR Preset K",
++  "FSR version": "FSR version",
++  "Which FSR upscaler runs when FSR is picked. HLX FSR 4 needs the fsr-hlx or fsr-hlx-full folder; without it AMD FSR 3.1 is used.": "Which FSR upscaler runs when FSR is picked. HLX FSR 4 needs the fsr-hlx or fsr-hlx-full folder; without it AMD FSR 3.1 is used.",
++  "AMD FSR 3.1": "AMD FSR 3.1",
++  "HLX FSR 4 Lite": "HLX FSR 4 Lite",
++  "HLX FSR 4 Full (experimental)": "HLX FSR 4 Full (experimental)",
+   "NVIDIA shader heap request": "Solicitação de heap de shaders NVIDIA",
+   "Requests a driver virtual address space size, not physical VRAM. Requires administrator approval and a game restart.": "Solicita espaço de endereços virtuais do driver, não VRAM física. Requer autorização de administrador e reiniciar o jogo.",
+   "1 GiB (default)": "1 GiB (padrão)",
+diff --git a/launcher/src/locales/ru.ts b/launcher/src/locales/ru.ts
+index 1e2c460..c6c4ae5 100644
+--- a/launcher/src/locales/ru.ts
++++ b/launcher/src/locales/ru.ts
+@@ -582,6 +582,15 @@ export default {
+   "DLSS Ray Reconstruction": "DLSS Ray Reconstruction",
+   "DLSS Ray Reconstruction denoiser (nvngx_dlssd.dll) for GeForce RTX.": "Шумоподавление DLSS Ray Reconstruction (nvngx_dlssd.dll) для GeForce RTX.",
+   "DLSS model preset": "Предустановка модели DLSS",
++  "DLSS on AMD/Intel (HelixSR)": "DLSS на AMD/Intel (HelixSR)",
++  "Runs DLSS through HelixSR on cards without NVIDIA DLSS. Needs helixsr.dll in the helixsr folder (k subfolder for Preset K). Then pick DLSS as the upscaler.": "Запускает DLSS через HelixSR на картах без DLSS от NVIDIA. Нужен helixsr.dll в папке helixsr (для Preset K — в подпапке k). Затем выберите DLSS как апскейлер.",
++  "HelixSR (Model E)": "HelixSR (модель E)",
++  "HelixSR Preset K": "HelixSR Preset K",
++  "FSR version": "Версия FSR",
++  "Which FSR upscaler runs when FSR is picked. HLX FSR 4 needs the fsr-hlx or fsr-hlx-full folder; without it AMD FSR 3.1 is used.": "Какой FSR работает, когда выбран FSR. Для HLX FSR 4 нужна папка fsr-hlx или fsr-hlx-full, без неё используется AMD FSR 3.1.",
++  "AMD FSR 3.1": "AMD FSR 3.1",
++  "HLX FSR 4 Lite": "HLX FSR 4 Lite",
++  "HLX FSR 4 Full (experimental)": "HLX FSR 4 Full (экспериментально)",
+   "DLSS and performance": "DLSS и производительность",
+   "DLSS frame generation and NVIDIA Reflex.": "Генерация кадров DLSS и NVIDIA Reflex.",
+   "DLSS needs an RTX card. FSR works on most GPUs.": "Для DLSS нужна видеокарта RTX. FSR работает на большинстве видеокарт.",
+diff --git a/launcher/src/locales/tr.ts b/launcher/src/locales/tr.ts
+index 3474e79..2a2d272 100644
+--- a/launcher/src/locales/tr.ts
++++ b/launcher/src/locales/tr.ts
+@@ -1,4 +1,13 @@
+ export default {
++  "DLSS on AMD/Intel (HelixSR)": "DLSS on AMD/Intel (HelixSR)",
++  "Runs DLSS through HelixSR on cards without NVIDIA DLSS. Needs helixsr.dll in the helixsr folder (k subfolder for Preset K). Then pick DLSS as the upscaler.": "Runs DLSS through HelixSR on cards without NVIDIA DLSS. Needs helixsr.dll in the helixsr folder (k subfolder for Preset K). Then pick DLSS as the upscaler.",
++  "HelixSR (Model E)": "HelixSR (Model E)",
++  "HelixSR Preset K": "HelixSR Preset K",
++  "FSR version": "FSR version",
++  "Which FSR upscaler runs when FSR is picked. HLX FSR 4 needs the fsr-hlx or fsr-hlx-full folder; without it AMD FSR 3.1 is used.": "Which FSR upscaler runs when FSR is picked. HLX FSR 4 needs the fsr-hlx or fsr-hlx-full folder; without it AMD FSR 3.1 is used.",
++  "AMD FSR 3.1": "AMD FSR 3.1",
++  "HLX FSR 4 Lite": "HLX FSR 4 Lite",
++  "HLX FSR 4 Full (experimental)": "HLX FSR 4 Full (experimental)",
+   "NVIDIA shader heap request": "NVIDIA gölgelendirici öbek isteği",
+   "Requests a driver virtual address space size, not physical VRAM. Requires administrator approval and a game restart.": "Fiziksel VRAM değil, sürücü sanal adres alanı boyutunu ister. Yönetici onayı ve oyunun yeniden başlatılması gerekir.",
+   "1 GiB (default)": "1 GiB (varsayılan)",
+diff --git a/launcher/src/locales/zh-CN.ts b/launcher/src/locales/zh-CN.ts
+index 895f7b5..a8f5bd6 100644
+--- a/launcher/src/locales/zh-CN.ts
++++ b/launcher/src/locales/zh-CN.ts
+@@ -1,5 +1,14 @@
+ // Simplified Chinese launcher translations — originally contributed by @megumiss (PR #137).
+ export default {
++  "DLSS on AMD/Intel (HelixSR)": "DLSS on AMD/Intel (HelixSR)",
++  "Runs DLSS through HelixSR on cards without NVIDIA DLSS. Needs helixsr.dll in the helixsr folder (k subfolder for Preset K). Then pick DLSS as the upscaler.": "Runs DLSS through HelixSR on cards without NVIDIA DLSS. Needs helixsr.dll in the helixsr folder (k subfolder for Preset K). Then pick DLSS as the upscaler.",
++  "HelixSR (Model E)": "HelixSR (Model E)",
++  "HelixSR Preset K": "HelixSR Preset K",
++  "FSR version": "FSR version",
++  "Which FSR upscaler runs when FSR is picked. HLX FSR 4 needs the fsr-hlx or fsr-hlx-full folder; without it AMD FSR 3.1 is used.": "Which FSR upscaler runs when FSR is picked. HLX FSR 4 needs the fsr-hlx or fsr-hlx-full folder; without it AMD FSR 3.1 is used.",
++  "AMD FSR 3.1": "AMD FSR 3.1",
++  "HLX FSR 4 Lite": "HLX FSR 4 Lite",
++  "HLX FSR 4 Full (experimental)": "HLX FSR 4 Full (experimental)",
+   "NVIDIA shader heap request": "NVIDIA 着色器堆请求",
+   "Requests a driver virtual address space size, not physical VRAM. Requires administrator approval and a game restart.": "请求驱动虚拟地址空间大小，而非物理显存。需要管理员授权并重启游戏。",
+   "1 GiB (default)": "1 GiB（默认）",
+diff --git a/launcher/src/locales/zh-TW.ts b/launcher/src/locales/zh-TW.ts
+index a2be733..e7c21d2 100644
+--- a/launcher/src/locales/zh-TW.ts
++++ b/launcher/src/locales/zh-TW.ts
+@@ -1,6 +1,15 @@
+ // Traditional Chinese launcher translations.
+ // Adapted from the Simplified Chinese catalog with OpenCC and Taiwan-specific wording.
+ export default {
++  "DLSS on AMD/Intel (HelixSR)": "DLSS on AMD/Intel (HelixSR)",
++  "Runs DLSS through HelixSR on cards without NVIDIA DLSS. Needs helixsr.dll in the helixsr folder (k subfolder for Preset K). Then pick DLSS as the upscaler.": "Runs DLSS through HelixSR on cards without NVIDIA DLSS. Needs helixsr.dll in the helixsr folder (k subfolder for Preset K). Then pick DLSS as the upscaler.",
++  "HelixSR (Model E)": "HelixSR (Model E)",
++  "HelixSR Preset K": "HelixSR Preset K",
++  "FSR version": "FSR version",
++  "Which FSR upscaler runs when FSR is picked. HLX FSR 4 needs the fsr-hlx or fsr-hlx-full folder; without it AMD FSR 3.1 is used.": "Which FSR upscaler runs when FSR is picked. HLX FSR 4 needs the fsr-hlx or fsr-hlx-full folder; without it AMD FSR 3.1 is used.",
++  "AMD FSR 3.1": "AMD FSR 3.1",
++  "HLX FSR 4 Lite": "HLX FSR 4 Lite",
++  "HLX FSR 4 Full (experimental)": "HLX FSR 4 Full (experimental)",
+   "NVIDIA shader heap request": "NVIDIA 著色器堆積請求",
+   "Requests a driver virtual address space size, not physical VRAM. Requires administrator approval and a game restart.": "請求驅動程式虛擬位址空間大小，而非實體顯示記憶體。需要管理員授權並重新啟動遊戲。",
+   "1 GiB (default)": "1 GiB（預設）",
+diff --git a/launcher/src/render.ts b/launcher/src/render.ts
+index cca6683..f76182f 100644
+--- a/launcher/src/render.ts
++++ b/launcher/src/render.ts
+@@ -310,7 +310,9 @@ function renderSegmentedHtml(
+   disabled = false,
+ ): string {
+   const label = kind === 'setting' ? state.definitions.get(key)?.label : launchFields.find(f => f.key === key)?.label
+-  if (!isNvidiaGpu() && (key === 'upscaler' || key === 'frame_generator')) {
++  // HelixSR runs DLSS upscaling (not DLSS frame generation) on other cards.
++  const helix = (state.config?.launch?.helixDlss ?? 'off') !== 'off'
++  if (!isNvidiaGpu() && (key === 'frame_generator' || (key === 'upscaler' && !helix))) {
+     options = options.filter(option => option.value !== 'dlss')
+     if (current === 'dlss') current = 'default'
+   }
+@@ -395,7 +397,9 @@ function isSeriesS(): boolean {
+ }
+ 
+ function nativeAvailable(): boolean {
+-  return allowsNative(state.config.launch.console, state.config.launch.resolution, settingValue('upscaler'), isNvidiaGpu())
++  // HelixSR: DLSS at Native (DLAA) on other cards too.
++  const helix = (state.config.launch.helixDlss ?? 'off') !== 'off'
++  return allowsNative(state.config.launch.console, state.config.launch.resolution, settingValue('upscaler'), isNvidiaGpu() || helix)
+ }
+ 
+ // Keep a saved Native preference when changing profile or resolution. Display
+@@ -417,7 +421,9 @@ function renderUpscalerModeSelectHtml(id: string, disabled = false): string {
+   const { console: profile, resolution } = state.config.launch
+   const backend = settingValue('upscaler')
+   const opts = ['default', ...choices].map(mode => {
+-    const size = renderDimensions(profile, resolution, mode, backend, isNvidiaGpu())
++    // HelixSR: an explicit DLSS pick may run at Native (DLAA) on other cards.
++    const helixDlss = backend === 'dlss' && (state.config.launch.helixDlss ?? 'off') !== 'off'
++    const size = renderDimensions(profile, resolution, mode, backend, isNvidiaGpu() || helixDlss)
+     const label = mode === 'default' && size
+       ? t('Auto ({0})', formatChoiceLabel(defaultUpscalerMode(profile))) : formatChoiceLabel(mode)
+     return [mode, size ? `${label} · \u2066${size}\u2069` : label]
+diff --git a/launcher/src/types.ts b/launcher/src/types.ts
+index 24e0ff4..89b68f6 100644
+--- a/launcher/src/types.ts
++++ b/launcher/src/types.ts
+@@ -46,6 +46,8 @@ export interface LaunchOptions {
+   viceCityPack: boolean
+   dlssPreset: string
+   dlssInt8: string
++  helixDlss: string
++  fsrVersion: string
+   rt: string
+   mipBias: number | null
+   subrenderWorkers: number
