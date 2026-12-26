@@ -116,6 +116,9 @@ jobs:
           pnpm exec tsc --noEmit
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pnpm test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Exact launcher backend choice tests
         working-directory: vodka-candidate/launcher/src-tauri
         run: |
