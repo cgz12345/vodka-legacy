@@ -1,0 +1,7 @@
+# Exact NoMesh private root and constant binding elision
+
+Independent baseline performance work, not a lighting or coverage reduction. Immediate and fast NoMesh paths now route exact private UAV/SRV and constants through the existing Sent state cache. The normal batched path does not reissue an unchanged constant block merely because another descriptor changed. Existing root/heap/pipeline/list invalidation, ordering and mesh synchronization remain intact. All geometry and draw arguments remain unchanged.
+
+The actual production comparator regression passed for 9,216 synthetic changed-view packets: constant writes dropped from 9,216 to 2,304, with exact replayed descriptor/constant state unchanged. This is a command count improvement, not a measured frame-rate improvement. Native actual Windows API fixture cross-typechecked against windows 0.62.2 Rust 1.98.1; CI must run ten actual compute-to-raster packets with pure indirect draw/dispatch, verify pixels [642,643,643,77,88,88,88,88,647,647], require 12 descriptor and 1 constant elisions vs zero without cache, and reject debug-layer errors.
+
+The latest real V100 report was an intermediate candidate with a cold cache and DRED hardware instrumentation, 121 ms GPU wait in a 164 ms median frame, no positive BVH geometry. This root-submit optimization does not establish a cause for that slow report; GPU-resident capture is separately under test. Compare same save/scene, warmed cache, actual DRED off, same resolution/upscaler/FG/quality, median real FPS, 1% low, P99 and GPU wait before claiming a win.
