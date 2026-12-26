@@ -47,14 +47,14 @@ jobs:
           $ledger = Get-Content candidate092.json -Raw | ConvertFrom-Json
           if ($ledger.source_tree -ne "df46c44f2014e4a85d68f020f70ad486f50be48d" -or $ledger.production_ready -or $ledger.maintenance_stage -ne "isolated-v100-retest-input-fault-evidence") { throw "invalid isolated maintenance receipt" }
           $gz = 'research/mvfg-multiframe-092/mvfg277-rebased.patch.gz'
-          if ((Get-FileHash $gz -Algorithm SHA256).Hash.ToLowerInvariant() -ne '7c81d322a317326e8c78f46555ed092ef0f7196a166b20b94dd768a476fd8c84') { throw 'wrong research patch archive' }
+          if ((Get-FileHash $gz -Algorithm SHA256).Hash.ToLowerInvariant() -ne '6fa13345f86e680a7c9c83264011373477cac9e979e7e9ad11b6258223f87771') { throw 'wrong research patch archive' }
           python -c "import gzip,pathlib; pathlib.Path('mvfg.patch').write_bytes(gzip.decompress(pathlib.Path('research/mvfg-multiframe-092/mvfg277-rebased.patch.gz').read_bytes()))"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if ((Get-FileHash mvfg.patch -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'dabff9fa140c75cf68fe9493c82c4621557435ceb4229fc600c6a84e7ab9eb78') { throw 'wrong research patch bytes' }
           $patch = (Resolve-Path mvfg.patch).Path
           git -C vodka-candidate apply --index --whitespace=error-all $patch
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ((git -C vodka-candidate write-tree) -ne '94a17de8d1d54b6739d85766bd5798a35eef4307') { throw 'wrong MVFG research tree' }
+          if ((git -C vodka-candidate write-tree) -ne 'e7f694d0583627ce4c7c43c7b6a8134fa79ed29e') { throw 'wrong MVFG research tree' }
       - uses: actions/cache@v4
         continue-on-error: true
         with:
