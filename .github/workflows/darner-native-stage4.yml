@@ -1,0 +1,73 @@
+name: Darner Native stage 4 actual compute to vertex raster
+on:
+  workflow_dispatch:
+  push:
+    branches: [darner-native-dev]
+    paths:
+      - 'research/darner-native/stage4-unpack-raster.patch.gz'
+      - 'research/darner-native/prepare_stage4.py'
+      - '.github/workflows/darner-native-stage4.yml'
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reconstruct exact Darner Native tree
+        run: python3 research/darner-native/prepare_stage4.py --out darner-source
+      - name: Test checked scratch ABI, bounded chunks and exact raw cap
+        run: |
+          rustc --edition=2024 --test darner-source/native/crates/darner-pc/src/render/mesh_compat.rs -o mesh-layout-test
+          ./mesh-layout-test --nocapture
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reconstruct exact Darner Native tree
+        run: python research/darner-native/prepare_stage4.py --out darner-source
+      - name: Verify actual GFX10 compute lowering and native control
+        working-directory: darner-source
+        run: |
+          cargo test --locked -p darner-shader --lib mesh_legacy::tests -- --nocapture 2>&1 | Tee-Object compiler-scratch.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path compiler-scratch.log -SimpleMatch '3 passed; 0 failed; 0 ignored')) { throw 'all three stage 3 compiler tests must run' }
+      - name: Validate linked unpack VS and exact counts refusal
+        working-directory: darner-source
+        run: |
+          cargo test --locked -p darner-shader --lib mesh_unpack::tests -- --nocapture 2>&1 | Tee-Object compiler-unpack.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path compiler-unpack.log -SimpleMatch '2 passed; 0 failed; 0 ignored')) { throw 'both unpack compiler tests must run' }
+      - name: Verify real WARP scratch producer regression
+        working-directory: darner-source
+        run: |
+          cargo test --locked -p darner-shader --lib legacy_mesh_compute_warp_readback -- --nocapture 2>&1 | Tee-Object warp-scratch.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path warp-scratch.log -SimpleMatch '1 passed; 0 failed; 0 ignored')) { throw 'the scratch WARP test must run' }
+          if (-not (Select-String -Path warp-scratch.log -SimpleMatch 'legacy mesh WARP: three real GFX10-derived compute groups matched counts, indices, vertices, group base and scratch guards')) { throw 'missing actual scratch readback' }
+      - name: Execute actual compute to non-Mesh raster on WARP
+        working-directory: darner-source
+        run: |
+          cargo test --locked -p darner-shader --lib legacy_mesh_compute_raster_warp_readback -- --nocapture 2>&1 | Tee-Object warp-raster.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path warp-raster.log -SimpleMatch '1 passed; 0 failed; 0 ignored')) { throw 'the actual raster WARP test must run' }
+          if (-not (Select-String -Path warp-raster.log -SimpleMatch 'legacy mesh WARP raster: actual GFX10 producer and unpack VS matched 1024 varying samples and 992 flat primitive attributes')) { throw 'missing actual raster pixel samples' }
+      - name: Verify native renderer and pack baseline still compile
+        working-directory: darner-source
+        run: |
+          cargo check --locked -p darner-pack --tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo check --locked --manifest-path native/Cargo.toml -p darner-pc --tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --manifest-path native/Cargo.toml -p darner-pc --lib mesh_compat::tests -- --nocapture 2>&1 | Tee-Object mesh-layout.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path mesh-layout.log -SimpleMatch '2 passed; 0 failed; 0 ignored')) { throw 'both layout tests must run' }
