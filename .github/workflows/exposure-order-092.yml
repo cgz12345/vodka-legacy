@@ -1,0 +1,96 @@
+name: Isolated 0.9.2 exposure histogram ordering
+on:
+  push:
+    branches: [vodka-dev]
+    paths:
+      - 'research/exposure-order-092/exposure-order.patch.gz'
+      - '.github/workflows/exposure-order-092.yml'
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reconstruct exact maintenance-5 source and apply exposure synchronization repair
+        id: source
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+          git init vodka-base
+          git -C vodka-base fetch --depth=1 https://git.gtahub.st/github/git.vodka.build--skuza--vodka.git refs/tags/v0.9.2:refs/tags/v0.9.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git -C vodka-base fetch --depth=1 https://git.gtahub.st/github/git.vodka.build--skuza--vodka.git refs/tags/v0.8.1:refs/tags/v0.8.1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git fetch --depth=1 origin 72fb6f46659201501929ec3da67f8ab2fed0f60b
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((git rev-parse FETCH_HEAD) -ne '72fb6f46659201501929ec3da67f8ab2fed0f60b') { throw 'wrong research base' }
+          $fixed = Join-Path $env:RUNNER_TEMP "retest72-fixed092"
+          New-Item -ItemType Directory $fixed | Out-Null
+          git archive --format=tar --output=fixed092.tar FETCH_HEAD tools larp/shaders/replace
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          tar -xf fixed092.tar -C $fixed
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:VODKA_STAGE_BASE_WRAPPER = $fixed
+          python -B research/maintenance-5/test_stage.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python research/maintenance-5/stage.py --copied-wrapper $fixed
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python (Join-Path $fixed "tools/prepare-vodka092.py") --vodka vodka-base --out vodka-candidate --ledger candidate092.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $ledger = Get-Content candidate092.json -Raw | ConvertFrom-Json
+          if ($ledger.source_tree -ne "df46c44f2014e4a85d68f020f70ad486f50be48d" -or $ledger.production_ready -or $ledger.maintenance_stage -ne "isolated-v100-retest-input-fault-evidence") { throw "invalid isolated maintenance receipt" }
+          $gz = 'research/exposure-order-092/exposure-order.patch.gz'
+          if ((Get-FileHash $gz -Algorithm SHA256).Hash.ToLowerInvariant() -ne '72ca0ff4aa565a9f06338f69ecb60166f3acb462736b6d628fead780efac8096') { throw 'wrong patch archive' }
+          python -c "import gzip,pathlib; pathlib.Path('terminal-evidence.patch').write_bytes(gzip.decompress(pathlib.Path('research/exposure-order-092/exposure-order.patch.gz').read_bytes()))"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $patch = (Resolve-Path 'terminal-evidence.patch').Path
+          if ((Get-FileHash $patch -Algorithm SHA256).Hash.ToLowerInvariant() -ne '8f9a9031016207c037b62e0b6d2f0ad0c1ffd68042f8059ed776c91eb8a7d408') { throw 'wrong patch bytes' }
+          git -C vodka-candidate apply --index --whitespace=error-all $patch
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((git -C vodka-candidate write-tree) -ne '836d0aba93aaa0ec9071403b477363e4fac2e284') { throw 'wrong research tree' }
+      - uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: vodka092-cargo-sources-${{ runner.os }}-${{ hashFiles('vodka-candidate/Cargo.lock', 'vodka-candidate/launcher/src-tauri/Cargo.lock', 'vodka-candidate/rust-toolchain.toml') }}
+          restore-keys: vodka092-cargo-sources-${{ runner.os }}-
+      - name: Verify SDK retry and cache integrity contract
+        working-directory: vodka-candidate
+        shell: powershell
+        run: ./tools/test-fetch-ffx.ps1
+      # The fetcher independently verifies every cached file, so reuse cannot
+      # introduce mismatched SDK bytes. Missing/invalid entries are fetched.
+      - uses: actions/cache@v4
+        continue-on-error: true # Cache transport is optional; verified fetch is mandatory.
+        with:
+          path: vodka-candidate/target/ffx-fg-v2.4.0/stock
+          key: vodka092-ffx-${{ runner.os }}-${{ hashFiles('vodka-candidate/crates/larp-gpu/build.rs') }}
+      - name: Fetch pinned shader SDK
+        working-directory: vodka-candidate
+        shell: powershell
+        run: ./tools/fetch-ffx.ps1
+      - name: Typecheck normal runtime
+        working-directory: vodka-candidate
+        run: cargo check --locked -p larp -p larp-gpu -p larp-hle -p larp-game --tests
+      - name: Typecheck diagnostic runtime
+        working-directory: vodka-candidate
+        run: cargo check --locked -p larp -p larp-gpu -p larp-hle -p larp-game --tests --features larp/diagnostics,larp/replay
+      - name: Exact exposure ordering and read-map receipt regression
+        working-directory: vodka-candidate
+        env:
+          RUST_TEST_THREADS: '1'
+        run: |
+          foreach ($test in @('exposure_wait_is_for_one_program_on_all_adapters','exposure_wait_is_a_compute_unordered_access_barrier','exposure_wait_legacy_is_exactly_one_global_uav_barrier','exposure_readmap_receipt_only_matches_exact_small_colour_targets')) {
+            cargo test --locked -p larp-gpu --lib $test -- --nocapture 2>&1 | Tee-Object "$test.log"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if (-not (Select-String -Path "$test.log" -SimpleMatch '1 passed; 0 failed; 0 ignored')) { throw "exact test did not execute: $test" }
+          }
