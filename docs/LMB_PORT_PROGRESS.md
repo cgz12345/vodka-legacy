@@ -700,3 +700,36 @@ exact prefix/packet/group/material-map and budget readback. Extracted
 ownership fixture passed; Windows-target Rust normal and diagnostics
 typechecks passed (31.32s/32.85s, SDK-free disposable copy). Native HLSL
 compilation, exact WARP tests and V100 performance remain pending.
+
+### Stage 53: recover adaptive indirect sizing on mixed command lists
+
+Stage 52's native-tested source is the exact base. The most recent real
+V100 world run remains the Stage 41 report (0.1–0.2 FPS); there is no newer
+physical frame-time measurement. Stage 45's adaptive scratch selection
+was being bypassed whenever the list already had an 8 MiB allocation
+from an earlier direct draw or side-effect indirect. Such a baseline
+allocation is not yet a decision about a subsequent read-only draw.
+On a mixed list, this can retain 8× the worst-case recorded packets,
+PSO/root binds and scratch transitions that the 64 MiB route would use
+for a 32 KiB/group layout.
+
+Track whether the read-only adaptive decision has actually occurred on
+the current recording. Make the existing serial, live-budget-gated
+growth attempt once on the first eligible read-only indirect, even if a
+baseline resource already exists. Preserve prior resource lifetime and
+its recorded commands, reuse it if the growth is refused, and memoize
+the resulting size (including allocation fallback). Side-effect draws
+still receive the original 8 MiB packet envelope; no changed group
+count limit/order, no CPU/GPU readback, no changed ordinary/native mesh
+route. A new mixed-list test exercises the actual growth/reuse policy
+and the real production chunk planner: 256 vs 32 packets cover the
+same complete 65,535 groups at 32 KiB/group, with exact group IDs and
+vertex counts. This proves bounded packet reduction on the synthetic
+shape, not user FPS or the cause of the previously observed stall.
+The extracted actual Rust production helpers, production chunk
+planner and both mixed/base sizing tests passed 2/2 under pinned Rust
+1.98.1, with official compiler/std archive checksums verified.
+Independent source reconstruction reproduced the exact patched tree
+and changed file. The Windows gate requires this specific test alongside
+prior native WARP fixtures. Whole-runtime Windows typechecking and
+physical V100 verification are pending. No release or gameplay claim.

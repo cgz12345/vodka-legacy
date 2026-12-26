@@ -1,0 +1,149 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 93d6d1c..a18ddb6 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -801,6 +801,78 @@ fn nomesh_scratch_preference(dedicated:u64,budget:u64,used:u64,read_only:bool)->
+     NOMESH_BASE_SCRATCH
+ }
+ 
++/// An 8 MiB allocation from an earlier direct draw or a side-effect
++/// indirect is not yet a decision about the read-only packet envelope.
++/// In a mixed list the first eligible read-only indirect may grow it once.
++/// Subsequent read-only draws reuse that decision (including a fallback).
++fn nomesh_indirect_reuse(bytes: u64, read_only: bool, sized_read_only: bool) -> Option<u64> {
++    if bytes < NOMESH_BASE_SCRATCH || (read_only && !sized_read_only) { return None; }
++    Some(if read_only { bytes } else { NOMESH_BASE_SCRATCH })
++}
++
++/// Reuse the already-held allocation when a larger attempt is refused.
++/// Never repeatedly request the same failed growth on consecutive draws.
++/// Only the first successful allocation is installed by the caller.
++fn nomesh_indirect_growth(existing: u64, preferred: u64, mut allocate: impl FnMut(u64) -> bool) -> Option<u64> {
++    if !(NOMESH_BASE_SCRATCH..=NOMESH_MAX_SCRATCH).contains(&preferred) || !preferred.is_power_of_two() {
++        return None;
++    }
++    let mut size = preferred;
++    loop {
++        if existing >= size { return Some(existing); }
++        if allocate(size) { return Some(size); }
++        if size == NOMESH_BASE_SCRATCH { return None; }
++        size = (size / 2).max(NOMESH_BASE_SCRATCH);
++    }
++}
++
++#[test]
++fn nomesh_mixed_list_scratch_growth_is_attempted_once_when_read_only() {
++    let base = NOMESH_BASE_SCRATCH;
++    let max = NOMESH_MAX_SCRATCH;
++    // Direct / side-effect draw established the base allocation first.
++    assert_eq!(nomesh_indirect_reuse(base, false, false), Some(base));
++    assert_eq!(nomesh_indirect_reuse(base, true, false), None);
++    let mut attempts = Vec::new();
++    let grown = nomesh_indirect_growth(base, max, |n| { attempts.push(n); true }).unwrap();
++    assert_eq!(grown, max);
++    assert_eq!(attempts, [max]);
++    assert_eq!(nomesh_indirect_reuse(grown, true, true), Some(max));
++    // Intervening side-effect draws still see only the base envelope.
++    assert_eq!(nomesh_indirect_reuse(grown, false, true), Some(base));
++    // A larger refusal must preserve the live base resource; after the
++    // decision, no repeated large allocation on every title command.
++    attempts.clear();
++    let chosen = nomesh_indirect_growth(base, max, |n| { attempts.push(n); false }).unwrap();
++    assert_eq!(chosen, base);
++    assert_eq!(attempts, [64 << 20, 32 << 20, 16 << 20]);
++    assert_eq!(nomesh_indirect_reuse(chosen, true, true), Some(base));
++    assert_eq!(nomesh_indirect_growth(base, base, |_| panic!("already held")), Some(base));
++    assert_eq!(nomesh_indirect_growth(0, max, |n| n == 16 << 20), Some(16 << 20));
++    assert_eq!(nomesh_indirect_growth(0, base, |_| false), None);
++    assert_eq!(nomesh_indirect_reuse(1 << 20, true, true), None);
++    assert_eq!(nomesh_indirect_growth(0, 0, |_| panic!("invalid growth")), None);
++    // Exercise the actual production chunk planner, not an independent
++    // arithmetic model. The byte shape is exactly 32 KiB per group.
++    let layout = larp_shader::emit::MeshEmu { threads: 128, max_vertices: 128, max_primitives: 128,
++        vertex_dwords: 63, prim_dwords: 0, reads_group_id: true, mapped_group_id: false,
++        vertex_outputs: Vec::new(), prim_outputs: Vec::new() };
++    assert_eq!(layout.checked_group_bytes(), Some(32 << 10));
++    for (bytes, expected_packets) in [(base, 256), (grown, 32)] {
++        let chunks: Vec<_> = larp_shader::emit::MeshDirectChunks::new(&layout, 0, 65535, bytes)
++            .unwrap().collect();
++        assert_eq!(chunks.len(), expected_packets);
++        let mut expected_base = 0;
++        for c in chunks {
++            assert_eq!(c.title_base_group, expected_base);
++            assert!(u64::from(c.scratch_bytes) <= bytes);
++            assert_eq!(c.draw_vertices, c.groups * 128 * 3);
++            expected_base += c.groups;
++        }
++        assert_eq!(expected_base, 65_535);
++    }
++}
++
+ #[test]
+ fn nomesh_scratch_growth_respects_budget_and_reduces_exact_packet_count() {
+     let gib=1u64<<30;
+@@ -830,6 +902,7 @@ struct NoMeshScratch {
+     buffer: ID3D12Resource,
+     bytes: u64,
+     state: D3D12_RESOURCE_STATES,
++    sized_read_only: bool,
+ }
+ 
+ #[test]
+@@ -10209,39 +10282,40 @@ impl State {
+             };
+             list.keep(&buffer);
+             self.nomesh_scratch = Some(Box::new(NoMeshScratch { list_id: list.id(), buffer, bytes: needed,
+-                state: D3D12_RESOURCE_STATE_COMMON }));
++                state: D3D12_RESOURCE_STATE_COMMON, sized_read_only: false }));
+         }
+         true
+     }
+ 
+-    /// One adaptive slice per recording state. No retries once a usable
+-    /// allocation has been chosen for this list; allocation failures step
+-    /// down before recording any commands, preserving the old fallback.
++    /// One adaptive read-only sizing decision per recording state/list.
++    /// An earlier base allocation is usable but must not suppress growth.
++    /// Allocation failures step down before recording any title commands.
+     fn ensure_nomesh_indirect_scratch(&mut self,list:&HostList,read_only:bool)->Option<u64> {
+-        if let Some(s)=self.nomesh_scratch.as_ref().filter(|s|
+-            s.list_id==list.id() && s.bytes>=NOMESH_BASE_SCRATCH) {
+-            return Some(if read_only{s.bytes}else{NOMESH_BASE_SCRATCH});
++        let existing = self.nomesh_scratch.as_ref().filter(|s| s.list_id == list.id());
++        if let Some(s)=existing {
++            if let Some(bytes)=nomesh_indirect_reuse(s.bytes,read_only,s.sized_read_only) {
++                return Some(bytes);
++            }
+         }
++        let existing_bytes = existing.map_or(0, |s| s.bytes);
+         // Serialize only the rare allocation/growth decision, not draws.
+         // DXGI includes old resources held by submitted command lists.
+         static GROW:std::sync::Mutex<()>=std::sync::Mutex::new(());
+         let _grow=GROW.lock().unwrap_or_else(|e|e.into_inner());
+-        let mut size=if read_only {
++        let size=if read_only {
+             crate::host::made_host().and_then(|h|{
+                 let dedicated=h.dedicated_video_memory()?;
+                 let [budget,used,..]=h.video_memory()?;
+                 Some(nomesh_scratch_preference(dedicated,budget,used,true))
+             }).unwrap_or(NOMESH_BASE_SCRATCH)
+         }else{NOMESH_BASE_SCRATCH};
+-        loop {
+-            if self.ensure_nomesh_scratch(list,size) {
+-                let actual=self.nomesh_scratch.as_ref()?.bytes;
+-                once!(actual, "LMB NoMesh private indirect scratch selected");
+-                return Some(if read_only{actual}else{NOMESH_BASE_SCRATCH});
+-            }
+-            if size==NOMESH_BASE_SCRATCH {return None;}
+-            size=(size/2).max(NOMESH_BASE_SCRATCH);
+-        }
++        let selected=nomesh_indirect_growth(existing_bytes,size,|needed| self.ensure_nomesh_scratch(list,needed))?;
++        let scratch=self.nomesh_scratch.as_mut()?;
++        debug_assert_eq!(scratch.bytes,selected);
++        if read_only { scratch.sized_read_only=true; }
++        let actual=scratch.bytes;
++        once!(actual, "LMB NoMesh private indirect scratch selected");
++        Some(if read_only{actual}else{NOMESH_BASE_SCRATCH})
+     }
+ 
+     /// Runs a mesh dispatch of `x` groups on the host (the title's mesh
