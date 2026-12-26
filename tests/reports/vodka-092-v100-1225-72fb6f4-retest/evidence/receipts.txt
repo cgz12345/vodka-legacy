@@ -1,0 +1,153 @@
+## g2-b-default/w0
+2026-12-26T01:30:03.129363Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=0 radiance_skipped=0 diffuse_recorded=0 diffuse_skipped=1 view_rejected=0 pipeline_pending=1 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:30:12.182960Z  INFO larp_gpu::fsr::history: upscaler temporal history resets backend="XeSS" dispatches=120 requested_or_invalid_time=0 initial_or_invalidated=1 frame_gap=4 output_changed=0 render_changed=0
+2026-12-26T01:30:13.172042Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=135 radiance_skipped=2 diffuse_recorded=134 diffuse_skipped=1 view_rejected=0 pipeline_pending=3 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:30:19.516815Z  INFO larp_gpu::fsr::history: upscaler temporal history resets backend="XeSS" dispatches=120 requested_or_invalid_time=1 initial_or_invalidated=0 frame_gap=2 output_changed=0 render_changed=0
+2026-12-26T01:30:23.173799Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=185 radiance_skipped=0 diffuse_recorded=185 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:30:33.175804Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=221 radiance_skipped=0 diffuse_recorded=222 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:30:43.200220Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=221 radiance_skipped=0 diffuse_recorded=220 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:30:53.226139Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=220 radiance_skipped=0 diffuse_recorded=220 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+
+## g2-d-title-bvh/w0
+2026-12-26T01:32:37.739836Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=PreflightNoCpuSource count=1
+2026-12-26T01:32:37.739895Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=PreflightNoCpuSource count=2
+2026-12-26T01:32:37.739896Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=BudgetRefused count=1
+2026-12-26T01:32:37.746545Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=NoMatchingPreflight count=1
+2026-12-26T01:32:37.746592Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=NoMatchingPreflight count=2
+2026-12-26T01:32:37.790051Z  INFO larp_gpu::ambient: ambient SSGI: sparse BVH request planner; traversal requires verified native scene native_query_requested=true
+2026-12-26T01:32:37.790066Z  INFO larp_gpu::ambient: ambient SSGI: experimental visibility bitmask requested (8x32 sectors)
+2026-12-26T01:32:37.845277Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=BudgetRefused count=2
+2026-12-26T01:32:37.859908Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=0 radiance_skipped=0 diffuse_recorded=0 diffuse_skipped=1 view_rejected=0 pipeline_pending=1 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:32:38.235508Z  INFO larp_gpu::host::sendprep: native title BVH: sendprep bypass refused; using strict retirement path
+2026-12-26T01:32:56.658391Z ERROR larp_gpu::host: host GPU device removed while waiting for the relay; no GPU diagnostics requested. Enable GPU crash details in Settings > Advanced to collect DRED data.; device removed: GPU 不响应更多的命令，最为可能的原因是调用应用程序传递了无效的命令。 (0x887A0006); no debug layer messages (LARP_D3D12_DEBUG=1, where the D3D12 has the layer; vkd3d-proton has none, and reports a fault in its own log with VKD3D_CONFIG=fault and VKD3D_DEBUG=err; for one capture run only, since with fault it gives up on a wait for the card after 5 s)
+larp: host GPU failure: host GPU device removed while waiting for the relay; no GPU diagnostics requested. Enable GPU crash details in Settings > Advanced to collect DRED data.; device removed: GPU 不响应更多的命令，最为可能的原因是调用应用程序传递了无效的命令。 (0x887A0006); no debug layer messages (LARP_D3D12_DEBUG=1, where the D3D12 has the layer; vkd3d-proton has none, and reports a fault in its own log with VKD3D_CONFIG=fault and VKD3D_DEBUG=err; for one capture run only, since with fault it gives up on a wait for the card after 5 s)
+
+## g2-d-title-bvh/r1
+2026-12-26T01:36:55.729665Z  INFO larp_gpu::ambient: ambient SSGI: sparse BVH request planner; traversal requires verified native scene native_query_requested=true
+2026-12-26T01:36:55.729677Z  INFO larp_gpu::ambient: ambient SSGI: experimental visibility bitmask requested (8x32 sectors)
+2026-12-26T01:36:55.737856Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=PreflightNoCpuSource count=1
+2026-12-26T01:36:55.737874Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=PreflightNoCpuSource count=2
+2026-12-26T01:36:55.737875Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=BudgetRefused count=1
+2026-12-26T01:36:55.765011Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=NoMatchingPreflight count=1
+2026-12-26T01:36:55.765051Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=NoMatchingPreflight count=2
+2026-12-26T01:36:55.824470Z  INFO larp_gpu::host::sendprep: native title BVH: sendprep bypass refused; using strict retirement path
+2026-12-26T01:36:55.833817Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=0 radiance_skipped=0 diffuse_recorded=0 diffuse_skipped=1 view_rejected=0 pipeline_pending=1 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:36:55.838504Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=BudgetRefused count=2
+2026-12-26T01:37:15.079046Z ERROR larp_gpu::host: host GPU device removed while waiting for the relay; no GPU diagnostics requested. Enable GPU crash details in Settings > Advanced to collect DRED data.; device removed: GPU 不响应更多的命令，最为可能的原因是调用应用程序传递了无效的命令。 (0x887A0006); no debug layer messages (LARP_D3D12_DEBUG=1, where the D3D12 has the layer; vkd3d-proton has none, and reports a fault in its own log with VKD3D_CONFIG=fault and VKD3D_DEBUG=err; for one capture run only, since with fault it gives up on a wait for the card after 5 s)
+larp: host GPU failure: host GPU device removed while waiting for the relay; no GPU diagnostics requested. Enable GPU crash details in Settings > Advanced to collect DRED data.; device removed: GPU 不响应更多的命令，最为可能的原因是调用应用程序传递了无效的命令。 (0x887A0006); no debug layer messages (LARP_D3D12_DEBUG=1, where the D3D12 has the layer; vkd3d-proton has none, and reports a fault in its own log with VKD3D_CONFIG=fault and VKD3D_DEBUG=err; for one capture run only, since with fault it gives up on a wait for the card after 5 s)
+
+## g2-d-title-bvh/stats1
+2026-12-26T01:34:25.384345Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=PreflightNoCpuSource count=1
+2026-12-26T01:34:25.384359Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=PreflightNoCpuSource count=2
+2026-12-26T01:34:25.384360Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=BudgetRefused count=1
+2026-12-26T01:34:25.395347Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=NoMatchingPreflight count=1
+2026-12-26T01:34:25.395383Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=NoMatchingPreflight count=2
+2026-12-26T01:34:25.405937Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=0 radiance_skipped=0 diffuse_recorded=0 diffuse_skipped=1 view_rejected=0 pipeline_pending=1 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:34:25.426701Z  INFO larp_gpu::rt: native title BVH exact CPU TLAS input receipt event=BudgetRefused count=2
+2026-12-26T01:34:25.442253Z  INFO larp_gpu::host::sendprep: native title BVH: sendprep bypass refused; using strict retirement path
+2026-12-26T01:34:25.516783Z  INFO larp_gpu::ambient: ambient SSGI: sparse BVH request planner; traversal requires verified native scene native_query_requested=true
+2026-12-26T01:34:25.516793Z  INFO larp_gpu::ambient: ambient SSGI: experimental visibility bitmask requested (8x32 sectors)
+2026-12-26T01:34:44.434314Z ERROR larp_gpu::host: host GPU device removed while waiting for the relay; no GPU diagnostics requested. Enable GPU crash details in Settings > Advanced to collect DRED data.; device removed: GPU 不响应更多的命令，最为可能的原因是调用应用程序传递了无效的命令。 (0x887A0006); no debug layer messages (LARP_D3D12_DEBUG=1, where the D3D12 has the layer; vkd3d-proton has none, and reports a fault in its own log with VKD3D_CONFIG=fault and VKD3D_DEBUG=err; for one capture run only, since with fault it gives up on a wait for the card after 5 s)
+larp: host GPU failure: host GPU device removed while waiting for the relay; no GPU diagnostics requested. Enable GPU crash details in Settings > Advanced to collect DRED data.; device removed: GPU 不响应更多的命令，最为可能的原因是调用应用程序传递了无效的命令。 (0x887A0006); no debug layer messages (LARP_D3D12_DEBUG=1, where the D3D12 has the layer; vkd3d-proton has none, and reports a fault in its own log with VKD3D_CONFIG=fault and VKD3D_DEBUG=err; for one capture run only, since with fault it gives up on a wait for the card after 5 s)
+
+## g2-e1-taa/e1-w
+2026-12-26T01:35:06.870097Z  WARN larp_hle::settings: Series S native TAAU: using stock 2/3 scaling mode instead of unverified larger render pool
+2026-12-26T01:35:06.924608Z  INFO vodka::hooks: upscaler: the title's own renders at 1280x720 of a 1920x1080 output (the title's own scale; set the render scale to change it)
+2026-12-26T01:35:07.328334Z  WARN larp_gpu::dlss: Series S native TAAU: unverified scale above two thirds; preserving the title's render and resolve sizes
+larp: unhandled exception 0xc0000005 at larp-image-b99f876b74d4a77f.dll+0xbfb84c (read 0xc: nothing mapped there)
+
+## g2-e1-taa/e1-r1
+2026-12-26T01:37:29.808952Z  WARN larp_hle::settings: Series S native TAAU: using stock 2/3 scaling mode instead of unverified larger render pool
+2026-12-26T01:37:29.864515Z  INFO vodka::hooks: upscaler: the title's own renders at 1280x720 of a 1920x1080 output (the title's own scale; set the render scale to change it)
+2026-12-26T01:37:30.267930Z  WARN larp_gpu::dlss: Series S native TAAU: unverified scale above two thirds; preserving the title's render and resolve sizes
+larp: unhandled exception 0xc0000005 at larp-image-b99f876b74d4a77f.dll+0xbfb84c (read 0xc: nothing mapped there)
+
+## g2-e2-taa-xessfg/e2-w
+2026-12-26T01:35:28.249025Z  INFO vodka::run: TAAU XeSS FG: native camera source available=true
+2026-12-26T01:35:28.851782Z  WARN larp_hle::settings: Series S native TAAU: using stock 2/3 scaling mode instead of unverified larger render pool
+2026-12-26T01:35:28.905662Z  INFO vodka::hooks: upscaler: the title's own renders at 1280x720 of a 1920x1080 output (the title's own scale; set the render scale to change it)
+2026-12-26T01:35:29.077689Z  INFO larp_gpu::xefg: XeSS FG: initialization flags flags=1 observed=4294967295
+2026-12-26T01:35:29.282409Z  INFO larp_gpu::xefg: XeSS frame generation: its swap chain presents version="1.3.1" asked=2 most=2 multiplier=2
+2026-12-26T01:35:29.309540Z  WARN larp_gpu::dlss: Series S native TAAU: unverified scale above two thirds; preserving the title's render and resolve sizes
+larp: unhandled exception 0xc0000005 at larp-image-b99f876b74d4a77f.dll+0xbfb84c (read 0xc: nothing mapped there)
+
+## g2-e2-taa-xessfg/e2-r1
+2026-12-26T01:37:31.864454Z  INFO vodka::run: TAAU XeSS FG: native camera source available=true
+2026-12-26T01:37:32.411956Z  WARN larp_hle::settings: Series S native TAAU: using stock 2/3 scaling mode instead of unverified larger render pool
+2026-12-26T01:37:32.464131Z  INFO vodka::hooks: upscaler: the title's own renders at 1280x720 of a 1920x1080 output (the title's own scale; set the render scale to change it)
+2026-12-26T01:37:32.631115Z  INFO larp_gpu::xefg: XeSS FG: initialization flags flags=1 observed=4294967295
+2026-12-26T01:37:32.838963Z  INFO larp_gpu::xefg: XeSS frame generation: its swap chain presents version="1.3.1" asked=2 most=2 multiplier=2
+2026-12-26T01:37:32.863740Z  WARN larp_gpu::dlss: Series S native TAAU: unverified scale above two thirds; preserving the title's render and resolve sizes
+larp: unhandled exception 0xc0000005 at larp-image-b99f876b74d4a77f.dll+0xbfb84c (read 0xc: nothing mapped there)
+
+## g2-e3-xess/e3-w
+2026-12-26T01:39:02.321012Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=0 radiance_skipped=0 diffuse_recorded=0 diffuse_skipped=1 view_rejected=0 pipeline_pending=1 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:39:11.237236Z  INFO larp_gpu::fsr::history: upscaler temporal history resets backend="XeSS" dispatches=120 requested_or_invalid_time=0 initial_or_invalidated=1 frame_gap=4 output_changed=0 render_changed=0
+2026-12-26T01:39:12.354901Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=137 radiance_skipped=2 diffuse_recorded=136 diffuse_skipped=1 view_rejected=0 pipeline_pending=3 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:39:18.631285Z  INFO larp_gpu::fsr::history: upscaler temporal history resets backend="XeSS" dispatches=120 requested_or_invalid_time=1 initial_or_invalidated=0 frame_gap=2 output_changed=0 render_changed=0
+2026-12-26T01:39:22.379772Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=185 radiance_skipped=0 diffuse_recorded=185 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:39:32.403868Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=223 radiance_skipped=0 diffuse_recorded=223 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:39:42.405183Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=222 radiance_skipped=0 diffuse_recorded=222 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+
+## g2-e3-xess/e3-r1
+2026-12-26T01:40:18.262709Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=0 radiance_skipped=0 diffuse_recorded=0 diffuse_skipped=1 view_rejected=0 pipeline_pending=1 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:40:25.480284Z  INFO larp_gpu::fsr::history: upscaler temporal history resets backend="XeSS" dispatches=120 requested_or_invalid_time=0 initial_or_invalidated=1 frame_gap=1 output_changed=0 render_changed=0
+2026-12-26T01:40:28.302801Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=136 radiance_skipped=2 diffuse_recorded=137 diffuse_skipped=1 view_rejected=0 pipeline_pending=3 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:40:32.906754Z  INFO larp_gpu::fsr::history: upscaler temporal history resets backend="XeSS" dispatches=120 requested_or_invalid_time=1 initial_or_invalidated=0 frame_gap=2 output_changed=0 render_changed=0
+2026-12-26T01:40:38.327949Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=221 radiance_skipped=0 diffuse_recorded=219 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:40:48.331471Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=216 radiance_skipped=0 diffuse_recorded=216 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:40:58.372908Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=218 radiance_skipped=0 diffuse_recorded=218 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:41:08.389546Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=217 radiance_skipped=0 diffuse_recorded=217 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:41:18.389270Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=217 radiance_skipped=0 diffuse_recorded=218 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:41:28.393211Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=215 radiance_skipped=0 diffuse_recorded=214 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:41:38.396330Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=212 radiance_skipped=0 diffuse_recorded=213 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:41:48.396955Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=212 radiance_skipped=0 diffuse_recorded=211 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:41:58.434011Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=216 radiance_skipped=0 diffuse_recorded=216 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:42:06.311423Z ERROR larp_gpu::host: host GPU device removed while waiting for the relay; no GPU diagnostics requested. Enable GPU crash details in Settings > Advanced to collect DRED data.; device removed: GPU 设备实例已经暂停。使用 GetDeviceRemovedReason 以确定相应的措施。 (0x887A0005); no debug layer messages (LARP_D3D12_DEBUG=1, where the D3D12 has the layer; vkd3d-proton has none, and reports a fault in its own log with VKD3D_CONFIG=fault and VKD3D_DEBUG=err; for one capture run only, since with fault it gives up on a wait for the card after 5 s)
+larp: host GPU failure: host GPU device removed while waiting for the relay; no GPU diagnostics requested. Enable GPU crash details in Settings > Advanced to collect DRED data.; device removed: GPU 设备实例已经暂停。使用 GetDeviceRemovedReason 以确定相应的措施。 (0x887A0005); no debug layer messages (LARP_D3D12_DEBUG=1, where the D3D12 has the layer; vkd3d-proton has none, and reports a fault in its own log with VKD3D_CONFIG=fault and VKD3D_DEBUG=err; for one capture run only, since with fault it gives up on a wait for the card after 5 s)
+
+## g2-e3-xess/e3-r2
+2026-12-26T01:42:42.295686Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=0 radiance_skipped=0 diffuse_recorded=0 diffuse_skipped=1 view_rejected=0 pipeline_pending=1 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:42:49.309890Z  INFO larp_gpu::fsr::history: upscaler temporal history resets backend="XeSS" dispatches=120 requested_or_invalid_time=0 initial_or_invalidated=1 frame_gap=1 output_changed=0 render_changed=0
+2026-12-26T01:42:52.339086Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=141 radiance_skipped=2 diffuse_recorded=142 diffuse_skipped=1 view_rejected=0 pipeline_pending=3 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:42:56.575743Z  INFO larp_gpu::fsr::history: upscaler temporal history resets backend="XeSS" dispatches=120 requested_or_invalid_time=1 initial_or_invalidated=0 frame_gap=2 output_changed=0 render_changed=0
+2026-12-26T01:43:02.372595Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=227 radiance_skipped=0 diffuse_recorded=227 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:43:12.400231Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=224 radiance_skipped=0 diffuse_recorded=224 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:43:22.413251Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=221 radiance_skipped=0 diffuse_recorded=221 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:43:32.422412Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=222 radiance_skipped=0 diffuse_recorded=222 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:43:42.438086Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=224 radiance_skipped=0 diffuse_recorded=224 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:43:52.454534Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=221 radiance_skipped=0 diffuse_recorded=221 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:44:02.466812Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=219 radiance_skipped=0 diffuse_recorded=219 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:44:12.472008Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=216 radiance_skipped=0 diffuse_recorded=216 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:44:22.486877Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=215 radiance_skipped=0 diffuse_recorded=215 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+
+## g2-e3-xess/e3-r3
+2026-12-26T01:45:07.464199Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=0 radiance_skipped=0 diffuse_recorded=0 diffuse_skipped=1 view_rejected=0 pipeline_pending=1 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:45:14.547535Z  INFO larp_gpu::fsr::history: upscaler temporal history resets backend="XeSS" dispatches=120 requested_or_invalid_time=0 initial_or_invalidated=1 frame_gap=1 output_changed=0 render_changed=0
+2026-12-26T01:45:17.493906Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=139 radiance_skipped=2 diffuse_recorded=138 diffuse_skipped=1 view_rejected=0 pipeline_pending=3 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:45:21.974470Z  INFO larp_gpu::fsr::history: upscaler temporal history resets backend="XeSS" dispatches=120 requested_or_invalid_time=1 initial_or_invalidated=0 frame_gap=3 output_changed=0 render_changed=0
+2026-12-26T01:45:27.507323Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=220 radiance_skipped=0 diffuse_recorded=220 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:45:37.530002Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=219 radiance_skipped=0 diffuse_recorded=219 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:45:47.560794Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=218 radiance_skipped=0 diffuse_recorded=218 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:45:57.593656Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=218 radiance_skipped=0 diffuse_recorded=220 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:46:07.610386Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=220 radiance_skipped=0 diffuse_recorded=218 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:46:17.650392Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=217 radiance_skipped=0 diffuse_recorded=217 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:46:27.650077Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=219 radiance_skipped=0 diffuse_recorded=219 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:46:37.677504Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=219 radiance_skipped=0 diffuse_recorded=219 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:46:47.683068Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=222 radiance_skipped=0 diffuse_recorded=222 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+
+## g2-e3-xess/e3-r4
+2026-12-26T01:47:52.551091Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=0 radiance_skipped=0 diffuse_recorded=0 diffuse_skipped=1 view_rejected=0 pipeline_pending=1 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:47:59.335405Z  INFO larp_gpu::fsr::history: upscaler temporal history resets backend="XeSS" dispatches=120 requested_or_invalid_time=0 initial_or_invalidated=1 frame_gap=1 output_changed=0 render_changed=0
+2026-12-26T01:48:02.563759Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=144 radiance_skipped=2 diffuse_recorded=145 diffuse_skipped=1 view_rejected=0 pipeline_pending=3 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:48:06.686939Z  INFO larp_gpu::fsr::history: upscaler temporal history resets backend="XeSS" dispatches=120 requested_or_invalid_time=1 initial_or_invalidated=0 frame_gap=2 output_changed=0 render_changed=0
+2026-12-26T01:48:12.597303Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=225 radiance_skipped=0 diffuse_recorded=223 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:48:22.623716Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=221 radiance_skipped=0 diffuse_recorded=221 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:48:32.666671Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=219 radiance_skipped=0 diffuse_recorded=221 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:48:42.684100Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=222 radiance_skipped=0 diffuse_recorded=220 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:48:52.686829Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=221 radiance_skipped=0 diffuse_recorded=221 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:49:02.721359Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=221 radiance_skipped=0 diffuse_recorded=221 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:49:12.759825Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=221 radiance_skipped=0 diffuse_recorded=221 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:49:22.793486Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=221 radiance_skipped=0 diffuse_recorded=221 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+2026-12-26T01:49:32.807638Z  INFO larp_gpu::ambient: NoMesh ambient dispatch coverage vendor=Nvidia radiance_recorded=219 radiance_skipped=0 diffuse_recorded=219 diffuse_skipped=0 view_rejected=0 pipeline_pending=0 pipeline_failed=0 prerequisite_unavailable=0 depth_free_recorded=0
+

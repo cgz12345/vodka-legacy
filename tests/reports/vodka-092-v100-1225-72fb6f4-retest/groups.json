@@ -1,0 +1,50 @@
+{
+  "common_env": "LARP_RT=off;LARP_RT_MISS=1;LARP_ALLOW_NO_RT=1;LARP_AMBIENT_EXACT_DEPTH=0;LARP_AMBIENT_WORLD_VISIBILITY=0;LARP_AMBIENT_WORLD_DIFFUSE=0;LARP_AMBIENT_WORLD_CACHE=0;LARP_AMBIENT_SSGI_BITMASK=0;LARP_AMBIENT_SSGI_BVH_REQUESTS=0;LARP_AMBIENT_HISTORY=0;LARP_AMBIENT_ONCE=0;LARP_AMBIENT_STABLE=0;LARP_AMBIENT_TINTED_FILL=0;LARP_AMBIENT_REFLECTION_CONFIDENCE=0;LARP_TITLE_BVH_SSGI=0;LARP_TITLE_BVH_QUERY_STATS=0;LARP_TITLE_BVH_BUILD_PROBE=0;LARP_TITLE_BVH_HEADER_PROBE=0;LARP_SOFTWARE_BVH_CAPTURE_STATS=0;LARP_TITLE_BVH_RELAXED_SUBMIT=0;LARP_BENCH_CPU=1",
+  "harness_env": "LARP_HOME=rund;LARP_DATA_DIR=rund/data;LARP_CACHE_DIR=<root>/cache;LARP_SHADER_REPLACE=play/shader-replace;LARP_XESS_PATH=play/xess;LARP_FSR_PATH=play/fsr;LARP_ADAPTER=V100;LARP_ALLOW_NO_RT=1;LARP_SKIP_SHADOW_MESH=0;LARP_PROMPTS=auto;LARP_DSP_REVERB=1;LARP_LANGUAGE=zh-CN;LARP_LAZY_PIPELINES=1;LARP_FRAME_GENERATION=off;LARP_DISPLAY_MODE=windowed;LARP_BENCH_CSV=rund/bench.csv;LARP_LOG=info",
+  "argv": "play/vodka.exe run --execute --console series-s --card-budget 14848 <GAME_EXE>",
+  "save": "each run gets a fresh copy of shared/data-master (settings.ini: upscaler=xess, upscaler_mode=balanced, frame_generation=2x, frame_generator=xess, resolution=1920x1080, frame_rate=60, reflex=boost; LARP_FRAME_GENERATION=off override applies unless the run asks for FG)",
+  "rounds": {
+    "B": "w0 warmup 30 s + measure 20 s (single sanity round, new-candidate default)",
+    "D": "w0 30/20, r1 45/60, stats1 15/45 with LARP_TITLE_BVH_QUERY_STATS=1",
+    "E1": "e1-w 20/15, e1-r1 45/60",
+    "E2": "e2-w 20/15, e2-r1 45/60",
+    "E3": "e3-w 20/15, e3-r1..e3-r4 45/60"
+  },
+  "groups": {
+    "B": {
+      "root": "g2-b-default",
+      "extra": "",
+      "label": "72fb6f4 default, FG off, experimental lighting off"
+    },
+    "D": {
+      "root": "g2-d-title-bvh",
+      "extra": "LARP_TITLE_BVH_SSGI=1",
+      "label": "B + LARP_TITLE_BVH_SSGI=1"
+    },
+    "E1": {
+      "root": "g2-e1-taa",
+      "extra": "LARP_UPSCALER=off",
+      "label": "Game Default (TAAU) + FG off"
+    },
+    "E2": {
+      "root": "g2-e2-taa-xessfg",
+      "extra": "LARP_UPSCALER=off;LARP_FRAME_GENERATION=2x;LARP_FRAME_GENERATOR=xess",
+      "label": "Game Default (TAAU) + XeSS 2x FG (restart)"
+    },
+    "E3": {
+      "root": "g2-e3-xess",
+      "extra": "LARP_UPSCALER=xess",
+      "label": "original XeSS upscale (balanced) + FG off"
+    }
+  },
+  "run_commands": [
+    "python tools/run_group72.py --group B --kind perf --only w0",
+    "python tools/run_group72.py --group D --kind perf --only w0",
+    "python tools/run_group72.py --group D --kind stats",
+    "python tools/run_group72.py --group D --kind perf --only r1",
+    "python tools/run_group72.py --group E --kind perf --only e1-w",
+    "python tools/run_group72.py --group E --kind perf --only e2-w",
+    "python tools/run_group72.py --group E --kind perf --only e1-r1,e2-r1,e3-w,e3-r1,e3-r2,e3-r3",
+    "python tools/harness.py --root g2-e3-xess --tag e3-r4 --warmup 45 --measure 60 --start-timeout 900 --focus --extras '<COMMON>;LARP_UPSCALER=xess'"
+  ]
+}

@@ -1,0 +1,301 @@
+{
+  "rundir": "g2-e3-xess/runs/e3-r3",
+  "timeline": {
+    "title_seconds": 3.4,
+    "world_seconds": 37.1,
+    "world_elapsed_us": 34812106,
+    "warmup": 45,
+    "measure": 60,
+    "total_seconds": 145.0,
+    "returncode": 0,
+    "close_seconds": 2.0,
+    "extras": {
+      "LARP_RT": "off",
+      "LARP_RT_MISS": "1",
+      "LARP_ALLOW_NO_RT": "1",
+      "LARP_AMBIENT_EXACT_DEPTH": "0",
+      "LARP_AMBIENT_WORLD_VISIBILITY": "0",
+      "LARP_AMBIENT_WORLD_DIFFUSE": "0",
+      "LARP_AMBIENT_WORLD_CACHE": "0",
+      "LARP_AMBIENT_SSGI_BITMASK": "0",
+      "LARP_AMBIENT_SSGI_BVH_REQUESTS": "0",
+      "LARP_AMBIENT_HISTORY": "0",
+      "LARP_AMBIENT_ONCE": "0",
+      "LARP_AMBIENT_STABLE": "0",
+      "LARP_AMBIENT_TINTED_FILL": "0",
+      "LARP_AMBIENT_REFLECTION_CONFIDENCE": "0",
+      "LARP_TITLE_BVH_SSGI": "0",
+      "LARP_TITLE_BVH_QUERY_STATS": "0",
+      "LARP_TITLE_BVH_BUILD_PROBE": "0",
+      "LARP_TITLE_BVH_HEADER_PROBE": "0",
+      "LARP_SOFTWARE_BVH_CAPTURE_STATS": "0",
+      "LARP_TITLE_BVH_RELAXED_SUBMIT": "0",
+      "LARP_BENCH_CPU": "1",
+      "LARP_UPSCALER": "xess"
+    },
+    "enters": 9
+  },
+  "csv_rows": 3607,
+  "header_cols": 25,
+  "window": {
+    "start_s": 79.81,
+    "end_s": 139.81,
+    "rows": 1314
+  },
+  "entire": {
+    "rows": 3607,
+    "duration_s": 141.7
+  },
+  "frames": {
+    "n": 1314,
+    "span_s": 59.967,
+    "mean_us": 45670.4,
+    "fps_inverse_mean": 21.9,
+    "fps_count_over_span": 21.91,
+    "median_us": 45698.5,
+    "min_us": 43120,
+    "p95_us": 46996,
+    "p99_us": 47800,
+    "max_us": 49408,
+    "fps_1pct_low": 20.68,
+    "frames_ge_20ms": 1314,
+    "frames_ge_33ms": 1314,
+    "frames_ge_50ms": 0,
+    "frames_ge_100ms": 0,
+    "slowest_1pct_mean_us": 48346.7
+  },
+  "vram_mib": {
+    "local_min": 6075.6,
+    "local_median": 6210.3,
+    "local_max": 6231.3,
+    "local_budget": 15376.1,
+    "shared_max": 1082.3,
+    "shared_median": 1082.3
+  },
+  "presents": {
+    "native_present_ok_total": {
+      "first": 2252,
+      "last": 3565,
+      "max": 3565
+    },
+    "generated_present_ok_total": {
+      "first": 0,
+      "last": 0,
+      "max": 0
+    },
+    "present_nonzero_total": {
+      "first": 0,
+      "last": 0,
+      "max": 0
+    },
+    "window_s": 59.967,
+    "native_fps": 21.9,
+    "generated_fps": 0.0,
+    "effective_fps": 21.9,
+    "multiplier": 1.0
+  },
+  "hitch": {
+    "submission_prepare_us": {
+      "n": 1314,
+      "mean_ms_per_s": 2.48,
+      "median_ms_per_s": 2.41,
+      "p95_ms_per_s": 3.18,
+      "max_ms_per_s": 3.81
+    },
+    "submission_pre_prepare_us": {
+      "n": 1314,
+      "mean_ms_per_s": 0.37,
+      "median_ms_per_s": 0.26,
+      "p95_ms_per_s": 0.8,
+      "max_ms_per_s": 1.14
+    },
+    "submission_wait_us": {
+      "n": 1314,
+      "mean_ms_per_s": 0.0,
+      "median_ms_per_s": 0.0,
+      "p95_ms_per_s": 0.0,
+      "max_ms_per_s": 0.0
+    },
+    "present_call_us": {
+      "n": 1314,
+      "mean_ms_per_s": 0.41,
+      "median_ms_per_s": 0.39,
+      "p95_ms_per_s": 0.55,
+      "max_ms_per_s": 1.63
+    },
+    "framegen_call_us": {
+      "n": 1314,
+      "mean_ms_per_s": 0.0,
+      "median_ms_per_s": 0.0,
+      "p95_ms_per_s": 0.0,
+      "max_ms_per_s": 0.03
+    },
+    "thin_wait_us": {
+      "n": 1314,
+      "mean_ms_per_s": 8.1,
+      "median_ms_per_s": 8.18,
+      "p95_ms_per_s": 9.5,
+      "max_ms_per_s": 11.74
+    },
+    "reflex_wait_us": {
+      "n": 1314,
+      "mean_ms_per_s": 34.6,
+      "median_ms_per_s": 34.64,
+      "p95_ms_per_s": 35.66,
+      "max_ms_per_s": 69.33
+    },
+    "pacer_wait_us": {
+      "n": 1314,
+      "mean_ms_per_s": 0.0,
+      "median_ms_per_s": 0.0,
+      "p95_ms_per_s": 0.0,
+      "max_ms_per_s": 0.0
+    },
+    "heapfeed_us": {
+      "n": 1314,
+      "mean_ms_per_s": 0.23,
+      "median_ms_per_s": 0.15,
+      "p95_ms_per_s": 0.71,
+      "max_ms_per_s": 1.09
+    },
+    "pso_wait_us": {
+      "n": 1314,
+      "mean_ms_per_s": 0.0,
+      "median_ms_per_s": 0.0,
+      "p95_ms_per_s": 0.0,
+      "max_ms_per_s": 0.0
+    }
+  },
+  "cpu_phases": {
+    "submission": {
+      "samples": 62,
+      "ns_delta": 4997691100,
+      "calls_delta": 13620,
+      "ms_per_frame": 0.367,
+      "ms_per_s": 80.354
+    },
+    "plan_card_order": {
+      "samples": 62,
+      "ns_delta": 27260000,
+      "calls_delta": 13620,
+      "ms_per_frame": 0.002,
+      "ms_per_s": 0.438
+    },
+    "late_blocked": {
+      "samples": 62,
+      "ns_delta": 1738700,
+      "calls_delta": 13620,
+      "ms_per_frame": 0.0,
+      "ms_per_s": 0.028
+    },
+    "copyback_record": {
+      "samples": 62,
+      "ns_delta": 230975700,
+      "calls_delta": 12258,
+      "ms_per_frame": 0.019,
+      "ms_per_s": 3.714
+    },
+    "mesh_batch_record": {
+      "samples": 62,
+      "ns_delta": 20997185100,
+      "calls_delta": 363702,
+      "ms_per_frame": 0.058,
+      "ms_per_s": 337.597
+    },
+    "heap_upload_send": {
+      "samples": 62,
+      "ns_delta": 1443197300,
+      "calls_delta": 8908,
+      "ms_per_frame": 0.162,
+      "ms_per_s": 23.204
+    },
+    "descriptor_sweep": {
+      "samples": 62,
+      "ns_delta": 151706400,
+      "calls_delta": 13620,
+      "ms_per_frame": 0.011,
+      "ms_per_s": 2.439
+    },
+    "sendprep_plan": {
+      "samples": 62,
+      "ns_delta": 0,
+      "calls_delta": 0,
+      "ms_per_frame": null,
+      "ms_per_s": 0.0
+    },
+    "list_recycle": {
+      "samples": 62,
+      "ns_delta": 2208395700,
+      "calls_delta": 13620,
+      "ms_per_frame": 0.162,
+      "ms_per_s": 35.507
+    },
+    "mip_maintenance": {
+      "samples": 62,
+      "ns_delta": 8563000,
+      "calls_delta": 1362,
+      "ms_per_frame": 0.006,
+      "ms_per_s": 0.138
+    },
+    "heap_pick_pass": {
+      "samples": 62,
+      "ns_delta": 1406524300,
+      "calls_delta": 1362,
+      "ms_per_frame": 1.033,
+      "ms_per_s": 22.614
+    },
+    "tile_order_submit": {
+      "samples": 62,
+      "ns_delta": 44100,
+      "calls_delta": 1,
+      "ms_per_frame": 0.044,
+      "ms_per_s": 0.001
+    }
+  },
+  "gpu_sampler": {
+    "samples": 22,
+    "util_mean_pct": 97.9,
+    "util_max_pct": 98.0,
+    "mem_mean_mib": 6268.5,
+    "mem_max_mib": 6325.0,
+    "power_mean_w": 100.2,
+    "power_max_w": 108.19,
+    "temp_max_c": 52.0
+  },
+  "logs": {
+    "rt_off": 1,
+    "rt_off_last": "\u001b[2m2026-12-26T01:44:36.733003Z\u001b[0m \u001b[33m WARN\u001b[0m \u001b[2mlarp_gpu::rt\u001b[0m\u001b[2m:\u001b[0m LARP_RT=off: ray tracing is off. Rooms may look blue or white.",
+    "rt_miss_disabled": 0,
+    "rt_host_tier": 1,
+    "rt_host_tier_last": "\u001b[2m2026-12-26T01:44:36.733015Z\u001b[0m \u001b[32m INFO\u001b[0m \u001b[2mlarp_gpu::rt\u001b[0m\u001b[2m:\u001b[0m host ray tracing: the device's ray-tracing tier \u001b[3mtier\u001b[0m\u001b[2m=\u001b[0m1.0",
+    "mesh_emu": 0,
+    "fg_off_start": 0,
+    "swap_chain_presents": 0,
+    "xess_fg": 0,
+    "history_resets": 2,
+    "history_resets_last": "\u001b[2m2026-12-26T01:45:21.974470Z\u001b[0m \u001b[32m INFO\u001b[0m \u001b[2mlarp_gpu::fsr::history\u001b[0m\u001b[2m:\u001b[0m upscaler temporal history resets \u001b[3mbackend\u001b[0m\u001b[2m=\u001b[0m\"XeSS\" \u001b[3mdispatches\u001b[0m\u001b[2m=\u001b[0m120 \u001b[3mrequested_or_invalid_time\u001b[0m\u001b[2m=\u001b[0m1 \u001b[3minitial_or_invalidated\u001b[0m\u001b[2m=\u001b[0m0 \u001b[3mframe_gap\u001b[0m\u001b[2m=\u001b[0m3 \u001b[3moutput_changed\u001b[0m\u001b[2m=\u001b[0m0 \u001b[3mrender_changed\u001b[0m\u001b[2m=\u001b[0m0",
+    "history_resets_first": "\u001b[2m2026-12-26T01:45:14.547535Z\u001b[0m \u001b[32m INFO\u001b[0m \u001b[2mlarp_gpu::fsr::history\u001b[0m\u001b[2m:\u001b[0m upscaler temporal history resets \u001b[3mbackend\u001b[0m\u001b[2m=\u001b[0m\"XeSS\" \u001b[3mdispatches\u001b[0m\u001b[2m=\u001b[0m120 \u001b[3mrequested_or_invalid_time\u001b[0m\u001b[2m=\u001b[0m0 \u001b[3minitial_or_invalidated\u001b[0m\u001b[2m=\u001b[0m1 \u001b[3mframe_gap\u001b[0m\u001b[2m=\u001b[0m1 \u001b[3moutput_changed\u001b[0m\u001b[2m=\u001b[0m0 \u001b[3mrender_changed\u001b[0m\u001b[2m=\u001b[0m0",
+    "diffuse_receipts": 0,
+    "tlas_receipt": 0,
+    "submission_landed": 0,
+    "ssgi_dispatch": 0,
+    "ssgi_fallback": 0,
+    "query_readback": 0,
+    "wait_raise": 0,
+    "falls_back": 0,
+    "generated_frames": 0,
+    "diffuse_receipts_fields": {},
+    "diffuse_fields": {},
+    "tlas_fields": {},
+    "query_fields": {},
+    "history_fields": {},
+    "xess_fg_receipts": {},
+    "xess_fg_lines": [],
+    "swap_lines": [],
+    "error_lines": [],
+    "warn_count": 0,
+    "error_count": 0
+  },
+  "err_bytes": 235916,
+  "out_bytes": 5742
+}

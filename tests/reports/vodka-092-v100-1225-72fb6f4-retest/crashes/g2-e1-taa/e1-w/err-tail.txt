@@ -1,0 +1,30 @@
+2026-12-26T01:35:07.328334Z  WARN larp_gpu::dlss: Series S native TAAU: unverified scale above two thirds; preserving the title's render and resolve sizes
+2026-12-26T01:35:07.328743Z  INFO larp_gpu::rt: host ray tracing: the device's ray-tracing tier tier=1.0
+2026-12-26T01:35:07.328751Z  WARN larp_gpu::rt: host ray tracing: needs tier 1.1 (inline ray queries, the tier-1.1 vertex formats)
+2026-12-26T01:35:07.328752Z  WARN larp_gpu::rt: host ray tracing: off, the title's build, rehydrate and copy calls make no structures, and the dispatches of the programs translated with host queries are dropped
+larp: first-chance exception 0xc0000005 at larp-image-b99f876b74d4a77f.dll+0xbfb84c (read 0xc: nothing mapped there)
+rax 0x0 rbx 0x24546d7ebb8 rcx 0x40 rdx 0x0 rsi 0x90738a680 rdi 0x90738a5c0 rsp 0x4a379ff890 rbp 0x4000
+r8 0x1 r9 0x22061900 r10 0x7ff68b3c3480 r11 0x956fdfbfc r12 0x0 r13 0x88 r14 0x0 r15 0xffffffff00000000
+#0  larp-image-b99f876b74d4a77f.dll+0xbfb84c
+#1  larp-image-b99f876b74d4a77f.dll+0x24735e1
+#2  larp-image-b99f876b74d4a77f.dll+0x23cf580
+#3  larp-image-b99f876b74d4a77f.dll+0x23cf2d3
+#4  larp-image-b99f876b74d4a77f.dll+0x23cf104
+#5  larp-image-b99f876b74d4a77f.dll+0x2215eca
+#6  vodka.exe+0xbed5fe
+#7  KERNEL32.DLL+0x2e8d7
+#8  ntdll.dll+0x8c53c
+script guard: handles of a missing object skipped 0 and 0 times, entity searches without a model answered 0 times, repeats given up 0
+larp: unhandled exception 0xc0000005 at larp-image-b99f876b74d4a77f.dll+0xbfb84c (read 0xc: nothing mapped there)
+rax 0x0 rbx 0x24546d7ebb8 rcx 0x40 rdx 0x0 rsi 0x90738a680 rdi 0x90738a5c0 rsp 0x4a379ff890 rbp 0x4000
+r8 0x1 r9 0x22061900 r10 0x7ff68b3c3480 r11 0x956fdfbfc r12 0x0 r13 0x88 r14 0x0 r15 0xffffffff00000000
+#0  larp-image-b99f876b74d4a77f.dll+0xbfb84c
+#1  larp-image-b99f876b74d4a77f.dll+0x24735e1
+#2  larp-image-b99f876b74d4a77f.dll+0x23cf580
+#3  larp-image-b99f876b74d4a77f.dll+0x23cf2d3
+#4  larp-image-b99f876b74d4a77f.dll+0x23cf104
+#5  larp-image-b99f876b74d4a77f.dll+0x2215eca
+#6  vodka.exe+0xbed5fe
+#7  KERNEL32.DLL+0x2e8d7
+#8  ntdll.dll+0x8c53c
+script guard: handles of a missing object skipped 0 and 0 times, entity searches without a model answered 0 times, repeats given up 0
