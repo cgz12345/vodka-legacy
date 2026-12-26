@@ -67,7 +67,6 @@ jobs:
         working-directory: vodka-candidate
         env:
           RUST_TEST_THREADS: '1'
-          LARP_SHADER_SOURCE_ONLY: '1'
         run: |
           cargo check --locked -p larp-shader --tests
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
