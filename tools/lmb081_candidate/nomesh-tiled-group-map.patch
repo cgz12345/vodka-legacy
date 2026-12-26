@@ -1,0 +1,179 @@
+diff --git a/crates/larp-gpu/src/indirect/nomesh_window.rs b/crates/larp-gpu/src/indirect/nomesh_window.rs
+index 45327b0..5c5036e 100644
+--- a/crates/larp-gpu/src/indirect/nomesh_window.rs
++++ b/crates/larp-gpu/src/indirect/nomesh_window.rs
+@@ -264,17 +264,64 @@ cbuffer Record : register(b0) {
+ };
+ StructuredBuffer<uint> prefix : register(t0);
+ RWStructuredBuffer<uint> map_out : register(u0);
+-[numthreads(64,1,1)]
+-void main(uint3 id : SV_DispatchThreadID) {
+-    if (id.x >= prefix[3]) return;
+-    uint lo = 0u;
+-    uint hi = records;
++// Every 64-group output tile has a single immutable, monotonically
++// increasing interval of possible original owners. Shared endpoints
++// remove the search completely for the usual one/two-owner tile.
++groupshared uint tile_first_owner;
++groupshared uint tile_first_start;
++groupshared uint tile_first_end;
++groupshared uint tile_last_owner;
++groupshared uint tile_last_start;
++
++uint find_owner(uint group, uint lo, uint hi) {
+     while (lo < hi) {
+         uint mid = lo + (hi - lo) / 2u;
+-        if (prefix[4u + mid] <= id.x) lo = mid + 1u;
++        if (prefix[4u + mid] <= group) lo = mid + 1u;
+         else hi = mid;
+     }
+-    uint start = lo == 0u ? 0u : prefix[4u + lo - 1u];
++    return lo;
++}
++
++[numthreads(64,1,1)]
++void main(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex) {
++    uint total = prefix[3];
++    uint first = id.x - lane;
++    // Uniform over the workgroup. Never let a partial final tile's
++    // inactive lanes skip the synchronization below.
++    if (first >= total) return;
++    if (lane == 0u) {
++        uint owner = find_owner(first, 0u, records);
++        uint first_start = owner == 0u ? 0u : prefix[4u + owner - 1u];
++        uint first_end = prefix[4u + owner];
++        uint last = min(first + 63u, total - 1u);
++        uint last_owner = owner;
++        uint last_start = first_start;
++        if (last >= first_end) {
++            last_owner = find_owner(last, owner + 1u, records);
++            last_start = prefix[4u + last_owner - 1u];
++        }
++        tile_first_owner = owner;
++        tile_first_start = first_start;
++        tile_first_end = first_end;
++        tile_last_owner = last_owner;
++        tile_last_start = last_start;
++    }
++    GroupMemoryBarrierWithGroupSync();
++    if (id.x >= total) return;
++
++    // Any lane below first_end or at/above last_start is known to be
++    // in the corresponding original record, even with empty records
++    // between them. Only truly intermediate owners need a search, and
++    // both endpoints are excluded from that search's half-open range.
++    uint start;
++    if (id.x < tile_first_end) {
++        start = tile_first_start;
++    } else if (id.x >= tile_last_start) {
++        start = tile_last_start;
++    } else {
++        uint owner = find_owner(id.x, tile_first_owner + 1u, tile_last_owner);
++        start = prefix[4u + owner - 1u];
++    }
+     uint part = id.x / cap;
+     uint local = id.x % cap;
+     map_out[part * map_stride + local] = id.x - start;
+@@ -472,6 +519,81 @@ impl NomeshWindowOutput {
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn nomesh_map_tile_owner_is_exact_across_repeated_prefix_ends() {
++        // Same half-open bounded search as the actual MAP shader. Count
++        // calls as well as results; the independent oracle uses partition_point.
++        fn find(prefix: &[u32], group:u32, mut lo:usize, mut hi:usize, calls:&mut usize)->usize {
++            *calls+=1;
++            while lo<hi {
++                let mid=lo+(hi-lo)/2;
++                if prefix[mid]<=group {lo=mid+1;} else {hi=mid;}
++            }
++            lo
++        }
++        fn check(counts:&[u32],cap:u32)->usize {
++            let mut total=0u32;
++            let prefix:Vec<u32>=counts.iter().map(|&n|{total+=n;total}).collect();
++            assert!(total<=1<<20 && counts.len()<=1024);
++            let stride=cap.next_multiple_of(4);
++            let mut actual=vec![u32::MAX;(total.div_ceil(cap)*stride) as usize];
++            let mut expected=actual.clone();
++            let mut searches=0;
++            for first in (0..total).step_by(64) {
++                let owner=find(&prefix,first,0,prefix.len(),&mut searches);
++                assert!(owner<prefix.len());
++                let first_start=if owner==0 {0}else{prefix[owner-1]};
++                let first_end=prefix[owner];
++                let last=(first+63).min(total-1);
++                let (last_owner,last_start)=if last>=first_end {
++                    let i=find(&prefix,last,owner+1,prefix.len(),&mut searches);
++                    (i,prefix[i-1])
++                } else {(owner,first_start)};
++                // Includes partial final tiles: no write outside valid total.
++                for group in first..=last {
++                    let start=if group<first_end {
++                        first_start
++                    } else if group>=last_start {
++                        last_start
++                    } else {
++                        let i=find(&prefix,group,owner+1,last_owner,&mut searches);
++                        assert!(i>owner && i<last_owner);
++                        prefix[i-1]
++                    };
++                    let oracle=prefix.partition_point(|&end|end<=group);
++                    let oracle_start=if oracle==0 {0}else{prefix[oracle-1]};
++                    let at=(group/cap*stride+group%cap) as usize;
++                    assert_eq!(actual[at],u32::MAX);
++                    actual[at]=group-start;
++                    expected[at]=group-oracle_start;
++                }
++            }
++            // Check untouched per-packet padding and final unused groups too.
++            assert_eq!(actual,expected);
++            searches
++        }
++        for counts in [
++            vec![0;1024], vec![0,1,0,0], vec![63,0,0], vec![64,0,0],
++            vec![0,65,0,0], vec![64,0,64,0,1], vec![63,0,1,0,65,0,63,0],
++            vec![1;64], vec![1;65], vec![0,65535,0,1,0,64,0]
++        ] {
++            for cap in [3,17,16381] {check(&counts,cap);}
++        }
++        // Exact long-run comparison: 65,535 original per-group searches
++        // become 1,024 first-owner searches, even with 1,023 zero records.
++        let mut long=vec![0;1024];long[511]=65535;
++        assert_eq!(check(&long,16381),1024);
++        let mut seed=0x12345678u32;
++        let mut rand=||{seed=seed.wrapping_mul(1664525).wrapping_add(1013904223);seed};
++        for _ in 0..100 {
++            let records=(rand()%1024+1) as usize;
++            let counts:Vec<_>=(0..records).map(|_|{
++                let x=rand();if x&3!=0 {0}else{(x>>8)&127}
++            }).collect();
++            check(&counts,rand()%257+1);
++        }
++    }
++
+     #[test]
+     fn nomesh_prefix_parallel_telemetry_matches_serial_record_policy() {
+         const LIMIT: u32 = 1 << 27;
+@@ -636,6 +758,11 @@ mod tests {
+         // Nonzero and malformed records across every active staging stride.
+         given[31]=[9,1,1]; given[32]=[7,1,1]; given[33]=[4,2,1];
+         given[63]=[8,1,1]; given[64]=[3,1,0]; given[69]=[6,1,1];
++        // First six accepted records total 81922 unpressured. Complete
++        // that 64-group map tile, then exactly one whole-owner tile, then
++        // several tiny owners separated by repeated empty prefix ends.
++        given[6]=[62,1,1]; given[8]=[64,1,1]; given[9]=[1,1,1];
++        given[11]=[1,1,1]; given[13]=[2,1,1]; given[14]=[65,1,1];
+         // Separate 16-byte title records, GPU count, budget and sentinel map.
+         const COUNT_AT:u64=2048;
+         const BUDGET_AT:u64=2176;
+@@ -646,7 +773,7 @@ mod tests {
+         const INITIAL_RECORDS:u32=u32::MAX-35;
+         let plan = NomeshWindow::new(7, given.len() as u32, 16, 16381, 12).unwrap();
+         let cases = [(None,0u32), (Some(9),0), (Some(7),0), (Some(0),0),
+-            (Some(40),0), (Some(72),0), (None, BUDGET - 16381 * 128),
++            (Some(16),0), (Some(17),0), (Some(40),0), (Some(72),0), (None, BUDGET - 16381 * 128),
+             (None,BUDGET-1), (Some(u32::MAX), 0)];
+         unsafe {
+             let factory: IDXGIFactory4 = CreateDXGIFactory1().unwrap();

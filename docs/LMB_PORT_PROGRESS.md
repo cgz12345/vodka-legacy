@@ -772,3 +772,41 @@ count clips, zero count, saturated budget, wrapped real telemetry
 words, exact packet arguments and mapped/unmapped actual group readback
 are required. This is not a Windows FXC/WARP result yet; the native CI
 will run those actual fixtures before packaging. No formal release.
+
+### Stage 55: tile-coherent original GroupID lookup in mapped NoMesh
+
+Current packed NoMesh map generation launches one GPU lane per accepted
+group, and each lane independently binary-searches the immutable prefix
+table (up to 1,024 records). Long runs of groups are normally owned by
+the same original mesh dispatch, so those repeated lookups are not
+needed. This is a concrete GPU work reduction for the mapped route only;
+the unmapped GroupID-independent route already avoids map generation
+entirely.
+
+Each existing 64-lane workgroup now has lane zero find the exact first
+original owner and, when the tile crosses a record boundary, its exact
+last owner. Five shared words publish the two owner intervals. Lanes in
+the first or last owner compute their original GroupID from the shared
+original prefix start; only genuinely intermediate owners search the
+strictly bounded interior interval. Repeated zero-length prefix entries
+are still skipped by the exact same upper-bound rule. All lanes of a
+partial final tile synchronize before inactive lanes return. No
+changed title group count, budget reservation, ordering, packet/map
+stride, resource state, or inactive padding. No new resource allocation
+or GPU pass.
+
+The extracted exact tile algorithm test passed under pinned Rust 1.98.1:
+independent upper-bound oracle, repeated zero prefix entries,
+single/two/many-owner tiles, 63/64/65-group tails, odd map stride,
+randomized windows and untouched padding. For the synthetic one-owner
+65,535-group case with 1,023 empty records, search calls are exactly
+1,024 versus the previous 65,535; this is an algorithmic count, not
+a measured GPU speedup. Actual MAP HLSL compiled to CS6.0 with the
+checksum-verified DXC1.10.2611 and passed DXV. The native WARP fixture
+extends the actual counted argument / packet / map / marker dispatch
+and sentinel readback with exact full-owner tile boundaries followed by
+multiple tiny owners and empty prefix entries; the Windows gate
+explicitly requires the new tile test and the prior WARP execution.
+Stage54's native WARP test was already verified; Stage55 native Windows
+FXC and hardware execution are pending. Last real V100 world report
+remains Stage41; no claim to have fixed actual FPS and no formal release.
