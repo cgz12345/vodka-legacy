@@ -1,0 +1,659 @@
+{
+ "report": "vodka-092-v100-1225-6a53d7bb6f30-m6-retest",
+ "date": "2026-12-26",
+ "host": {
+  "gpu": "Tesla V100-SXM2-16GB",
+  "memory_mib": 16384,
+  "driver": "582.78",
+  "rt_tier": "1.0",
+  "console": "series-s",
+  "card_budget_mib": 14848
+ },
+ "candidate": {
+  "wrapper": "61400c9e82e66b8bace5d90e866662d85c9f87c5",
+  "source_commit": "6a53d7bb6f30c1a6de8d0f55f5f558faa9d61638",
+  "source_tree": "0672e3b0c2dde25e65a506ea43bd087646175c3b",
+  "build_id": "6a53d7bb6f30-20261226051026",
+  "actions_run": 51900352833,
+  "artifact": 17894572680,
+  "outer_sha256": "cc32438d9a8b7c73e10359ff9c42f9d52a9cd19f0b9cc08b00084f370166ddca",
+  "inner_zip_sha256": "b6a909b90c07852f03fc428b3301bfb0fff0abfc8d99b1b0cacb42d1af4ed51e",
+  "vodka_exe_sha256": "ddb67c174969847383eb9d817b02b7b83bacefe0f0d8406085f136ef71a825a9",
+  "launcher_sha256": "2d4616d267ec293ddad7be58002211433e7464c3123d6af13a2355f256bba819",
+  "shader_replace_files": 342,
+  "maintenance_stage": "isolated-v100-retest-directory-breadcrumb",
+  "post_patches": 126,
+  "new_patch_in_this_candidate": "maintenance-directory-and-builder-marker.patch"
+ },
+ "gpu_process_check": {
+  "utc": "2026-12-26T06:09:05Z",
+  "before": "Tesla V100-SXM2-16GB, 88 MiB used, 16384 MiB total, 0% util; compute apps: 2252 EpicGamesLauncher.exe, 3620 EOSOverlayRenderer-Win64-Shipping.exe (both [N/A])",
+  "quant_training_active": false,
+  "action": "proceeded; no competing compute job to defer for and none was terminated",
+  "at_launch_and_end": "same two desktop processes only",
+  "gpu_peak_mem_mib": 6423,
+  "gpu_after_exit_mem_mib": 88
+ },
+ "bvh_builder_probe": {
+  "root": "g4-bvh-build-probe",
+  "tag": "bvh1",
+  "attempts": 1,
+  "extras": {
+   "LARP_RT": "off",
+   "LARP_RT_MISS": "1",
+   "LARP_ALLOW_NO_RT": "1",
+   "LARP_AMBIENT_EXACT_DEPTH": "0",
+   "LARP_AMBIENT_WORLD_VISIBILITY": "0",
+   "LARP_AMBIENT_WORLD_DIFFUSE": "0",
+   "LARP_AMBIENT_WORLD_CACHE": "0",
+   "LARP_AMBIENT_SSGI_BITMASK": "0",
+   "LARP_AMBIENT_SSGI_BVH_REQUESTS": "0",
+   "LARP_AMBIENT_HISTORY": "0",
+   "LARP_AMBIENT_ONCE": "0",
+   "LARP_AMBIENT_STABLE": "0",
+   "LARP_AMBIENT_TINTED_FILL": "0",
+   "LARP_AMBIENT_REFLECTION_CONFIDENCE": "0",
+   "LARP_TITLE_BVH_SSGI": "0",
+   "LARP_TITLE_BVH_QUERY_STATS": "0",
+   "LARP_TITLE_BVH_BUILD_PROBE": "1",
+   "LARP_TITLE_BVH_FULL_CAPTURE": "0",
+   "LARP_TITLE_BVH_HEADER_PROBE": "0",
+   "LARP_TITLE_BVH_RELAXED_SUBMIT": "0",
+   "LARP_SOFTWARE_BVH_CAPTURE_STATS": "0",
+   "LARP_D3D12_DRED": "hw",
+   "LARP_TITLE_BVH_DRED_MARKERS": "1",
+   "LARP_UPSCALER": "xess",
+   "LARP_FRAME_GENERATION": "off",
+   "LARP_BENCH_CPU": "1"
+  },
+  "argv": [
+   "C:\\v100-work-m6\\g4-bvh-build-probe\\play\\vodka.exe",
+   "run",
+   "--execute",
+   "--console",
+   "series-s",
+   "--card-budget",
+   "14848",
+   "D:\\GTA6.CYBERLEEK\\GTA6.Xbox.v1.0.2.1-CYBERLEEK\\game_scarlett_master.exe"
+  ],
+  "launch_time": "2026-12-26T06:09:26Z",
+  "pid": 6728,
+  "returncode": 2289696773,
+  "returncode_hex": "0x887a0005",
+  "total_seconds": 123.5,
+  "title_seconds": 7.4,
+  "title_elapsed_us": 1182342,
+  "enters": 24,
+  "world_seconds": null,
+  "reached_world": false,
+  "keyword_counts": {
+   "experimental native title BVH builder probe": 1,
+   "queued spilled compute pipeline": 53,
+   "native BVH pipeline lookup": 17,
+   "direct compute dispatch recorded=true": 17,
+   "native title builder CPU call returned": 17,
+   "verified spilled builder raw-memory bind allowed": 19,
+   "sendprep bypass refused": 1,
+   "native title BVH exact CPU TLAS input receipt": 0,
+   "native title BVH submission landed": 0,
+   "native BVH SSGI exact diffuse trace receipts": 0,
+   "scene_ready": 0,
+   "known_opaque_hits": 0,
+   "SSGI partial native BVH opaque occlusion dispatched": 0,
+   "native BVH SSGI query GPU readback": 0,
+   "device-removed data (DRED) on": 1,
+   "device removal: collecting DRED data": 1,
+   "host GPU device removed while waiting for the relay": 2,
+   "DRED fault": 0,
+   "page fault": 1,
+   "card wait 1:": 1,
+   "oldest unfinished on the graphics queue": 16,
+   "in the line at the failure": 31,
+   "freeze: frame": 1,
+   "stall: no frame begun": 2,
+   "unhandled exception": 0,
+   "device removed: GPU": 2,
+   "host GPU failure": 1,
+   "LARP_D3D12_DRED": 1
+  },
+  "builder": {
+   "probe_active_lines": 1,
+   "spilled_pipeline_lines": 53,
+   "spilled_pipeline_unique": 52,
+   "raw_memory_bind_allowed_lines": 19,
+   "raw_memory_bind_allowed_unique": 19,
+   "raw_memory_hashes": [
+    "162216b9cfd91aaf",
+    "190fbf0ebe040169",
+    "198f6dfd2b81bcea",
+    "35e51bb27a463294",
+    "3cea4534bbc15632",
+    "3df629ffc3d0a2a6",
+    "4b5aedc0e96b0770",
+    "5e68767498c57eb6",
+    "6f6a359d1166bb27",
+    "7bb5b1b91d283a28",
+    "894c91654720595f",
+    "9205d2655bf8cc88",
+    "a197f50cd8481541",
+    "a63e2dfc25ba3155",
+    "c85822de2e41cfaa",
+    "cb9647e77864cb3a",
+    "f28a33a89eaa2caa",
+    "f6e47efa50226beb",
+    "ffd93c8a029ff016"
+   ],
+   "raw_memory_subset_of_spilled": true,
+   "lookup_ready_lines": 17,
+   "lookup_unique_hashes": [
+    "198f6dfd2b81bcea",
+    "28918b7150a7aad5",
+    "3b90165a77d95cdf",
+    "3cea4534bbc15632",
+    "4b5aedc0e96b0770",
+    "f6e47efa50226beb"
+   ],
+   "lookup_unique_subset_of_spilled": true,
+   "raw_memory_in_lookup": 4,
+   "raw_memory_not_in_lookup": 15,
+   "lookup_not_in_raw_memory": [
+    "28918b7150a7aad5",
+    "3b90165a77d95cdf"
+   ],
+   "direct_dispatch_recorded": 17,
+   "builder_cpu_calls": [
+    [
+     "build",
+     "16",
+     "1",
+     "8",
+     "8",
+     "false"
+    ],
+    [
+     "build",
+     "16",
+     "2",
+     "8",
+     "8",
+     "false"
+    ],
+    [
+     "build",
+     "16",
+     "3",
+     "8",
+     "8",
+     "false"
+    ],
+    [
+     "build",
+     "16",
+     "4",
+     "8",
+     "8",
+     "false"
+    ],
+    [
+     "build",
+     "16",
+     "5",
+     "8",
+     "8",
+     "false"
+    ],
+    [
+     "build",
+     "16",
+     "6",
+     "8",
+     "8",
+     "false"
+    ],
+    [
+     "build",
+     "16",
+     "7",
+     "8",
+     "8",
+     "false"
+    ],
+    [
+     "build",
+     "16",
+     "8",
+     "8",
+     "8",
+     "false"
+    ],
+    [
+     "build",
+     "16",
+     "9",
+     "8",
+     "8",
+     "false"
+    ],
+    [
+     "build",
+     "16",
+     "10",
+     "8",
+     "8",
+     "false"
+    ],
+    [
+     "build",
+     "16",
+     "11",
+     "8",
+     "8",
+     "false"
+    ],
+    [
+     "build",
+     "16",
+     "12",
+     "8",
+     "8",
+     "false"
+    ],
+    [
+     "build",
+     "16",
+     "13",
+     "8",
+     "8",
+     "false"
+    ],
+    [
+     "build",
+     "14",
+     "14",
+     "8",
+     "8",
+     "false"
+    ],
+    [
+     "rehydrate",
+     "16",
+     "15",
+     "8",
+     "8",
+     "false"
+    ],
+    [
+     "rehydrate",
+     "16",
+     "16",
+     "8",
+     "8",
+     "false"
+    ],
+    [
+     "rehydrate",
+     "16",
+     "32",
+     "8",
+     "8",
+     "false"
+    ]
+   ],
+   "cpu_calls_by_kind": {
+    "build": 14,
+    "rehydrate": 3
+   },
+   "sendprep_bypass_refused": 1,
+   "tlas_input_receipts": 0,
+   "submission_landed": 0,
+   "diffuse_trace_receipts": 0,
+   "scene_ready": 0,
+   "known_opaque_hits": 0,
+   "ssgi_opaque_occlusion_dispatched": 0,
+   "query_readback": 0
+  },
+  "dred": {
+   "enabled": true,
+   "enable_line": "2026-12-26T06:09:28.222340Z  INFO larp_gpu::host: device-removed data (DRED) on (LARP_D3D12_DRED): auto-breadcrumbs and page faults are recorded for a GPU crash's report, at a little GPU and CPU time",
+   "collecting_line": "2026-12-26T06:11:25.191039Z ERROR larp_gpu::host: device removal: collecting DRED data",
+   "page_fault_lines": 0,
+   "page_fault_va": null,
+   "breadcrumb_nodes": 86,
+   "stopped_list": {
+    "list_index": 10,
+    "list_id": 25549,
+    "command_done": 14518,
+    "command_count": 15360,
+    "op": 6,
+    "op_name": "Dispatch",
+    "pipelines_count": 31,
+    "pipelines": [
+     "compute ced45910ad577dcb",
+     "compute 3cf39f4495b908d0",
+     "compute 8f9eb68d0c6dd5cf",
+     "compute 3cea4534bbc15632",
+     "compute f6e47efa50226beb",
+     "compute 3b90165a77d95cdf",
+     "compute 6f6a359d1166bb27",
+     "compute 4b5aedc0e96b0770",
+     "compute 198f6dfd2b81bcea",
+     "compute cb9647e77864cb3a",
+     "compute 3df629ffc3d0a2a6",
+     "compute f28a33a89eaa2caa",
+     "compute ffd93c8a029ff016",
+     "compute 5552dac6a2b7a1fd",
+     "compute 162216b9cfd91aaf",
+     "compute 4ddd6f9702fab2a7",
+     "compute 5e68767498c57eb6",
+     "compute caa78b8ca62bc3d6",
+     "compute 28918b7150a7aad5",
+     "compute f94e5d8bf4e1cf05",
+     "compute 190fbf0ebe040169",
+     "compute a63e2dfc25ba3155",
+     "compute 9205d2655bf8cc88",
+     "compute 894c91654720595f",
+     "compute 5c09eb42b7a3c362",
+     "compute 35e51bb27a463294",
+     "compute c85822de2e41cfaa",
+     "compute 7bb5b1b91d283a28",
+     "compute a197f50cd8481541",
+     "compute 969c1cef8b783b39",
+     "compute e30970f1727063fd"
+    ],
+    "in_spilled_count": 26,
+    "in_spilled": [
+     "3cea4534bbc15632",
+     "f6e47efa50226beb",
+     "3b90165a77d95cdf",
+     "6f6a359d1166bb27",
+     "4b5aedc0e96b0770",
+     "198f6dfd2b81bcea",
+     "cb9647e77864cb3a",
+     "3df629ffc3d0a2a6",
+     "f28a33a89eaa2caa",
+     "ffd93c8a029ff016",
+     "5552dac6a2b7a1fd",
+     "162216b9cfd91aaf",
+     "4ddd6f9702fab2a7",
+     "5e68767498c57eb6",
+     "caa78b8ca62bc3d6",
+     "28918b7150a7aad5",
+     "f94e5d8bf4e1cf05",
+     "190fbf0ebe040169",
+     "a63e2dfc25ba3155",
+     "9205d2655bf8cc88",
+     "894c91654720595f",
+     "5c09eb42b7a3c362",
+     "35e51bb27a463294",
+     "c85822de2e41cfaa",
+     "7bb5b1b91d283a28",
+     "a197f50cd8481541"
+    ],
+    "in_rawmem_allowed_count": 19,
+    "in_rawmem_allowed": [
+     "3cea4534bbc15632",
+     "f6e47efa50226beb",
+     "6f6a359d1166bb27",
+     "4b5aedc0e96b0770",
+     "198f6dfd2b81bcea",
+     "cb9647e77864cb3a",
+     "3df629ffc3d0a2a6",
+     "f28a33a89eaa2caa",
+     "ffd93c8a029ff016",
+     "162216b9cfd91aaf",
+     "5e68767498c57eb6",
+     "190fbf0ebe040169",
+     "a63e2dfc25ba3155",
+     "9205d2655bf8cc88",
+     "894c91654720595f",
+     "35e51bb27a463294",
+     "c85822de2e41cfaa",
+     "7bb5b1b91d283a28",
+     "a197f50cd8481541"
+    ],
+    "not_in_spilled": [
+     "ced45910ad577dcb",
+     "3cf39f4495b908d0",
+     "8f9eb68d0c6dd5cf",
+     "969c1cef8b783b39",
+     "e30970f1727063fd"
+    ],
+    "rawmem_subset_spilled_in_list": true,
+    "markers_runtime_history": 7013,
+    "markers_recorded_notes": 7428,
+    "marker_count_delta": 415,
+    "pairing_refused": true,
+    "commands_between_barriers": [
+     14465,
+     14529
+    ],
+    "nearby_commands": [
+     {
+      "command": 14514,
+      "op": 6,
+      "marker": "no marker"
+     },
+     {
+      "command": 14516,
+      "op": 6,
+      "marker": "no marker"
+     },
+     {
+      "command": 14518,
+      "op": 6,
+      "marker": "no marker"
+     },
+     {
+      "command": 14520,
+      "op": 6,
+      "marker": "no marker"
+     },
+     {
+      "command": 14522,
+      "op": 6,
+      "marker": "no marker"
+     },
+     {
+      "command": 14524,
+      "op": 6,
+      "marker": "no marker"
+     },
+     {
+      "command": 14526,
+      "op": 6,
+      "marker": "no marker"
+     },
+     {
+      "command": 14528,
+      "op": 6,
+      "marker": "no marker"
+     }
+    ]
+   },
+   "lists_after_stop": 18,
+   "notes_tail_of_stopped_list": [
+    [
+     "10",
+     "30",
+     "7428",
+     "native-list direct dispatch [compute e30970f1727063fd] group_base=0 groups=1x1x1 builder=false"
+    ]
+   ],
+   "notes_tail_occurrences": 12,
+   "in_line_at_failure": 30,
+   "queues": {
+    "graphics_wanted": 15060,
+    "graphics_reached": 15059,
+    "compute_wanted": 0,
+    "compute_reached": 0,
+    "copy_wanted": 4055,
+    "copy_reached": 4055,
+    "submissions_started": 14766,
+    "submissions_finished": 14765
+   },
+   "between_submissions_ms": 16373.2,
+   "cardwait_copy_dependency": "fence 4055 (reached 4055)",
+   "freeze_frame": 3691,
+   "freeze_ms": 20066,
+   "card_memory_used_mb": 6226,
+   "card_memory_budget_mb": 15376,
+   "device_removed_reason": "0x887A0006",
+   "process_exit": "0x887A0005"
+  },
+  "evidence": [
+   "evidence/bvh1-dred-evidence.txt",
+   "evidence/bvh1-dred-evidence.json",
+   "evidence/bvh1-dred-and-builder-lines.txt",
+   "evidence/bvh1-keyword-counts.json",
+   "evidence/bvh1-crash-block-this-run.txt",
+   "evidence/extras-bvh1.txt"
+  ]
+ },
+ "e1_readonly_disassembly": {
+  "run_this_round": false,
+  "reason": "E1 is the same known init-order crash; per instruction it was not rerun. Read-only analysis of the exact title image was performed.",
+  "image": {
+   "name": "larp-image-b99f876b74d4a77f.dll",
+   "size": 120181760,
+   "sha256": "3345a1906bcb0841879332cb0b2c453fe5191981073399633a3daa2caa646898",
+   "m6_cache_sha256": "3345a1906bcb0841879332cb0b2c453fe5191981073399633a3daa2caa646898",
+   "image_base": "0x140000000",
+   "text_vsize": 99875174,
+   "pdata_functions": 299257
+  },
+  "crash": {
+   "rva": "0xbfb84c",
+   "instruction": "mov esi, dword ptr [rax+0xc]",
+   "bytes": "8b 70 0c e8 dc b8 39 04 48 89 c1 48 89 c7 e8",
+   "registers": {
+    "rax": "0x0",
+    "rbx": "0x208d42d9188",
+    "rcx": "0x40",
+    "rdx": "0x0",
+    "rsi": "0x90738a680",
+    "rdi": "0x90738a5c0",
+    "rsp": "0x1be18ff620",
+    "rbp": "0x4000",
+    "r8": "0x1",
+    "r9": "0x2edc1900",
+    "r10": "0x7ff67be4c400",
+    "r11": "0x956fdfbfc",
+    "r12": "0x0",
+    "r13": "0x88",
+    "r14": "0x0",
+    "r15": "0xffffffff00000000"
+   },
+   "stack": [
+    "#0 larp-image-b99f876b74d4a77f.dll+0xbfb84c",
+    "#1 larp-image-b99f876b74d4a77f.dll+0x24735e1",
+    "#2 larp-image-b99f876b74d4a77f.dll+0x23cf580",
+    "#3 larp-image-b99f876b74d4a77f.dll+0x23cf2d3",
+    "#4 larp-image-b99f876b74d4a77f.dll+0x23cf104",
+    "#5 larp-image-b99f876b74d4a77f.dll+0x2215eca",
+    "#6 vodka.exe+0xbef96e",
+    "#7 KERNEL32.DLL+0x2e8d7",
+    "#8 ntdll.dll+0x8c53c"
+   ]
+  },
+  "rax_provenance": {
+   "rva": "0xbfb840",
+   "instruction": "mov rax, qword ptr [rip + 0x7824fc9]",
+   "rip_relative_target_rva": "0x8420810",
+   "section": ".data",
+   "uninitialized_data_band": true,
+   "value_at_crash": "0x0",
+   "unique_writer": {
+    "rva": "0x5adb55c",
+    "instruction": "mov qword ptr [rip + 0x29452ad], rdi",
+    "function": "0x5adb410..0x5adb5d0",
+    "caller": "0x5ad76b0 (call 0x145adb410 at 0x5ad76b9)",
+    "caller_pointer_table": ".rdata 0x6186918 = 0x145ad76b0 (initializer table 0x6186910..0x6186948)",
+    "caller_rel32_xrefs": 0
+   }
+  },
+  "fault_function": {
+   "start": "0xbfb0b0",
+   "end": "0xbfbdaa",
+   "size": "0xcfa"
+  },
+  "call_chain": [
+   {
+    "frame": 1,
+    "return_rva": "0x24735e1",
+    "function": "0x2473560..0x247364c",
+    "call_rva": "0x24735de",
+    "call": "call qword ptr [rcx + 0x18]",
+    "role": "exit/cleanup callback registry dispatch loop; table 0x75ddc18, count 0x75ddc1c, stride 0x20, callback slot [entry+0x18]"
+   },
+   {
+    "frame": 2,
+    "return_rva": "0x23cf580",
+    "function": "0x23cf4c0",
+    "call_rva": "0x23cf57a",
+    "call": "call qword ptr [rax + 0x80]",
+    "rax": "qword ptr [0x75de450]"
+   },
+   {
+    "frame": 3,
+    "return_rva": "0x23cf2d3",
+    "function": "0x23cf210",
+    "call_rva": "0x23cf2ce",
+    "call": "call 0x1423cf4c0",
+    "branch": "je 0x23cf2cb (null/empty object path)"
+   },
+   {
+    "frame": 4,
+    "return_rva": "0x23cf104",
+    "function": "0x23cefe0",
+    "call_rva": "0x23cf0ff",
+    "call": "call 0x1423cf210"
+   },
+   {
+    "frame": 5,
+    "return_rva": "0x2215eca",
+    "function": "0x2215ea0",
+    "call_rva": "0x2215ec8",
+    "call": "call qword ptr [rsi]"
+   },
+   {
+    "frame": 6,
+    "return_rva": "vodka.exe+0xbef96e"
+   }
+  ],
+  "registry_api": {
+   "dispatch": "0x2473560",
+   "register": "0x2473400",
+   "unregister": "0x24734c0",
+   "clear_end": "0x2473550",
+   "interface_vtable_rdata": "0x61eccf0..0x61ecd18",
+   "table_base": "0x75ddc18",
+   "count": "0x75ddc1c"
+  },
+  "other_readers_of_global_0x8420810": [
+   "0xfa4309 (fn 0xfa42d0..0xfa4330)",
+   "0x16dbcfe (fn 0x16dbb00..0x16dc09c)",
+   "0x23de57c (fn 0x23de4e0..0x23de600)",
+   "0x2660713 (fn 0x26601c0..0x2660e9f)",
+   "0x325f341 (fn 0x325ed20..0x325f6c0)",
+   "0x4f572e3 and 0x4f575be (fn 0x4f57030..0x4f57841)"
+  ],
+  "xref_scan_counts": {
+   "refs_to_8420810": 9,
+   "writes": 1,
+   "reads": 8,
+   "refs_to_5adb410": 0,
+   "refs_to_5ad76b0": 0
+  },
+  "conclusion": "E1 fault is 'mov esi, [rax+0xc]' with rax loaded from global 0x8420810 which is NULL at that moment. The only writer is static initializer 0x5adb410 (called from 0x5ad76b0 via .rdata initializer table 0x6186918). The crash is in callback 0xbfb0b0 dispatched by the exit/cleanup registry 0x2473560 on an early title cleanup path; the global context object has not been initialized (init order / early-exit cleanup). Read-only finding, no patch.",
+  "evidence": [
+   "evidence/e1-readonly-disassembly.txt",
+   "evidence/e1-crash-block-reference-m5-run.txt",
+   "evidence/e1-fn-bfb0b0-annotated-disassembly.txt"
+  ]
+ },
+ "e2_xess_fg": {
+  "run": false,
+  "reason": "E1 did not start in the previous round and was not rerun; per instruction XeSS FG/E2 not tested"
+ },
+ "release_or_publish": false
+}

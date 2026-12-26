@@ -1,0 +1,343 @@
+E1 native TAAU crash: read-only static disassembly of the title image (no patch, no bypass)
+
+Title image: C:\v100-caches\g3-e1-taa-native\images\larp-image-b99f876b74d4a77f.dll
+  size 120181760 B, sha256 3345a1906bcb0841879332cb0b2c453fe5191981073399633a3daa2caa646898
+  M6 cache image C:\v100-caches\g4-bvh-build-probe\images\larp-image-b99f876b74d4a77f.dll
+  sha256 3345a1906bcb0841879332cb0b2c453fe5191981073399633a3daa2caa646898 (identical to the M5 E1 image: True)
+  image base 0x140000000
+  .text RVA 0x1000 size(vsize) 99875174 B, rawsize 99875328 B
+  .pdata / exception directory RVA 0xabcf000 size 3591084 B -> 299257 RUNTIME_FUNCTION entries
+  RVA convention below: RVA = VA - 0x140000000
+
+Fault context (from the M5 E1 run, pid 28420; same DLL sha256; not rerun this round):
+unix time 1798258647, process 28420
+larp: unhandled exception 0xc0000005 at larp-image-b99f876b74d4a77f.dll+0xbfb84c (read 0xc: nothing mapped there)
+  access fault instruction bytes: 8b 70 0c e8 dc b8 39 04 48 89 c1 48 89 c7 e8
+  rax 0x0 rbx 0x208d42d9188 rcx 0x40 rdx 0x0 rsi 0x90738a680 rdi 0x90738a5c0 rsp 0x1be18ff620 rbp 0x4000
+  r8 0x1 r9 0x2edc1900 r10 0x7ff67be4c400 r11 0x956fdfbfc r12 0x0 r13 0x88 r14 0x0 r15 0xffffffff00000000
+  #0  larp-image-b99f876b74d4a77f.dll+0xbfb84c
+  #1  larp-image-b99f876b74d4a77f.dll+0x24735e1
+  #2  larp-image-b99f876b74d4a77f.dll+0x23cf580
+  #3  larp-image-b99f876b74d4a77f.dll+0x23cf2d3
+  #4  larp-image-b99f876b74d4a77f.dll+0x23cf104
+  #5  larp-image-b99f876b74d4a77f.dll+0x2215eca
+  #6  vodka.exe+0xbef96e
+  #7  KERNEL32.DLL+0x2e8d7
+  #8  ntdll.dll+0x8c53c
+  script guard: handles of a missing object skipped 0 and 0 times, entity searches without a model answered 0 times, repeats given up 0
+
+1. Fault block and RAX
+  crash RVA 0xbfb84c: bytes 8b 70 0c = 'mov esi, dword ptr [rax + 0xc]'; observed rax=0x0 -> read 0xc
+  preceding: 0xbfb840 'mov rax, qword ptr [rip + 0x7824fc9]' -> target RVA 0x8420810 (.data)
+  0x8420810 lies inside .data RVA 0x67e2000..0xabce398 and past the .data raw size 6434304 (uninitialized at load band): True
+  value of [0x8420810] at process start is therefore 0 until runtime code writes it
+  enclosing function: 0xbfb0b0..0xbfbdaa (size 0xcfa), per .pdata entry; annotated dump: evidence/e1-fn-bfb0b0-annotated-disassembly.txt
+
+  [0xbfb7e8..0xbfb8d8]
+   bfb7e8:  b9 04 00 00 00           mov ecx, 4
+   bfb7ed:  48 89 35 2c ac 80 07     mov qword ptr [rip + 0x780ac2c], rsi   ; -> 8406420  .data
+   bfb7f4:  c6 44 24 40 00           mov byte ptr [rsp + 0x40], 0
+   bfb7f9:  c6 44 24 38 2d           mov byte ptr [rsp + 0x38], 0x2d
+   bfb7fe:  c7 44 24 30 08 00 00 00  mov dword ptr [rsp + 0x30], 8
+   bfb806:  48 c7 44 24 28 00 00 00 00 mov qword ptr [rsp + 0x28], 0
+   bfb80f:  c6 44 24 20 01           mov byte ptr [rsp + 0x20], 1
+   bfb814:  e8 e7 af 9e 00           call 0x1415e6800
+   bfb819:  84 c0                    test al, al
+   bfb81b:  75 23                    jne 0x140bfb840
+   bfb81d:  65 48 8b 04 25 58 00 00 00 mov rax, qword ptr gs:[0x58]
+   bfb826:  48 8b 00                 mov rax, qword ptr [rax]
+   bfb829:  80 b8 40 14 00 00 01     cmp byte ptr [rax + 0x1440], 1
+   bfb830:  0f 85 d4 04 00 00        jne 0x140bfbd0a
+   bfb836:  48 8b 03                 mov rax, qword ptr [rbx]
+   bfb839:  48 83 f8 ff              cmp rax, -1
+   bfb83d:  74 01                    je 0x140bfb840
+   bfb83f:  cc                       int3 
+   bfb840:  48 8b 05 c9 4f 82 07     mov rax, qword ptr [rip + 0x7824fc9]   ; -> 8420810  .data
+   bfb847:  b9 40 00 00 00           mov ecx, 0x40
+   bfb84c:  8b 70 0c                 mov esi, dword ptr [rax + 0xc]
+   bfb84f:  e8 dc b8 39 04           call 0x144f97130
+   bfb854:  48 89 c1                 mov rcx, rax
+   bfb857:  48 89 c7                 mov rdi, rax
+   bfb85a:  e8 c1 43 43 ff           call 0x14002fc20
+   bfb85f:  48 89 f9                 mov rcx, rdi
+   bfb862:  31 d2                    xor edx, edx
+   bfb864:  41 89 f0                 mov r8d, esi
+   bfb867:  41 b9 14 00 00 00        mov r9d, 0x14
+   bfb86d:  48 89 3d b4 ab 80 07     mov qword ptr [rip + 0x780abb4], rdi   ; -> 8406428  .data
+   bfb874:  c6 44 24 40 00           mov byte ptr [rsp + 0x40], 0
+   bfb879:  c6 44 24 38 2d           mov byte ptr [rsp + 0x38], 0x2d
+   bfb87e:  c7 44 24 30 08 00 00 00  mov dword ptr [rsp + 0x30], 8
+   bfb886:  48 c7 44 24 28 00 00 00 00 mov qword ptr [rsp + 0x28], 0
+   bfb88f:  c6 44 24 20 01           mov byte ptr [rsp + 0x20], 1
+   bfb894:  e8 67 af 9e 00           call 0x1415e6800
+   bfb899:  84 c0                    test al, al
+   bfb89b:  75 23                    jne 0x140bfb8c0
+   bfb89d:  65 48 8b 04 25 58 00 00 00 mov rax, qword ptr gs:[0x58]
+   bfb8a6:  48 8b 00                 mov rax, qword ptr [rax]
+   bfb8a9:  80 b8 40 14 00 00 01     cmp byte ptr [rax + 0x1440], 1
+   bfb8b0:  0f 85 74 04 00 00        jne 0x140bfbd2a
+   bfb8b6:  48 8b 03                 mov rax, qword ptr [rbx]
+   bfb8b9:  48 83 f8 ff              cmp rax, -1
+   bfb8bd:  74 01                    je 0x140bfb8c0
+   bfb8bf:  cc                       int3 
+   bfb8c0:  89 f1                    mov ecx, esi
+   bfb8c2:  e8 b9 0b 1c 01           call 0x141dbc480
+   bfb8c7:  b9 40 00 00 00           mov ecx, 0x40
+   bfb8cc:  e8 5f b8 39 04           call 0x144f97130
+   bfb8d1:  48 89 c6                 mov rsi, rax
+   bfb8d4:  48 85 c0                 test rax, rax
+
+2. Call chain from the recorded stack (frames #0..#6)
+  #0 0xbfb84c in 0xbfb0b0..0xbfbdaa
+  #1 0x24735e1 in 0x2473560..0x247364c: call at 0x24735de 'call qword ptr [rcx + 0x18]' (table entry callback loop)
+     r12 = 0x75ddc18 (entry table), r14 = [0x75ddc1c] (count) << 5, stride 0x20, rcx = r15 + r12 + 8, callback slot at [rcx+0x18]
+     registry API (all via .rdata interface vtable 0x61eccf0..0x61ecd18):
+       0x2473400 register   (0x247340d reads and 0x2473472 writes [0x75ddc1c]; 0x2473421/0x2473497 lea 0x75ddc18)
+       0x24734c0 unregister (0x24734cc reads [0x75ddc1c], 0x24734de lea 0x75ddc18, loops stride 0x20)
+       0x2473550 clear      (mov dword ptr [0x75ddc1c], 0 ; ret)
+       0x2473560 dispatch   (loop calling [entry + 0x18])
+     interface vtable in .rdata 0x61eccf0..0x61ecd18: 61eccf0:1424733d0, 61eccf8:142473400, 61ecd00:1424734c0, 61ecd08:142473550, 61ecd10:142473560, 61ecd18:142473650
+
+  [0x2473560..0x247364c]
+  2473560:  41 57                    push r15
+  2473562:  41 56                    push r14
+  2473564:  41 54                    push r12
+  2473566:  56                       push rsi
+  2473567:  57                       push rdi
+  2473568:  53                       push rbx
+  2473569:  48 83 ec 28              sub rsp, 0x28
+  247356d:  48 89 ce                 mov rsi, rcx
+  2473570:  e8 0b 33 cb fd           call 0x140126880
+  2473575:  48 8d 0d ac ae 16 05     lea rcx, [rip + 0x516aeac]   ; -> 75de428  .data
+  247357c:  e8 6f 1b 08 03           call 0x1454f50f0
+  2473581:  89 c3                    mov ebx, eax
+  2473583:  84 c0                    test al, al
+  2473585:  74 09                    je 0x142473590
+  2473587:  83 3d ba ae 16 05 00     cmp dword ptr [rip + 0x516aeba], 0   ; -> 75de448  .data
+  247358e:  74 0d                    je 0x14247359d
+  2473590:  80 3d 8b ae 16 05 01     cmp byte ptr [rip + 0x516ae8b], 1   ; -> 75de422  .data
+  2473597:  0f 85 83 00 00 00        jne 0x142473620
+  247359d:  40 8a 3d b8 fd b9 05     mov dil, byte ptr [rip + 0x5b9fdb8]   ; -> 801335c  .data
+  24735a4:  c6 05 76 ae 16 05 01     mov byte ptr [rip + 0x516ae76], 1   ; -> 75de421  .data
+  24735ab:  40 80 ff 01              cmp dil, 1
+  24735af:  75 05                    jne 0x1424735b6
+  24735b1:  e8 da 00 00 00           call 0x142473690
+  24735b6:  80 3d 63 ae 16 05 01     cmp byte ptr [rip + 0x516ae63], 1   ; -> 75de420  .data
+  24735bd:  75 36                    jne 0x1424735f5
+  24735bf:  4c 63 35 56 a6 16 05     movsxd r14, dword ptr [rip + 0x516a656]   ; -> 75ddc1c  .data
+  24735c6:  4d 85 f6                 test r14, r14
+  24735c9:  7e 1f                    jle 0x1424735ea
+  24735cb:  49 c1 e6 05              shl r14, 5
+  24735cf:  45 31 ff                 xor r15d, r15d
+  24735d2:  4c 8d 25 3f a6 16 05     lea r12, [rip + 0x516a63f]   ; -> 75ddc18  .data
+  24735d9:  4b 8d 4c 27 08           lea rcx, [r15 + r12 + 8]
+  24735de:  ff 51 18                 call qword ptr [rcx + 0x18]
+  24735e1:  49 83 c7 20              add r15, 0x20
+  24735e5:  4d 39 fe                 cmp r14, r15
+  24735e8:  75 ef                    jne 0x1424735d9
+  24735ea:  31 c0                    xor eax, eax
+  24735ec:  88 46 3a                 mov byte ptr [rsi + 0x3a], al
+  24735ef:  88 05 2b ae 16 05        mov byte ptr [rip + 0x516ae2b], al   ; -> 75de420  .data
+  24735f5:  c6 05 26 ae 16 05 00     mov byte ptr [rip + 0x516ae26], 0   ; -> 75de422  .data
+  24735fc:  40 84 ff                 test dil, dil
+  24735ff:  74 18                    je 0x142473619
+  2473601:  e8 4a 02 00 00           call 0x142473850
+  2473606:  e8 05 c4 ca fd           call 0x14011fa10
+  247360b:  84 c0                    test al, al
+  247360d:  74 0a                    je 0x142473619
+  247360f:  80 3d 46 fd b9 05 00     cmp byte ptr [rip + 0x5b9fd46], 0   ; -> 801335c  .data
+  2473616:  75 01                    jne 0x142473619
+  2473618:  cc                       int3 
+  2473619:  c6 05 01 ae 16 05 00     mov byte ptr [rip + 0x516ae01], 0   ; -> 75de421  .data
+  2473620:  84 db                    test bl, bl
+  2473622:  74 19                    je 0x14247363d
+  2473624:  48 8d 0d fd ad 16 05     lea rcx, [rip + 0x516adfd]   ; -> 75de428  .data
+  247362b:  48 83 c4 28              add rsp, 0x28
+  247362f:  5b                       pop rbx
+  2473630:  5f                       pop rdi
+  2473631:  5e                       pop rsi
+  2473632:  41 5c                    pop r12
+  2473634:  41 5e                    pop r14
+  2473636:  41 5f                    pop r15
+  2473638:  e9 73 a4 92 02           jmp 0x144d9dab0
+  247363d:  90                       nop 
+  247363e:  48 83 c4 28              add rsp, 0x28
+  2473642:  5b                       pop rbx
+  2473643:  5f                       pop rdi
+  2473644:  5e                       pop rsi
+  2473645:  41 5c                    pop r12
+  2473647:  41 5e                    pop r14
+  2473649:  41 5f                    pop r15
+  247364b:  c3                       ret 
+
+  #2 0x23cf580 in 0x23cf4c0: call at 0x23cf57a 'call qword ptr [rax + 0x80]' with rax = qword ptr [0x75de450],
+     rcx = 0x75de450; executed on the branch after 0x23cf562 'call qword ptr [rax + 0xa0]' (test al / je 0x1423cf580)
+
+  [0x23cf568..0x23cf598]
+  23cf568:  84 c0                    test al, al
+  23cf56a:  74 14                    je 0x1423cf580
+  23cf56c:  48 8b 05 dd ee 20 05     mov rax, qword ptr [rip + 0x520eedd]   ; -> 75de450  .data
+  23cf573:  48 8d 0d d6 ee 20 05     lea rcx, [rip + 0x520eed6]   ; -> 75de450  .data
+  23cf57a:  ff 90 80 00 00 00        call qword ptr [rax + 0x80]
+  23cf580:  84 db                    test bl, bl
+  23cf582:  74 0f                    je 0x1423cf593
+  23cf584:  48 8b 4e 40              mov rcx, qword ptr [rsi + 0x40]
+  23cf588:  48 83 c4 28              add rsp, 0x28
+  23cf58c:  5b                       pop rbx
+  23cf58d:  5e                       pop rsi
+  23cf58e:  e9 4d f3 b9 ff           jmp 0x141f6e8e0
+  23cf593:  90                       nop 
+  23cf594:  48 83 c4 28              add rsp, 0x28
+
+  #3 0x23cf2d3 in 0x23cf210: at 0x23cf2c9 jmp 0x1423cf2d3, and on the null/empty branch at 0x23cf2cb..0x23cf2ce
+     'mov rcx, rsi; call 0x1423cf4c0' -> 0x23cf4c0; return address 0x23cf2d3
+
+  [0x23cf2a0..0x23cf2e0]
+  23cf2a0:  84 c0                    test al, al
+  23cf2a2:  74 14                    je 0x1423cf2b8
+  23cf2a4:  48 8b 05 a5 f1 20 05     mov rax, qword ptr [rip + 0x520f1a5]   ; -> 75de450  .data
+  23cf2ab:  48 8d 0d 9e f1 20 05     lea rcx, [rip + 0x520f19e]   ; -> 75de450  .data
+  23cf2b2:  ff 90 80 00 00 00        call qword ptr [rax + 0x80]
+  23cf2b8:  48 89 f1                 mov rcx, rsi
+  23cf2bb:  e8 30 01 00 00           call 0x1423cf3f0
+  23cf2c0:  48 8b 4e 40              mov rcx, qword ptr [rsi + 0x40]
+  23cf2c4:  e8 17 f6 b9 ff           call 0x141f6e8e0
+  23cf2c9:  eb 08                    jmp 0x1423cf2d3
+  23cf2cb:  48 89 f1                 mov rcx, rsi
+  23cf2ce:  e8 ed 01 00 00           call 0x1423cf4c0
+  23cf2d3:  e8 08 7e c3 02           call 0x1450070e0
+  23cf2d8:  31 c0                    xor eax, eax
+  23cf2da:  86 05 a4 91 15 05        xchg byte ptr [rip + 0x51591a4], al   ; -> 7528484  .data
+
+  #4 0x23cf104 in 0x23cefe0: call at 0x23cf0ff 'call 0x1423cf210' (0x23cf0fa jne skips it), return 0x23cf104
+
+  [0x23cf0e0..0x23cf110]
+  23cf0e0:  e8 3b b1 9d 02           call 0x144daa220
+  23cf0e5:  48 8b 4e 08              mov rcx, qword ptr [rsi + 8]
+  23cf0e9:  48 8b 01                 mov rax, qword ptr [rcx]
+  23cf0ec:  ff 50 28                 call qword ptr [rax + 0x28]
+  23cf0ef:  48 8b 4e 28              mov rcx, qword ptr [rsi + 0x28]
+  23cf0f3:  e8 e8 2a 07 03           call 0x145441be0
+  23cf0f8:  84 c0                    test al, al
+  23cf0fa:  75 0a                    jne 0x1423cf106
+  23cf0fc:  48 89 f1                 mov rcx, rsi
+  23cf0ff:  e8 0c 01 00 00           call 0x1423cf210
+  23cf104:  eb e9                    jmp 0x1423cf0ef
+  23cf106:  e8 35 4e 0b 00           call 0x142483f40
+  23cf10b:  e8 d0 f4 8c fe           call 0x140c9e5e0
+
+  #5 0x2215eca in 0x2215ea0: 'mov rcx, qword ptr [rsi + 8]' at 0x2215ec4, 'call qword ptr [rsi]' at 0x2215ec8, return 0x2215eca
+
+  [0x2215e9f..0x2215ee0]
+  2215e9f:  cc                       int3 
+  2215ea0:  56                       push rsi
+  2215ea1:  48 83 ec 20              sub rsp, 0x20
+  2215ea5:  65 48 8b 14 25 58 00 00 00 mov rdx, qword ptr gs:[0x58]
+  2215eae:  48 89 ce                 mov rsi, rcx
+  2215eb1:  48 8b 41 10              mov rax, qword ptr [rcx + 0x10]
+  2215eb5:  48 8b 0a                 mov rcx, qword ptr [rdx]
+  2215eb8:  48 89 81 10 04 00 00     mov qword ptr [rcx + 0x410], rax
+  2215ebf:  e8 1c e4 18 02           call 0x1443a42e0
+  2215ec4:  48 8b 4e 08              mov rcx, qword ptr [rsi + 8]
+  2215ec8:  ff 16                    call qword ptr [rsi]
+  2215eca:  e8 51 27 bd 02           call 0x144de8620
+  2215ecf:  48 89 c1                 mov rcx, rax
+  2215ed2:  e8 d9 01 00 00           call 0x1422160b0
+  2215ed7:  48 89 f1                 mov rcx, rsi
+  2215eda:  e8 81 02 00 00           call 0x142216160
+
+  #6 vodka.exe+0xbef96e (host process frame; not disassembled here)
+
+3. Global 0x8420810: who writes it
+  RIP-relative reference scan over the image (xrefs_fast.py refs 8420810) -> 9 references total:
+    reads (8): bfb840 (fault fn), fa4309 (fn fa42d0..fa4330), 16dbcfe (fn 16dbb00..16dc09c), 23de57c (fn 23de4e0..23de600),
+               2660713 (fn 26601c0..2660e9f), 325f341 (fn 325ed20..325f6c0), 4f572e3 and 4f575be (fn 4f57030..4f57841)
+    write (1): 0x5adb55c 'mov qword ptr [rip + 0x29452ad], rdi' -> 0x8420810, in fn 0x5adb410..0x5adb5d0
+  -> 0x5adb410 is the ONLY writer found by RIP-relative scan.
+
+  [0x5adb410..0x5adb460] (alloc 0x38 node via 0x144f97130)
+  5adb410:  56                       push rsi
+  5adb411:  57                       push rdi
+  5adb412:  48 83 ec 28              sub rsp, 0x28
+  5adb416:  b9 38 00 00 00           mov ecx, 0x38
+  5adb41b:  e8 10 bd 4b ff           call 0x144f97130
+  5adb420:  48 89 c6                 mov rsi, rax
+  5adb423:  48 85 c0                 test rax, rax
+  5adb426:  74 1b                    je 0x145adb443
+  5adb428:  48 89 f1                 mov rcx, rsi
+  5adb42b:  ba bc 02 00 00           mov edx, 0x2bc
+  5adb430:  41 b8 58 00 00 00        mov r8d, 0x58
+  5adb436:  48 c7 46 20 00 00 00 00  mov qword ptr [rsi + 0x20], 0
+  5adb43e:  e8 ad 5a a6 ff           call 0x145540ef0
+  5adb443:  b9 38 00 00 00           mov ecx, 0x38
+  5adb448:  48 89 35 b1 af e0 03     mov qword ptr [rip + 0x3e0afb1], rsi   ; -> 98e6400  .data
+  5adb44f:  e8 dc bc 4b ff           call 0x144f97130
+  5adb454:  48 89 c6                 mov rsi, rax
+  5adb457:  48 85 c0                 test rax, rax
+  5adb45a:  74 1b                    je 0x145adb477
+  5adb45c:  48 89 f1                 mov rcx, rsi
+
+  [0x5adb552..0x5adb5d0]
+  5adb552:  48 8b 07                 mov rax, qword ptr [rdi]
+  5adb555:  48 8b 0d a4 ae e0 03     mov rcx, qword ptr [rip + 0x3e0aea4]   ; -> 98e6400  .data
+  5adb55c:  48 89 3d ad 52 94 02     mov qword ptr [rip + 0x29452ad], rdi   ; -> 8420810  .data
+  5adb563:  4c 8b 05 9e ae e0 03     mov r8, qword ptr [rip + 0x3e0ae9e]   ; -> 98e6408  .data
+  5adb56a:  4c 8b 0d 9f d8 a4 01     mov r9, qword ptr [rip + 0x1a4d89f]   ; -> 7528e10  .data
+  5adb571:  ba e3 23 01 9f           mov edx, 0x9f0123e3
+  5adb576:  48 8b 09                 mov rcx, qword ptr [rcx]
+  5adb579:  48 89 0d 98 d8 a4 01     mov qword ptr [rip + 0x1a4d898], rcx   ; -> 7528e18  .data
+  5adb580:  49 8b 08                 mov rcx, qword ptr [r8]
+  5adb583:  4c 8b 05 8e 70 a8 02     mov r8, qword ptr [rip + 0x2a8708e]   ; -> 8562618  .data
+  5adb58a:  48 89 0d 8f d8 a4 01     mov qword ptr [rip + 0x1a4d88f], rcx   ; -> 7528e20  .data
+  5adb591:  49 8b 09                 mov rcx, qword ptr [r9]
+  5adb594:  48 89 0d 8d d8 a4 01     mov qword ptr [rip + 0x1a4d88d], rcx   ; -> 7528e28  .data
+  5adb59b:  49 8b 08                 mov rcx, qword ptr [r8]
+  5adb59e:  48 89 0d 8b d8 a4 01     mov qword ptr [rip + 0x1a4d88b], rcx   ; -> 7528e30  .data
+  5adb5a5:  48 8b 0e                 mov rcx, qword ptr [rsi]
+  5adb5a8:  48 89 05 91 d8 a4 01     mov qword ptr [rip + 0x1a4d891], rax   ; -> 7528e40  .data
+  5adb5af:  48 89 0d 82 d8 a4 01     mov qword ptr [rip + 0x1a4d882], rcx   ; -> 7528e38  .data
+  5adb5b6:  48 8b 0d 33 39 0e 05     mov rcx, qword ptr [rip + 0x50e3933]   ; -> abbeef0  .data
+  5adb5bd:  e8 fe 47 29 fc           call 0x141d6fdc0
+  5adb5c2:  90                       nop 
+  5adb5c3:  48 83 c4 28              add rsp, 0x28
+  5adb5c7:  5f                       pop rdi
+  5adb5c8:  5e                       pop rsi
+  5adb5c9:  e9 02 00 00 00           jmp 0x145adb5d0
+  5adb5ce:  eb 85                    jmp 0x145adb555
+
+  caller of 0x5adb410: 0x5ad76b0 'call 0x145adb410' at 0x5ad76b9 (first of a series of init calls)
+
+  [0x5ad76b0..0x5ad76e0]
+  5ad76b0:  48 83 ec 28              sub rsp, 0x28
+  5ad76b4:  e8 a7 02 00 00           call 0x145ad7960
+  5ad76b9:  e8 52 3d 00 00           call 0x145adb410
+  5ad76be:  e8 7d 17 00 00           call 0x145ad8e40
+  5ad76c3:  e8 f8 17 00 00           call 0x145ad8ec0
+  5ad76c8:  e8 f3 09 00 00           call 0x145ad80c0
+  5ad76cd:  e8 6e 0a 00 00           call 0x145ad8140
+  5ad76d2:  e8 69 18 00 00           call 0x145ad8f40
+  5ad76d7:  e8 e4 18 00 00           call 0x145ad8fc0
+
+  xrefs to 0x5ad76b0 by direct rel32 call / RIP-relative reference: 0
+  .rdata initializer pointer table at 0x6186910..0x6186948 (qwords):
+    0x6186910: 0x140daefe0
+    0x6186918: 0x145ad76b0
+    0x6186920: 0x1421c05d0
+    0x6186928: 0x0
+    0x6186930: 0x1421c3b90
+    0x6186938: 0x14208db70
+    0x6186940: 0x140004380
+    0x6186948: 0x1421c3ba0
+  -> 0x6186918 holds 0x145ad76b0 (= 0x140000000 + 0x5ad76b0): static initializer entry.
+
+4. Reading of the result (read-only; no patch applied, no check bypassed)
+  The E1 fault is a NULL dereference in 0xbfb0b0, a callback reached through the exit/cleanup callback
+  registry (0x2473560 loop, table 0x75ddc18). The function loads the global context pointer at 0x8420810
+  (which is NULL during this startup/early-exit path) and reads [rax+0xc]. The only writer of that pointer is
+  the static initializer 0x5adb410, which is reached only from 0x5ad76b0, itself listed in the .rdata initializer
+  table at 0x6186918. In E1 the title runs with host ray tracing off (RT tier 1.0) and crashes during title
+  startup before the world; the cleanup callbacks are dispatched before the global context object exists
+  (initialization order / early-exit cleanup path), not because of a corrupted value.
+  This identifies RVA-level fault cause and initialization path only; it is not a fix.
+  The function's role (exit-callback target) and the global's role (context pointer, read with [rcx]/[rcx+8] id
+  arithmetic by fa42d0) are inferred from the referencing code; names are not recovered from symbols.

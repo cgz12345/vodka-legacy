@@ -1,0 +1,99 @@
+{
+ "report": "vodka-092-v100-1225-6a53d7bb6f30-m6-retest",
+ "date": "2026-12-26",
+ "host": {
+  "gpu": "Tesla V100-SXM2-16GB",
+  "memory_mib": 16384,
+  "driver": "582.78",
+  "rt_tier": "1.0",
+  "console": "series-s",
+  "card_budget_mib": 14848
+ },
+ "candidate": {
+  "wrapper_commit": "61400c9e82e66b8bace5d90e866662d85c9f87c5",
+  "source_commit": "6a53d7bb6f30c1a6de8d0f55f5f558faa9d61638",
+  "source_tree": "0672e3b0c2dde25e65a506ea43bd087646175c3b",
+  "base_source_tree": "af3624ddb9559623e741c2d1e8fb37b852901709",
+  "composite_tree": "c2771b415c2caa37f93eb91fd61f1e9cae3211e6",
+  "upstream_commit": "330ec3044bb28214297d22537148ecd81efd78fd",
+  "upstream_tree": "f298391192a514a1f11ae6a69754fc774bd2d2e1",
+  "build_id": "6a53d7bb6f30-20261226051026",
+  "build_id_expected": "6a53d7bb6f30-20261226051026",
+  "build_id_matches": true,
+  "maintenance_stage": "isolated-v100-retest-directory-breadcrumb",
+  "hardware_test_base": "df46c44f2014e4a85d68f020f70ad486f50be48d",
+  "hardware_test_wrapper": "c7fe23eff1c6d22aa45e91d062dd57e102c8a48c",
+  "post_patches": 126,
+  "candidate": true,
+  "production_ready": false,
+  "compact_experiment": false,
+  "overlay_sha256": "12544aea7f655f6275cbeb43bd6f0dc24921d2be5f392efe9a0864956c21181c",
+  "uncompressed_sha256": "8c42606e4a0e7fd97db903914c4a2d73bed21c91eb654d3b8866f75d8fbeb1e8",
+  "virage_bundle": {
+   "workflow_run": 51838008063,
+   "artifact": 17869320208,
+   "app_sha256": "fc12a27c282de7822a6bb8ef63298bf1a2efb0941b09b3d3c9ca279c8e3ccb6f",
+   "source_sha256": "a85bd44d33db0b56c2d46cc93df5a2561e220cdcd49fc01ddde15fe1291f646b"
+  }
+ },
+ "artifact": {
+  "actions_run": 51900352833,
+  "workflow": "Full Windows CI (package, runtime, launcher, diagnostic and symbol gates; research/maintenance-6/README.md)",
+  "artifact_id": 17894572680,
+  "artifact_name": "vodka-legacy-092-maintenance-6-research-61400c9e82e66b8bace5d90e866662d85c9f87c5 (per README; outer zip contents verified)",
+  "artifact_size_bytes": 59735694,
+  "zip_sha256": "cc32438d9a8b7c73e10359ff9c42f9d52a9cd19f0b9cc08b00084f370166ddca",
+  "expected_outer_sha256": "cc32438d9a8b7c73e10359ff9c42f9d52a9cd19f0b9cc08b00084f370166ddca",
+  "outer_sha_matches": true,
+  "contents": [
+   "vodka-candidate/dist/vodka-win64.zip",
+   "vodka-candidate/dist/SHA256SUMS.txt",
+   "candidate092.json"
+  ],
+  "symbols_artifact_id": 17894869199,
+  "symbols_downloaded": false
+ },
+ "package": {
+  "file": "vodka-win64.zip",
+  "size_in_bytes": 59840509,
+  "sha256": "b6a909b90c07852f03fc428b3301bfb0fff0abfc8d99b1b0cacb42d1af4ed51e",
+  "expected_sha256": "b6a909b90c07852f03fc428b3301bfb0fff0abfc8d99b1b0cacb42d1af4ed51e",
+  "sha256_matches_expected": true,
+  "sha256_matches_SHA256SUMS": true,
+  "entries": 360
+ },
+ "vodka_exe": {
+  "size": 39942656,
+  "sha256": "ddb67c174969847383eb9d817b02b7b83bacefe0f0d8406085f136ef71a825a9",
+  "expected_sha256": "ddb67c174969847383eb9d817b02b7b83bacefe0f0d8406085f136ef71a825a9",
+  "sha256_matches_expected": true
+ },
+ "vodka_launcher_exe": {
+  "size": 21387776,
+  "sha256": "2d4616d267ec293ddad7be58002211433e7464c3123d6af13a2355f256bba819",
+  "expected_sha256": "2d4616d267ec293ddad7be58002211433e7464c3123d6af13a2355f256bba819",
+  "sha256_matches_expected": true
+ },
+ "shader_replace_files": 342,
+ "shader_replace_breakdown": {
+  "dxil": 258,
+  "interface": 7,
+  "compute_views": 77
+ },
+ "get_runtimes_ps1": {
+  "size": 16210,
+  "sha256": "3acfcedc49a78e6fd018aab5b19c3323dcbcc6accb43fe3faeab0591547e7954"
+ },
+ "runtime_dlls": "third-party runtimes copied unchanged from the previously verified M5 template (D3D12 Agility, dlss, fsr, mfg, streamline, xess, SDL3.dll, bindings.ini); EXE, launcher, shader-replace and BUILD-ID are exclusively from this artifact",
+ "new_patch_in_this_candidate": [
+  "maintenance-directory-and-builder-marker.patch (sha256 e29935a06becffc0ae6e3db7d9b3d234e147a3b62d1861a723bba8bb21a728cc, source_tree 0672e3b0c2dde25e65a506ea43bd087646175c3b)"
+ ],
+ "test_root": "g4-bvh-build-probe/bvh1",
+ "e1_rerun": false,
+ "previous_report": {
+  "name": "vodka-092-v100-1225-f8f73b34-m5-retest",
+  "commit": "3eba92d",
+  "build_id": "f8f73b344c66-20261226023859"
+ },
+ "report_commit_base": "341aa44e1ff3471847ec1fd8ab199b0e9ecd3851"
+}

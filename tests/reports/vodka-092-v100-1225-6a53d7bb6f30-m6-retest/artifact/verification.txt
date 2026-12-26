@@ -1,0 +1,18 @@
+outer artifact zip sha256 cc32438d9a8b7c73e10359ff9c42f9d52a9cd19f0b9cc08b00084f370166ddca (candidate-m6.zip 59735694 B, 3 entries: vodka-candidate/dist/vodka-win64.zip, vodka-candidate/dist/SHA256SUMS.txt, candidate092.json)
+inner vodka-win64.zip sha256 b6a909b90c07852f03fc428b3301bfb0fff0abfc8d99b1b0cacb42d1af4ed51e (59840509 B, 360 entries)
+SHA256SUMS line: b6a909b90c07852f03fc428b3301bfb0fff0abfc8d99b1b0cacb42d1af4ed51e  vodka-win64.zip
+BUILD-ID.txt 6a53d7bb6f30-20261226051026
+vodka.exe ddb67c174969847383eb9d817b02b7b83bacefe0f0d8406085f136ef71a825a9 (39942656 B) sha256 matches expected ddb67c174969847383eb9d817b02b7b83bacefe0f0d8406085f136ef71a825a9: True
+vodka-launcher.exe 2d4616d267ec293ddad7be58002211433e7464c3123d6af13a2355f256bba819 (21387776 B) sha256 matches expected 2d4616d267ec293ddad7be58002211433e7464c3123d6af13a2355f256bba819: True
+shader-replace files 342 (dxil 258, interface 7, other 77 .compute.views)
+scripts/get-runtimes.ps1 16210 B sha256 3acfcedc49a78e6fd018aab5b19c3323dcbcc6accb43fe3faeab0591547e7954
+candidate092.json source_tree 0672e3b0c2dde25e65a506ea43bd087646175c3b
+candidate092.json source_commit 6a53d7bb6f30c1a6de8d0f55f5f558faa9d61638
+candidate092.json maintenance_stage isolated-v100-retest-directory-breadcrumb
+candidate092.json post_patches 126
+candidate092.json hardware_test_base df46c44f2014e4a85d68f020f70ad486f50be48d
+candidate092.json hardware_test_wrapper c7fe23eff1c6d22aa45e91d062dd57e102c8a48c
+candidate092.json candidate True production_ready False compact_experiment False
+expected inner zip sha256 per prompt/research/maintenance-6/README.md b6a909b90c07852f03fc428b3301bfb0fff0abfc8d99b1b0cacb42d1af4ed51e matches: True
+expected outer sha256 per research/maintenance-6/README.md cc32438d9a8b7c73e10359ff9c42f9d52a9cd19f0b9cc08b00084f370166ddca matches: True
+expected BUILD-ID 6a53d7bb6f30-20261226051026 matches: True
