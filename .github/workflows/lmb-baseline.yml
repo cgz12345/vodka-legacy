@@ -61,7 +61,12 @@ jobs:
           RUST_TEST_THREADS: '1'
           # Do not silently skip native DXIL validation on CI for NoMesh scratch.
           LMB_REQUIRE_DXIL_VALIDATOR: '1'
-        run: cargo test --locked -p larp-shader --lib
+        run: |
+          cargo test --locked -p larp-shader --lib 2>&1 | Tee-Object -FilePath shader-tests.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -LiteralPath shader-tests.log -Pattern 'direct_mesh_grouped_capacity_preserves_both_title_groups.*ok' -Quiet)) {
+            throw 'Required WARP grouped direct capacity fixture missing'
+          }
       - name: Native NoMesh root, bank and indirect WARP fixtures
         if: ${{ !cancelled() && steps.runtime.outcome == 'success' }}
         working-directory: lmb-candidate
@@ -75,10 +80,11 @@ jobs:
           cargo test --locked -p larp-gpu --lib nomesh_ -- --test-threads=1 2>&1 | Tee-Object -FilePath nomesh-tests.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $summary = Select-String -LiteralPath nomesh-tests.log -Pattern 'test result: ok\. (\d+) passed; 0 failed; 0 ignored' | Select-Object -Last 1
-          if (-not $summary -or [int]$summary.Matches[0].Groups[1].Value -lt 22) {
-            throw 'Expected at least twenty-two actual NoMesh tests, no failures or skips'
+          if (-not $summary -or [int]$summary.Matches[0].Groups[1].Value -lt 23) {
+            throw 'Expected at least twenty-three actual NoMesh tests, no failures or skips'
           }
           foreach ($required in @(
+            'nomesh_direct_large_read_only_uses_adaptive_envelope_without_group_loss',
             'nomesh_compute_pso_slots_share_live_exact_variant_and_retry',
             'nomesh_compute_pso_slots_warp_native_identity',
             'nomesh_private_variant_cells_separate_modes_and_build_once',

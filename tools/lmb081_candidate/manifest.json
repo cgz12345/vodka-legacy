@@ -1,7 +1,7 @@
 {
   "upstream_commit": "eb5ba05611369b495a6cdffde0dd7fe9fd794485",
   "upstream_tree": "52cc80ae81eef6891def36861bb824ea835d0864",
-  "source_tree": "adc3acc9d1c8862375460c182bb72d927580f5fb",
+  "source_tree": "e03c699d9329fb330ec649eed5b49f155a15c571",
   "candidate": true,
   "production_ready": false,
   "post_patches": [
@@ -384,6 +384,11 @@
       "name": "nomesh-share-private-compute-pso.patch",
       "sha256": "f696c9a863a996dabc40796b06fdd5a741103d031284354b5b62ad800abcf37b",
       "source_tree": "adc3acc9d1c8862375460c182bb72d927580f5fb"
+    },
+    {
+      "name": "nomesh-direct-adaptive-scratch.patch",
+      "sha256": "17c2714f9c4944e95b8517868b90cf5bdd0828119760c29810c20311a2b7a02b",
+      "source_tree": "e03c699d9329fb330ec649eed5b49f155a15c571"
     }
   ]
 }

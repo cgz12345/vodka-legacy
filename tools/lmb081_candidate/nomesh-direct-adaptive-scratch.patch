@@ -1,0 +1,201 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index a18ddb6..ef84df0 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -801,9 +801,61 @@ fn nomesh_scratch_preference(dedicated:u64,budget:u64,used:u64,read_only:bool)->
+     NOMESH_BASE_SCRATCH
+ }
+ 
++/// Direct group counts are known on the CPU. Keep small draws on the
++/// original precisely-sized allocation; only read-only commands that
++/// actually exceed the baseline slice need the shared adaptive decision.
++fn nomesh_direct_request(group_bytes: u32, groups: u32, read_only: bool) -> Option<(u64, bool)> {
++    let total = u64::from(group_bytes) * u64::from(groups);
++    if group_bytes == 0 || groups == 0 || u64::from(group_bytes) > NOMESH_BASE_SCRATCH {
++        return None;
++    }
++    let needed = total.min(NOMESH_BASE_SCRATCH).next_multiple_of(64 << 10);
++    Some((needed, read_only && total > NOMESH_BASE_SCRATCH))
++}
++
++#[test]
++fn nomesh_direct_large_read_only_uses_adaptive_envelope_without_group_loss() {
++    let base = NOMESH_BASE_SCRATCH;
++    let max = NOMESH_MAX_SCRATCH;
++    let group_bytes = 32 << 10;
++    assert_eq!(nomesh_direct_request(group_bytes, 1, true), Some((64 << 10, false)));
++    assert_eq!(nomesh_direct_request(group_bytes, 256, true), Some((base, false)));
++    assert_eq!(nomesh_direct_request(group_bytes, 257, true), Some((base, true)));
++    assert_eq!(nomesh_direct_request(group_bytes, 65535, false), Some((base, false)));
++    assert_eq!(nomesh_direct_request(0, 1, true), None);
++    assert_eq!(nomesh_direct_request(group_bytes, 0, true), None);
++    assert_eq!(nomesh_direct_request((base + 1) as u32, 1, true), None);
++    let layout = larp_shader::emit::MeshEmu {
++        threads: 128, max_vertices: 128, max_primitives: 128,
++        vertex_dwords: 63, prim_dwords: 0, reads_group_id: true, mapped_group_id: false,
++        vertex_outputs: Vec::new(), prim_outputs: Vec::new(),
++    };
++    assert_eq!(layout.checked_group_bytes(), Some(group_bytes));
++    // Direct dispatches may exceed the API's per-chunk 65535 limit.
++    // Both allocation envelopes preserve the identical original IDs.
++    for groups in [1, 256, 257, 65535, 65536, 131073] {
++        let mut totals = Vec::new();
++        for bytes in [base, max] {
++            let mut end = 0;
++            let mut count = 0;
++            for c in larp_shader::emit::MeshDirectChunks::new(&layout, 0, groups, bytes).unwrap() {
++                assert_eq!(c.title_base_group, end);
++                assert!(u64::from(c.scratch_bytes) <= bytes && c.groups <= 65535);
++                assert_eq!(c.draw_vertices, c.groups * 128 * 3);
++                end += c.groups;
++                count += 1;
++            }
++            assert_eq!(end, groups);
++            totals.push(count);
++        }
++        assert!(totals[1] <= totals[0]);
++        if groups == 65535 { assert_eq!(totals, [256, 32]); }
++    }
++}
++
+ /// An 8 MiB allocation from an earlier direct draw or a side-effect
+ /// indirect is not yet a decision about the read-only packet envelope.
+-/// In a mixed list the first eligible read-only indirect may grow it once.
++/// In a mixed list the first eligible large direct or read-only indirect may grow it once.
+ /// Subsequent read-only draws reuse that decision (including a fallback).
+ fn nomesh_indirect_reuse(bytes: u64, read_only: bool, sized_read_only: bool) -> Option<u64> {
+     if bytes < NOMESH_BASE_SCRATCH || (read_only && !sized_read_only) { return None; }
+@@ -10340,14 +10392,23 @@ impl State {
+             return false;
+         }
+         let Some(group_bytes) = emu.layout.checked_group_bytes() else { return false; };
+-        const SCRATCH_MAX: u64 = 8 << 20;
+-        let needed = (u64::from(group_bytes) * u64::from(groups)).min(SCRATCH_MAX)
+-            .max(u64::from(group_bytes)).next_multiple_of(64 << 10);
+-        if needed > SCRATCH_MAX { return false; }
+-        if !self.ensure_nomesh_scratch(list, needed) { return false; }
++        // A small direct command must not allocate a full indirect
++        // envelope. Large read-only commands use the same budget-aware
++        // shared decision and allocation as indirect commands. The title
++        // store/side-effect path keeps the original 8 MiB maximum.
++        let large = u64::from(group_bytes) * u64::from(groups) > NOMESH_BASE_SCRATCH;
++        let read_only = large && crate::pipeline::host::nomesh_read_only_pair(&emu.compute, p);
++        let Some((needed, adaptive)) = nomesh_direct_request(group_bytes, groups, read_only) else { return false; };
++        let bytes = if adaptive {
++            let Some(bytes) = self.ensure_nomesh_indirect_scratch(list, true) else { return false; };
++            bytes
++        } else {
++            if !self.ensure_nomesh_scratch(list, needed) { return false; }
++            self.nomesh_scratch.as_ref().expect("scratch allocated").bytes.min(NOMESH_BASE_SCRATCH)
++        };
+         let mut scratch = self.nomesh_scratch.take().expect("scratch allocated");
+         let ran = (|| {
+-            let Some(chunks) = larp_shader::emit::MeshDirectChunks::new(&emu.layout, 0, groups, scratch.bytes.min(NOMESH_BASE_SCRATCH)) else { return false; };
++            let Some(chunks) = larp_shader::emit::MeshDirectChunks::new(&emu.layout, 0, groups, bytes) else { return false; };
+             // SAFETY: the allocation is held by both this recording state
+             // and the host list. Only this direct queue uses its private VA.
+             let gpu = unsafe { scratch.buffer.GetGPUVirtualAddress() };
+diff --git a/crates/larp-shader/src/emit/mesh_raster_tests.rs b/crates/larp-shader/src/emit/mesh_raster_tests.rs
+index c072957..8b3c854 100644
+--- a/crates/larp-shader/src/emit/mesh_raster_tests.rs
++++ b/crates/larp-shader/src/emit/mesh_raster_tests.rs
+@@ -25,6 +25,10 @@ fn layout() -> MeshEmu {
+ }
+ 
+ fn shaders(emu: &MeshEmu) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
++    shaders_with_group_tiles(emu, false)
++}
++
++fn shaders_with_group_tiles(emu: &MeshEmu, tile_groups: bool) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+     let mut cs = Shader::new(false);
+     let mut scratch = MeshScratch::new(&mut cs, emu).unwrap();
+     let group = scratch.title_group(&mut cs);
+@@ -43,6 +47,24 @@ fn shaders(emu: &MeshEmu) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+     let w = cs.m.i32(1.0f32.to_bits());
+     let positive_or_zero = cs.m.select(block, l1, hi, zero);
+     let x = cs.m.select(block, l0, lo, positive_or_zero);
++    // In the grouped fixture, title GroupID (not chunk-local GroupID)
++    // places triangles 42/43 in distinct halves of the same viewport.
++    let x = if tile_groups {
++        use super::bitcode::Bin;
++        let parity = cs.m.bin(block, Bin::And, group, one);
++        let right = cs.m.cmp(block, pred::EQ, parity, one);
++        let left_min = cs.m.i32((-0.9f32).to_bits());
++        let left_max = cs.m.i32((-0.1f32).to_bits());
++        let left_mid = cs.m.i32((-0.5f32).to_bits());
++        let right_min = cs.m.i32(0.1f32.to_bits());
++        let right_max = cs.m.i32(0.9f32.to_bits());
++        let right_mid = cs.m.i32(0.5f32.to_bits());
++        let lo = cs.m.select(block, right, right_min, left_min);
++        let hi = cs.m.select(block, right, right_max, left_max);
++        let mid = cs.m.select(block, right, right_mid, left_mid);
++        let v = cs.m.select(block, l1, hi, mid);
++        cs.m.select(block, l0, lo, v)
++    } else { x };
+     let y = cs.m.select(block, l2, hi, lo);
+     let block = scratch.write_bits(&mut cs, block, false, 0, &[x,y,z,w], None).unwrap();
+     let block=if emu.vertex_dwords==5 {
+@@ -114,6 +136,39 @@ fn direct_mesh_compute_to_raster_two_chunks() {
+     }
+ }
+ 
++/// Actual native scratch/raster proof for growing direct slice capacity:
++/// both independent one-group dispatches and one larger two-group
++/// dispatch must produce the same two independently identifiable triangles.
++#[test]
++fn direct_mesh_grouped_capacity_preserves_both_title_groups() {
++    let emu = layout();
++    let bytes = u64::from(emu.group_bytes());
++    let (cs, vs, ps) = shaders_with_group_tiles(&emu, true);
++    for capacity in [bytes, bytes * 2] {
++        let chunks: Vec<_> = MeshDirectChunks::new(&emu, 42, 2, capacity).unwrap().collect();
++        assert_eq!(chunks.len(), if capacity == bytes { 2 } else { 1 });
++        assert_eq!(chunks.iter().map(|c| c.groups).sum::<u32>(), 2);
++        assert_eq!(chunks[0].title_base_group, 42);
++        #[cfg(windows)]
++        {
++            use super::validator::Validator;
++            match Validator::load(Validator::default_path().as_deref()) {
++                Ok(mut v) => {
++                    let (mut cs, mut vs, mut ps) = (cs.clone(), vs.clone(), ps.clone());
++                    for shader in [&mut cs, &mut vs, &mut ps] {
++                        v.validate(shader).expect("grouped capacity raster DXIL validation");
++                    }
++                    warp_render(&cs,&vs,None,&ps,&chunks,false,RasterDraw::DirectGrouped);
++                }
++                Err(error) if std::env::var_os("LMB_REQUIRE_DXIL_VALIDATOR").is_some() => panic!("{error}"),
++                Err(_) => {},
++            }
++        }
++    }
++    // Keep generated code exercised in non-Windows CPU suites too.
++    assert!(!cs.is_empty() && !vs.is_empty() && !ps.is_empty());
++}
++
+ #[test]
+ fn direct_mesh_synthetic_barycentrics_rasterize_actual_weights() {
+     let emu=layout();
+@@ -242,7 +297,7 @@ fn ordinary_triangle_geometry_emits_true_packed_corners_and_weights() {
+ 
+ #[cfg(windows)]
+ #[derive(Clone, Copy)]
+-enum RasterDraw { Direct, Indirect { indexed: bool } }
++enum RasterDraw { Direct, DirectGrouped, Indirect { indexed: bool } }
+ 
+ #[cfg(windows)]
+ fn warp_render(cs: &[u8], vs: &[u8], gs:Option<&[u8]>, ps: &[u8], chunks: &[super::MeshDirectChunk], bary:bool, draw:RasterDraw) {
+@@ -395,10 +450,11 @@ fn warp_render(cs: &[u8], vs: &[u8], gs:Option<&[u8]>, ps: &[u8], chunks: &[supe
+             list.SetGraphicsRootSignature(&raster_root);
+             list.SetPipelineState(&raster);
+             list.SetGraphicsRootShaderResourceView(0,scratch.GetGPUVirtualAddress());
+-            let left = i as i32*8;
++            let (left, width) = if matches!(draw, RasterDraw::DirectGrouped) { (0, W as i32) }
++                else { (i as i32 * 8, 8) };
+             list.RSSetViewports(&[D3D12_VIEWPORT { TopLeftX:left as f32,TopLeftY:0.0,
+-                Width:8.0,Height:H as f32,MinDepth:0.0,MaxDepth:1.0 }]);
+-            list.RSSetScissorRects(&[RECT { left,top:0,right:left+8,bottom:H as i32 }]);
++                Width:width as f32,Height:H as f32,MinDepth:0.0,MaxDepth:1.0 }]);
++            list.RSSetScissorRects(&[RECT { left,top:0,right:left+width,bottom:H as i32 }]);
+             if let Some((args,index,sig))=&indirect {
+                 if let Some(ib)=index {
+                     list.IASetIndexBuffer(Some(&D3D12_INDEX_BUFFER_VIEW{

@@ -867,3 +867,34 @@ and expiration/recreation. Both new fixtures are required by name and
 the gate increases to >=22 passed, no skips; existing indirect GPU
 readback fixtures stay unchanged. No physical V100 launch or FPS gain
 has been measured by Stage57 itself.
+
+### Stage 58: use the existing budget-aware adaptive geometry envelope for large direct mesh commands
+
+The earlier scratch-growth fix applied only to indirect title mesh
+commands. The direct path still limited every dispatch/draw pair to 8 MiB,
+even if the same list already held a 64 MiB geometry allocation. For a
+32 KiB/group shape and 65,535 direct groups the old planner emitted 256
+complete compute/raster pairs; the available 64 MiB slice needs only 32.
+That is an exact reduction of packet recording and transitions, not a
+physical FPS measurement.
+
+Keep direct requests at their known small size when they fit 8 MiB.
+Only larger commands with the existing exact read-only compute/raster
+proof use the same one-time per-list budget-aware allocation/growth
+decision as indirect commands. The original side-effect and one-group
+size restrictions remain unchanged. Unsupported layouts, allocation
+failure, unknown adapter/low VRAM, pressure, or ineligible shaders
+retain the previously proven behavior; no changes to the geometry
+layout, title group IDs, queue, raster PSO, or intervening resource
+barriers. The actual planner fixture proves identical complete group
+coverage for both envelopes on boundaries through 131,073 groups and
+requires 256 -> 32 packets for the 65,535-group example.
+
+Mandatory grouped direct native shader fixture uses actual generated
+compute/unpack/pixel DXIL and system WARP to render distinct title group
+IDs 42 and 43 in different halves of one viewport, both as separate
+one-group packets and as a single two-group packet. The two exact
+integer pixel readbacks must agree with the independent expected
+material IDs and outside-triangle sentinel for both layouts. The
+Windows mandatory shader/native gates explicitly require the new fixture
+by name; no previous fixture or validation requirement is relaxed.
