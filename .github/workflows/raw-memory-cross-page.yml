@@ -47,14 +47,14 @@ jobs:
           $ledger = Get-Content candidate092.json -Raw | ConvertFrom-Json
           if ($ledger.source_tree -ne "df46c44f2014e4a85d68f020f70ad486f50be48d" -or $ledger.production_ready -or $ledger.maintenance_stage -ne "isolated-v100-retest-input-fault-evidence") { throw "invalid isolated maintenance receipt" }
           $gz = 'research/raw-memory-cross-page/page-crossing.patch.gz'
-          if ((Get-FileHash $gz -Algorithm SHA256).Hash.ToLowerInvariant() -ne '978a26d0f96d038d879a07f5d8603b4c45277b2707967e8ccfe756a8065aa810') { throw 'wrong patch archive' }
+          if ((Get-FileHash $gz -Algorithm SHA256).Hash.ToLowerInvariant() -ne '2d19b886a7d9b1f83b5a9e3bc7fd558982117db7724f70949d606b39a5d6ea12') { throw 'wrong patch archive' }
           python -c "import gzip,pathlib; pathlib.Path('page-crossing.patch').write_bytes(gzip.decompress(pathlib.Path('research/raw-memory-cross-page/page-crossing.patch.gz').read_bytes()))"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $patch = (Resolve-Path 'page-crossing.patch').Path
-          if ((Get-FileHash $patch -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'e0501edbc324157ad5543de51b820cb9480f90d6d7d60d11a3d1768ff0333927') { throw 'wrong patch bytes' }
+          if ((Get-FileHash $patch -Algorithm SHA256).Hash.ToLowerInvariant() -ne '3d5f81d1d103ebadc18ca7c947e2de8afdca930f6239b4b86f6163943d078c79') { throw 'wrong patch bytes' }
           git -C vodka-candidate apply --index --whitespace=error-all $patch
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ((git -C vodka-candidate write-tree) -ne '4aea40dc579cf4e25bb37846636280b9f1007b98') { throw 'wrong research tree' }
+          if ((git -C vodka-candidate write-tree) -ne '020dc30785e6e8ba02fbdfcd1163872d97accc22') { throw 'wrong research tree' }
       - uses: actions/cache@v4
         continue-on-error: true
         with:
