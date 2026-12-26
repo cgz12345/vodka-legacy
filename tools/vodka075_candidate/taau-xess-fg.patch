@@ -1,0 +1,520 @@
+diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
+index 19d7ff5..26fd82f 100644
+--- a/apps/larp/src/run.rs
++++ b/apps/larp/src/run.rs
+@@ -261,6 +261,13 @@ pub fn run(
+     larp_hle::modules::placement::start();
+     // The settings file before the hooks that read it.
+     larp_hle::settings::load(larp_hle::runtime::title().settings_file());
++    if larp_hle::dlss::native_requested() && larp_hle::xefg::on() {
++        let registered = crate::hooks::camera_source(&hash, image.base());
++        if registered {
++            larp_hle::xefg::enable_native_taau();
++        }
++        tracing::info!(registered, "TAAU XeSS FG: native camera source");
++    }
+     larp_loader::report_crashes();
+     if std::env::var_os("LARP_PARACHUTE_GUARD").is_some_and(|value| value == "1") {
+         if larp_loader::enable_parachute_guard(&hash, image.base()) {
+diff --git a/crates/larp-gpu/src/dlss.rs b/crates/larp-gpu/src/dlss.rs
+index 80ba2e1..42e84f5 100644
+--- a/crates/larp-gpu/src/dlss.rs
++++ b/crates/larp-gpu/src/dlss.rs
+@@ -64,6 +64,11 @@ pub fn wanted() -> bool {
+     *ON.get_or_init(|| std::env::var("LARP_UPSCALER").map_or(true, |v| !v.trim().eq_ignore_ascii_case("off")))
+ }
+ 
++/// Whether startup settings select the title's own upscaler.
++pub fn native_requested() -> bool {
++    !wanted() || ASKED_UPSCALER.load(Relaxed) == OWN
++}
++
+ /// The upscalers: the title's own (TAA2), DLSS, FSR, XeSS.
+ pub const OWN: u32 = 0;
+ pub const DLSS: u32 = 1;
+@@ -274,6 +279,9 @@ fn unavailable(asked: u32, why: &str, missing: &[OnceLock<String>]) -> String {
+ /// for: which answers (and FSR's version), why one asked is not there, or
+ /// when what is asked is taken; empty with nothing to say.
+ pub fn status() -> String {
++    if !wanted() {
++        return "Game Default (TAAU) is active.".to_owned();
++    }
+     if let Some(why) = NOT_USED.get() {
+         return unavailable(ASKED_UPSCALER.load(Relaxed), why, &MISSING);
+     }
+@@ -295,6 +303,7 @@ pub fn status() -> String {
+             FSR => said.push(crate::fsr::version().map_or("FSR answers.".to_owned(), |v| format!("FSR {v} answers."))),
+             DITTO => said.push(crate::fsr::version_for(crate::ffx::Library::Ditto).map_or("DittoSR answers.".to_owned(), |v| format!("DittoSR {v} answers."))),
+             XESS => said.push(crate::xess::version().map_or("XeSS answers.".to_owned(), |v| format!("XeSS {v} answers."))),
++            OWN => said.push("Game Default (TAAU) is active.".to_owned()),
+             _ => {}
+         },
+     }
+diff --git a/crates/larp-gpu/src/dlssfg.rs b/crates/larp-gpu/src/dlssfg.rs
+index caefafe..27dedb7 100644
+--- a/crates/larp-gpu/src/dlssfg.rs
++++ b/crates/larp-gpu/src/dlssfg.rs
+@@ -310,6 +310,9 @@ pub fn status() -> String {
+             None => String::new(),
+         };
+         return match crate::xefg::status() {
++            Some((version, shown)) if crate::xefg::native_taau() && !crate::dlss::on() => {
++                format!("Game Default (TAAU) + Intel XeSS {version} Frame Generation {shown}x active{cap_note}.")
++            }
+             Some((version, shown)) => {
+                 format!("Intel XeSS {version} {shown}x generates (chosen at startup){cap_note}; these entries count in a run without it.")
+             }
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 27d355c..1f58434 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -7058,7 +7058,7 @@ impl State {
+     /// Runs a dispatch on the host. `threads`: x, y and z count threads
+     /// (`DispatchX` with the hardware's `USE_THREAD_DIMENSIONS`), else
+     /// thread groups.
+-    pub(crate) fn dispatch(&mut self, list: &HostList, x: u32, y: u32, z: u32, threads: bool) {
++    pub(crate) fn dispatch(&mut self, list: &HostList, title_list: This, x: u32, y: u32, z: u32, threads: bool) {
+         self.rect_indirect_cache = None;
+         if crate::pipeline::is_skipped(self.pipeline as This) {
+             DROPPED.fetch_add(1, Ordering::Relaxed);
+@@ -7161,6 +7161,9 @@ impl State {
+         self.note_views(list, true, None);
+         inc_dispatched();
+         if ![x, y, z].contains(&0) {
++            if crate::xefg::native_taau() && !title_list.is_null() {
++                self.capture_native_taau(list, title_list, p);
++            }
+             self.ambient_after_dispatch(list, p);
+         }
+     }
+@@ -9370,6 +9373,81 @@ impl State {
+         }
+     }
+ 
++    fn capture_native_taau(&self, list: &HostList, title_list: This, p: &HostPipeline) {
++        // The native temporal resolve. Use its inputs before the next pass reuses them.
++        const TAAU_RESOLVE: &str = "22f4971293b8fdcc";
++        if !crate::xefg::presents() || crate::dlss::on()
++            || p.stages.first().is_none_or(|stage| stage.shader.hash != TAAU_RESOLVE)
++        {
++            return;
++        }
++
++        let input = match self.native_taau_inputs() {
++            Ok(input) => input,
++            Err(reason) => {
++                static WARNED: std::sync::Once = std::sync::Once::new();
++                WARNED.call_once(|| tracing::warn!(reason, "TAAU XeSS FG: native pass inputs unavailable"));
++                crate::dlssfg::missing(title_list);
++                return;
++            }
++        };
++        static SAID: std::sync::Once = std::sync::Once::new();
++        SAID.call_once(|| tracing::info!(
++            render = ?input.render, output = ?input.upscale,
++            "TAAU XeSS FG: native pass inputs validated"
++        ));
++        crate::dlssfg::dispatched(list, title_list, &input);
++    }
++
++    fn native_taau_inputs(&self) -> Result<crate::dlssfg::Dispatched, &'static str> {
++        use windows::Win32::Graphics::Dxgi::Common::{
++            DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16_FLOAT, DXGI_FORMAT_R32G8X24_TYPELESS,
++        };
++
++        // This resolve reads the scene depth and motion and writes the resolved HDR image.
++        let depth = self.resolve_table_resource(true, 1, 32).ok_or("depth descriptor missing")? as This;
++        let vectors = self.resolve_table_resource(true, 1, 80).ok_or("motion descriptor missing")? as This;
++        let output = self.resolve_table_resource(true, 1, 160).ok_or("output descriptor missing")? as This;
++        let extent = |resource, format| {
++            let resource = crate::resource::host_copy_made(resource)?;
++            // SAFETY: the live resource is held by the Arc until the description is read.
++            let desc = unsafe { resource.texture.GetDesc() };
++            let size = [u32::try_from(desc.Width).ok()?, desc.Height];
++            (desc.Format == format && crate::fsr::resource_fits(&resource.texture, size)).then_some(size)
++        };
++        let render = extent(depth, DXGI_FORMAT_R32G8X24_TYPELESS).ok_or("depth texture mismatch")?;
++        let motion = extent(vectors, DXGI_FORMAT_R16G16_FLOAT).ok_or("motion texture mismatch")?;
++        let upscale = extent(output, DXGI_FORMAT_R16G16B16A16_FLOAT).ok_or("output texture mismatch")?;
++        if !native_taau_extents(render, motion, upscale) {
++            return Err("incompatible native depth, motion and output sizes");
++        }
++
++        let camera = crate::dlssfg::current_camera().ok_or("camera viewport unavailable")?;
++        let fov = camera.fov_degrees.to_radians();
++        if !camera.near.is_finite() || !camera.far.is_finite()
++            || !(0.01..3.1).contains(&fov)
++            || camera.near.min(camera.far) <= 0.0 || camera.near == camera.far
++        {
++            return Err("camera projection parameters invalid");
++        }
++        Ok(crate::dlssfg::Dispatched {
++            depth,
++            vectors,
++            render,
++            upscale,
++            // The scene stores previous minus current screen position in render pixels.
++            // TAAU normalizes it for history UVs; XeSS consumes it in pixels.
++            vectors_scale: [1.0; 2],
++            jitter: [0.0; 2],
++            reset: false,
++            planes: [camera.near, camera.far],
++            fov,
++            depth_inverted: true,
++            vectors_jittered: false,
++            vectors_at_output: false,
++        })
++    }
++
+     fn observe_rr_dispatch(&self, p: &HostPipeline) {
+         if !crate::rr::ready() {
+             return;
+@@ -13748,8 +13826,23 @@ pub(crate) fn depth_bounds(list: &HostList, min: f32, max: f32) {
+     }
+ }
+ 
++fn native_taau_extents(depth: [u32; 2], motion: [u32; 2], output: [u32; 2]) -> bool {
++    depth == motion && depth[0] > 0 && depth[1] > 0
++        && depth[0] <= output[0] && depth[1] <= output[1]
++}
++
+ #[cfg(test)]
+ mod tests {
++    #[test]
++    fn native_taau_uses_matching_nonzero_render_inputs_within_output() {
++        use super::native_taau_extents;
++
++        assert!(native_taau_extents([1280, 720], [1280, 720], [1920, 1080]));
++        assert!(native_taau_extents([2560, 1440], [2560, 1440], [2560, 1440]));
++        assert!(!native_taau_extents([0, 720], [0, 720], [1920, 1080]));
++        assert!(!native_taau_extents([1280, 720], [1920, 1080], [1920, 1080]));
++        assert!(!native_taau_extents([1920, 1080], [1920, 1080], [1280, 720]));
++    }
+     use super::*;
+ 
+     #[test]
+diff --git a/crates/larp-gpu/src/list.rs b/crates/larp-gpu/src/list.rs
+index 71c0967..57341b4 100644
+--- a/crates/larp-gpu/src/list.rs
++++ b/crates/larp-gpu/src/list.rs
+@@ -2699,12 +2699,12 @@ mod state {
+     pub(super) extern "system" fn dispatch(this: This, x: u32, y: u32, z: u32) {
+         let _zone = larp_tracy::zone_fine!("list: dispatch");
+         super::count_dispatch();
+-        with_state(this, |list, s| s.dispatch(list, x, y, z, false));
++        with_state(this, |list, s| s.dispatch(list, this, x, y, z, false));
+     }
+     /// `DispatchX`; `threads`: x, y and z count threads.
+     pub(super) fn dispatch_x(this: This, x: u32, y: u32, z: u32, threads: bool) {
+         super::count_dispatch();
+-        with_state(this, |list, s| s.dispatch(list, x, y, z, threads));
++        with_state(this, |list, s| s.dispatch(list, this, x, y, z, threads));
+     }
+     /// `DispatchMesh(x, y, z)` (the PC method of List6); the title's mesh
+     /// programs take `x` groups only.
+diff --git a/crates/larp-gpu/src/list/thin.rs b/crates/larp-gpu/src/list/thin.rs
+index bcf593d..e2d8c0d 100644
+--- a/crates/larp-gpu/src/list/thin.rs
++++ b/crates/larp-gpu/src/list/thin.rs
+@@ -70,6 +70,11 @@ const MOST_THREADS: usize = 32;
+ pub(crate) fn on() -> bool {
+     static ON: OnceLock<bool> = OnceLock::new();
+     *ON.get_or_init(|| {
++        // The native resolve reads its camera on the recording title thread.
++        // List replay workers have no title TLS from which to read that viewport.
++        if crate::xefg::native_taau() {
++            return false;
++        }
+         let asked = std::env::var("LARP_DEFER_LISTS").ok().map(|v| v.trim().to_ascii_lowercase());
+         let auto = asked.as_deref() == Some("auto");
+         // Default ON in VODKA (benchmarked +6.8% city FPS, 100% GPU util); opt out via `LARP_DEFER_LISTS=0`/`off`.
+@@ -2798,7 +2803,7 @@ fn translate(list: This, stream: &[u64], abandoned: &AtomicBool) -> (u64, bool)
+                 let _zone = larp_tracy::zone_fine!("list: dispatch");
+                 counts.dispatches += 1;
+                 let (x, y, z) = (word(w, 0) as u32, word(w, 1) as u32, word(w, 2) as u32);
+-                super::with_back_state(back_mut(), |host, s| { host.flush_mesh_emu(); s.dispatch(host, x, y, z, false) });
++                super::with_back_state(back_mut(), |host, s| { host.flush_mesh_emu(); s.dispatch(host, std::ptr::null_mut(), x, y, z, false) });
+             }
+             op if op == Plain::DISPATCH_X as u64 => {
+                 let _zone = larp_tracy::zone_fine!("list: dispatch");
+@@ -2812,7 +2817,7 @@ fn translate(list: This, stream: &[u64], abandoned: &AtomicBool) -> (u64, bool)
+                 #[cfg(feature = "diagnostics")]
+                 super::note_dispatch_x_flags(flags);
+                 let threads = flags & super::USE_THREAD_DIMENSIONS != 0;
+-                super::with_back_state(back_mut(), |host, s| { host.flush_mesh_emu(); s.dispatch(host, x, y, z, threads) });
++                super::with_back_state(back_mut(), |host, s| { host.flush_mesh_emu(); s.dispatch(host, std::ptr::null_mut(), x, y, z, threads) });
+             }
+             op if op == Plain::DISPATCH_MESH as u64 => {
+                 let _zone = larp_tracy::zone_fine!("list: mesh dispatch");
+diff --git a/crates/larp-gpu/src/xefg.rs b/crates/larp-gpu/src/xefg.rs
+index f6bee32..e404024 100644
+--- a/crates/larp-gpu/src/xefg.rs
++++ b/crates/larp-gpu/src/xefg.rs
+@@ -8,7 +8,7 @@
+ //! our copies of its depth and motion vectors, its jitter and motion-vector scale, the camera), tagged on the list
+ //! that copies the frame into the back buffer ([`tag`]), with the picture before the title's interface planes as the
+ //! HUD-less picture: the interface is kept out of the generated frames. Works with any upscaler of the layer's (FSR,
+-//! XeSS, DLSS), not with the title's own (no dispatch of ours gives the inputs).
++//! XeSS, DLSS), or with the supported native TAAU resolve when requested at startup.
+ //!
+ //! Ported from MrEikka/jaxe (GPL-3.0, as larp), `crates/jaxe-gpu/src/xefg.rs`. While its swap chain presents,
+ //! FSR/DLSS frame generation ([`crate::dlssfg`]) and AMD's swap chain ([`crate::fsrfg`]) stay off: one generator.
+@@ -156,6 +156,16 @@ fn asked() -> u32 {
+ }
+ 
+ static STARTUP_REQUEST: OnceLock<u32> = OnceLock::new();
++static NATIVE_TAAU: AtomicBool = AtomicBool::new(false);
++
++/// Enable native inputs after resolving the title's camera source at startup.
++pub fn enable_native_taau() {
++    NATIVE_TAAU.store(true, Release);
++}
++
++pub(crate) fn native_taau() -> bool {
++    NATIVE_TAAU.load(Acquire)
++}
+ static OBSERVED_FLAGS: AtomicU32 = AtomicU32::new(u32::MAX);
+ static FRAME_REASON: Mutex<String> = Mutex::new(String::new());
+ static CAPTURE_STAGE: AtomicU32 = AtomicU32::new(0);
+@@ -209,12 +219,14 @@ pub(crate) fn frame_reason(reason: &str) {
+ }
+ 
+ pub(crate) fn waiting_status() -> String {
+-    if !crate::dlss::on() {
+-        return "XeSS FG: select a layer upscaler (FSR, XeSS, DLSS or DittoSR)".to_owned();
++    let native = !crate::dlss::on();
++    if native && !native_taau() {
++        return "XeSS FG: restart with Game Default (TAAU) on a supported title, or select a layer upscaler.".to_owned();
+     }
+     let reason = FRAME_REASON.lock().unwrap_or_else(|e| e.into_inner());
+-    if reason.is_empty() {
+-        format!("XeSS FG: {}", missing_reason())
++    let reason = if reason.is_empty() { missing_reason() } else { reason.as_str() };
++    if native {
++        format!("XeSS FG with TAAU: {reason}")
+     } else {
+         format!("XeSS FG: {reason}")
+     }
+@@ -266,7 +278,7 @@ pub(crate) fn unavailable_status() -> String {
+ }
+ 
+ /// XeSS frame generation is asked for in this run (the upscaler dispatch then gathers its inputs).
+-pub(crate) fn on() -> bool {
++pub fn on() -> bool {
+     STARTUP_REQUEST.get().copied().unwrap_or_else(asked) > 0
+ }
+ 
+diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
+index 6d7b4d3..95d3ec0 100644
+--- a/crates/larp-hle/src/settings.rs
++++ b/crates/larp-hle/src/settings.rs
+@@ -108,6 +108,15 @@ impl Opt {
+         }
+     }
+ 
++    /// Keep a forced native upscaler's display label without changing the environment value.
++    fn environment_text(&self, text: &str, value: f64) -> String {
++        if self.def.target == Target::Upscaler && value == 0.0 {
++            self.text(self.def.choices.iter().position(|choice| choice.value == value))
++        } else {
++            text.to_owned()
++        }
++    }
++
+     /// A number as its choice's text if one has it.
+     fn number(&self, v: f64) -> String {
+         if let Some(c) = self.def.choices.iter().find(|c| (c.value - v).abs() < 1e-4) {
+@@ -1956,6 +1965,7 @@ mod tests {
+             let i = def.choices.iter().position(|choice| choice.text == "off").unwrap();
+             let opt = Opt { def, wanted: Some(i), running: Some(i), queued: None, title: None, env: None };
+             assert_eq!(opt.text(Some(i)), expected);
++            assert_eq!(opt.environment_text("off", opt.def.choices[i].value), expected);
+             assert_eq!(opt.def.choices[i].text, "off");
+         }
+     }
+diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings/menu.rs
+index d79a240..14c9ac5 100644
+--- a/crates/larp-hle/src/settings/menu.rs
++++ b/crates/larp-hle/src/settings/menu.rs
+@@ -1034,8 +1034,8 @@ fn show(s: &mut State) {
+         let label_tone = if selected { Tone::Heading } else { Tone::Text };
+         let mut spans = vec![span(LABEL_AT, opt.def.label, label_tone)];
+         match (&opt.env, s.menu.edit.filter(|_| selected)) {
+-            (Some((text, _)), _) => {
+-                spans.push(span(VALUE_AT, text.clone(), Tone::Fixed));
++            (Some((text, value)), _) => {
++                spans.push(span(VALUE_AT, opt.environment_text(text, *value), Tone::Fixed));
+                 spans.push(span(WHEN_AT, "environment", Tone::Fixed));
+             }
+             (None, Some(e)) => {
+@@ -1074,7 +1074,7 @@ fn show(s: &mut State) {
+             (Some((text, _)), Some(var)) => (
+                 format!("Fixed by {var}={text} in the environment; the file's value is not used."),
+                 Tone::Fixed,
+-                if o.def.target == Target::UpscalerScale {
++                if matches!(o.def.target, Target::Upscaler | Target::UpscalerScale) {
+                     super::ours_status(o.def)
+                 } else {
+                     String::new()
+diff --git a/launcher/src-tauri/src/process/environment.rs b/launcher/src-tauri/src/process/environment.rs
+index 82fa587..6e292bf 100644
+--- a/launcher/src-tauri/src/process/environment.rs
++++ b/launcher/src-tauri/src/process/environment.rs
+@@ -330,6 +330,12 @@ pub(super) fn build(
+     if let Some(mult) = xess_fg_mult {
+         if kind == Kind::Play {
+             child.env("LARP_XESS_FG", mult);
++            // Keep the title's own upscaler unhooked for native TAAU + XeSS FG.
++            if ctx.inherited("LARP_UPSCALER").is_none()
++                && saved_settings.get("upscaler").map(String::as_str) == Some("off")
++            {
++                child.env("LARP_UPSCALER", "off");
++            }
+         }
+     } else {
+         match resolve_mfg_unlocker(root, &paths.game_dir, launch, streamline_dir.is_some()) {
+diff --git a/launcher/src-tauri/src/process/tests_launch.rs b/launcher/src-tauri/src/process/tests_launch.rs
+index 5365acc..8922667 100644
+--- a/launcher/src-tauri/src/process/tests_launch.rs
++++ b/launcher/src-tauri/src/process/tests_launch.rs
+@@ -282,6 +282,30 @@ fn balanced_respects_xess_and_tolerates_missing_play_only_files() {
+     assert!(!root.join(MFG_UI_INI).exists());
+ }
+ 
++#[test]
++fn saved_taau_and_xess_generation_launch_as_native_taau() {
++    use std::ffi::OsStr;
++
++    let temp = tempfile::tempdir().unwrap();
++    let root = temp.path();
++    let cfg = shader_config(root);
++    let ini = settings::path(&cfg.paths.data_dir);
++    fs::create_dir_all(ini.parent().unwrap()).unwrap();
++
++    for (generator, multiplier, expected_xess, expected_upscaler) in [
++        ("xess", "2x", Some("2"), Some("off")),
++        ("xess", "off", None, None),
++        ("fsr", "2x", None, None),
++    ] {
++        let saved = format!("upscaler=off\nframe_generator={generator}\nframe_generation={multiplier}\n");
++        fs::write(&ini, &saved).unwrap();
++        let child = prepare_command_for_adapter(&cfg, root, Kind::Play, None).unwrap();
++        assert_eq!(child_env(&child, "LARP_XESS_FG"), expected_xess.map(OsStr::new));
++        assert_eq!(child_env(&child, "LARP_UPSCALER"), expected_upscaler.map(OsStr::new));
++        assert_eq!(fs::read_to_string(&ini).unwrap(), saved);
++    }
++}
++
+ #[test]
+ fn play_falls_back_only_for_missing_saved_bindings() {
+     let temp = tempfile::tempdir().unwrap();
+diff --git a/launcher/src/locales/ru.ts b/launcher/src/locales/ru.ts
+index 66b5e0e..979fe24 100644
+--- a/launcher/src/locales/ru.ts
++++ b/launcher/src/locales/ru.ts
+@@ -989,6 +989,7 @@ export default {
+   "Only used with DLSS Frame Generation.": "Используется с генерацией кадров DLSS.",
+   "Only when Upscaler Sharpening is on.": "Только если включено повышение резкости при масштабировании.",
+   "Game Default (TAAU)": "Как в игре (TAAU)",
++  "Choose XeSS for frame generation with Game Default (TAAU).": "Для генерации кадров со встроенным TAAU выберите XeSS.",
+   "Choose DLSS, FSR or XeSS to adjust this.": "Для настройки выберите DLSS, FSR или XeSS.",
+   "Only when Upscaler is set to DLSS or Auto (FSR uses built-in RCAS).": "Доступно, если выбрано DLSS или «Авто». В FSR применяется встроенный RCAS.",
+   "Only when Upscaler is set to DLSS or Auto (FSR/XeSS handle sharpening).": "Доступно для DLSS или режима «Авто». FSR и XeSS повышают резкость самостоятельно.",
+diff --git a/launcher/src/pages/play.ts b/launcher/src/pages/play.ts
+index 3a0acfd..e837d12 100644
+--- a/launcher/src/pages/play.ts
++++ b/launcher/src/pages/play.ts
+@@ -12,6 +12,7 @@ import {
+   frameGenerationOptions,
+   getFieldDimState,
+   isNvidiaGpu,
++  nativeTaauFrameGenHint,
+   renderResolutionSelectHtml,
+   renderSegmentedHtml,
+   renderUpscalerModeSelectHtml,
+@@ -239,7 +240,7 @@ function renderQuickGraphicsInner(): string {
+       renderSegmentedHtml('setting', 'upscaler', up, segmentedTitleControls.upscaler) +
+         renderUpscalerModeSelectHtml('quick-upscaler-mode', up === 'off'),
+       up === 'xess' && !wantsXessFg ? runtimeNote('xess') : '')}
+-    ${row(t('Frame generation'), pins?.frame_generation ? pinned : '',
++    ${row(t('Frame generation'), pins?.frame_generation ? pinned : t(nativeTaauFrameGenHint()),
+       renderSegmentedHtml('setting', 'frame_generation', fg, frameGenerationOptions()) + generatorSelect(generatorDisabled),
+       wantsXessFg ? runtimeNote('xess') : runtimeNote('dlss'))}
+     ${row(t('FPS cap'), pins?.frame_rate ? pinned : '', renderSegmentedHtml('setting', 'frame_rate', settingValue('frame_rate'), segmentedTitleControls.frame_rate))}
+diff --git a/launcher/src/render.ts b/launcher/src/render.ts
+index 115e8dc..faa0532 100644
+--- a/launcher/src/render.ts
++++ b/launcher/src/render.ts
+@@ -430,6 +430,12 @@ function renderUpscalerModeSelectHtml(id: string, disabled = false): string {
+     </div>`
+ }
+ 
++function nativeTaauFrameGenHint(): string {
++  return settingValue('upscaler') === 'off'
++    ? 'Choose XeSS for frame generation with Game Default (TAAU).'
++    : ''
++}
++
+ function renderTitleSettingRow(def: Definition): string {
+   const isRes = def.launchOnly && def.key === 'resolution'
+   const current = isRes ? state.config.launch.resolution : displayChoice(def.key)
+@@ -439,7 +445,7 @@ function renderTitleSettingRow(def: Definition): string {
+   const desc = dim.disabled && dim.offHint ? dim.offHint
+     : def.key === 'upscaler_mode' && isSeriesS() && !nativeAvailable()
+       ? 'Series S DLAA requires DLSS and a resolution up to 2560×1440.'
+-      : friendlyDescriptions[def.key] ?? def.description
++      : (def.key === 'frame_generator' && nativeTaauFrameGenHint()) || (friendlyDescriptions[def.key] ?? def.description)
+ 
+   let controlHtml = ''
+   let cellClass = 'setting-control-cell'
+@@ -501,7 +507,7 @@ function renderTitleSettingRow(def: Definition): string {
+           title="${tx('Reset {0}', t(def.label))}" aria-label="${tx('Reset {0}', t(def.label))}"${dim.disabled ? ' disabled' : ''}>${icons.revert}</button>
+         ${controlHtml}
+       </div>
+-      ${def.key === 'frame_generator' ? runtimeNote('dlss') : ''}
++      ${def.key === 'frame_generator' ? runtimeNote(settingValue('frame_generator') === 'xess' ? 'xess' : 'dlss') : ''}
+     </div>`
+ }
+ 
+@@ -696,6 +702,7 @@ function focusPath(key: string): void {
+ }
+ 
+ export {
++  nativeTaauFrameGenHint,
+   baseName,
+   compactGpuName,
+   displayChoice,
+diff --git a/launcher/tests/setting-save.test.mjs b/launcher/tests/setting-save.test.mjs
+index f635f6b..544e72f 100644
+--- a/launcher/tests/setting-save.test.mjs
++++ b/launcher/tests/setting-save.test.mjs
+@@ -10,7 +10,7 @@ import { vendor } from '../src/runtimePlan.ts'
+ const names = [
+   'saveTitleSetting', 'formatChoiceLabel', 'settingValue', 'frameGenerationOptions', 'isNvidiaGpu', 'isIntelGpu', 'neuralRenderingGpu',
+   'generatorSelect', 'detectHardware', 'compactGpuName', 'getFieldDimState', 'presetOverrides', 'renderQuickGraphicsInner', 'renderTitleSettingRow', 'refreshSettings',
+-  'formatSliderReadout',
++  'formatSliderReadout', 'nativeTaauFrameGenHint',
+ ]
+ const variables = ['TITLE_CASE']
+ const launcherState = statements.find(node => ts.isClassDeclaration(node) && node.name.text === 'LauncherState')
+@@ -86,6 +86,20 @@ test('Play and Settings wait for GPU detection before accepting Auto or reset, t
+   }
+ })
+ 
++test('Play and Settings explain XeSS frame generation for the native upscaler', async () => {
++  for (const tab of ['Play', 'Settings']) {
++    const app = detecting(tab, { upscaler: 'off', frame_generator: 'xess', frame_generation: '2x' })
++    app.probe.resolve(nvidia)
++    await app.done
++    assert.match(app.html, /Choose XeSS for frame generation with Game Default/)
++    app.values.upscaler = 'xess'
++    if (tab === 'Play') app.updateQuickGraphics()
++    else app.drawSettingsTabContent()
++    assert.doesNotMatch(app.html, /Choose XeSS for frame generation with Game Default/)
++    assert.equal(app.flashes.length, 0)
++  }
++})
++
+ test('NVIDIA, unknown and failed probes unlock Auto without rewriting high multipliers', async () => {
+   for (const gpu of [nvidia, { gpu: null }, undefined]) {
+     const app = detecting('Play', { frame_generator: 'xess', frame_generation: '4x' })
