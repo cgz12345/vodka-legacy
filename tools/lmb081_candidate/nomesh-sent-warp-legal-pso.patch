@@ -1,0 +1,157 @@
+diff --git a/crates/larp-gpu/src/draw/nomesh_sent_tests.rs b/crates/larp-gpu/src/draw/nomesh_sent_tests.rs
+index 2f9c3f5..b41fb06 100644
+--- a/crates/larp-gpu/src/draw/nomesh_sent_tests.rs
++++ b/crates/larp-gpu/src/draw/nomesh_sent_tests.rs
+@@ -6,7 +6,7 @@ use windows::Win32::Graphics::{
+     Direct3D::{D3D_FEATURE_LEVEL_12_0, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST, ID3DBlob, Fxc::D3DCompile},
+     Direct3D12::*,
+     Dxgi::{CreateDXGIFactory1, IDXGIAdapter, IDXGIFactory4,
+-        Common::{DXGI_FORMAT_R32_UINT, DXGI_SAMPLE_DESC}},
++        Common::{DXGI_FORMAT_R32_UINT, DXGI_FORMAT_UNKNOWN, DXGI_SAMPLE_DESC}},
+ };
+ use windows::core::{Interface, PCSTR, s};
+ 
+@@ -34,7 +34,11 @@ Output main(uint vid : SV_VertexID) {
+ }
+ "#;
+ const PS: &str = r#"
+-uint main(nointerpolation uint id : TEXCOORD0) : SV_Target0 { return id; }
++// Keep both native signatures in the same order and keep the system
++// input live on the PS side. The full-screen triangle has clip w=1.
++uint main(float4 p : SV_Position, nointerpolation uint id : TEXCOORD0) : SV_Target0 {
++    return p.w > 0.0 ? id : 0u;
++}
+ "#;
+ 
+ fn compile(src: &str, target: PCSTR) -> ID3DBlob {
+@@ -89,6 +93,39 @@ fn bytecode(b: &ID3DBlob) -> D3D12_SHADER_BYTECODE {
+     unsafe { D3D12_SHADER_BYTECODE { pShaderBytecode: b.GetBufferPointer(), BytecodeLength: b.GetBufferSize() } }
+ }
+ 
++/// If native state creation refuses, preserve the actual debug-layer
++/// messages rather than exposing only E_INVALIDARG. The layer is optional
++/// on a Windows runner, never the WARP execution or pixel assertions.
++fn pso_created(device: &ID3D12Device, context: &str,
++    result: windows::core::Result<ID3D12PipelineState>) -> ID3D12PipelineState {
++    result.unwrap_or_else(|error| {
++        if let Ok(info) = device.cast::<ID3D12InfoQueue>() {
++            // SAFETY: GetMessage writes into aligned storage of the queried
++            // size; its description is live for the duration of the print.
++            unsafe {
++                for i in 0..info.GetNumStoredMessages() {
++                    let mut len = 0;
++                    if info.GetMessage(i, None, &mut len).is_err() || len == 0 { continue; }
++                    let mut data = vec![0u64; len.div_ceil(std::mem::size_of::<u64>())];
++                    let message = data.as_mut_ptr().cast::<D3D12_MESSAGE>();
++                    if info.GetMessage(i, Some(message), &mut len).is_ok() {
++                        let m = &*message;
++                        let message = if m.pDescription.is_null() {
++                            std::borrow::Cow::Borrowed("<no description>")
++                        } else {
++                            std::ffi::CStr::from_ptr(m.pDescription.cast()).to_string_lossy()
++                        };
++                        eprintln!("D3D12 [{context}] severity={:?} id={:?}: {message}", m.Severity, m.ID);
++                    }
++                }
++            }
++        } else {
++            eprintln!("D3D12 [{context}]: debug info queue unavailable");
++        }
++        panic!("native {context} PSO creation failed: {error:?}");
++    })
++}
++
+ fn compute_pso(device: &ID3D12Device, root: &ID3D12RootSignature, code: &ID3DBlob) -> ID3D12PipelineState {
+     // SAFETY: borrowed COM object and blob live through creation.
+     unsafe {
+@@ -97,13 +134,40 @@ fn compute_pso(device: &ID3D12Device, root: &ID3D12RootSignature, code: &ID3DBlo
+         };
+         let result = device.CreateComputePipelineState(&desc);
+         std::mem::forget(desc.pRootSignature);
+-        result.unwrap()
++        pso_created(device, "compute", result)
+     }
+ }
+ 
+ fn raster_pso(device: &ID3D12Device, root: &ID3D12RootSignature, vs: &ID3DBlob, ps: &ID3DBlob) -> ID3D12PipelineState {
+-    let mut blend = D3D12_BLEND_DESC::default();
+-    blend.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL.0 as u8;
++    // windows-rs Default zeroes the descriptor; D3D12 enum values
++    // such as blend factors, comparison and stencil operations are not
++    // legal zero enumerators even if a corresponding feature is disabled.
++    // Use the same legal enumerators as the production GraphicsState.
++    let target = D3D12_RENDER_TARGET_BLEND_DESC {
++        BlendEnable: false.into(), LogicOpEnable: false.into(),
++        SrcBlend: D3D12_BLEND_ONE, DestBlend: D3D12_BLEND_ZERO,
++        BlendOp: D3D12_BLEND_OP_ADD,
++        SrcBlendAlpha: D3D12_BLEND_ONE, DestBlendAlpha: D3D12_BLEND_ZERO,
++        BlendOpAlpha: D3D12_BLEND_OP_ADD, LogicOp: D3D12_LOGIC_OP_NOOP,
++        RenderTargetWriteMask: D3D12_COLOR_WRITE_ENABLE_ALL.0 as u8,
++    };
++    let blend = D3D12_BLEND_DESC {
++        AlphaToCoverageEnable: false.into(), IndependentBlendEnable: false.into(),
++        RenderTarget: [target; 8],
++    };
++    let keep = D3D12_DEPTH_STENCILOP_DESC {
++        StencilFailOp: D3D12_STENCIL_OP_KEEP,
++        StencilDepthFailOp: D3D12_STENCIL_OP_KEEP,
++        StencilPassOp: D3D12_STENCIL_OP_KEEP,
++        StencilFunc: D3D12_COMPARISON_FUNC_ALWAYS,
++    };
++    let depth = D3D12_DEPTH_STENCIL_DESC {
++        DepthEnable: false.into(), DepthWriteMask: D3D12_DEPTH_WRITE_MASK_ZERO,
++        DepthFunc: D3D12_COMPARISON_FUNC_ALWAYS, StencilEnable: false.into(),
++        StencilReadMask: D3D12_DEFAULT_STENCIL_READ_MASK as u8,
++        StencilWriteMask: D3D12_DEFAULT_STENCIL_WRITE_MASK as u8,
++        FrontFace: keep, BackFace: keep,
++    };
+     // SAFETY: borrowed COM object and blobs live through creation.
+     unsafe {
+         let mut desc = D3D12_GRAPHICS_PIPELINE_STATE_DESC {
+@@ -111,16 +175,28 @@ fn raster_pso(device: &ID3D12Device, root: &ID3D12RootSignature, vs: &ID3DBlob,
+             VS: bytecode(vs), PS: bytecode(ps), BlendState: blend, SampleMask: u32::MAX,
+             RasterizerState: D3D12_RASTERIZER_DESC {
+                 FillMode: D3D12_FILL_MODE_SOLID, CullMode: D3D12_CULL_MODE_NONE,
+-                DepthClipEnable: true.into(), ..Default::default()
++                FrontCounterClockwise: false.into(),
++                DepthBias: D3D12_DEFAULT_DEPTH_BIAS,
++                DepthBiasClamp: D3D12_DEFAULT_DEPTH_BIAS_CLAMP,
++                SlopeScaledDepthBias: D3D12_DEFAULT_SLOPE_SCALED_DEPTH_BIAS,
++                DepthClipEnable: true.into(), MultisampleEnable: false.into(),
++                AntialiasedLineEnable: false.into(), ForcedSampleCount: 0,
++                ConservativeRaster: D3D12_CONSERVATIVE_RASTERIZATION_MODE_OFF,
++            },
++            DepthStencilState: depth,
++            InputLayout: D3D12_INPUT_LAYOUT_DESC {
++                pInputElementDescs: std::ptr::null(), NumElements: 0,
+             },
++            IBStripCutValue: D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_DISABLED,
+             PrimitiveTopologyType: D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE,
+-            NumRenderTargets: 1, SampleDesc: DXGI_SAMPLE_DESC {Count:1, Quality:0},
++            NumRenderTargets: 1, DSVFormat: DXGI_FORMAT_UNKNOWN,
++            SampleDesc: DXGI_SAMPLE_DESC {Count:1, Quality:0},
+             ..Default::default()
+         };
+         desc.RTVFormats[0] = DXGI_FORMAT_R32_UINT;
+         let result = device.CreateGraphicsPipelineState(&desc);
+         std::mem::forget(desc.pRootSignature);
+-        result.unwrap()
++        pso_created(device, "raster", result)
+     }
+ }
+ 
+@@ -167,6 +243,14 @@ fn nomesh_sent_warp_retains_volatile_roots_across_actual_compute_raster_packets(
+     // SAFETY: all resources/PSOs/root objects survive through completed
+     // fence. Root signature and packet offsets match the private ABI.
+     unsafe {
++        // Enable diagnostics before this fixture creates its device when
++        // the OS optional Graphics Tools component is installed.
++        let mut debug: Option<ID3D12Debug> = None;
++        if D3D12GetDebugInterface(&mut debug).is_ok() && let Some(debug) = debug {
++            debug.EnableDebugLayer();
++        } else {
++            eprintln!("OS D3D12 debug layer unavailable; native WARP remains required");
++        }
+         let factory: IDXGIFactory4 = CreateDXGIFactory1().unwrap();
+         let adapter: IDXGIAdapter = factory.EnumWarpAdapter().unwrap();
+         let mut d: Option<ID3D12Device> = None;

@@ -931,3 +931,28 @@ pixels [642,643,643,77,88,88,88,88,647,647] and count exactly 12 slot
 elisions and one whole-constant elision for both existing Sent
 implementations. Both fixtures are required in the >=25 no-skip NoMesh
 gate. No physical V100 FPS measurement is asserted.
+
+### Stage 60: correct the Stage59 native fixture PSO descriptor
+
+Actual Stage59 Windows CI run 51976943927 reached the WARP fixture but
+failed before recording any packets, at `CreateGraphicsPipelineState`
+with E_INVALIDARG; 24 other mandatory NoMesh tests passed. The fixture
+had zero-initialized blend/stencil/compare enumerators, whereas the
+production GraphicsState initializes valid values even for disabled
+features. Set all eight blend targets to legal disabled ONE/ZERO/ADD
+and NOOP state, and explicitly set disabled depth/stencil with valid
+comparison, KEEP operations, and masks; provide a legal rasterizer,
+empty input layout, disabled strip cut and unknown depth format. Keep
+SV_Position and TEXCOORD0 in identical VS-output and PS-input order,
+with the position input live (full-screen clip w=1); the expected pixel
+IDs remain exactly the same.
+Enable system debug diagnostics when available and print all native
+InfoQueue messages on PSO creation refusal. Debug-layer availability
+does not gate or skip the actual native WARP test.
+
+Only the fixture changes. The production Stage59 root-cache behavior,
+ten actual counted compute/draw packets, expected exact integer pixel
+values, both existing cache implementations, exact 12 root-view and
+one constant elision counts, and >=25 mandatory native gate are unchanged.
+The explicit descriptor correction is targeted to the fixture refusal;
+it needs re-execution under actual WARP, not an assumed pass.
