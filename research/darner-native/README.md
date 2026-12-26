@@ -145,3 +145,8 @@ Stage 8 ordinary heap restoration, real pair raster, and submission fence
 tests remain; upload arena ownership is also checked. Local CPU logic tests
 2/2 and isolated native Windows target binder/fixture typecheck passed.
 Full native cross-typecheck rebuilding; actual game and WARP not run locally.
+
+## Stage 10: ordinary R32_FLOAT typed buffer SRV (experimental)
+Exact stage9 base aaf1abce319d981873ba8b0e5395c6ba8e356194; new source e0aac846bf0816090f018a7b42f11bc861924e5d.
+The actual direct title recorder resolves the live current SRV record and its resource generation, admits ordinary scalar-float R32_FLOAT/R32_TYPELESS-as-float only, verifies native 4096-byte slack within that same title object's extent and permanent mapped backing, checks the D3D12 BUFFER/SHADER_LOAD capabilities, creates the actual typed SRV in the same private heap as raw entries and retains its backing to the submission fence. Exact native default and adapter requirements unchanged. Other formats, integer bindings, textures, lazy or stale records, missing stride/address and unproven slack refuse without fallback data.
+Real SDK DXC/WARP fixture mixes actual copied 4-byte CBV, shifted raw table, bounded raw root and typed table. The shader reads the first AND last native slack texel: 64 + 17 + 19 = 100. Negative range/typed flag/generation/bound checks. Windows WARP must execute the exact test and receipt in CI; no user hardware/actual game coverage claims. Remaining ordinary texture/UAV/sampler/root-spilled/system and indirect mesh paths remain unimplemented. No release.
