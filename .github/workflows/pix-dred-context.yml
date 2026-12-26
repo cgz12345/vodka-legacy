@@ -1,0 +1,53 @@
+name: WARP PIX DRED marker transport proof
+on:
+  workflow_dispatch:
+  push:
+    branches: [vodka-dev]
+    paths:
+      - 'research/pix-dred-context/probe.cpp'
+      - '.github/workflows/pix-dred-context.yml'
+permissions:
+  contents: read
+jobs:
+  warp:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify official pinned PIX runtime and compile fixture
+        shell: pwsh
+        run: |
+          $pkg='pix-runtime.zip'
+          Invoke-WebRequest 'https://api.nuget.org/v3-flatcontainer/winpixeventruntime/1.0.240308001/winpixeventruntime.1.0.240308001.nupkg' -OutFile $pkg
+          if ((Get-FileHash $pkg -Algorithm SHA256).Hash.ToLowerInvariant() -ne '726acc93d6968e2146261a1e415521747d50ad69894c2b42b5d0d4c29fd66ec4') { throw 'wrong PIX archive' }
+          Expand-Archive $pkg -DestinationPath pix-runtime
+          $dll=(Resolve-Path 'pix-runtime/bin/x64/WinPixEventRuntime.dll').Path
+          if ((Get-FileHash $dll -Algorithm SHA256).Hash.ToLowerInvariant() -ne '81adcfd8253c3489be720da7e30f16004dc9a1f02a8b418c6c3aef4993032e6d') { throw 'wrong PIX runtime DLL' }
+          if ((Get-AuthenticodeSignature $dll).Status -ne 'Valid') { throw 'PIX signature not valid' }
+          $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs=& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw 'MSVC not found' }
+          $vc=Join-Path $vs 'VC/Auxiliary/Build/vcvars64.bat'
+          ('@call "' + $vc + '"' + "`r`n" + '@cl /nologo /std:c++17 /EHsc /W4 research\pix-dred-context\probe.cpp /Fe:pix-dred-probe.exe d3d12.lib dxgi.lib' + "`r`n" + '@exit /b %ERRORLEVEL%') | Set-Content -Encoding ascii build-pix.cmd
+          cmd /c build-pix.cmd
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test exact PIX context on explicitly removed WARP device
+        shell: pwsh
+        run: |
+          $dll=(Resolve-Path 'pix-runtime/bin/x64/WinPixEventRuntime.dll').Path
+          $p=Start-Process -FilePath (Resolve-Path './pix-dred-probe.exe').Path -ArgumentList ('"' + $dll + '"') -RedirectStandardOutput probe-output.log -RedirectStandardError probe-error.log -PassThru
+          if (!$p.WaitForExit(30000)) { Stop-Process -Id $p.Id -Force; throw 'WARP probe timed out' }
+          Get-Content probe-output.log
+          Get-Content probe-error.log
+          if ($p.ExitCode -ne 0) { throw "WARP context proof failed: $($p.ExitCode)" }
+          if (-not (Select-String -Path probe-output.log -SimpleMatch 'Exact PIX marker context demonstrated on WARP.')) { throw 'marker proof did not execute' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pix-dred-context-proof
+          path: |
+            probe-output.log
+            probe-error.log
+          if-no-files-found: warn
