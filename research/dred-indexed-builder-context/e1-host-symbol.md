@@ -5,3 +5,15 @@ The existing E1 exception is not repeated. Downloaded exact tested M5 package ar
 The title-side callback dispatcher and uninitialized/global NULL are established by the local read-only report. The callback's actual init/cleanup role and the original trigger of the 7→6 mode path remain unresolved: `title_start` does **not** establish that the game was exiting. The exact old E1 log transitions from original picked 7/answered 6/caps 96, stock 1280x720 render size, then RT off warning immediately to first-chance AV; no explicit `title: exits` or earlier fatal marker. This suggests diagnosing callback registration / required initializer ordering and mode selector's init contract, not patching the NULL dereference, force-calling a title initializer, or relaxing capability checks. The direct initializer reference scan cannot exclude indirect writes, so do not equate zero at the crash with proof the initializer never ran.
 
 Next local read-only step: trace the initialization table consumer and whether the mode-6 path skips the context's initialization, compare actual 7→7 XeSS and 7→6 path (prefer existing logs and static call graph), and identify precise routine and branch before modifying title behavior. No E1 rerun without a new diagnostic, no E2 until E1 can start.
+
+### Reproducible, read-only static receipt (for the maintainer's local tester)
+
+`e1_static_receipt.py` accepts only the exact locally reported title image SHA256 `3345a1906bcb0841879332cb0b2c453fe5191981073399633a3daa2caa646898`. It never launches or modifies that image and does not export raw bytes, paths or full disassembly. It locates the existing AMD64 PE exception-directory function ranges for the selector, fault, reported initializer, dispatcher and stack frames, reports direct control edges and selected RIP-relative data references, bounds per-function size/events, and scans for direct E8 calls to the selector/initializer/dispatcher only. A candidate direct call must coincide with a decoded instruction in a unique unwind range. The one reported initializer table slot is classified as an in-image preferred-base pointer or unknown. No guessed disassembly of a missing/ambiguous leaf range, no inference about indirect xrefs, reachable code or execution.
+
+On the test machine, after the requested game tests, run a non-GPU static step (requires Capstone 5.0.6; it can be installed in the local tester's existing venv):
+
+```powershell
+python research/dred-indexed-builder-context/e1_static_receipt.py <path-to-exact-existing-larp-image-dll> --out e1-static-receipt.json
+```
+
+The output must be a new file. Upload only the JSON receipt and any concise interpretation to the development report, never the DLL. If hash or PE validation fails, stop; do not guess a new image or repeatedly run E1. The receipt does not itself establish that the native mode skips initialization. Four local synthetic PE tests pass with Capstone 5.0.6 (exact range and opcode evidence, rejecting interior-byte false call, ambiguous/truncated PE handling, and mismatched image refusal before output). Exact title receipt still not available; no runtime or candidate changes.
