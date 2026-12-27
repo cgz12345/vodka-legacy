@@ -64,3 +64,32 @@ Next: consciously resolve each GPU/shader/launcher conflict against the release 
 - [CI 52013482940](https://github.com/jpfalves/vodka-legacy-lowspec/actions/runs/52013482940), commit `6f62d3c3be4ff0df512cdd5686a42bb564213e04`: all 18 core emitter hunks staged and shader library typechecked successfully. The separately added native-PSO first-bind guard staged successfully; GPU typecheck errors dropped to 9 (benchmark counter, close trace, batch state tracking, immediate UAV allocator). First-bind pipeline wiring is still pending. Both physical-wave tests passed. Shader unit-test target retains 12 errors: ten missing actual mesh result fields and two missing module-finalizer calls. No executable.
 - Next stage connects the real public scoped compute/vertex stage conversion to the core emitter and propagates its actual packed `MeshEmu` layout through `Lowered` and `HostShader`. Backports the public conservative vertex-operation refusal and logical-wave helpers, respecting the native ordinary-compute behavior; no global runtime activation while cache identity, finalization, capability and pipeline callers remain incomplete. Native fields and three input blobs are pinned to the validated stages. No synthetic mesh result or omitted geometry.
 - Local validation: verified the 14 selected public hunk identities, checked the shader ABI and subsequent conversion anchors against the authorized native shader, tested deterministic LF/CRLF fixture staging and rejected modified/duplicate input; YAML/Python parsed. CI verification, the real `finish_module` integration, full shader regressions and GPU runtime gates remain pending. No test-hardware or package claim.
+
+## NoMesh GPU checks and Windows packaging
+
+[NoMesh run 52024092984](https://github.com/jpfalves/vodka-legacy-lowspec/actions/runs/52024092984) passed on Windows at `145bc9062228937e03c2d248470546773c998cba`. Both Rust libraries typechecked. The two shader checks and 13 selected GPU regressions passed, including the authenticated VSH6 round trip, native VSH5 round trip, batch reset, readback ownership, pipeline switching and coverage bounds. The host integration now closes deferred batches, restores buffer state, accounts for queue fences and releases recording-owned readback slots before recycling the list.
+
+| Run | First blocking check | Disposition |
+| --- | --- | --- |
+| [52029154716](https://github.com/jpfalves/vodka-legacy-lowspec/actions/runs/52029154716) | Dirty native checkout | Record the staged integration in a local runner commit before invoking the native packager. |
+| [52030435896](https://github.com/jpfalves/vodka-legacy-lowspec/actions/runs/52030435896) | The previous translation manifest did not match the modified shader source. | Keep normal manifest verification in the profile-table build. |
+| [52037693380](https://github.com/jpfalves/vodka-legacy-lowspec/actions/runs/52037693380) | No authorized corpus was configured for regeneration. | Use the verified Legacy developer source-key mode for the experimental portable package. |
+| [52075689494](https://github.com/jpfalves/vodka-legacy-lowspec/actions/runs/52075689494) | The developer cache verifier passed. The native packager rejected a mismatch with the launcher's replacement shader digest. | Require byte-for-byte reproduction of the exact active shader inventory with the same SDK before staging the matching launcher digest locally. Rebuild from an empty replacement output directory and preserve the native comparison. |
+
+The developer package uses the modified source/settings digest. It must reject the checked-manifest identity. The separate profile-table workflow still requires a matching manifest or checked regeneration from an authorized corpus. No release or changes to the source repository are performed.
+
+### Verified Windows x64 integration package
+
+[Windows run 52079323654](https://github.com/jpfalves/vodka-legacy-lowspec/actions/runs/52079323654) succeeded on 2026-12-27 in 25m50s at wrapper `6f5334e0cea9c71189e07019d9aa37bf48448dbf`. The GitHub [experimental artifact](https://github.com/jpfalves/vodka-legacy-lowspec/actions/runs/52079323654/artifacts/17965276400) contains the native portable ZIP, its SHA-256 file and the integration receipt.
+
+| Verified item | Result |
+| --- | --- |
+| ZIP inside the Actions artifact | `lowspec-090-nomesh-integration-source-only-win64.zip` |
+| Inner ZIP SHA-256 | `bc02f268a958159a4e8d1960f3270cd5601cb0130a334343f267470de8d09212` |
+| Actions archive SHA-256 | `1418c9a0062b27d6ee9d4c71a5ab19ea1f7a49160ec258bcb36bf1a0430831dd` |
+| Local integrated build ID | `97700a2e91e1-20261227081933` |
+| Programs | `vodka.exe` and `vodka-launcher.exe`, both AMD64 PE32+ and sharing the same identity |
+| Shader replacements | 183 files reproduced byte for byte, including 97 DXIL outputs. The native packager independently verified the digest on a fresh build. |
+| Tests | 13 GPU regressions, two shader regressions, the cache identity guard and 398 launcher tests passed. |
+
+The extracted runtime accepted its developer source key and rejected the normal checked-manifest identity. The package uses the 0.9.0 runtime and its launcher. The integration receipt keeps `final_v2`, `full_nomesh_runtime_verified` and `gameplay_verified` false. Remaining work includes full runtime routing through the emulated compute/index/vertex path, hardware fallback and geometry coverage, and physical GTX 1050 Ti validation. This package does not establish gameplay compatibility or frame rate.
