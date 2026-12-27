@@ -2,11 +2,12 @@
 
 **Windows x64 · Experimental 1 · December 27, 2026**
 
+> [!WARNING]
+> **Known issue in Experimental 1.** The game scene failed to render on the GTX 1050 Ti 4 GB, blocking gameplay on the tested system. [See the NoMesh test results](#known-rendering-issue-on-the-gtx-1050-ti).
+
 [**Download the Windows x64 ZIP (22.8 MiB)**](https://github.com/jpfalves/vodka-legacy-lowspec/releases/download/v2.0.0-experimental.1/lowspec-090-nomesh-integration-source-only-win64.zip) · [Pre-release v2.0.0-experimental.1](https://github.com/jpfalves/vodka-legacy-lowspec/releases/tag/v2.0.0-experimental.1) · [SHA-256](https://github.com/jpfalves/vodka-legacy-lowspec/releases/download/v2.0.0-experimental.1/SHA256SUMS.txt) · [Build details](https://github.com/jpfalves/vodka-legacy-lowspec/releases/download/v2.0.0-experimental.1/integration.json)
 
 LowSpec V2 targets GPUs with limited VRAM and no native mesh shader support, starting with the GeForce GTX 1050 Ti 4 GB. This build pairs the Vodka 0.9.0 runtime and launcher with selected compatibility changes from [Vodka Legacy v0.9.2-a](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.9.2-a).
-
-> **Testing in progress.** The Windows build passed automated checks. The first hardware run reached shader compilation. Full NoMesh rendering, in-game stability and frame rates remain unverified.
 
 ## Download and run
 
@@ -46,16 +47,20 @@ The expected SHA-256 is `bc02f268a958159a4e8d1960f3270cd5601cb0130a334343f267470
 | Shader files | All 183 files matched byte for byte, including 97 DXIL outputs |
 | Shader cache | The runtime accepted the developer cache key and rejected the standard manifest key |
 
-### First hardware test
+### Known rendering issue on the GTX 1050 Ti
 
 Test system · Windows 11 · Intel Core i7-7700HQ · GeForce GTX 1050 Ti 4 GB · 24 GB RAM
 
-During shader compilation, the tester observed **roughly 10% lower CPU utilization** than in earlier runs. This is a single observation. To measure efficiency, we still need to compare compilation times with the same shader count and cache state. The effect on gameplay FPS is unknown.
+**Scene rendering.** The FPS counter approached **10–15 FPS** while the screen showed no game geometry or scenery. With no visible scene, this reading cannot be used as a gameplay benchmark.
+
+**Mesh shader emulation.** We suspect a fault in the NoMesh module. Its component tests passed, but we still need to trace the full rendering path to confirm the cause.
+
+**Shader compilation.** The tester observed **roughly 10% lower CPU utilization** than in earlier runs. This is a single observation. To measure efficiency, we still need to compare compilation times with the same shader count and cache state. The effect on gameplay FPS is unknown.
 
 ### Remaining tests
 
-- Verify NoMesh fallback on Pascal and check characters, scenery and textures for missing geometry.
-- Compare dedicated and shared GPU memory, frame times and FPS in the same scene with the VRAM setting off and on.
+- Check where geometry stops reaching the screen in the NoMesh path on Pascal. Verify that characters, scenery and textures appear correctly.
+- Once the scene renders, compare dedicated and shared GPU memory, frame times and FPS in the same scene with the VRAM setting off and on.
 - Check for `Device Removed` during extended sessions and test FSR and frame generation separately.
 
 ## Earlier Vodka Legacy releases
