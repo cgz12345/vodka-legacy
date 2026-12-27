@@ -55,10 +55,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Set portable CPU baseline without changing launcher
+        working-directory: vodka-base
+        run: |
+          $path = 'scripts/build-release.ps1'
+          $source = [IO.File]::ReadAllText((Resolve-Path $path))
+          $old = 'target-cpu=x86-64-v3'
+          if ([regex]::Matches($source,[regex]::Escape($old)).Count -ne 1) { throw 'CPU baseline anchor mismatch.' }
+          [IO.File]::WriteAllText((Resolve-Path $path),$source.Replace($old,'target-cpu=x86-64'))
       - name: Commit validated integration locally on runner
         working-directory: vodka-base
         run: |
-          git add -- crates/larp-gpu/src crates/larp-shader/src
+          git add -- crates/larp-gpu/src crates/larp-shader/src scripts/build-release.ps1
           if ($LASTEXITCODE -ne 0) { throw 'Unable to stage integration.' }
           git -c user.name=LowSpec-CI -c user.email=lowspec-ci@users.noreply.github.com commit -m "Local validated LowSpec integration"
           if ($LASTEXITCODE -ne 0) { throw 'Unable to commit integration locally.' }
@@ -66,6 +74,8 @@ jobs:
           git rev-parse HEAD
       - name: Compile portable Windows package
         working-directory: vodka-base
+        env:
+          LOWSPEC_SHADER_CORPUS: ${{ vars.LOWSPEC_SHADER_CORPUS }}
         run: |
           $log = Join-Path $env:RUNNER_TEMP 'lowspec-build.log'
           if (-not (Test-Path scripts/build-release.ps1)) { throw 'Native package script missing.' }
@@ -73,8 +83,27 @@ jobs:
           $argsMap = @{}
           if ($cmd.Parameters.ContainsKey('SkipInstaller')) { $argsMap.SkipInstaller = $true }
           if ($cmd.Parameters.ContainsKey('CpuBaseline')) { $argsMap.CpuBaseline = 'x86-64' }
-          & ./scripts/build-release.ps1 @argsMap *> $log
-          if ($LASTEXITCODE -ne 0 -or -not $?) { throw 'Native package build failed; inspect sanitized compiler codes.' }
+          try {
+            & ./scripts/build-release.ps1 @argsMap *> $log
+            if ($LASTEXITCODE -ne 0) { throw 'Native package build failed.' }
+          } catch {
+            if ($_.Exception.Message -notmatch 'shader-key failed') { throw 'Native package build failed before manifest validation.' }
+            $corpus = $env:LOWSPEC_SHADER_CORPUS
+            if (-not $corpus -or -not (Test-Path -LiteralPath $corpus)) {
+              throw 'Manifest regeneration requires an authorized shader corpus available on this runner (LOWSPEC_SHADER_CORPUS).'
+            }
+            $exe = Join-Path (Get-Location) 'target/x86_64-pc-windows-msvc/release/vodka.exe'
+            if (-not (Test-Path $exe)) { throw 'Manifest generator executable missing.' }
+            $out = Join-Path (Get-Location) 'crates/larp-shader/translation'
+            & $exe shader-manifest --check --out $out -- $corpus *> $log
+            if ($LASTEXITCODE -ne 0) { throw 'Checked shader manifest generation failed.' }
+            git add -- crates/larp-shader/translation
+            if ($LASTEXITCODE -ne 0) { throw 'Manifest staging failed.' }
+            git -c user.name=LowSpec-CI -c user.email=lowspec-ci@users.noreply.github.com commit -m "Regenerate checked LowSpec translation manifest"
+            if ($LASTEXITCODE -ne 0) { throw 'Manifest commit failed.' }
+            & ./scripts/build-release.ps1 @argsMap *> $log
+            if ($LASTEXITCODE -ne 0) { throw 'Rebuild after manifest generation failed.' }
+          }
           if (-not (Test-Path dist/vodka-win64.zip)) { throw 'Expected portable ZIP missing.' }
       - name: Validate portable archive
         run: |
