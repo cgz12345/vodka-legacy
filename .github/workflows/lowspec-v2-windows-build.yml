@@ -55,6 +55,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Commit validated integration locally on runner
+        working-directory: vodka-base
+        run: |
+          git add -- crates/larp-gpu/src crates/larp-shader/src
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to stage integration.' }
+          git -c user.name=LowSpec-CI -c user.email=lowspec-ci@users.noreply.github.com commit -m "Local validated LowSpec integration"
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to commit integration locally.' }
+          if (git status --porcelain) { throw 'Unexpected remaining checkout changes.' }
+          git rev-parse HEAD
       - name: Compile portable Windows package
         working-directory: vodka-base
         run: |
