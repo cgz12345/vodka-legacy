@@ -1,0 +1,87 @@
+name: Publish LowSpec V2 experimental 1
+on:
+  push:
+    branches: ['experimental/lowspec-v2-090-integration']
+    paths: ['.github/workflows/publish-lowspec-v2-experimental-1.yml']
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    if: github.repository == 'jpfalves/vodka-legacy-lowspec' && github.event.before == '572e3e82c34c44dbdee214a31aa2ee6792de7d2b'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      TAG: 'v2.0.0-experimental.1'
+      TARGET: '6f5334e0cea9c71189e07019d9aa37bf48448dbf'
+      ZIP: 'lowspec-090-nomesh-integration-source-only-win64.zip'
+      SHA256: 'bc02f268a958159a4e8d1960f3270cd5601cb0130a334343f267470de8d09212'
+    steps:
+      - name: Verify the original Actions archive and portable ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/52079323654" |
+            jq -e --arg target "$TARGET" '.head_sha == $target and .conclusion == "success" and .head_repository.id == 1499681973' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17965276400/zip" > artifact.zip
+          echo '1418c9a0062b27d6ee9d4c71a5ab19ea1f7a49160ec258bcb36bf1a0430831dd  artifact.zip' | sha256sum --check -
+          unzip -q artifact.zip "$ZIP" SHA256SUMS.txt integration.json
+          echo "$SHA256  $ZIP" | sha256sum --check -
+          sha256sum --check SHA256SUMS.txt
+          unzip -tq "$ZIP"
+          jq -e --arg target "$TARGET" --arg zip "$ZIP" --arg hash "$SHA256" '
+            .wrapper == $target and .zip == $zip and .sha256 == $hash and
+            .build_id == "97700a2e91e1-20261227081933" and .zip_verified and .paired_launcher and
+            .gameplay_verified == false and .final_v2 == false' integration.json >/dev/null
+
+      - name: Verify all three draft assets before publishing the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" |
+            jq -e --arg ref "refs/tags/$TAG" 'all(.[]; .ref != $ref)' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq -e --arg tag "$TAG" 'all(.[]; .tag_name != $tag)' >/dev/null
+          cat > notes.md <<'NOTES'
+          **Windows x64 · Experimental build 1**
+
+          [**Download the portable ZIP**](https://github.com/jpfalves/vodka-legacy-lowspec/releases/download/v2.0.0-experimental.1/lowspec-090-nomesh-integration-source-only-win64.zip) · [SHA-256](https://github.com/jpfalves/vodka-legacy-lowspec/releases/download/v2.0.0-experimental.1/SHA256SUMS.txt) · [Build details](https://github.com/jpfalves/vodka-legacy-lowspec/releases/download/v2.0.0-experimental.1/integration.json)
+
+          This independent LowSpec fork pairs the Vodka 0.9.0 runtime and launcher with selected changes from [Vodka Legacy v0.9.2-a](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.9.2-a). It targets GPUs with limited VRAM, including the GTX 1050 Ti 4 GB. Supply your own game files.
+
+          Extract the ZIP into a new folder and open `vodka-launcher.exe`. The `source-only` label describes the shader cache mode. The package includes both Windows executables.
+
+          **Validation**
+
+          Automated checks passed for the launcher, GPU and shader tests. Hardware testing reached shader compilation. Full NoMesh rendering, gameplay stability and FPS remain unverified.
+
+          This is the unchanged ZIP from [Windows run 52079323654](https://github.com/jpfalves/vodka-legacy-lowspec/actions/runs/52079323654) at commit [`6f5334e`](https://github.com/jpfalves/vodka-legacy-lowspec/commit/6f5334e0cea9c71189e07019d9aa37bf48448dbf). If you extracted this build from Actions, you already have the same files.
+
+          - Build ID `97700a2e91e1-20261227081933`
+          - ZIP SHA-256 `bc02f268a958159a4e8d1960f3270cd5601cb0130a334343f267470de8d09212`
+          NOTES
+          gh release create "$TAG" "$ZIP" SHA256SUMS.txt integration.json --repo "$GITHUB_REPOSITORY" \
+            --target "$TARGET" --draft --prerelease --latest=false --notes-file notes.md \
+            --title "Vodka Legacy LowSpec V2 — Experimental 1 (Windows x64)"
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq -e --arg tag "$TAG" --arg target "$TARGET" '
+              .[] | select(.tag_name == $tag and .draft and .prerelease and .target_commitish == $target)' > draft.json
+          jq -e '.assets | length == 3 and all(.[]; .state == "uploaded")' draft.json >/dev/null
+          for file in "$ZIP" SHA256SUMS.txt integration.json; do
+            asset=$(jq -er --arg file "$file" '.assets[] | select(.name == $file) | .id' draft.json)
+            gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > uploaded
+            cmp "$file" uploaded
+          done
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
+
+      - name: Check the anonymous download against the original hash
+        run: |
+          set -euo pipefail
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$ZIP"
+          curl -fsSL --retry 5 --retry-all-errors --max-time 90 "$url" -o public.zip
+          echo "$SHA256  public.zip" | sha256sum --check -
+          echo "Verified public download $url"
