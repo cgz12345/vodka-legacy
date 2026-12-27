@@ -14,6 +14,7 @@ on:
     paths:
       - '.github/workflows/lowspec-v2-windows-build.yml'
       - 'tools/lowspec090-portable.py'
+      - 'tools/lowspec090-verify-replacements.py'
 permissions:
   contents: read
 concurrency:
@@ -82,6 +83,14 @@ jobs:
           if (git status --porcelain) { throw 'Unexpected remaining checkout changes.' }
           git rev-parse HEAD
 
+      - name: Select one Windows SDK DXC for all shader compilations
+        run: |
+          $sdk = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
+          $compiler = Get-ChildItem -Path "$sdk\*\x64\dxc.exe" -File | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $compiler) { throw 'Windows SDK DXC not found.' }
+          "DXC=$($compiler.FullName)" >> $env:GITHUB_ENV
+          Write-Host "Windows SDK = $($compiler.Directory.Parent.Name)"
+
       - name: Test invalid cache tables and developer packaging restrictions
         working-directory: vodka-base
         run: |
@@ -97,6 +106,24 @@ jobs:
             throw "Developer cache verifier regression failed. Compiler codes $codes"
           }
           Write-Host 'Verified rejection of stale or malformed shader tables and nonportable developer builds.'
+
+      - name: Reproduce active replacement bytes before binding developer launcher
+        if: env.SHADER_MODE == 'source-only'
+        run: |
+          python tools/lowspec090-verify-replacements.py --source vodka-base
+          if ($LASTEXITCODE -ne 0) { throw 'Shader reproduction did not verify the developer pack.' }
+          Push-Location vodka-base
+          try {
+            git add -- launcher/src-tauri/src/pcsetup.rs
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot stage local shader identity.' }
+            git diff --cached --quiet
+            if ($LASTEXITCODE -eq 1) {
+              git -c user.name=LowSpec-CI -c user.email=lowspec-ci@users.noreply.github.com commit -q -m "Bind developer launcher to independently reproduced replacement shaders"
+              if ($LASTEXITCODE -ne 0) { throw 'Cannot record local launcher identity.' }
+            } elseif ($LASTEXITCODE -ne 0) { throw 'Local change inspection failed.' }
+            if (git status --porcelain) { throw 'Unexpected working tree changes after shader verification.' }
+            git rev-parse HEAD
+          } finally { Pop-Location }
 
       - name: Compile paired portable Windows package
         working-directory: vodka-base
