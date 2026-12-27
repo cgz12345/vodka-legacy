@@ -1,8 +1,8 @@
 # Vodka Legacy LowSpec V2
 
-**Experimental Windows x64 build · December 27, 2026**
+**Windows x64 · Experimental 1 · December 27, 2026**
 
-[**Download the experimental ZIP (22.8 MiB)**](https://github.com/jpfalves/vodka-legacy-lowspec/actions/runs/52079323654/artifacts/17965276400) · [GitHub Actions run](https://github.com/jpfalves/vodka-legacy-lowspec/actions/runs/52079323654) · [Integration notes](docs/lowspec-v2-integration.md#verified-windows-x64-integration-package)
+[**Download the Windows x64 ZIP (22.8 MiB)**](https://github.com/jpfalves/vodka-legacy-lowspec/releases/download/v2.0.0-experimental.1/lowspec-090-nomesh-integration-source-only-win64.zip) · [Pre-release v2.0.0-experimental.1](https://github.com/jpfalves/vodka-legacy-lowspec/releases/tag/v2.0.0-experimental.1) · [SHA-256](https://github.com/jpfalves/vodka-legacy-lowspec/releases/download/v2.0.0-experimental.1/SHA256SUMS.txt) · [Build details](https://github.com/jpfalves/vodka-legacy-lowspec/releases/download/v2.0.0-experimental.1/integration.json)
 
 LowSpec V2 targets GPUs with limited VRAM and no native mesh shader support, starting with the GeForce GTX 1050 Ti 4 GB. This build pairs the Vodka 0.9.0 runtime and launcher with selected compatibility changes from [Vodka Legacy v0.9.2-a](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.9.2-a).
 
@@ -10,21 +10,22 @@ LowSpec V2 targets GPUs with limited VRAM and no native mesh shader support, sta
 
 ## Download and run
 
-1. Sign in to GitHub and use the download link above. If the download does not start, open the [workflow run](https://github.com/jpfalves/vodka-legacy-lowspec/actions/runs/52079323654) and select `lowspec-090-nomesh-integration-source-only-win64` under **Artifacts**. The download is scheduled to expire on **March 27, 2027**.
-2. Extract the downloaded archive. It contains `lowspec-090-nomesh-integration-source-only-win64.zip`, `SHA256SUMS.txt` and `integration.json`. The `source-only` label refers to the shader cache mode. The inner ZIP contains both Windows executables.
-3. Extract the **inner ZIP** into a new writable folder. Preserve your previous build and saves. Use the runtime, launcher and shaders from this package together.
-4. Open `vodka-launcher.exe` from the new folder. For a baseline run, leave `LARP_LOWSPEC_4G` unset.
+1. Download [`lowspec-090-nomesh-integration-source-only-win64.zip`](https://github.com/jpfalves/vodka-legacy-lowspec/releases/download/v2.0.0-experimental.1/lowspec-090-nomesh-integration-source-only-win64.zip). The `source-only` label refers to the shader cache mode. Both Windows executables are included.
+2. Extract the ZIP once into a new writable folder. Keep your previous build and saves. Use the runtime, launcher and shaders from this package together.
+3. Open `vodka-launcher.exe` from the new folder. For a baseline run, leave `LARP_LOWSPEC_4G` unset.
+
+Already downloaded [the original Actions build](https://github.com/jpfalves/vodka-legacy-lowspec/actions/runs/52079323654)? The portable ZIP is identical. You can keep using your existing copy.
 
 <details>
 <summary>Verify the portable ZIP in PowerShell</summary>
 
-From the folder containing `SHA256SUMS.txt`, run the following command on the inner ZIP.
+Open PowerShell in the download folder and run the following command before extracting the ZIP.
 
 ```powershell
 Get-FileHash -Algorithm SHA256 -LiteralPath '.\lowspec-090-nomesh-integration-source-only-win64.zip'
 ```
 
-The expected SHA-256 for the inner ZIP is `bc02f268a958159a4e8d1960f3270cd5601cb0130a334343f267470de8d09212`. Compare the result with `SHA256SUMS.txt` before extracting it. The outer GitHub archive has a different hash.
+The expected SHA-256 is `bc02f268a958159a4e8d1960f3270cd5601cb0130a334343f267470de8d09212`. You can also compare the result with [`SHA256SUMS.txt`](https://github.com/jpfalves/vodka-legacy-lowspec/releases/download/v2.0.0-experimental.1/SHA256SUMS.txt).
 
 </details>
 
@@ -36,7 +37,7 @@ The expected SHA-256 for the inner ZIP is `bc02f268a958159a4e8d1960f3270cd5601cb
 
 ## Verification
 
-[Windows build 6f5334e](https://github.com/jpfalves/vodka-legacy-lowspec/commit/6f5334e0cea9c71189e07019d9aa37bf48448dbf) · Build ID `97700a2e91e1-20261227081933`
+[Integration notes](docs/lowspec-v2-integration.md#verified-windows-x64-integration-package) · [Windows build 6f5334e](https://github.com/jpfalves/vodka-legacy-lowspec/commit/6f5334e0cea9c71189e07019d9aa37bf48448dbf) · Build ID `97700a2e91e1-20261227081933`
 
 | Automated check | Result |
 | --- | --- |
