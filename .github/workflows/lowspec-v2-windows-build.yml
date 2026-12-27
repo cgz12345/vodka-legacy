@@ -1,0 +1,84 @@
+name: LowSpec V2 Windows Build
+on:
+  workflow_dispatch:
+  push:
+    branches: [experimental/lowspec-v2-090-integration]
+    paths:
+      - '.github/workflows/lowspec-v2-windows-build.yml'
+permissions:
+  contents: read
+concurrency:
+  group: lowspec-v2-windows-build-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  windows-nomesh-dependencies:
+    runs-on: windows-2025
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: jpfalves/vodka-source
+          ref: e71f45ab581e2a6e4562e3dd4413ee72a29add5b
+          token: ${{ secrets.VODKA_SOURCE_READONLY_KEY }}
+          path: vodka-base
+          persist-credentials: false
+      - name: Apply already validated runtime prerequisites
+        run: |
+          foreach ($stage in @('budget','root-cbv','root-srv','promoted-root')) {
+            python "tools/apply-lowspec090-$stage.py" --source vodka-base
+            if ($LASTEXITCODE -ne 0) { throw "Pinned runtime prerequisite failed: $stage." }
+          }
+      - name: Stage pinned public NoMesh modules and measure compiler dependencies
+        run: |
+          $env:LOWSPEC_PROBE_ROOT = (Resolve-Path 'vodka-base').Path
+          $env:LOWSPEC_PROBE_REPORT = Join-Path $env:RUNNER_TEMP 'lowspec090-nomesh-probe.json'
+          $env:LOWSPEC_WRAPPER_SHA = '${{ github.sha }}'
+          python tools/lowspec090-nomesh-probe.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload sanitized dependency receipt only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lowspec090-nomesh-dependency-evidence
+          path: ${{ runner.temp }}/lowspec090-nomesh-probe.json
+          if-no-files-found: warn
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.21.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Compile portable Windows package
+        working-directory: vodka-base
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP 'lowspec-build.log'
+          if (-not (Test-Path scripts/build-release.ps1)) { throw 'Native package script missing.' }
+          $cmd = Get-Command ./scripts/build-release.ps1
+          $argsMap = @{}
+          if ($cmd.Parameters.ContainsKey('SkipInstaller')) { $argsMap.SkipInstaller = $true }
+          if ($cmd.Parameters.ContainsKey('CpuBaseline')) { $argsMap.CpuBaseline = 'x86-64' }
+          & ./scripts/build-release.ps1 @argsMap *> $log
+          if ($LASTEXITCODE -ne 0 -or -not $?) { throw 'Native package build failed; inspect sanitized compiler codes.' }
+          if (-not (Test-Path dist/vodka-win64.zip)) { throw 'Expected portable ZIP missing.' }
+      - name: Validate portable archive
+        run: |
+          Expand-Archive vodka-base/dist/vodka-win64.zip -DestinationPath package-check
+          $executables = @(Get-ChildItem package-check -Recurse -File -Filter *.exe)
+          if (-not ($executables | Where-Object Name -eq 'vodka.exe')) { throw 'Runtime missing.' }
+          if (-not ($executables | Where-Object Name -match 'launcher')) { throw 'Launcher missing.' }
+          Copy-Item vodka-base/dist/vodka-win64.zip LowSpec-V2-Test-Win64.zip
+          Get-FileHash LowSpec-V2-Test-Win64.zip -Algorithm SHA256 | Format-List | Out-File SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LowSpec-V2-Test-Win64
+          path: |
+            LowSpec-V2-Test-Win64.zip
+            SHA256.txt
+          if-no-files-found: error
