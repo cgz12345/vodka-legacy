@@ -1,4 +1,68 @@
-# Vodka Legacy
+# Vodka Legacy LowSpec V2
+
+**Experimental Windows x64 build · December 27, 2026**
+
+[**Download the experimental ZIP (22.8 MiB)**](https://github.com/jpfalves/vodka-legacy-lowspec/actions/runs/52079323654/artifacts/17965276400) · [GitHub Actions run](https://github.com/jpfalves/vodka-legacy-lowspec/actions/runs/52079323654) · [Integration notes](docs/lowspec-v2-integration.md#verified-windows-x64-integration-package)
+
+LowSpec V2 targets GPUs with limited VRAM and no native mesh shader support, starting with the GeForce GTX 1050 Ti 4 GB. This build pairs the Vodka 0.9.0 runtime and launcher with selected compatibility changes from [Vodka Legacy v0.9.2-a](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.9.2-a).
+
+> **Testing in progress.** The Windows build passed automated checks. The first hardware run reached shader compilation. Full NoMesh rendering, in-game stability and frame rates remain unverified.
+
+## Download and run
+
+1. Sign in to GitHub and use the download link above. If the download does not start, open the [workflow run](https://github.com/jpfalves/vodka-legacy-lowspec/actions/runs/52079323654) and select `lowspec-090-nomesh-integration-source-only-win64` under **Artifacts**. The download is scheduled to expire on **March 27, 2027**.
+2. Extract the downloaded archive. It contains `lowspec-090-nomesh-integration-source-only-win64.zip`, `SHA256SUMS.txt` and `integration.json`. The `source-only` label refers to the shader cache mode. The inner ZIP contains both Windows executables.
+3. Extract the **inner ZIP** into a new writable folder. Preserve your previous build and saves. Use the runtime, launcher and shaders from this package together.
+4. Open `vodka-launcher.exe` from the new folder. For a baseline run, leave `LARP_LOWSPEC_4G` unset.
+
+<details>
+<summary>Verify the portable ZIP in PowerShell</summary>
+
+From the folder containing `SHA256SUMS.txt`, run the following command on the inner ZIP.
+
+```powershell
+Get-FileHash -Algorithm SHA256 -LiteralPath '.\lowspec-090-nomesh-integration-source-only-win64.zip'
+```
+
+The expected SHA-256 for the inner ZIP is `bc02f268a958159a4e8d1960f3270cd5601cb0130a334343f267470de8d09212`. Compare the result with `SHA256SUMS.txt` before extracting it. The outer GitHub archive has a different hash.
+
+</details>
+
+## What changed
+
+- **Optional VRAM management.** On GPUs with 3–4 GiB of dedicated memory, `LARP_LOWSPEC_4G=1` lowers the effective budget immediately when available memory drops. It restores up to 64 MiB per second as memory becomes available. The DXGI budget, lower user limits and frame generation reserve still apply.
+- **NoMesh integration.** The build includes shader translation components for compute and vertex stages, tracks GPU resource states across batches and synchronizes readback buffers with queue completion. The full path from compute dispatch to rendered geometry still needs work.
+- **Windows packaging.** The workflow checks that the launcher and runtime share a build ID and that a clean rebuild reproduces the shader files byte for byte.
+
+## Verification
+
+[Windows build 6f5334e](https://github.com/jpfalves/vodka-legacy-lowspec/commit/6f5334e0cea9c71189e07019d9aa37bf48448dbf) · Build ID `97700a2e91e1-20261227081933`
+
+| Automated check | Result |
+| --- | --- |
+| Windows x64 package | `vodka.exe` and `vodka-launcher.exe` passed architecture and build ID checks |
+| Regression tests | 13 GPU tests, 2 shader tests and 398 launcher tests passed |
+| Shader files | All 183 files matched byte for byte, including 97 DXIL outputs |
+| Shader cache | The runtime accepted the developer cache key and rejected the standard manifest key |
+
+### First hardware test
+
+Test system · Windows 11 · Intel Core i7-7700HQ · GeForce GTX 1050 Ti 4 GB · 24 GB RAM
+
+During shader compilation, the tester observed **roughly 10% lower CPU utilization** than in earlier runs. This is a single observation. To measure efficiency, we still need to compare compilation times with the same shader count and cache state. The effect on gameplay FPS is unknown.
+
+### Remaining tests
+
+- Verify NoMesh fallback on Pascal and check characters, scenery and textures for missing geometry.
+- Compare dedicated and shared GPU memory, frame times and FPS in the same scene with the VRAM setting off and on.
+- Check for `Device Removed` during extended sessions and test FSR and frame generation separately.
+
+## Earlier Vodka Legacy releases
+
+<details>
+<summary>Show the upstream v0.8.10 README and older release notes</summary>
+
+The downloads, settings and test results below apply to earlier upstream builds. For LowSpec V2, use the [experimental package above](#download-and-run).
 
 Vodka Legacy is an independent compatibility fork of [Vodka](https://github.com/skuza-oss/vodka) and LARP. Legacy v0.8.10 uses upstream Vodka 0.8.1.
 
@@ -257,6 +321,8 @@ python tools/verify-vodka071-source.py --source vodka-integration --ledger full0
 For the historical reconstruction, the output directory must be new. Fetch the FidelityFX SDK and build from `vodka-integration` as in the original workflow. Preserve the generated shader replacement variants when deploying. The old `prepare-vodka-port.py` path is retained only as a staged fallback.
 
 [Community contribution history](https://github.com/cgz12345/vodka-legacy/blob/daec7e03cd4b195de42c8365c831c629dd5b1583/docs/contributions.md) · [Third-party notices](THIRD-PARTY-NOTICES.md) · [Earlier tuning guide](https://github.com/cgz12345/vodka-legacy/blob/89c42a0f62caa8344e1198f1013e0280325234fe/README.md)
+
+</details>
 
 ## License & Credits
 
