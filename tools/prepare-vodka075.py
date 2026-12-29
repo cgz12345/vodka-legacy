@@ -25,6 +25,8 @@ SCREENPROBE_SOURCE_TREE = "8f9775c975c061a0b8cc63c0181826f417ff1d4f"
 LAUNCHER_LOCK_SOURCE_TREE = "04c841bc9462eb133e8b15f70896f915d4a452c8"
 SOURCE_TREE = "afb2758358de1e55bb12284484bfd3d0a811c8c9"
 COPY_STATE_SHA256 = "59c5d68dc60a079c8ff6628f4a244ac67ad8c5e5fbd362b83252a401343e61f3"
+TAAU_XESS_SOURCE_TREE = "d8ec93dfa5ed9dc8429602e47123ea8ab592e8d5"
+TAAU_XESS_SHA256 = "c6530f5d250fa232288260920ac2a244dd095a5a53e8a4ed5ee2bce74e4b179d"
 LAUNCHER_LOCK_SHA256 = "fcf8663b0c3c927ea5349597ae2bbed81e20c3b1d79921da7e8d939a87a0b0b1"
 SCREENPROBE_SHA256 = "6747e2ffdaf6e9b23ea1f19cca3ace2f3dffbcd51bee924118dbea9f4edaa3fb"
 SYNC076_SHA256 = "e09ca35df75e7c81639e0ffad9c5037156ab6992f5563e208b6b21e959375c03"
@@ -80,6 +82,9 @@ def main():
     copy_state_patch = HERE / "vodka075_candidate" / "copy-state-followup.patch"
     if hashlib.sha256(copy_state_patch.read_bytes()).hexdigest() != COPY_STATE_SHA256:
         raise SystemExit("copy state patch digest mismatch")
+    taau_xess_patch = HERE / "vodka075_candidate" / "taau-xess-fg.patch"
+    if hashlib.sha256(taau_xess_patch.read_bytes()).hexdigest() != TAAU_XESS_SHA256:
+        raise SystemExit("TAAU XeSS frame generation patch digest mismatch")
     with tempfile.TemporaryDirectory(prefix="vodka075-") as directory:
         stage = Path(directory) / "source"
         patch = Path(directory) / "legacy.patch"
@@ -152,11 +157,17 @@ def main():
             tree = git(stage, "write-tree", capture=True).strip()
             if tree != SOURCE_TREE:
                 raise RuntimeError(f"release candidate tree differs: {tree}, expected {SOURCE_TREE}")
+            git(stage, "apply", "--check", taau_xess_patch)
+            git(stage, "apply", taau_xess_patch)
+            git(stage, "add", "-A")
+            tree = git(stage, "write-tree", capture=True).strip()
+            if tree != TAAU_XESS_SOURCE_TREE:
+                raise RuntimeError(f"TAAU XeSS source tree differs: {tree}, expected {TAAU_XESS_SOURCE_TREE}")
             names = [n for n in git(stage, "ls-files", "-z", capture=True).split("\0") if n]
             files = {n: hashlib.sha256((stage / n).read_bytes()).hexdigest() for n in names}
             shutil.copytree(stage, out, ignore=shutil.ignore_patterns(".git"))
             ledger.parent.mkdir(parents=True, exist_ok=True)
-            ledger.write_text(json.dumps(dict(vodka_commit=UPSTREAM_076, vodka_release_commit=UPSTREAM_076, upstream_tree=UPSTREAM_076_TREE, base_upstream_commit=UPSTREAM, base_upstream_tree=UPSTREAM_TREE, legacy_base_commit="a6bac01298f471f584032acf21d64d14b9f74701", integration_patch_sha256=PATCH_SHA256, first_source_tree=FIRST_SOURCE_TREE, core_patch_sha256=CORE_PATCH_SHA256, core_source_tree=CORE_SOURCE_TREE, peer_patch_sha256=PEER_PATCH_SHA256, peer_source_tree=PEER_SOURCE_TREE, compat_patch_sha256=COMPAT_PATCH_SHA256, compat_source_tree=COMPAT_SOURCE_TREE, terrain_patch_sha256=TERRAIN_PATCH_SHA256, terrain_source_tree=TERRAIN_SOURCE_TREE, sync076_patch_sha256=SYNC076_SHA256, sync076_source_tree=SYNC076_SOURCE_TREE, screenprobe_patch_sha256=SCREENPROBE_SHA256, screenprobe_source_tree=SCREENPROBE_SOURCE_TREE, launcher_lock_patch_sha256=LAUNCHER_LOCK_SHA256, launcher_lock_source_tree=LAUNCHER_LOCK_SOURCE_TREE, copy_state_patch_sha256=COPY_STATE_SHA256, source_tree=tree, source_files_sha256=files, release_version="0.8.8", candidate=True, production_ready=False), indent=2) + "\n", encoding="utf-8")
+            ledger.write_text(json.dumps(dict(vodka_commit=UPSTREAM_076, vodka_release_commit=UPSTREAM_076, upstream_tree=UPSTREAM_076_TREE, base_upstream_commit=UPSTREAM, base_upstream_tree=UPSTREAM_TREE, legacy_base_commit="a6bac01298f471f584032acf21d64d14b9f74701", integration_patch_sha256=PATCH_SHA256, first_source_tree=FIRST_SOURCE_TREE, core_patch_sha256=CORE_PATCH_SHA256, core_source_tree=CORE_SOURCE_TREE, peer_patch_sha256=PEER_PATCH_SHA256, peer_source_tree=PEER_SOURCE_TREE, compat_patch_sha256=COMPAT_PATCH_SHA256, compat_source_tree=COMPAT_SOURCE_TREE, terrain_patch_sha256=TERRAIN_PATCH_SHA256, terrain_source_tree=TERRAIN_SOURCE_TREE, sync076_patch_sha256=SYNC076_SHA256, sync076_source_tree=SYNC076_SOURCE_TREE, screenprobe_patch_sha256=SCREENPROBE_SHA256, screenprobe_source_tree=SCREENPROBE_SOURCE_TREE, launcher_lock_patch_sha256=LAUNCHER_LOCK_SHA256, launcher_lock_source_tree=LAUNCHER_LOCK_SOURCE_TREE, copy_state_patch_sha256=COPY_STATE_SHA256, taau_xess_patch_sha256=TAAU_XESS_SHA256, source_tree=tree, source_files_sha256=files, release_version="0.8.8", candidate=True, production_ready=False), indent=2) + "\n", encoding="utf-8")
             print(f"Vodka 0.7.6 Legacy sync candidate: {tree} ({len(names)} tracked source files)")
         finally:
             git(repo, "worktree", "remove", "--force", stage)
