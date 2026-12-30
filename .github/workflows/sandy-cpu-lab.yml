@@ -638,7 +638,7 @@ jobs:
                   // vmovups [rcx],xmm0; vzeroupper; ret.
                   uint8_t machine[]={0xC5,0xF8,0x10,0x01,0xC5,0xF8,0x10,0x49,0x10,0xC5,0xF8,0x10,0x51,0x20,
                     0xC4,0xE2,0x71,0xB8,0xC2,0xC5,0xF8,0x11,0x01,0xC5,0xF8,0x77,0xC3};
-                  if(wide) machine[15]=0xF1;
+                  if(wide) machine[16]=0xF1; // third VEX byte (W), not opcode map byte
                   auto* code=static_cast<uint8_t*>(VirtualAlloc(nullptr,4096,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
                   if(!code) return 11;
                   rt::bmi_emulation::OwnedStubRegion owner(code);
