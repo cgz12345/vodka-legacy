@@ -162,10 +162,15 @@ jobs:
               $file = Join-Path (Get-Location) $name
               [IO.File]::WriteAllText($file, [IO.File]::ReadAllText($file).Replace("`r`n", "`n"), $utf8)
           }
-          git apply --check conservative.patch
+          git -c core.autocrlf=false apply --check conservative.patch
           if ($LASTEXITCODE -ne 0) { throw 'Conservative patch did not apply' }
-          git apply conservative.patch
+          git -c core.autocrlf=false apply conservative.patch
           if ($LASTEXITCODE -ne 0) { throw 'Conservative patch application failed' }
+          foreach ($name in @('avx2_emulation.h','isa_jit_patch.h')) {
+              $file = Join-Path (Get-Location) $name
+              [IO.File]::WriteAllText($file, [IO.File]::ReadAllText($file).Replace("`r`n", "`n"), $utf8)
+              Write-Host "$name normalized after patch: $((Get-FileHash -Algorithm SHA256 $file).Hash.ToLowerInvariant())"
+          }
           if ((Get-FileHash -Algorithm SHA256 avx2_emulation.h).Hash.ToLowerInvariant() -ne '80e8035f3fd10d1e3bcc6a26db0aa7454112a211d2c2a10128aaa3e264b8e4b2') { throw 'Unexpected patched AVX source' }
           if ((Get-FileHash -Algorithm SHA256 isa_jit_patch.h).Hash.ToLowerInvariant() -ne 'eb03b9d997a0111f5c5dae1f6eaea0cc6899016f686af9e83176d38d8bfea105') { throw 'Unexpected patched AOT source' }
           $context = Get-Content -Raw context-lab.cpp
