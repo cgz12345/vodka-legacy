@@ -387,3 +387,106 @@ jobs:
           "@ | Set-Content -Encoding ascii run-seal.cmd
           cmd /c run-seal.cmd
           if ($LASTEXITCODE -ne 0) { throw "Stub seal lab failed: $LASTEXITCODE" }
+
+          # Independent precision/boundary test. Known rounding mismatch is logged
+          # and not treated as an equivalent FMA implementation.
+          @'
+          #include "sandy_bridge.cpp"
+          #include <array>
+          namespace av=rt::avx2_emulation;
+          int main() {
+              DWORD len=0; PCONTEXT cx=nullptr;
+              InitializeContext(nullptr,CONTEXT_ALL|CONTEXT_XSTATE,&cx,&len);
+              std::vector<unsigned char> buf(len);
+              if (!len || !InitializeContext(buf.data(),CONTEXT_ALL|CONTEXT_XSTATE,&cx,&len) ||
+                  !SetXStateFeaturesMask(cx,XSTATE_MASK_AVX)) return 10;
+              const uint8_t ps[]={0xC4,0xE2,0x71,0xB8,0xC2};
+              const uint8_t pd[]={0xC4,0xE2,0xF1,0xB8,0xC2};
+              const auto s=av::decode(ps,sizeof ps),d=av::decode(pd,sizeof pd);
+              if (s.cat!=av::Category::fma3 || d.cat!=av::Category::fma3 || !d.vex_w) return 11;
+              auto setup=[&](const av::Ymm& a,const av::Ymm& b,const av::Ymm& c) {
+                  return av::detail::write_vec(cx,0,c,true) && av::detail::write_vec(cx,1,a,true) &&
+                         av::detail::write_vec(cx,2,b,true);
+              };
+              av::Ymm a{},b{},c{};
+              for (unsigned i=0;i<2;i++) {a.f64[i]=1.0+std::ldexp(1.0,-52); b.f64[i]=1.0-std::ldexp(1.0,-52); c.f64[i]=-1.0;}
+              unsigned host=_mm_getcsr();
+              _mm_setcsr(0x1f80);
+              cx->MxCsr=cx->FltSave.MxCsr=0x1f80;
+              cx->Rip=0x7000;
+              if (!setup(a,b,c) || !av::apply(d,cx) || cx->Rip!=0x7005) return 12;
+              auto got=av::detail::read_ymm(cx,0);
+              for (unsigned i=0;i<2;i++) if (got.f64[i]!=-std::ldexp(1.0,-104)) return 13;
+              // Exact halfway positive: round-up must produce next representable value,
+              // whereas nearest-even returns 1. Guest saved RC and live RC differ.
+              for (unsigned i=0;i<4;i++) { a.f32[i]=1.0f; b.f32[i]=1.0f; c.f32[i]=std::ldexp(1.0f,-24); }
+              cx->MxCsr=cx->FltSave.MxCsr=0x5f80; cx->Rip=0x7100;
+              _mm_setcsr(0x1f80);
+              if (!setup(a,b,c) || !av::apply(s,cx)) return 14;
+              got=av::detail::read_ymm(cx,0);
+              std::printf("Saved guest RC=up, live RC=nearest: f32 output=%08x expected=3f800001 guest MXCSR=%04x live MXCSR=%04x\\n",
+                  got.u32[0],cx->MxCsr,_mm_getcsr());
+              if (got.u32[0]!=0x3f800000u && got.u32[0]!=0x3f800001u) return 15;
+              // Confirm exact binary64 cancellation and probe same deliberate rounding split.
+              for (unsigned i=0;i<2;i++) { a.f64[i]=1.0; b.f64[i]=1.0; c.f64[i]=std::ldexp(1.0,-53); }
+              cx->MxCsr=cx->FltSave.MxCsr=0x5f80; cx->Rip=0x7200;
+              _mm_setcsr(0x1f80);
+              if (!setup(a,b,c) || !av::apply(d,cx)) return 16;
+              got=av::detail::read_ymm(cx,0);
+              std::printf("Saved guest RC=up, live RC=nearest: f64 output=%016llx expected=3ff0000000000001 guest MXCSR=%04x live MXCSR=%04x\\n",
+                  (unsigned long long)got.u64[0],cx->MxCsr,_mm_getcsr());
+              if (got.u64[0]!=0x3ff0000000000000ull && got.u64[0]!=0x3ff0000000000001ull) return 17;
+              _mm_setcsr(host);
+              // 256-bit shift count semantics, including over-width count.
+              const uint8_t op[]={0xC5,0xF5,0x72,0xF2,0};
+              for (unsigned shift : std::array<unsigned,5>{0,1,31,32,255}) {
+                  uint8_t code[sizeof op]; std::memcpy(code,op,sizeof code); code[4]=uint8_t(shift);
+                  for(unsigned i=0;i<8;i++) b.u32[i]=0x80000000u+i*0x1020304u+1;
+                  if(!av::detail::write_vec(cx,2,b,true)) return 20;
+                  cx->Rip=0x7300;
+                  if(!av::apply(av::decode(code,sizeof code),cx) || cx->Rip!=0x7305) return 21;
+                  got=av::detail::read_ymm(cx,1);
+                  for(unsigned i=0;i<8;i++) if(got.u32[i]!=(shift<32 ? uint32_t(b.u32[i]<<shift):0)) return 22;
+              }
+              // Disabled mask lanes must not touch inaccessible memory. On enabled
+              // fault no architectural destination/RIP is committed.
+              auto* page=static_cast<uint8_t*>(VirtualAlloc(nullptr,8192,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
+              if (!page) return 30;
+              DWORD old=0;
+              if (!VirtualProtect(page+4096,4096,PAGE_NOACCESS,&old)) return 31;
+              uint32_t value=0xaabbccdd;
+              std::memcpy(page+4092,&value,4);
+              const uint8_t m[]={0xC4,0xE2,0x75,0x8C,0x01};
+              auto md=av::decode(m,sizeof m);
+              if(md.cat!=av::Category::avx2 || md.vvvv!=1 || md.reg!=0 || !md.mem || md.vex_l!=1) return 32;
+              av::Ymm mask{},sent{};
+              mask.u32[0]=0x80000000u;
+              for(unsigned i=0;i<8;i++) sent.u32[i]=0xfeed0000+i;
+              if(!av::detail::write_vec(cx,1,mask,true)) return 33;
+              cx->Rcx=reinterpret_cast<uintptr_t>(page+4092); cx->Rip=0x7400;
+              if(!av::apply(md,cx) || cx->Rip!=0x7405) return 34;
+              got=av::detail::read_ymm(cx,0);
+              for(unsigned i=0;i<8;i++) if(got.u32[i]!=(i==0?value:0)) return 35;
+              mask.u32[1]=0x80000000u;
+              if(!av::detail::write_vec(cx,1,mask,true) || !av::detail::write_vec(cx,0,sent,true)) return 36;
+              cx->Rip=0x7500;
+              EXCEPTION_RECORD fault{};
+              if(av::apply(md,cx,&fault) || fault.ExceptionCode!=EXCEPTION_ACCESS_VIOLATION || cx->Rip!=0x7500) return 37;
+              got=av::detail::read_ymm(cx,0);
+              for(unsigned i=0;i<8;i++) if(got.u32[i]!=sent.u32[i]) return 38;
+              VirtualFree(page,0,MEM_RELEASE);
+              std::puts("PASS: binary64 fused cancellation, five shift counts, mask-disabled page-boundary access and masked-load fault destination preservation; rounding diagnostic above is not parity");
+              return 0;
+          }
+          '@ | Set-Content -Encoding ascii precision-lab.cpp
+          @"
+          @echo off
+          call "$vs\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++20 /EHsc /O2 /fp:strict /utf-8 /DWIN32_LEAN_AND_MEAN /DNOMINMAX precision-lab.cpp /Fe:precision-lab.exe
+          if errorlevel 1 exit /b 1
+          precision-lab.exe
+          exit /b %ERRORLEVEL%
+          "@ | Set-Content -Encoding ascii run-precision.cmd
+          cmd /c run-precision.cmd
+          if ($LASTEXITCODE -ne 0) { throw "Precision/boundary lab failed: $LASTEXITCODE" }
