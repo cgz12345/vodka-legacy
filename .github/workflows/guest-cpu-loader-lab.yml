@@ -1,0 +1,231 @@
+name: Experimental guest AVX1 loader integration (not release)
+on:
+  workflow_dispatch:
+  push:
+    branches: [vodka-continued-dev]
+    paths:
+      - '.github/workflows/guest-cpu-loader-lab.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify-and-build:
+    runs-on: windows-2025
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Preserve the exact source bytes
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            research/save-safety-349
+            research/taau-xefg-18
+            research/fsr-pacing-371
+            research/vega-j1-profile
+            research/mi50-indirect-242
+            research/fg-shared-reset-18
+            research/ngx-optiscaler-373
+            research/texture-arena-pressure
+            research/streamline-explicit-373
+            research/cache-full-374
+            research/mixed-prep-isolation
+            research/polaris-6fdf-365
+            research/vega20-66af-ring-377
+            research/continued-116-budget
+            research/continued-116-watchdog
+            research/focus-alias-376
+            research/avx1-364
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 52210093984
+          name: continued-112-source-fd5d2b8a13736650fc008ae3c11caf684e479d38
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: audited-artifact
+      - name: Verify exact 0.10.1 + sixteen maintenance leaves + optional CPU integration
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.10.1 --repo $env:GITHUB_REPOSITORY --pattern vodka-legacy-v0.10.1-source.zip --dir .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $zip = 'vodka-legacy-v0.10.1-source.zip'
+          if ((Get-FileHash $zip).Hash.ToLowerInvariant() -cne '66c1d8c1f9934eb0043c05d81e93bf8be7c6b5f165018e3c79580d7aa624a1ba') { throw 'Release source digest mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath source
+          git -C source init -q
+          git -C source config core.autocrlf false
+          git -C source add -f -- .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $exec = @('linux/build-native.sh','linux/build.sh','linux/common.sh','linux/fetch-ffx.sh','linux/run.sh','linux/setup.sh','linux/tests/fetch-ffx.sh','linux/tests/launcher.sh')
+          git -C source update-index --chmod=+x -- $exec
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((git -C source write-tree) -cne 'a9d3f0bba4267ae724b57a9cf281b1602397609d') { throw 'Archive tree mismatch' }
+          git -C source config user.name 'Vodka Legacy CI'
+          git -C source config user.email 'ci@example.invalid'
+          git -C source commit --no-gpg-sign -qm 'Exact archived 0.10.1 release source'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $patches = @(
+            @{ Path='research/save-safety-349/save-safety.patch'; Sha='d7ea47250d0d82812de742e3cbc778de1a51a31c9ad5da44d0ca9c5dc5b65cb5'; Tree='7afdbf41a2cb2fb551498bfb95ba6ceab73867c9' },
+            @{ Path='research/taau-xefg-18/native-stamp-receipts.patch'; Sha='1bf1f21dda50fc357e5e05cf380a55c4aba2e4d0bf5fb08d285b138b87f69903'; Tree='8f9adc9c71a2fe30aae5ec1d6c679609148652d0' },
+            @{ Path='research/fsr-pacing-371/fsr-drop-reasons.patch'; Sha='b8918e0d55e2069d149c047fee9802cd574371991385e780ab1b3c1a587c31d2'; Tree='8c0825427549080e8feae3ddc289d3404cb55691' },
+            @{ Path='research/vega-j1-profile/mi50-scalar.patch'; Sha='e5b5c0d5624ccf23acfba88f9474016bf6889a22d9b9787d99664c6942a8f9fb'; Tree='95d02c41b83158e33c19308580c6a8efea21fdc3' },
+            @{ Path='research/mi50-indirect-242/indirect-compute-receipts.patch'; Sha='70863b407d0f15c496e48057d1ba5f1a024836d75b25980196cf6bcf94ac8ea0'; Tree='54cabcb631bf9bd2d2cfaa0e74290560ef9a7634' },
+            @{ Path='research/fg-shared-reset-18/shared-reset-receipts.patch'; Sha='9f7563e16bcb7a7ff49834f25ddca7e14ff12561001c0f0178a2b1f5a6b73a9f'; Tree='167d2dd7d2363ac4876fd25ca4900c48af213ac4' },
+            @{ Path='research/ngx-optiscaler-373/ngx-core-receipts.patch'; Sha='64858a26106fa6ef52f66dd5ef5f0eff5e7a208c4a874c92fed3a211c50eb55b'; Tree='23b23b0a7a92061fafbbdd1de9d39ab535d840f0' },
+            @{ Path='research/texture-arena-pressure/texture-arena-pressure.patch'; Sha='72e72dc95e492c4766a8336e6f602272393c62c359a495a39e30d2de2280e53e'; Tree='60133a438f83b1ae679f88f64ee2bd0b5b1de50a' },
+            @{ Path='research/streamline-explicit-373/streamline-explicit.patch'; Sha='1d5d56f2728b15cd904488b8a43f91806c146e4909ac36bcee3878617a1ec38f'; Tree='0cfb990fb7ff7915e83abcc3198f1ebc6801e04a' },
+            @{ Path='research/cache-full-374/cache-warning.patch'; Sha='39d4275672712dd06f9052f65c27084bdbe4423e4b6b8e85443513fc114b09ee'; Tree='562bd592cdc55895ed43d900d2a6374b01d86a1f' },
+            @{ Path='research/mixed-prep-isolation/mixed-only.patch'; Sha='1cb03fbdf61b3eec768caf0270cdc7891ecac3f30d49927ff5d55c55eca0cc27'; Tree='6f27efa26b09ec2e2acf90c78a6da81328ab4d4b' },
+            @{ Path='research/polaris-6fdf-365/polaris-6fdf-scalar.patch'; Sha='d4c9d71b1c10bfe6949cda04df87966c24fa5aeab2cfd7d582958a1f2ef9b974'; Tree='e9fe1587a7d7952b7a4ff09f878b384c48b0121f' },
+            @{ Path='research/vega20-66af-ring-377/vega20-ring.patch'; Sha='ab4864cc26c6e6dcdd7a99bd00c397d51ca7c44c96dbfa5f8cb7acc480215b28'; Tree='300441639f826ea1dc0082c546e614c08f5df50e' },
+            @{ Path='research/continued-116-budget/budget-env.patch'; Sha='8bd76811ab360f953261879452cd66ad7c43dd09d210870fc3b9b8e246384a33'; Tree='82546cec3203df3e653a8a1ea947546c3905c0ec' },
+            @{ Path='research/continued-116-watchdog/watchdog-caller.patch'; Sha='41f41c4bb081a08028efc6f4aadf38a1546854b97ca1530c015608987a18e52b'; Tree='2db6078292064f318db7e09f8cd2c899a68333ae' },
+            @{ Path='research/focus-alias-376/focus-alias.patch'; Sha='bf5a8991a2fef4856f6583543f694f48f8cc7ddbaea9357759a5b0dc5ecd0900'; Tree='3f2ca3b6d0288eec34efba739ac112e1f9ae2cd1' }
+          )
+          foreach ($entry in $patches) {
+            $patch = (Resolve-Path $entry.Path).Path
+            if ((Get-FileHash $patch).Hash.ToLowerInvariant() -cne $entry.Sha) { throw 'Patch mismatch' }
+            git -C source apply --index $patch
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            if ((git -C source write-tree) -cne $entry.Tree) { throw 'Patched tree mismatch' }
+          }
+
+          $adapter = (Resolve-Path 'research/avx1-364/loader-integration.patch').Path
+          if ((Get-FileHash $adapter).Hash.ToLowerInvariant() -cne '37453aeb9227234ea2c7505887f510d2970836ebda1b82dda4d5d9ec87ce613d') { throw 'Loader integration patch mismatch' }
+          git -C source apply --index $adapter
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((git -C source write-tree) -cne '5e8eae220d8a2fe66acd700780b340898141fd58') { throw 'Loader integration tree mismatch' }
+          $nativeDir=Join-Path $env:RUNNER_TEMP 'guest-cpu-pinned-native'
+          New-Item -Type Directory $nativeDir | Out-Null
+          $origin='https://raw.githubusercontent.com/alerthw/SandyPascal/b0638669d3baed6fe5cfb2aa95cd3f1a949614d8/runtime/crates/larp-loader/native'
+          $nativeSrc=@{
+              'avx2_emulation.h'='70c9b6eb261d08fc804c40bdc8a22301eaf1fbba9d087b083cab592ba572aead'
+              'bmi_emulation.h'='9b436e597bc3e6c8f6c898e61cbe7c802031655ba894fc3c3ab23fa9ad561503'
+              'isa_jit_patch.h'='f4f2cb1dfaa4083e86d708022cfe9f6558444a5f475065c76323496205086a37'
+              'sandy_bridge.cpp'='1d8c803d5a8866f119c46037112d7b8979515eefa7a5a1d5345b9607d0d87a44'
+              'UPSTREAM.md'='ba4b3b2de8667458b943c04f4eb8c5f1ea1afe2bef42a1cbc1e2f3cf037957af'
+          }
+          $nativeFinal=@{
+              'avx2_emulation.h'='a10f1b4e84ddd9311bc5a132b05bf6228febe3158bb0007f52262c701d0a53a4'
+              'bmi_emulation.h'='9582f9eabf2d2797802b9d41d33a80e8c39d5b1bcc1ac87c74134447981a5094'
+              'isa_jit_patch.h'='2420cd072cf0e603e29a958bcfb4ed6fcf163cf02853d1bffbd152a6f3f94915'
+              'sandy_bridge.cpp'='8ad65a7d1ff4a136bd4d21e0636f779abced4d42e3c1baa4c00b8b7408e6f22c'
+              'UPSTREAM.md'='02b247e0695b447793922299068f1dd7b44be8c5cfb296dec605fa739fd361b5'
+          }
+          $utf8=[System.Text.UTF8Encoding]::new($false)
+          foreach ($name in $nativeSrc.Keys) {
+              $file=Join-Path $nativeDir $name
+              Invoke-WebRequest -Uri "$origin/$name" -OutFile $file
+              $sha=(Get-FileHash $file).Hash.ToLowerInvariant()
+              if ($sha -cne $nativeSrc[$name]) { throw "Pinned GPL source mismatch: $name" }
+              Write-Host "Original $name $sha"
+              [IO.File]::WriteAllText($file,[IO.File]::ReadAllText($file).Replace("`r`n","`n"),$utf8)
+          }
+          $fixes=@(
+              @{Path='research/avx1-364/conservative.patch'; Sha='3e34023ba48ab99d2f66d27fb9b9b79b94825c3d97f8707377381a630916f518'},
+              @{Path='research/avx1-364/guest-scope.patch'; Sha='fea62df2a8bb83a2a44b9c243cf435ae3f7a42d4bb8dce4177c7782b2c54e5f0'},
+              @{Path='research/avx1-364/stub-seal.patch'; Sha='10bbbe809201787cb48e5b232c3450e91d54900f78748d6e49ab9b19359d761b'},
+              @{Path='research/avx1-364/guest-mxcsr.patch'; Sha='30b62895117b800f576e38281bcb437f8739e893a77ab0762ddd7492f3ca206e'}
+          )
+          foreach ($entry in $fixes) {
+              $patch=(Resolve-Path $entry.Path).Path
+              if ((Get-FileHash $patch).Hash.ToLowerInvariant() -cne $entry.Sha) { throw 'Native patch mismatch' }
+              git -C $nativeDir -c core.autocrlf=false apply --check $patch
+              if ($LASTEXITCODE) { exit $LASTEXITCODE }
+              git -C $nativeDir -c core.autocrlf=false apply $patch
+              if ($LASTEXITCODE) { exit $LASTEXITCODE }
+              foreach ($name in $nativeSrc.Keys) {
+                  $file=Join-Path $nativeDir $name
+                  [IO.File]::WriteAllText($file,[IO.File]::ReadAllText($file).Replace("`r`n","`n"),$utf8)
+              }
+          }
+          foreach ($name in $nativeFinal.Keys) {
+              $file=Join-Path $nativeDir $name
+              $sha=(Get-FileHash $file).Hash.ToLowerInvariant()
+              if ($sha -cne $nativeFinal[$name]) { throw "Final patched native source mismatch: $name" }
+              Write-Host "Patched $name $sha"
+              Copy-Item -LiteralPath $file -Destination 'source/crates/larp-loader/native/'
+          }
+          git -C source add -f -- crates/larp-loader/native
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((git -C source write-tree) -cne 'ba23a17371fa0048699e5469d0f29d3060506489') { throw 'Final source tree mismatch' }
+          git -C source diff --cached --check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git -C source commit --no-gpg-sign -qm 'Internal optional AVX1 guest CPU integration lab, not published'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git -C source rev-parse HEAD 'HEAD^{tree}' | Set-Content source-identity.txt
+          if (git -C source status --porcelain) { throw 'Dirty candidate' }
+      - name: Prepare pinned FFX and compiler
+        run: |
+          New-Item -ItemType Directory -Force source/target/ffx-fg-v2.4.0 | Out-Null
+          tar -xzf audited-artifact/continued-ffx-stock.tar.gz -C source/target/ffx-fg-v2.4.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $kits = "${env:ProgramFiles(x86)}\Windows Kits\10\bin"
+          $compiler = Get-ChildItem "$kits\*\x64\dxc.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $compiler) { throw 'DXC unavailable' }
+          "DXC=$($compiler.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Build private native DLL fixture (no title data)
+        run: |
+          $dir=Join-Path $env:RUNNER_TEMP 'guest-cpu-dll-fixture'
+          New-Item -Type Directory $dir | Out-Null
+          Set-Location $dir
+          @'
+          __declspec(dllexport) int fixture_add(int n) { return n+1; }
+          __declspec(dllexport) int fixture_data=7;
+          '@ | Set-Content -Encoding ascii fixture.c
+          $vs=& "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'MSVC not available' }
+          @"
+          @echo off
+          call "$vs\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /c /O2 /GS- /Zl fixture.c
+          if errorlevel 1 exit /b 1
+          link /nologo /DLL /NOENTRY /NODEFAULTLIB /MACHINE:X64 /OUT:fixture.dll fixture.obj
+          exit /b %ERRORLEVEL%
+          "@ | Set-Content -Encoding ascii build-fixture.cmd
+          cmd /c build-fixture.cmd
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "LARP_CPU_FIXTURE_DLL=$(Join-Path $dir 'fixture.dll')" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: Default loader tests with no emulator linked
+        working-directory: source
+        env:
+          RUST_TEST_THREADS: 1
+        run: |
+          cargo test --locked -p larp-loader --lib guest_cpu::tests -- --test-threads=1 2>&1 | Tee-Object ../guest-native-default.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (-not (Select-String ../guest-native-default.log -SimpleMatch 'test result: ok. 2 passed; 0 failed')) { throw 'Default gate tests did not run' }
+      - name: Link bridge, run loader policy and real private image lifecycle
+        working-directory: source
+        env:
+          RUST_TEST_THREADS: 1
+        run: |
+          cargo test --locked -p larp-loader --features guest-cpu-compat --lib guest_cpu::tests -- --test-threads=1 2>&1 | Tee-Object ../guest-native-feature.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (-not (Select-String ../guest-native-feature.log -SimpleMatch 'test result: ok. 2 passed; 0 failed; 1 ignored')) { throw 'Opt-in gate tests did not run' }
+          cargo test --locked -p larp-loader --features guest-cpu-compat --lib guest_cpu::tests::guest_cpu_real_mapped_private_lifecycle -- --ignored --exact --nocapture --test-threads=1 2>&1 | Tee-Object ../guest-mapped-lifecycle.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (-not (Select-String ../guest-mapped-lifecycle.log -SimpleMatch 'PASS: real private PE load/execute/unload, invalid image admission discards OS module, fresh reload succeeds')) { throw 'Actual private image lifecycle fixture missing' }
+          cargo test --locked -p larp-loader --features guest-cpu-compat --lib detour::tests -- --test-threads=1 2>&1 | Tee-Object ../guest-detour-regression.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (-not (Select-String ../guest-detour-regression.log -SimpleMatch 'a_write_that_cannot_be_finished_is_taken_back ... ok')) { throw 'Existing detour rollback test missing' }
+      - name: Typecheck complete ordinary and opt-in app on exact cumulative sources
+        working-directory: source
+        run: |
+          cargo check --locked -p larp 2>&1 | Tee-Object ../guest-full-default-check.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo check --locked -p larp --features guest-cpu-compat 2>&1 | Tee-Object ../guest-full-opt-in-check.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (git status --porcelain) { throw 'Source tree changed during tests' }
+      - name: Save verification receipts only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: guest-cpu-loader-verification
+          path: |
+            source-identity.txt
+            guest-*.log
+          if-no-files-found: warn
