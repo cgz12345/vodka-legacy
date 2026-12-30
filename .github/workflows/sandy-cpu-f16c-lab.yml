@@ -185,3 +185,47 @@ jobs:
           "@ | Set-Content -Encoding ascii run.cmd
           cmd /c run.cmd
           if ($LASTEXITCODE -ne 0) { throw "F16C diagnostic failed: $LASTEXITCODE" }
+
+          # Preserve the wrong-state diagnostic above, then require exact
+          # corrected VEH fallback. Old helper remains only as negative control.
+          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/cgz12345/vodka-legacy/c4ff901142084b4e1d853d3b6f345cd686bb364b/research/avx1-364/fp-exceptions.patch' -OutFile fp-exceptions.patch
+          if ((Get-FileHash fp-exceptions.patch).Hash.ToLowerInvariant() -ne '9a7b533b9ab8da463382c6d7c6779d635f175907df7162a6e7682ff4a940c87f') { throw 'FP exceptions patch mismatch' }
+          git -c core.autocrlf=false apply --check fp-exceptions.patch
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git -c core.autocrlf=false apply fp-exceptions.patch
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $patched=@{'avx2_emulation.h'='2d6928ebf510c2f62851828ba1a609a62cc091587a1e329e2f8c0eb4bb9a995a';'isa_jit_patch.h'='b9d3262796fcca9a181cd2788f0b06f00f3634a60ac8cefdbd55667a25ccc5b5'}
+          foreach ($name in $patched.Keys) {
+              $f=Join-Path (Get-Location) $name
+              [IO.File]::WriteAllText($f,[IO.File]::ReadAllText($f).Replace("`r`n","`n"),$utf8)
+              if((Get-FileHash $f).Hash.ToLowerInvariant() -ne $patched[$name]) { throw "Patched half source mismatch: $name" }
+          }
+          $test=Get-Content -Raw f16c-lab.cpp
+          $test=$test.Replace('std::array<uint32_t,32> input','std::array<uint32_t,64> input')
+          $test=$test.Replace('0x7fc12345,0xffc12345,0x7f812345,0xff812345','0x7fc12345,0xffc12345,0x7f812345,0xff812345, 0x387fbfff,0xb87fbfff,0x387fc001,0xb87fc001,0x387fdfff,0xb87fdfff,0x387fe000,0xb87fe000,0x387fe001,0xb87fe001,0x387fefff,0xb87fefff,0x387ff000,0xb87ff000,0x387fffff,0xb87fffff,0x38800001,0xb8800001,0x477fe001,0xc77fe001,0x477fefff,0xc77fefff,0x477ff001,0xc77ff001,0x477fffff,0xc77fffff,0x33800001,0xb3800001,0x007ffffe,0x807ffffe,0x7f800001,0xff800001')
+          $test=$test.Replace('unsigned groups=0,mismatch=0;','unsigned groups=0,mismatch=0;')
+          $test=$test.Replace('unsigned groups=0,scalar_diff','unsigned groups=0,scalar_diff')
+          $test=$test.Replace('decode_diff,decode_invalid_groups,cx->MxCsr&63u);','decode_diff,decode_invalid_groups,cx->MxCsr&63u); if(decode_diff || (cx->MxCsr&63u)!=1) return 14;')
+          $test=$test.Replace('if (guestflags!=flags) ++context_flag_diff;','if (guestflags!=flags || _mm_getcsr()!=0x1f80 || cx->FltSave.MxCsr!=cx->MxCsr) ++context_flag_diff;')
+          $test=$test.Replace('if(groups!=896) return 23;',@'
+          if(groups!=1792 || context_bit_diff || context_flag_diff) return 23;
+              std::vector<uint8_t> stub;
+              const av::Host oldhost{false,false,false};
+              const uint8_t ps_ins[]={0xC4,0xE3,0x79,0x1D,0xC8,0x00};
+              if (rt::isa_jit_patch::detail::emit_avx2_fma_body(stub,pd,0x1000,0x2000,oldhost) ||
+                  rt::isa_jit_patch::detail::emit_avx2_fma_body(stub,av::decode(ps_ins,sizeof ps_ins),0x1000,0x2000,oldhost) ||
+                  !stub.empty()) return 24;
+              std::puts("PASS: exhaustive half result bits, signaling NaN flag, 1792 actual fallback groups incl normal/subnormal/overflow boundaries, exact guest accrued status, host MXCSR restored; unverified F16C AOT refused");
+          '@)
+          $test | Set-Content -Encoding ascii f16c-fixed.cpp
+          @"
+          @echo off
+          call "$vs\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++20 /EHsc /O2 /fp:strict /utf-8 /DWIN32_LEAN_AND_MEAN /DNOMINMAX f16c-fixed.cpp /Fe:f16c-fixed.exe
+          if errorlevel 1 exit /b 1
+          f16c-fixed.exe
+          exit /b %ERRORLEVEL%
+          "@ | Set-Content -Encoding ascii run-fixed.cmd
+          cmd /c run-fixed.cmd
+          if ($LASTEXITCODE -ne 0) { throw "Patched F16C parity failed: $LASTEXITCODE" }
