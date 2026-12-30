@@ -490,3 +490,100 @@ jobs:
           "@ | Set-Content -Encoding ascii run-precision.cmd
           cmd /c run-precision.cmd
           if ($LASTEXITCODE -ne 0) { throw "Precision/boundary lab failed: $LASTEXITCODE" }
+
+          # Stage 6: scoped saved guest MXCSR for masked FMA. Preserve the stage-5
+          # actual mismatch output above and require exact finite tie results after patch.
+          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/cgz12345/vodka-legacy/a44ebb6c6f80668d9b1ae3b247c98d6dca997d47/research/avx1-364/guest-mxcsr.patch' -OutFile guest-mxcsr.patch
+          if ((Get-FileHash guest-mxcsr.patch -Algorithm SHA256).Hash.ToLowerInvariant() -ne '30b62895117b800f576e38281bcb437f8739e893a77ab0762ddd7492f3ca206e') { throw 'Unexpected guest MXCSR patch' }
+          git -c core.autocrlf=false apply --check guest-mxcsr.patch
+          if ($LASTEXITCODE -ne 0) { throw 'Guest MXCSR patch did not apply' }
+          git -c core.autocrlf=false apply guest-mxcsr.patch
+          if ($LASTEXITCODE -ne 0) { throw 'Guest MXCSR patch application failed' }
+          $f=Join-Path (Get-Location) 'avx2_emulation.h'
+          [IO.File]::WriteAllText($f,[IO.File]::ReadAllText($f).Replace("`r`n","`n"),$utf8)
+          if ((Get-FileHash $f -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'a10f1b4e84ddd9311bc5a132b05bf6228febe3158bb0007f52262c701d0a53a4') { throw 'Unexpected modified guest MXCSR source' }
+          $g=Get-Content -Raw guarded-lab.cpp
+          $old='auto fd=av::decode(fma,sizeof fma); cx->Rip=0x4000;'
+          if (!$g.Contains($old)) { throw 'Prior synthetic context fixture not found' }
+          $g.Replace($old,$old+' cx->MxCsr=cx->FltSave.MxCsr=0x1f80;') | Set-Content -Encoding ascii guarded-mxcsr.cpp
+          $p=Get-Content -Raw precision-lab.cpp
+          $p=$p.Replace('got.u32[0]!=0x3f800000u && got.u32[0]!=0x3f800001u','got.u32[0]!=0x3f800001u || cx->MxCsr!=0x5fa0 || cx->FltSave.MxCsr!=0x5fa0 || _mm_getcsr()!=0x1f80')
+          $p=$p.Replace('got.u64[0]!=0x3ff0000000000000ull && got.u64[0]!=0x3ff0000000000001ull','got.u64[0]!=0x3ff0000000000001ull || cx->MxCsr!=0x5fa0 || cx->FltSave.MxCsr!=0x5fa0 || _mm_getcsr()!=0x1f80')
+          $p | Set-Content -Encoding ascii precision-mxcsr.cpp
+          @'
+          #include "sandy_bridge.cpp"
+          namespace av=rt::avx2_emulation;
+          int main() {
+              DWORD len=0; PCONTEXT cx=nullptr;
+              InitializeContext(nullptr,CONTEXT_ALL|CONTEXT_XSTATE,&cx,&len);
+              std::vector<unsigned char> buf(len);
+              if (!len || !InitializeContext(buf.data(),CONTEXT_ALL|CONTEXT_XSTATE,&cx,&len) ||
+                  !SetXStateFeaturesMask(cx,XSTATE_MASK_AVX)) return 10;
+              const uint8_t ps[]={0xC4,0xE2,0x71,0xB8,0xC2},pd[]={0xC4,0xE2,0xF1,0xB8,0xC2};
+              auto s=av::decode(ps,sizeof ps),d=av::decode(pd,sizeof pd);
+              const unsigned oldmx=_mm_getcsr(); const int olderrno=errno;
+              av::Ymm a{},b{},c{},sent{};
+              auto setup=[&]() {
+                  return av::detail::write_vec(cx,0,c,true) && av::detail::write_vec(cx,1,a,true) &&
+                         av::detail::write_vec(cx,2,b,true);
+              };
+              for(unsigned rc=0;rc<4;rc++) for(bool negative:{false,true}) for(bool wide:{false,true}) {
+                  a={}; b={}; c={};
+                  if(wide) for(unsigned k=0;k<2;k++) {a.f64[k]=negative?-1.0:1.0;b.f64[k]=1.0;c.f64[k]=negative?-0x1p-53:0x1p-53;}
+                  else for(unsigned k=0;k<4;k++) {a.f32[k]=negative?-1.0f:1.0f;b.f32[k]=1.0f;c.f32[k]=negative?-0x1p-24f:0x1p-24f;}
+                  if(!setup()) return 11;
+                  cx->MxCsr=cx->FltSave.MxCsr=0x1f81u|(rc<<13); // sticky invalid bit already present
+                  cx->Rip=0x1000;
+                  _mm_setcsr(0x1f84u|((3-rc)<<13)); errno=EDOM;
+                  if(!av::apply(wide?d:s,cx) || cx->Rip!=0x1005) return 12;
+                  auto got=av::detail::read_ymm(cx,0);
+                  const bool outward=(negative ? rc==1 : rc==2);
+                  if(wide) {
+                      const uint64_t expected=(negative?0xbff0000000000000ull:0x3ff0000000000000ull)+outward;
+                      for(unsigned k=0;k<2;k++) if(got.u64[k]!=expected) return 13;
+                  } else {
+                      const uint32_t expected=(negative?0xbf800000u:0x3f800000u)+outward;
+                      for(unsigned k=0;k<4;k++) if(got.u32[k]!=expected) return 14;
+                  }
+                  const unsigned expectedmx=0x1fa1u|(rc<<13);
+                  if(cx->MxCsr!=expectedmx || cx->FltSave.MxCsr!=expectedmx ||
+                     _mm_getcsr()!=(0x1f84u|((3-rc)<<13)) || errno!=EDOM) return 15;
+              }
+              for(unsigned k=0;k<8;k++) sent.u32[k]=0x98760000+k;
+              if(!av::detail::write_vec(cx,0,sent,true)) return 20;
+              for(unsigned scenario=0;scenario<3;scenario++) {
+                  cx->MxCsr=cx->FltSave.MxCsr=0x1f80;
+                  if(scenario==0) cx->MxCsr=cx->FltSave.MxCsr=0x0f80;
+                  if(scenario==1) cx->FltSave.MxCsr=0x5f80;
+                  if(scenario==2) cx->MxCsr=cx->FltSave.MxCsr=0x11f80;
+                  cx->Rip=0x2000; EXCEPTION_RECORD fault{};
+                  _mm_setcsr(0x1f84); errno=ERANGE;
+                  if(av::apply(s,cx,&fault) || fault.ExceptionCode!=STATUS_ILLEGAL_INSTRUCTION ||
+                      cx->Rip!=0x2000 || _mm_getcsr()!=0x1f84 || errno!=ERANGE) return 21;
+                  auto got=av::detail::read_ymm(cx,0);
+                  for(unsigned k=0;k<8;k++) if(got.u32[k]!=sent.u32[k]) return 22;
+              }
+              _mm_setcsr(oldmx); errno=olderrno;
+              std::puts("PASS: 16 synthetic finite ties, four guest rounding modes, old sticky + new inexact flags, live MXCSR and errno unchanged; unmasked/mismatched/reserved modes refused without RIP/destination changes");
+              return 0;
+          }
+          '@ | Set-Content -Encoding ascii mxcsr-lab.cpp
+          @"
+          @echo off
+          call "$vs\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++20 /EHsc /O2 /fp:strict /utf-8 /DWIN32_LEAN_AND_MEAN /DNOMINMAX guarded-mxcsr.cpp /Fe:guarded-mxcsr.exe
+          if errorlevel 1 exit /b 1
+          guarded-mxcsr.exe
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++20 /EHsc /O2 /fp:strict /utf-8 /DWIN32_LEAN_AND_MEAN /DNOMINMAX precision-mxcsr.cpp /Fe:precision-mxcsr.exe
+          if errorlevel 1 exit /b 1
+          precision-mxcsr.exe
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++20 /EHsc /O2 /fp:strict /utf-8 /DWIN32_LEAN_AND_MEAN /DNOMINMAX mxcsr-lab.cpp /Fe:mxcsr-lab.exe
+          if errorlevel 1 exit /b 1
+          mxcsr-lab.exe
+          exit /b %ERRORLEVEL%
+          "@ | Set-Content -Encoding ascii run-mxcsr.cmd
+          cmd /c run-mxcsr.cmd
+          if ($LASTEXITCODE -ne 0) { throw "Guest MXCSR lab failed: $LASTEXITCODE" }
