@@ -308,3 +308,82 @@ jobs:
           "@ | Set-Content -Encoding ascii run-scope.cmd
           cmd /c run-scope.cmd
           if ($LASTEXITCODE -ne 0) { throw "Guest scope lab failed: $LASTEXITCODE" }
+
+          # Seal/ownership lab: exact staged patch, still isolated from game and release.
+          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/cgz12345/vodka-legacy/e4d0986a3333584be05feee1f6adf594cf99fc6e/research/avx1-364/stub-seal.patch' -OutFile stub-seal.patch
+          if ((Get-FileHash -Algorithm SHA256 stub-seal.patch).Hash.ToLowerInvariant() -ne '10bbbe809201787cb48e5b232c3450e91d54900f78748d6e49ab9b19359d761b') { throw 'Unexpected stub ownership patch hash' }
+          foreach ($name in @('bmi_emulation.h','isa_jit_patch.h','sandy_bridge.cpp')) {
+              $f=Join-Path (Get-Location) $name
+              [IO.File]::WriteAllText($f,[IO.File]::ReadAllText($f).Replace("`r`n","`n"),$utf8)
+          }
+          git -c core.autocrlf=false apply --check stub-seal.patch
+          if ($LASTEXITCODE -ne 0) { throw 'Stub ownership patch did not apply' }
+          git -c core.autocrlf=false apply stub-seal.patch
+          if ($LASTEXITCODE -ne 0) { throw 'Stub ownership patch application failed' }
+          $stage4hash = @{
+              'bmi_emulation.h'='9582f9eabf2d2797802b9d41d33a80e8c39d5b1bcc1ac87c74134447981a5094'
+              'isa_jit_patch.h'='2420cd072cf0e603e29a958bcfb4ed6fcf163cf02853d1bffbd152a6f3f94915'
+              'sandy_bridge.cpp'='8ad65a7d1ff4a136bd4d21e0636f779abced4d42e3c1baa4c00b8b7408e6f22c'
+          }
+          foreach ($name in $stage4hash.Keys) {
+              $f=Join-Path (Get-Location) $name
+              [IO.File]::WriteAllText($f,[IO.File]::ReadAllText($f).Replace("`r`n","`n"),$utf8)
+              $sha=(Get-FileHash -Algorithm SHA256 $f).Hash.ToLowerInvariant()
+              Write-Host "stage4 $name $sha"
+              if ($sha -ne $stage4hash[$name]) { throw "Stage4 hash mismatch: $name" }
+          }
+          @'
+          #include "sandy_bridge.cpp"
+          namespace bm=rt::bmi_emulation;
+          int main() {
+              MEMORY_BASIC_INFORMATION mbi{};
+              uint8_t* addr=nullptr;
+              {
+                  bm::OwnedStubRegion p(static_cast<uint8_t*>(VirtualAlloc(nullptr,4096,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE)));
+                  if (!p) return 10;
+                  addr=p.get();
+                  addr[0]=0xc3; // synthetic ret; do not execute in this test
+                  if (bm::seal_stub_region(addr,4096,0) || bm::seal_stub_region(addr,4096,4097)) return 11;
+                  if (!bm::seal_stub_region(addr,4096,1) || !VirtualQuery(addr,&mbi,sizeof mbi) ||
+                      mbi.Protect!=PAGE_EXECUTE_READ) return 12;
+              }
+              if (!VirtualQuery(addr,&mbi,sizeof mbi) || mbi.State!=MEM_FREE) return 13;
+              {
+                  bm::OwnedStubRegion p(static_cast<uint8_t*>(VirtualAlloc(nullptr,4096,MEM_RESERVE,PAGE_NOACCESS)));
+                  if (!p) return 14;
+                  addr=p.get();
+                  // Real protection failure: reserved, uncommitted pages cannot be sealed.
+                  if (bm::seal_stub_region(addr,4096,1)) return 15;
+              }
+              if (!VirtualQuery(addr,&mbi,sizeof mbi) || mbi.State!=MEM_FREE) return 16;
+              // Synthetic poison record must not become 'ready' on same-size retry.
+              auto* fake=reinterpret_cast<uint8_t*>(0x250000);
+              mappings.try_emplace(fake,Mapping{1,4096,false,false});
+              if (sandy_prepare(fake,4096) || sandy_prepare(fake,2048) || mappings.at(fake).ready) return 20;
+              uint32_t rv=0,sz=0;
+              if (find_guest_range(reinterpret_cast<uintptr_t>(fake),rv,sz)) return 21;
+              sandy_unmap(fake);
+              if (mappings.count(fake)) return 22;
+              std::puts("PASS: actual RW-to-RX and cache flush, real reserved-page protection refusal, invalid length refusal, RAII free on both outcomes, poisoned image cannot retry and unmap clears it");
+              return 0;
+          }
+          '@ | Set-Content -Encoding ascii seal-lab.cpp
+          @"
+          @echo off
+          call "$vs\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++20 /EHsc /O2 /fp:strict /utf-8 /DWIN32_LEAN_AND_MEAN /DNOMINMAX guarded-lab.cpp /Fe:guarded-stage4.exe
+          if errorlevel 1 exit /b 1
+          guarded-stage4.exe
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++20 /EHsc /O2 /fp:strict /utf-8 /DWIN32_LEAN_AND_MEAN /DNOMINMAX scope-lab.cpp /Fe:scope-stage4.exe
+          if errorlevel 1 exit /b 1
+          scope-stage4.exe
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++20 /EHsc /O2 /fp:strict /utf-8 /DWIN32_LEAN_AND_MEAN /DNOMINMAX seal-lab.cpp /Fe:seal-lab.exe
+          if errorlevel 1 exit /b 1
+          seal-lab.exe
+          exit /b %ERRORLEVEL%
+          "@ | Set-Content -Encoding ascii run-seal.cmd
+          cmd /c run-seal.cmd
+          if ($LASTEXITCODE -ne 0) { throw "Stub seal lab failed: $LASTEXITCODE" }
