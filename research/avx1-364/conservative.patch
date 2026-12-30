@@ -1,0 +1,205 @@
+diff --git a/avx2_emulation.h b/avx2_emulation.h
+index 63460c9..0dfad17 100644
+--- a/avx2_emulation.h
++++ b/avx2_emulation.h
+@@ -555,23 +555,43 @@ inline Ymm read_ymm(const CONTEXT* c, unsigned r) {
+ // - For 128-bit VEX writes (`full256 == false`), zeroes YMM[r][255:128].
+ // - For 256-bit VEX writes (`full256 == true`), writes `v.u8[16..31]` to XSTATE_AVX, zero-initializing the other
+ //   15 upper lanes first if XSTATE_MASK_AVX was previously clean (0).
+-inline void write_vec(CONTEXT* c, unsigned r, const Ymm& v, bool full256) {
+-    r &= 15u;
+-    std::memcpy(&c->FltSave.XmmRegisters[r], &v.u8[0], 16);
++// Refuse vector emulation before touching a context without the full
++// Windows AVX save area. Absence of an active AVX mask alone is OK:
++// the architectural upper halves are then zero.
++inline bool has_vector_context(CONTEXT* c) {
++    if (!c || (c->ContextFlags & CONTEXT_XSTATE) != CONTEXT_XSTATE) return false;
+     DWORD64 mask = 0;
+-    const bool has_xstate = GetXStateFeaturesMask(c, &mask) != FALSE;
+     DWORD len = 0;
+-    auto* hi = has_xstate ? static_cast<M128A*>(LocateXStateFeature(c, XSTATE_AVX, &len)) : nullptr;
+-    if (!hi || len < 16 * sizeof(M128A)) return;
+-    if (!full256) {
+-        if (mask & XSTATE_MASK_AVX) std::memset(&hi[r], 0, 16);
+-        return;
++    return GetXStateFeaturesMask(c, &mask) &&
++        LocateXStateFeature(c, XSTATE_AVX, &len) && len >= 16 * sizeof(M128A);
++}
++
++inline bool reject_vector_context(EXCEPTION_RECORD* fault) {
++    if (fault) {
++        *fault = {};
++        fault->ExceptionCode = STATUS_ILLEGAL_INSTRUCTION;
+     }
+-    if ((mask & XSTATE_MASK_AVX) == 0) {
++    return false;
++}
++
++inline bool write_vec(CONTEXT* c, unsigned r, const Ymm& v, bool full256) {
++    if (!has_vector_context(c)) return false;
++    r &= 15u;
++    DWORD64 mask = 0;
++    DWORD len = 0;
++    if (!GetXStateFeaturesMask(c, &mask)) return false;
++    auto* hi = static_cast<M128A*>(LocateXStateFeature(c, XSTATE_AVX, &len));
++    if (!hi || len < 16 * sizeof(M128A)) return false;
++    if (full256 && (mask & XSTATE_MASK_AVX) == 0) {
++        // A legal clean upper state must be activated before any guest
++        // register is modified. Never silently continue on API failure.
++        if (!SetXStateFeaturesMask(c, mask | XSTATE_MASK_AVX)) return false;
+         std::memset(hi, 0, 16 * sizeof(M128A));
+-        SetXStateFeaturesMask(c, mask | XSTATE_MASK_AVX);
+     }
+-    std::memcpy(&hi[r], &v.u8[16], 16);
++    std::memcpy(&c->FltSave.XmmRegisters[r], &v.u8[0], 16);
++    if (full256) std::memcpy(&hi[r], &v.u8[16], 16);
++    else if (mask & XSTATE_MASK_AVX) std::memset(&hi[r], 0, 16);
++    return true;
+ }
+ 
+ // Executes one 128-bit lane (`lane` in {0, 1}) of a lane-wise 256-bit integer op (map 1 or map 2).
+@@ -771,6 +791,7 @@ inline void exec_shift_count(Ymm& out, const Ymm& src, uint64_t cnt, unsigned el
+ 
+ inline bool apply(const Decoded& d, CONTEXT* c, EXCEPTION_RECORD* fault = nullptr) {
+     if (d.cat == Category::none) return false;
++    if (!detail::has_vector_context(c)) return detail::reject_vector_context(fault);
+     const bool full256 = d.vex_l == 1;
+ 
+     // Special memory-store instructions first (vcvtps2ph, vextracti128, vpmaskmov* store)
+@@ -783,7 +804,7 @@ inline bool apply(const Decoded& d, CONTEXT* c, EXCEPTION_RECORD* fault = nullpt
+         if (d.mem) {
+             if (!detail::safe_write(detail::effective_addr(d, c), dst.u8, full256 ? 16 : 8, fault)) return false;
+         } else {
+-            detail::write_vec(c, d.rm, dst, false);  // always an XMM destination; zeroes YMM[rm][255:128]
++            if (!detail::write_vec(c, d.rm, dst, false)) return detail::reject_vector_context(fault);  // always an XMM destination; zeroes YMM[rm][255:128]
+         }
+         c->Rip += d.length;
+         return true;
+@@ -796,7 +817,7 @@ inline bool apply(const Decoded& d, CONTEXT* c, EXCEPTION_RECORD* fault = nullpt
+         if (d.mem) {
+             if (!detail::safe_write(detail::effective_addr(d, c), dst.u8, 16, fault)) return false;
+         } else {
+-            detail::write_vec(c, d.rm, dst, false);
++            if (!detail::write_vec(c, d.rm, dst, false)) return detail::reject_vector_context(fault);
+         }
+         c->Rip += d.length;
+         return true;
+@@ -816,7 +837,7 @@ inline bool apply(const Decoded& d, CONTEXT* c, EXCEPTION_RECORD* fault = nullpt
+                                              elem_sz, fault))
+                     return false;
+             }
+-            detail::write_vec(c, d.reg, dst, full256);
++            if (!detail::write_vec(c, d.reg, dst, full256)) return detail::reject_vector_context(fault);
+         } else {
+             const Ymm src = detail::read_ymm(c, d.reg);
+             for (int k = 0; k < lanes; ++k) {
+@@ -842,7 +863,7 @@ inline bool apply(const Decoded& d, CONTEXT* c, EXCEPTION_RECORD* fault = nullpt
+         Ymm out{};
+         const int lanes = full256 ? 8 : 4;
+         for (int k = 0; k < lanes; ++k) out.f32[k] = f16_to_f32(rm_vec.u16[k]);
+-        detail::write_vec(c, d.reg, out, full256);
++        if (!detail::write_vec(c, d.reg, out, full256)) return detail::reject_vector_context(fault);
+         c->Rip += d.length;
+         return true;
+     }
+@@ -884,7 +905,7 @@ inline bool apply(const Decoded& d, CONTEXT* c, EXCEPTION_RECORD* fault = nullpt
+                 out.f64[k] = std::fma(a, b, cv);
+             }
+         }
+-        detail::write_vec(c, d.reg, out, full256);
++        if (!detail::write_vec(c, d.reg, out, full256)) return detail::reject_vector_context(fault);
+         c->Rip += d.length;
+         return true;
+     }
+@@ -919,7 +940,7 @@ inline bool apply(const Decoded& d, CONTEXT* c, EXCEPTION_RECORD* fault = nullpt
+                 const int mode = sub == 2 ? 0 : sub == 4 ? 1 : 2;
+                 detail::exec_shift_count(out, rm_vec, d.imm, bits, mode);
+             }
+-            detail::write_vec(c, d.vvvv, out, true);
++            if (!detail::write_vec(c, d.vvvv, out, true)) return detail::reject_vector_context(fault);
+             c->Rip += d.length;
+             return true;
+         }
+@@ -929,13 +950,13 @@ inline bool apply(const Decoded& d, CONTEXT* c, EXCEPTION_RECORD* fault = nullpt
+                                   : (d.op == 0xD2 || d.op == 0xE2 || d.op == 0xF2) ? 32 : 64;
+             const int mode = (d.op < 0xE0) ? 0 : (d.op < 0xF0) ? 1 : 2;
+             detail::exec_shift_count(out, v1, rm_vec.u64[0], bits, mode);
+-            detail::write_vec(c, d.reg, out, true);
++            if (!detail::write_vec(c, d.reg, out, true)) return detail::reject_vector_context(fault);
+             c->Rip += d.length;
+             return true;
+         }
+         detail::exec_lane128_map1(d.op, d.pp, d.imm, &v1.u8[0], &rm_vec.u8[0], &out.u8[0]);
+         detail::exec_lane128_map1(d.op, d.pp, d.imm, &v1.u8[16], &rm_vec.u8[16], &out.u8[16]);
+-        detail::write_vec(c, d.reg, out, true);
++        if (!detail::write_vec(c, d.reg, out, true)) return detail::reject_vector_context(fault);
+         c->Rip += d.length;
+         return true;
+     }
+@@ -992,7 +1013,7 @@ inline bool apply(const Decoded& d, CONTEXT* c, EXCEPTION_RECORD* fault = nullpt
+             detail::exec_lane128_map2(d.op, &v1.u8[0], &rm_vec.u8[0], &out.u8[0]);
+             detail::exec_lane128_map2(d.op, &v1.u8[16], &rm_vec.u8[16], &out.u8[16]);
+         }
+-        detail::write_vec(c, d.reg, out, full256);
++        if (!detail::write_vec(c, d.reg, out, full256)) return detail::reject_vector_context(fault);
+         c->Rip += d.length;
+         return true;
+     }
+@@ -1035,7 +1056,7 @@ inline bool apply(const Decoded& d, CONTEXT* c, EXCEPTION_RECORD* fault = nullpt
+         const Ymm m = detail::read_ymm(c, (d.imm >> 4) & 0xFu);
+         for (int k = 0; k < 32; ++k) out.u8[k] = (m.u8[k] & 0x80u) ? rm_vec.u8[k] : v1.u8[k];
+     }
+-    detail::write_vec(c, d.reg, out, full256);
++    if (!detail::write_vec(c, d.reg, out, full256)) return detail::reject_vector_context(fault);
+     c->Rip += d.length;
+     return true;
+ }
+@@ -1118,6 +1139,7 @@ inline void record(uint64_t rip, Category cat, const uint8_t* code, uint8_t len)
+ inline LONG CALLBACK handler(EXCEPTION_POINTERS* info) {
+     if (info->ExceptionRecord->ExceptionCode != STATUS_ILLEGAL_INSTRUCTION) return EXCEPTION_CONTINUE_SEARCH;
+     CONTEXT* c = info->ContextRecord;
++    if (!detail::has_vector_context(c)) return EXCEPTION_CONTINUE_SEARCH;
+     uint8_t code[15]{};
+     std::size_t avail = sizeof code;
+     if ((c->Rip & 0xFFFu) <= 0x1000u - sizeof code) {
+diff --git a/isa_jit_patch.h b/isa_jit_patch.h
+index 6114b07..44e1769 100644
+--- a/isa_jit_patch.h
++++ b/isa_jit_patch.h
+@@ -81,6 +81,11 @@ inline bool f16c_enabled() {
+     return !(getenv_s(&n, v, "SANDY_PATCH_F16C") == 0 && n == 2 && v[0] == '0');
+ }
+ 
++// Isolated Legacy port experiment: until a fused AOT implementation is
++// independently validated for both binary32 and binary64, leave FMA3
++// instructions untouched for the exact-library VEH fallback.
++inline constexpr bool fma_aot_admitted() noexcept { return false; }
++
+ inline bool exact_fma_enabled() {
+     static const bool enabled = []() {
+         char v[8]{};
+@@ -800,6 +805,7 @@ inline bool emit_avx1_alu_mem(std::vector<uint8_t>& o, uint8_t vl, uint8_t pp, u
+ //     (!mem && reg != rm) or (mem && !fnmadd); scalar allows fmadd/fmsub only.
+ //   - 231 (C=reg): overwriting reg with A*B would destroy C -> never zero-spill.
+ inline bool can_fma_zero_spill(const avx2_emulation::Decoded& d) {
++    if (!fma_aot_admitted()) return false;
+     if (d.cat != avx2_emulation::Category::fma3) return false;
+     const uint8_t lo_nib = d.op & 0x0Fu;
+     const uint8_t hi_nib = d.op & 0xF0u;
+@@ -876,6 +882,7 @@ inline bool emit_fma_zero_spill_ops(std::vector<uint8_t>& o, const avx2_emulatio
+ 
+ // Emits a 1-scratch fast AVX1 FMA3 sequence assuming `t0` is already saved/available and `stack_adj` is active.
+ inline bool can_fma_fast_1scratch(const avx2_emulation::Decoded& d) {
++    if (!fma_aot_admitted()) return false;
+     if (d.cat != avx2_emulation::Category::fma3) return false;
+     const uint8_t lo_nib = d.op & 0x0Fu;
+     const uint8_t hi_nib = d.op & 0xF0u;
+@@ -1331,7 +1338,7 @@ inline bool emit_avx2_fma_body(std::vector<uint8_t>& o, const avx2_emulation::De
+         if (host.f16c || !f16c_enabled()) return false;
+         return detail::emit_f16c_body(o, d, orig_va + d.length, stub_base_va);
+     }
+-    if (d.cat == Category::fma3 && host.fma) return false;
++    if (d.cat == Category::fma3 && (host.fma || !fma_aot_admitted())) return false;
+     if (d.cat == Category::avx2 && host.avx2) return false;
+     if (d.cat != Category::avx2 && d.cat != Category::fma3) return false;
+     // Skip native AVX1 memory broadcasts.
