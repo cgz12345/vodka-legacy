@@ -1,0 +1,187 @@
+name: Sandy Bridge F16C source parity diagnostic
+on:
+  workflow_dispatch:
+  push:
+    branches: [vodka-continued-dev]
+    paths: ['.github/workflows/sandy-cpu-f16c-lab.yml']
+permissions: {}
+jobs:
+  exact-half:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - name: Verify pinned source and compare bit patterns against native F16C
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $root='https://raw.githubusercontent.com/alerthw/SandyPascal/b0638669d3baed6fe5cfb2aa95cd3f1a949614d8/runtime/crates/larp-loader/native'
+          $files=@{
+              'avx2_emulation.h'='70c9b6eb261d08fc804c40bdc8a22301eaf1fbba9d087b083cab592ba572aead'
+              'bmi_emulation.h'='9b436e597bc3e6c8f6c898e61cbe7c802031655ba894fc3c3ab23fa9ad561503'
+              'isa_jit_patch.h'='f4f2cb1dfaa4083e86d708022cfe9f6558444a5f475065c76323496205086a37'
+              'sandy_bridge.cpp'='1d8c803d5a8866f119c46037112d7b8979515eefa7a5a1d5345b9607d0d87a44'
+              'UPSTREAM.md'='ba4b3b2de8667458b943c04f4eb8c5f1ea1afe2bef42a1cbc1e2f3cf037957af'
+          }
+          $final=@{
+              'avx2_emulation.h'='a10f1b4e84ddd9311bc5a132b05bf6228febe3158bb0007f52262c701d0a53a4'
+              'bmi_emulation.h'='9582f9eabf2d2797802b9d41d33a80e8c39d5b1bcc1ac87c74134447981a5094'
+              'isa_jit_patch.h'='2420cd072cf0e603e29a958bcfb4ed6fcf163cf02853d1bffbd152a6f3f94915'
+              'sandy_bridge.cpp'='8ad65a7d1ff4a136bd4d21e0636f779abced4d42e3c1baa4c00b8b7408e6f22c'
+          }
+          New-Item -Type Directory cpu-f16 | Out-Null
+          Set-Location cpu-f16
+          $utf8=[System.Text.UTF8Encoding]::new($false)
+          foreach ($name in $files.Keys) {
+              Invoke-WebRequest -Uri "$root/$name" -OutFile $name
+              if ((Get-FileHash $name).Hash.ToLowerInvariant() -ne $files[$name]) { throw "Original hash mismatch: $name" }
+              if ($name -ne 'UPSTREAM.md') {
+                  $f=Join-Path (Get-Location) $name
+                  [IO.File]::WriteAllText($f,[IO.File]::ReadAllText($f).Replace("`r`n","`n"),$utf8)
+              }
+          }
+          Get-Content UPSTREAM.md
+          $patches=@(
+              @{ File='conservative.patch'; Commit='92c15b72a30b479646059aac639eadc3bbdbe8e7'; SHA='3e34023ba48ab99d2f66d27fb9b9b79b94825c3d97f8707377381a630916f518' },
+              @{ File='guest-scope.patch'; Commit='1b41cad72fb9d35fe2d16b9fafb36cd01443e9d2'; SHA='fea62df2a8bb83a2a44b9c243cf435ae3f7a42d4bb8dce4177c7782b2c54e5f0' },
+              @{ File='stub-seal.patch'; Commit='e4d0986a3333584be05feee1f6adf594cf99fc6e'; SHA='10bbbe809201787cb48e5b232c3450e91d54900f78748d6e49ab9b19359d761b' },
+              @{ File='guest-mxcsr.patch'; Commit='a44ebb6c6f80668d9b1ae3b247c98d6dca997d47'; SHA='30b62895117b800f576e38281bcb437f8739e893a77ab0762ddd7492f3ca206e' }
+          )
+          foreach ($patch in $patches) {
+              Invoke-WebRequest -Uri "https://raw.githubusercontent.com/cgz12345/vodka-legacy/$($patch.Commit)/research/avx1-364/$($patch.File)" -OutFile $patch.File
+              if ((Get-FileHash $patch.File).Hash.ToLowerInvariant() -ne $patch.SHA) { throw 'Native patch hash mismatch' }
+              git -c core.autocrlf=false apply --check $patch.File
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              git -c core.autocrlf=false apply $patch.File
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              foreach ($name in $final.Keys) {
+                  $f=Join-Path (Get-Location) $name
+                  [IO.File]::WriteAllText($f,[IO.File]::ReadAllText($f).Replace("`r`n","`n"),$utf8)
+              }
+          }
+          foreach ($name in $final.Keys) {
+              if ((Get-FileHash $name).Hash.ToLowerInvariant() -ne $final[$name]) { throw "Final hash mismatch: $name" }
+          }
+          @'
+          #include "sandy_bridge.cpp"
+          #include <array>
+          namespace av=rt::avx2_emulation;
+          namespace bm=rt::bmi_emulation;
+          using Native=void(*)(void*);
+          bm::OwnedStubRegion oracle(const uint8_t* bytes, size_t n) {
+              bm::OwnedStubRegion p(static_cast<uint8_t*>(VirtualAlloc(nullptr,4096,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE)));
+              if (!p) return {};
+              std::memcpy(p.get(),bytes,n);
+              if (!bm::seal_stub_region(p.get(),4096,n)) return {};
+              return p;
+          }
+          int main() {
+              if (!av::detect_host().f16c) { std::puts("Native F16C unavailable; not a valid oracle"); return 2; }
+              // load xmm1,[rcx+16]; vcvtph2ps xmm0,xmm1; store xmm0,[rcx]; vzeroupper; ret
+              const uint8_t ph[]={0xC5,0xF8,0x10,0x49,0x10, 0xC4,0xE2,0x79,0x13,0xC1,
+                 0xC5,0xF8,0x11,0x01,0xC5,0xF8,0x77,0xC3};
+              auto from=oracle(ph,sizeof ph);
+              if(!from) return 10;
+              auto runfrom=reinterpret_cast<Native>(from.get());
+              const unsigned oldmx=_mm_getcsr();
+              unsigned decode_diff=0, decode_invalid_groups=0;
+              for(unsigned h=0;h<65536;h+=4) {
+                  alignas(16) uint8_t regs[32]{};
+                  uint16_t halves[4]={uint16_t(h),uint16_t(h+1),uint16_t(h+2),uint16_t(h+3)};
+                  std::memcpy(regs+16,halves,8);
+                  _mm_setcsr(0x1f80);
+                  runfrom(regs);
+                  if(_mm_getcsr()&1) ++decode_invalid_groups;
+                  for(unsigned lane=0;lane<4;lane++) {
+                      uint32_t want=0;std::memcpy(&want,regs+4*lane,4);
+                      if (want!=av::f16_to_f32_bits_exact(halves[lane])) ++decode_diff;
+                  }
+              }
+              // Real native instruction and actual fallback context on signaling NaN:
+              // integer LUT can match the quieted bit result but omit invalid status.
+              DWORD len=0;PCONTEXT cx=nullptr;
+              InitializeContext(nullptr,CONTEXT_ALL|CONTEXT_XSTATE,&cx,&len);
+              std::vector<unsigned char> context(len);
+              if(!len || !InitializeContext(context.data(),CONTEXT_ALL|CONTEXT_XSTATE,&cx,&len) ||
+                 !SetXStateFeaturesMask(cx,XSTATE_MASK_AVX)) return 11;
+              av::Ymm snan{};snan.u16[0]=0x7c01;
+              if(!av::detail::write_vec(cx,1,snan,true)) return 12;
+              cx->MxCsr=cx->FltSave.MxCsr=0x1f80;cx->Rip=0x1000;
+              const uint8_t ph_ins[]={0xC4,0xE2,0x79,0x13,0xC1};
+              auto pd=av::decode(ph_ins,sizeof ph_ins);
+              if(pd.cat!=av::Category::f16c||!av::apply(pd,cx)||cx->Rip!=0x1005) return 13;
+              std::printf("HALF decode exhaustive=65536 bit_mismatches=%u native_snan_invalid_groups=%u actual_fallback_snan_flags=%02x\n",
+                  decode_diff,decode_invalid_groups,cx->MxCsr&63u);
+              // load xmm1,[rcx+16]; vcvtps2ph xmm0,xmm1,imm; store xmm0,[rcx]; vzeroupper; ret
+              const uint8_t base[]={0xC5,0xF8,0x10,0x49,0x10, 0xC4,0xE3,0x79,0x1D,0xC8,0x00,
+                 0xC5,0xF8,0x11,0x01,0xC5,0xF8,0x77,0xC3};
+              std::array<uint32_t,32> input{{
+                  0,0x80000000,1,0x80000001,0x007fffff,0x807fffff,0x00800000,0x80800000,
+                  0x33000000,0xb3000000,0x33800000,0xb3800000,0x387fc000,0xb87fc000,0x38800000,0xb8800000,
+                  0x3f800000,0x3f801000,0x3f803000,0xbf801000,0x477fe000,0x477ff000,0x47800000,0xc7800000,
+                  0x7f800000,0xff800000,0x7f7fffff,0xff7fffff,0x7fc12345,0xffc12345,0x7f812345,0xff812345
+              }};
+              unsigned groups=0,scalar_diff=0,aot_diff=0,context_bit_diff=0,context_flag_diff=0;
+              for(unsigned imm:{0u,1u,2u,3u,4u,8u,12u}) {
+                  uint8_t code[sizeof base];std::memcpy(code,base,sizeof code);code[10]=uint8_t(imm);
+                  auto to=oracle(code,sizeof code);if(!to) return 20;
+                  auto runto=reinterpret_cast<Native>(to.get());
+                  const uint8_t ins[]={0xC4,0xE3,0x79,0x1D,0xC8,uint8_t(imm)};
+                  auto dd=av::decode(ins,sizeof ins);
+                  if(dd.cat!=av::Category::f16c||dd.reg!=1||dd.rm!=0) return 21;
+                  for(unsigned mode:{0x1f80u,0x1fc0u,0x9f80u,0x9fc0u})
+                   for(unsigned rc=0;rc<4;rc++)
+                    for(unsigned i=0;i<input.size();i+=4) {
+                       const unsigned mx=mode|(rc<<13);
+                       alignas(16) uint8_t regs[32]{};
+                       av::Ymm vec{};
+                       for(unsigned k=0;k<4;k++) vec.u32[k]=input[i+k];
+                       std::memcpy(regs+16,vec.u8,16);
+                       _mm_setcsr(mx);runto(regs);
+                       const unsigned flags=_mm_getcsr()&63;
+                       uint16_t expected[4];std::memcpy(expected,regs,8);
+                       _mm_setcsr(mx);
+                       alignas(32) uint8_t aot[32]{};
+                       std::memcpy(aot,vec.u8,16);
+                       rt::isa_jit_patch::detail::f16c_cvt_helper(aot,1u|(imm<<8));
+                       unsigned aotflags=_mm_getcsr()&63;
+                       unsigned scalar_rc=(imm&4)?rc:(imm&3);
+                       bool group_diff=false;
+                       for(unsigned k=0;k<4;k++) {
+                           uint16_t ah=0;std::memcpy(&ah,aot+k*2,2);
+                           const auto sh=av::f32_to_f16(vec.f32[k],scalar_rc);
+                           if(sh!=expected[k]) ++scalar_diff;
+                           if(ah!=expected[k]) ++aot_diff;
+                       }
+                       _mm_setcsr(0x1f80);
+                       cx->MxCsr=cx->FltSave.MxCsr=mx;cx->Rip=0x2000;
+                       if(!av::detail::write_vec(cx,1,vec,true) || !av::apply(dd,cx) || cx->Rip!=0x2006) return 22;
+                       auto got=av::detail::read_ymm(cx,0);
+                       for(unsigned k=0;k<4;k++) if(got.u16[k]!=expected[k]) {++context_bit_diff;group_diff=true;}
+                       const unsigned guestflags=cx->MxCsr&63;
+                       if(guestflags!=flags) ++context_flag_diff;
+                       if ((group_diff || guestflags!=flags) && groups<128)
+                          std::printf("HALF diff imm=%u mxcsr=%04x case=%u nativeflags=%02x fallbackflags=%02x aotflags=%02x first_native=%04x first_fallback=%04x\n",imm,mx,i,flags,guestflags,aotflags,expected[0],got.u16[0]);
+                       ++groups;
+                    }
+              }
+              _mm_setcsr(oldmx);
+              std::printf("HALF encode groups=%u lanes=%u scalar_bit_diff=%u aot_bit_diff=%u fallback_bit_diff=%u fallback_flag_groups_diff=%u\n",
+                groups,groups*4,scalar_diff,aot_diff,context_bit_diff,context_flag_diff);
+              if(groups!=896) return 23;
+              std::puts("DIAGNOSTIC ONLY: native F16C comparison measured, not full equivalence");
+              return 0;
+          }
+          '@ | Set-Content -Encoding ascii f16c-lab.cpp
+          $vs=& "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'MSVC unavailable' }
+          @"
+          @echo off
+          call "$vs\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++20 /EHsc /O2 /fp:strict /utf-8 /DWIN32_LEAN_AND_MEAN /DNOMINMAX f16c-lab.cpp /Fe:f16c-lab.exe
+          if errorlevel 1 exit /b 1
+          f16c-lab.exe
+          exit /b %ERRORLEVEL%
+          "@ | Set-Content -Encoding ascii run.cmd
+          cmd /c run.cmd
+          if ($LASTEXITCODE -ne 0) { throw "F16C diagnostic failed: $LASTEXITCODE" }
