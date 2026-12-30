@@ -62,6 +62,77 @@ jobs:
               return 0;
           }
           '@ | Set-Content -Encoding ascii lab.cpp
+          @'
+          #include "sandy_bridge.cpp"
+          #include <bit>
+          #include <array>
+          namespace av=rt::avx2_emulation;
+          namespace bm=rt::bmi_emulation;
+          int main() {
+              DWORD len=0;
+              PCONTEXT cx=nullptr;
+              InitializeContext(nullptr, CONTEXT_ALL | CONTEXT_XSTATE, &cx, &len);
+              if (!len) return 10;
+              std::vector<unsigned char> bytes(len);
+              if (!InitializeContext(bytes.data(), CONTEXT_ALL | CONTEXT_XSTATE, &cx, &len) ||
+                  !SetXStateFeaturesMask(cx, XSTATE_MASK_AVX)) return 11;
+              DWORD high=0;
+              if (!LocateXStateFeature(cx, XSTATE_AVX, &high) || high<256) return 12;
+              // Independent scalar reference for defined TZCNT/LZCNT flags, width, and RIP.
+              const uint8_t tz[]={0xF3,0x48,0x0F,0xBC,0xC1};
+              const uint8_t lz[]={0xF3,0x48,0x0F,0xBD,0xC1};
+              for (bool leading : {false,true}) {
+                  const auto d=bm::decode(leading?lz:tz,5);
+                  if (d.op!=(leading?bm::Op::lzcnt:bm::Op::tzcnt) || d.size!=8) return 20;
+                  for (uint64_t v : std::array<uint64_t,7>{0,1,2,3,0x8000000000000000ull,~0ull,0x0123456789abcdefull}) {
+                      cx->Rcx=v; cx->Rax=0xdeadbeef; cx->Rip=0x1000; cx->EFlags=0xAD7;
+                      uint64_t n=leading?std::countl_zero(v):std::countr_zero(v);
+                      if (!bm::apply(d,cx) || cx->Rax!=n || cx->Rip!=0x1005 ||
+                          bool(cx->EFlags&1)!=(v==0) || bool(cx->EFlags&64)!=(n==0) ||
+                          cx->Rcx!=v || !(cx->EFlags&0x200)) return 21;
+                  }
+              }
+              // VPADDD (256 bits) must preserve both halves and wrap arithmetic.
+              av::Ymm a{},b{},sent{};
+              for (unsigned i=0;i<8;i++) { a.u32[i]=0xfffffffa+3*i; b.u32[i]=7+5*i; sent.u32[i]=0x9abc0000+i; }
+              av::detail::write_vec(cx,1,a,true); av::detail::write_vec(cx,2,b,true); av::detail::write_vec(cx,4,sent,true);
+              const uint8_t add[]={0xC5,0xF5,0xFE,0xC2};
+              auto ad=av::decode(add,sizeof add); cx->Rip=0x2000;
+              if (ad.cat!=av::Category::avx2 || !av::apply(ad,cx) || cx->Rip!=0x2004) return 30;
+              auto got=av::detail::read_ymm(cx,0), sentinel=av::detail::read_ymm(cx,4);
+              for (unsigned i=0;i<8;i++) if (got.u32[i]!=uint32_t(a.u32[i]+b.u32[i]) || sentinel.u32[i]!=sent.u32[i]) return 31;
+              // 128-bit VEX register write zeroes high YMM half.
+              const uint8_t bc[]={0xC4,0xE2,0x79,0x58,0xC1};
+              auto bd=av::decode(bc,sizeof bc); cx->Rip=0x3000;
+              if (bd.cat!=av::Category::avx2 || !av::apply(bd,cx) || cx->Rip!=0x3005) return 32;
+              got=av::detail::read_ymm(cx,0);
+              for (unsigned i=0;i<8;i++) if (got.u32[i]!=(i<4?a.u32[0]:0)) return 33;
+              // Exact f32 fallback on the cancellation case, independent of the AOT fast FMA.
+              av::Ymm fa{},fb{},fc{};
+              for(int i=0;i<4;i++){ fa.f32[i]=1.0f+std::ldexp(1.0f,-23); fb.f32[i]=1.0f-std::ldexp(1.0f,-23); fc.f32[i]=-1.0f; }
+              av::detail::write_vec(cx,0,fc,true); av::detail::write_vec(cx,1,fa,true); av::detail::write_vec(cx,2,fb,true);
+              const uint8_t fma[]={0xC4,0xE2,0x71,0xB8,0xC2};
+              auto fd=av::decode(fma,sizeof fma); cx->Rip=0x4000;
+              if (fd.cat!=av::Category::fma3 || !av::apply(fd,cx) || cx->Rip!=0x4005) return 40;
+              got=av::detail::read_ymm(cx,0);
+              for(int i=0;i<4;i++) if(got.f32[i]!=-std::ldexp(1.0f,-46)) return 41;
+              // Owned no-access page only: memory fault must remain a fault, RIP unchanged.
+              void* page=VirtualAlloc(nullptr,4096,MEM_RESERVE|MEM_COMMIT,PAGE_NOACCESS);
+              if (!page) return 50;
+              cx->Rcx=reinterpret_cast<uintptr_t>(page); cx->Rip=0x5000;
+              const uint8_t bmem[]={0xC4,0xE2,0x79,0x58,0x01};
+              auto md=av::decode(bmem,sizeof bmem); EXCEPTION_RECORD fault{};
+              const bool accepted=av::apply(md,cx,&fault);
+              VirtualFree(page,0,MEM_RELEASE);
+              if (accepted || fault.ExceptionCode!=EXCEPTION_ACCESS_VIOLATION || cx->Rip!=0x5000) return 51;
+              std::puts("PASS: simulated CONTEXT TZCNT/LZCNT defined flags, VPADDD YMM halves, VEX128 zeroing, fused fallback, inaccessible memory");
+              // Diagnostic, not success: a plain context cannot represent the high YMM bits.
+              CONTEXT plain{}; plain.ContextFlags=CONTEXT_ALL; plain.Rip=0x6000;
+              const bool plain_accepted=av::apply(ad,&plain);
+              std::printf("Missing XSTATE upstream apply accepted=%s, RIP=%llx (requires admission gate before integration)\n",plain_accepted?"yes":"no",(unsigned long long)plain.Rip);
+              return 0;
+          }
+          '@ | Set-Content -Encoding ascii context-lab.cpp
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           if (-not $vs) { throw "MSVC not available" }
           @"
@@ -73,6 +144,10 @@ jobs:
           set SANDY_EXACT_FMA=0
           set LARP_EXACT_FMA=0
           cpu-lab.exe
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++20 /EHsc /O2 /fp:strict /utf-8 /DWIN32_LEAN_AND_MEAN /DNOMINMAX context-lab.cpp /Fe:context-lab.exe
+          if errorlevel 1 exit /b 1
+          context-lab.exe
           exit /b %ERRORLEVEL%
           "@ | Set-Content -Encoding ascii run-lab.cmd
           cmd /c run-lab.cmd
