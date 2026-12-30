@@ -1,0 +1,70 @@
+--- a/avx2_emulation.h
++++ b/avx2_emulation.h
+@@ -421,6 +421,7 @@
+ #include <algorithm>
+ #include <atomic>
+ #include <cstdio>
++#include <cerrno>
+ 
+ #if defined(__clang__)
+ #define LEONIDA_AVX2_NO_BUILTIN __attribute__((no_builtin))
+@@ -574,6 +575,29 @@
+     return false;
+ }
+ 
++// A saved guest MXCSR may differ from the handler's live MXCSR. Only
++// masked exception modes are admitted until precise guest #XM delivery is
++// implemented. On x64 these SSE control/status bits are the guest FP state.
++inline bool supported_fma_environment(const CONTEXT* c) noexcept {
++    const uint32_t mx = c->MxCsr;
++    return mx == c->FltSave.MxCsr && !(mx & 0xffff0000u) &&
++           (mx & 0x1f80u) == 0x1f80u;
++}
++struct FmaEnvironment {
++    uint32_t previous;
++    int previous_errno;
++    explicit FmaEnvironment(uint32_t guest) noexcept
++        : previous(_mm_getcsr()), previous_errno(errno) {
++        // Keep RC/DAZ/FTZ, start with clean status flags to accumulate only
++        // this instruction's lane results. All exceptions remain masked.
++        _mm_setcsr(guest & ~0x3fu);
++    }
++    uint32_t flags() const noexcept { return _mm_getcsr() & 0x3fu; }
++    ~FmaEnvironment() { _mm_setcsr(previous); errno=previous_errno; }
++    FmaEnvironment(const FmaEnvironment&)=delete;
++    FmaEnvironment& operator=(const FmaEnvironment&)=delete;
++};
++
+ inline bool write_vec(CONTEXT* c, unsigned r, const Ymm& v, bool full256) {
+     if (!has_vector_context(c)) return false;
+     r &= 15u;
+@@ -869,6 +893,7 @@
+     }
+ 
+     if (d.cat == Category::fma3) {
++        if (!detail::supported_fma_environment(c)) return detail::reject_vector_context(fault);
+         const Ymm r1 = detail::read_ymm(c, d.reg);
+         const Ymm r2 = detail::read_ymm(c, d.vvvv);
+         const Ymm& r3 = rm_vec;
+@@ -880,6 +905,9 @@
+         const bool scalar = (lo_nib >= 8) && ((lo_nib & 1u) != 0);
+         Ymm out = scalar ? r1 : Ymm{};
+ 
++        uint32_t accrued=0;
++        {
++        detail::FmaEnvironment environment(c->MxCsr);
+         if (d.vex_w == 0) {
+             const int lanes = scalar ? 1 : (full256 ? 8 : 4);
+             for (int k = 0; k < lanes; ++k) {
+@@ -905,7 +933,11 @@
+                 out.f64[k] = std::fma(a, b, cv);
+             }
+         }
++        accrued=environment.flags();
++        }
+         if (!detail::write_vec(c, d.reg, out, full256)) return detail::reject_vector_context(fault);
++        c->MxCsr |= accrued;
++        c->FltSave.MxCsr = c->MxCsr;
+         c->Rip += d.length;
+         return true;
+     }
