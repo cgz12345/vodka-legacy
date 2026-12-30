@@ -696,13 +696,13 @@ jobs:
 
           # Stage 8: exact pre-negation NaN priority, then repeat the 384
           # finite/special comparisons and test all 132/213/231 sign forms.
-          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/cgz12345/vodka-legacy/c4ff901142084b4e1d853d3b6f345cd686bb364b/research/avx1-364/fp-exceptions.patch' -OutFile fp-exceptions.patch
-          if ((Get-FileHash fp-exceptions.patch).Hash.ToLowerInvariant() -ne '9a7b533b9ab8da463382c6d7c6779d635f175907df7162a6e7682ff4a940c87f') { throw 'FP exceptions patch mismatch' }
+          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/cgz12345/vodka-legacy/1ead94cc6b29ec54d17dbb99c46f04120456fd43/research/avx1-364/fp-exceptions-v2.patch' -OutFile fp-exceptions.patch
+          if ((Get-FileHash fp-exceptions.patch).Hash.ToLowerInvariant() -ne '17f18867681f9767d80b6ce5c06d6854bf6ceeb2a9c062f8bae262bccbae1b1f') { throw 'FP exceptions patch mismatch' }
           git -c core.autocrlf=false apply --check fp-exceptions.patch
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           git -c core.autocrlf=false apply fp-exceptions.patch
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $fpHash=@{'avx2_emulation.h'='2d6928ebf510c2f62851828ba1a609a62cc091587a1e329e2f8c0eb4bb9a995a';'isa_jit_patch.h'='b9d3262796fcca9a181cd2788f0b06f00f3634a60ac8cefdbd55667a25ccc5b5'}
+          $fpHash=@{'avx2_emulation.h'='2d6928ebf510c2f62851828ba1a609a62cc091587a1e329e2f8c0eb4bb9a995a';'isa_jit_patch.h'='1f6fd44d65561ed11c9b4a6d67a6f0d4a6d735e01a47132ad9ae60662f1f94a9'}
           foreach ($name in $fpHash.Keys) {
               $f=Join-Path (Get-Location) $name
               [IO.File]::WriteAllText($f,[IO.File]::ReadAllText($f).Replace("`r`n","`n"),$utf8)
