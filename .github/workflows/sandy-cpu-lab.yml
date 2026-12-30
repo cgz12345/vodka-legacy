@@ -212,3 +212,99 @@ jobs:
           "@ | Set-Content -Encoding ascii run-guard.cmd
           cmd /c run-guard.cmd
           if ($LASTEXITCODE -ne 0) { throw "Guarded CPU lab failed: $LASTEXITCODE" }
+
+          # Scope/lifecycle lab: preserve earlier verified context tests.
+          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/cgz12345/vodka-legacy/1b41cad72fb9d35fe2d16b9fafb36cd01443e9d2/research/avx1-364/guest-scope.patch' -OutFile guest-scope.patch
+          if ((Get-FileHash -Algorithm SHA256 guest-scope.patch).Hash.ToLowerInvariant() -ne 'fea62df2a8bb83a2a44b9c243cf435ae3f7a42d4bb8dce4177c7782b2c54e5f0') { throw 'Unexpected scope patch hash' }
+          $file = Join-Path (Get-Location) 'sandy_bridge.cpp'
+          [IO.File]::WriteAllText($file,[IO.File]::ReadAllText($file).Replace("`r`n","`n"),$utf8)
+          git -c core.autocrlf=false apply --check guest-scope.patch
+          if ($LASTEXITCODE -ne 0) { throw 'Scope patch did not apply' }
+          git -c core.autocrlf=false apply guest-scope.patch
+          if ($LASTEXITCODE -ne 0) { throw 'Scope patch application failed' }
+          [IO.File]::WriteAllText($file,[IO.File]::ReadAllText($file).Replace("`r`n","`n"),$utf8)
+          if ((Get-FileHash -Algorithm SHA256 $file).Hash.ToLowerInvariant() -ne '49eb2a86740c568de5570da23c256384acd09a9361ac35b5aa157a4273468577') { throw 'Unexpected scoped bridge source' }
+          @'
+          #include "sandy_bridge.cpp"
+          #include <thread>
+          int main() {
+              uint32_t rva=0, size=0;
+              auto contains=[&](uintptr_t p) { return find_guest_range(p,rva,size); };
+              // Synthetic addresses for registry only: never dereference or execute.
+              auto* image=reinterpret_cast<uint8_t*>(0x100000);
+              if (!publish_guest_ranges(image,0x8000,{{0x1000,0x100},{0x4000,0x200}})) return 10;
+              if (!contains(0x101000) || rva!=0 || size!=0x100 || !contains(0x1010ff) ||
+                  !contains(0x1041ff) || contains(0x101100) || contains(0x103000) || contains(0x100000)) return 11;
+              if (publish_guest_ranges(image,0x8000,{{0x5000,0x100}}) ||
+                  publish_guest_ranges(reinterpret_cast<uint8_t*>(0x101000),0x1000,{{0,0x10}})) return 12;
+              if (publish_guest_ranges(reinterpret_cast<uint8_t*>(UINTPTR_MAX-7),16,{{0,8}}) ||
+                  publish_guest_ranges(reinterpret_cast<uint8_t*>(0x200000),0x1000,{{0xfff,2}}) ||
+                  publish_guest_ranges(reinterpret_cast<uint8_t*>(0x200000),0x1000,{{0,20},{10,20}})) return 13;
+              retract_guest_range(image);
+              if (contains(0x101000) || contains(0x104000)) return 14;
+              // Fill all slots, refuse atomically, then prove repeated unload/reload reuse.
+              for (unsigned i=0;i<kMaxGuestRanges;i++)
+                  if (!publish_guest_ranges(reinterpret_cast<uint8_t*>(0x200000+i*0x1000),0x1000,{{0,16}})) return 20;
+              if (publish_guest_ranges(image,0x1000,{{0,16}}) || contains(0x100000)) return 21;
+              retract_guest_range(reinterpret_cast<uint8_t*>(0x200000));
+              if (publish_guest_ranges(image,0x1000,{{0,16},{32,16}}) || contains(0x100000)) return 22;
+              if (!publish_guest_ranges(image,0x1000,{{0,16}}) || !contains(0x10000f)) return 23;
+              retract_guest_range(image);
+              for (unsigned i=0;i<kMaxGuestRanges;i++) retract_guest_range(reinterpret_cast<uint8_t*>(0x200000+i*0x1000));
+              for (unsigned i=0;i<256;i++) {
+                  auto* p=reinterpret_cast<uint8_t*>(0x400000+0x1000*i);
+                  if (!publish_guest_ranges(p,0x1000,{{0,16}}) || !contains(reinterpret_cast<uintptr_t>(p)+15)) return 24;
+                  retract_guest_range(p);
+                  if (contains(reinterpret_cast<uintptr_t>(p))) return 25;
+              }
+              // Concurrent lookup while writer replaces slots: no torn base/size pair.
+              std::atomic<bool> done{false}, wrong{false};
+              std::thread reader([&] {
+                  uint32_t a=0,b=0;
+                  while (!done.load()) {
+                      if (find_guest_range(0x500080,a,b) || find_guest_range(0x600100,a,b)) wrong.store(true);
+                  }
+              });
+              for (unsigned i=0;i<10000;i++) {
+                  auto* p=reinterpret_cast<uint8_t*>(i%2 ? 0x500000 : 0x600000);
+                  if (!publish_guest_ranges(p,0x1000,{{0,i%2 ? 16u : 256u}})) wrong.store(true);
+                  retract_guest_range(p);
+              }
+              done.store(true); reader.join();
+              if (wrong.load()) return 26;
+              // Use only process-owned synthetic executable/data pages.
+              auto* page=static_cast<uint8_t*>(VirtualAlloc(nullptr,8192,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE));
+              if (!page) return 30;
+              DWORD old=0;
+              if (!VirtualProtect(page,4096,PAGE_EXECUTE_READ,&old) ||
+                  !VirtualProtect(page+4096,4096,PAGE_READONLY,&old)) return 31;
+              if (sandy_register_range(page,8192) || sandy_register_range(page+4096,16) ||
+                  !sandy_register_range(page,32) || !sandy_register_range(page,32) ||
+                  sandy_register_range(page,64) || sandy_register_range(page+16,32)) return 32;
+              const auto start=reinterpret_cast<uintptr_t>(page);
+              if (!contains(start+31) || contains(start+32) || contains(start+4096)) return 33;
+              // An unrelated illegal instruction is left for other handlers.
+              CONTEXT cx{}; cx.ContextFlags=CONTEXT_ALL; cx.Rip=start+4096; cx.Rax=0x1234;
+              EXCEPTION_RECORD er{}; er.ExceptionCode=STATUS_ILLEGAL_INSTRUCTION;
+              EXCEPTION_POINTERS ep{&er,&cx};
+              if (emulate_guest(&ep)!=EXCEPTION_CONTINUE_SEARCH || cx.Rip!=start+4096 || cx.Rax!=0x1234) return 34;
+              sandy_unmap(page);
+              if (!contains(start)) return 35;
+              sandy_unmap(page);
+              if (contains(start) || mappings.count(page)) return 36;
+              VirtualFree(page,0,MEM_RELEASE);
+              std::puts("PASS: executable sections only; bounds, overlap, capacity, atomic rejection, 256 unload/reuse cycles, coherent concurrent reads, explicit executable memory and reference counts, unrelated fault refused");
+              return 0;
+          }
+          '@ | Set-Content -Encoding ascii scope-lab.cpp
+          @"
+          @echo off
+          call "$vs\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++20 /EHsc /O2 /fp:strict /utf-8 /DWIN32_LEAN_AND_MEAN /DNOMINMAX scope-lab.cpp /Fe:scope-lab.exe
+          if errorlevel 1 exit /b 1
+          scope-lab.exe
+          exit /b %ERRORLEVEL%
+          "@ | Set-Content -Encoding ascii run-scope.cmd
+          cmd /c run-scope.cmd
+          if ($LASTEXITCODE -ne 0) { throw "Guest scope lab failed: $LASTEXITCODE" }
