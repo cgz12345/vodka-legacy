@@ -1,0 +1,181 @@
+--- a/isa_jit_patch.h
++++ b/isa_jit_patch.h
+@@ -76,16 +76,11 @@
+ }
+ 
+ inline bool f16c_enabled() {
+-    char v[8]{};
+-    std::size_t n = 0;
+-    return !(getenv_s(&n, v, "SANDY_PATCH_F16C") == 0 && n == 2 && v[0] == '0');
++    // Exact exception/status and guest memory semantics are handled by
++    // the scoped fallback until an independently verified AOT path exists.
++    return false;
+ }
+ 
+-// Isolated Legacy port experiment: until a fused AOT implementation is
+-// independently validated for both binary32 and binary64, leave FMA3
+-// instructions untouched for the exact-library VEH fallback.
+-inline constexpr bool fma_aot_admitted() noexcept { return false; }
+-
+ inline bool exact_fma_enabled() {
+     static const bool enabled = []() {
+         char v[8]{};
+--- a/avx2_emulation.h
++++ b/avx2_emulation.h
+@@ -15,6 +15,7 @@
+ #include <cstddef>
+ #include <cstdint>
+ #include <cstring>
++#include <initializer_list>
+ 
+ namespace rt::avx2_emulation {
+ 
+@@ -224,6 +225,61 @@
+     return uint16_t(sign | uint16_t(packed));
+ }
+ 
++// F16C uses a special denormal policy: DAZ zeroes binary32 subnormal
++// inputs; FTZ does not discard representable binary16 subnormal results.
++// Classify architectural masked exception status from integer bits.
++struct HalfResult { uint16_t bits; uint32_t flags; };
++inline HalfResult f32_to_f16_status(uint32_t bits,unsigned rc,uint32_t mxcsr) {
++    const auto magnitude=bits&0x7fffffffu;
++    const auto sign=uint16_t((bits>>16)&0x8000u);
++    const auto exp=(bits>>23)&0xffu;
++    const auto mant=bits&0x7fffffu;
++    if(exp==0xffu) {
++        if(!mant) return {uint16_t(sign|0x7c00u),0};
++        return {uint16_t(sign|0x7e00u|(mant>>13)),(mant&0x400000u)?0u:1u};
++    }
++    if(!magnitude || (exp==0 && (mxcsr&0x40u))) return {sign,0};
++    float f;
++    std::memcpy(&f,&bits,sizeof f);
++    const uint16_t half=f32_to_f16(f,rc);
++    uint32_t flags=exp==0 ? 2u:0u;
++    const auto abs_half=half&0x7fffu;
++    if(f16_to_f32_bits_exact(half)!=bits) {
++        flags|=0x20u; // inexact
++        if(magnitude>=0x47800000u || abs_half==0x7c00u) flags|=8u; // overflow after unbounded-exponent rounding
++        if(magnitude<0x38800000u) {
++            // Tininess after precision rounding with unbounded exponent:
++            // at exponent -15, a precision-round carry can reach -14.
++            const bool outward=(bits&0x80000000u)?((rc&3u)==1u):((rc&3u)==2u);
++            const bool rounded_normal=((rc&3u)==0u && magnitude>=0x387ff000u) ||
++                                     (outward && magnitude>0x387fe000u);
++            if(!rounded_normal) flags|=0x10u;
++        }
++    }
++    return {half,flags};
++}
++inline uint32_t f16_to_f32_status(uint16_t half,uint32_t& flags) {
++    if((half&0x7c00u)==0x7c00u && (half&0x3ffu) && !(half&0x200u)) flags|=1u;
++    return f16_to_f32_lut()[half];
++}
++
++// Match arithmetic operand NaN priority explicitly rather than delegating
++// payload/sign propagation to libc or optimizer-selected FMA encodings.
++template<typename UInt>
++inline bool fma_nan_lane(UInt a,UInt b,UInt c,UInt& result,uint32_t& flags) noexcept {
++    constexpr UInt exp=sizeof(UInt)==4 ? UInt(0x7f800000u):UInt(0x7ff0000000000000ull);
++    constexpr UInt frac=sizeof(UInt)==4 ? UInt(0x007fffffu):UInt(0x000fffffffffffffull);
++    constexpr UInt quiet=sizeof(UInt)==4 ? UInt(0x00400000u):UInt(0x0008000000000000ull);
++    const auto nan=[&](UInt x) {return (x&exp)==exp && (x&frac);};
++    bool found=false;
++    for(UInt v:{a,b,c}) {
++        if(!nan(v)) continue;
++        if(!(v&quiet)) flags|=1u;
++        if(!found) {result=v|quiet;found=true;}
++    }
++    return found;
++}
++
+ inline Decoded decode(const uint8_t* code, std::size_t avail) {
+     Decoded d;
+     std::size_t i = 0;
+@@ -578,7 +634,7 @@
+ // A saved guest MXCSR may differ from the handler's live MXCSR. Only
+ // masked exception modes are admitted until precise guest #XM delivery is
+ // implemented. On x64 these SSE control/status bits are the guest FP state.
+-inline bool supported_fma_environment(const CONTEXT* c) noexcept {
++inline bool supported_masked_fp_environment(const CONTEXT* c) noexcept {
+     const uint32_t mx = c->MxCsr;
+     return mx == c->FltSave.MxCsr && !(mx & 0xffff0000u) &&
+            (mx & 0x1f80u) == 0x1f80u;
+@@ -819,17 +875,25 @@
+     const bool full256 = d.vex_l == 1;
+ 
+     // Special memory-store instructions first (vcvtps2ph, vextracti128, vpmaskmov* store)
+-    if (d.vmap == 3 && d.op == 0x1D) {  // vcvtps2ph xmm/m, xmm/ymm, imm8 (src = reg, dst = rm/mem)
++    if (d.vmap == 3 && d.op == 0x1D) {  // vcvtps2ph xmm/m, xmm/ymm, imm8
++        if (!detail::supported_masked_fp_environment(c)) return detail::reject_vector_context(fault);
+         const Ymm src = detail::read_ymm(c, d.reg);
+-        const unsigned rc = (d.imm & 4u) ? ((c->FltSave.MxCsr >> 13) & 3u) : (d.imm & 3u);
++        const unsigned rc = (d.imm & 4u) ? ((c->MxCsr >> 13) & 3u) : (d.imm & 3u);
+         Ymm dst{};
++        uint32_t flags=0;
+         const int lanes = full256 ? 8 : 4;
+-        for (int k = 0; k < lanes; ++k) dst.u16[k] = f32_to_f16(src.f32[k], rc);
++        for (int k = 0; k < lanes; ++k) {
++            const auto r=f32_to_f16_status(src.u32[k],rc,c->MxCsr);
++            dst.u16[k]=r.bits;
++            flags|=r.flags;
++        }
+         if (d.mem) {
+             if (!detail::safe_write(detail::effective_addr(d, c), dst.u8, full256 ? 16 : 8, fault)) return false;
+         } else {
+-            if (!detail::write_vec(c, d.rm, dst, false)) return detail::reject_vector_context(fault);  // always an XMM destination; zeroes YMM[rm][255:128]
++            if (!detail::write_vec(c, d.rm, dst, false)) return detail::reject_vector_context(fault);
+         }
++        c->MxCsr|=flags;
++        c->FltSave.MxCsr=c->MxCsr;
+         c->Rip += d.length;
+         return true;
+     }
+@@ -884,16 +948,20 @@
+     }
+ 
+     if (d.cat == Category::f16c) {  // vcvtph2ps xmm/ymm, xmm/m64/m128
++        if (!detail::supported_masked_fp_environment(c)) return detail::reject_vector_context(fault);
+         Ymm out{};
++        uint32_t flags=0;
+         const int lanes = full256 ? 8 : 4;
+-        for (int k = 0; k < lanes; ++k) out.f32[k] = f16_to_f32(rm_vec.u16[k]);
++        for (int k = 0; k < lanes; ++k) out.u32[k]=f16_to_f32_status(rm_vec.u16[k],flags);
+         if (!detail::write_vec(c, d.reg, out, full256)) return detail::reject_vector_context(fault);
++        c->MxCsr|=flags;
++        c->FltSave.MxCsr=c->MxCsr;
+         c->Rip += d.length;
+         return true;
+     }
+ 
+     if (d.cat == Category::fma3) {
+-        if (!detail::supported_fma_environment(c)) return detail::reject_vector_context(fault);
++        if (!detail::supported_masked_fp_environment(c)) return detail::reject_vector_context(fault);
+         const Ymm r1 = detail::read_ymm(c, d.reg);
+         const Ymm r2 = detail::read_ymm(c, d.vvvv);
+         const Ymm& r3 = rm_vec;
+@@ -911,6 +979,7 @@
+         if (d.vex_w == 0) {
+             const int lanes = scalar ? 1 : (full256 ? 8 : 4);
+             for (int k = 0; k < lanes; ++k) {
++                if (fma_nan_lane(A.u32[k],B.u32[k],C.u32[k],out.u32[k],accrued)) continue;
+                 float a = A.f32[k], b = B.f32[k], cv = C.f32[k];
+                 if (lo_nib == 6) { if ((k & 1) == 0) cv = -cv; }       // fmaddsub: odd +, even -
+                 else if (lo_nib == 7) { if ((k & 1) != 0) cv = -cv; }  // fmsubadd: odd -, even +
+@@ -923,6 +992,7 @@
+         } else {
+             const int lanes = scalar ? 1 : (full256 ? 4 : 2);
+             for (int k = 0; k < lanes; ++k) {
++                if (fma_nan_lane(A.u64[k],B.u64[k],C.u64[k],out.u64[k],accrued)) continue;
+                 double a = A.f64[k], b = B.f64[k], cv = C.f64[k];
+                 if (lo_nib == 6) { if ((k & 1) == 0) cv = -cv; }
+                 else if (lo_nib == 7) { if ((k & 1) != 0) cv = -cv; }
+@@ -933,7 +1003,7 @@
+                 out.f64[k] = std::fma(a, b, cv);
+             }
+         }
+-        accrued=environment.flags();
++        accrued|=environment.flags();
+         }
+         if (!detail::write_vec(c, d.reg, out, full256)) return detail::reject_vector_context(fault);
+         c->MxCsr |= accrued;
