@@ -1,0 +1,284 @@
+--- a/sandy_bridge.cpp
++++ b/sandy_bridge.cpp
+@@ -6,6 +6,7 @@
+ #include <cstdlib>
+ #include <cstring>
+ #include <mutex>
++#include <limits>
+ #include <shared_mutex>
+ #include <unordered_map>
+ #include <vector>
+@@ -26,6 +27,7 @@
+ struct Mapping {
+     std::size_t references = 1;
+     uint32_t size = 0;
++    bool explicit_range = false;
+     void* isa_stubs = nullptr;
+     void* count_stubs = nullptr;
+ };
+@@ -33,47 +35,104 @@
+ std::shared_mutex mappings_mutex;
+ std::unordered_map<uint8_t*, Mapping> mappings;
+ 
++// Writers are serialized by mappings_mutex; readers in VEH never take it.
+ constexpr std::size_t kMaxGuestRanges = 64;
+ struct AtomicGuestRange {
++    std::atomic<uint64_t> sequence{0};
+     std::atomic<uintptr_t> base{0};
+     std::atomic<uint32_t> size{0};
++    uintptr_t owner = 0; // writer-only, not read in VEH
+ };
+ AtomicGuestRange guest_ranges[kMaxGuestRanges];
+-std::atomic<std::size_t> guest_range_count{0};
+-
+-bool lockfree_veh_enabled() noexcept {
+-    static const bool on = []() {
+-        const char* v = std::getenv("SANDY_LOCKFREE_VEH");
+-        return !(v && v[0] == '0' && v[1] == '\0');
+-    }();
+-    return on;
+-}
+-
+-void publish_guest_range(uint8_t* base, uint32_t size) noexcept {
+-    const auto addr = reinterpret_cast<uintptr_t>(base);
+-    const std::size_t n = guest_range_count.load(std::memory_order_relaxed);
+-    for (std::size_t i = 0; i < n; ++i) {
+-        if (guest_ranges[i].base.load(std::memory_order_relaxed) == addr) {
+-            guest_ranges[i].size.store(size, std::memory_order_release);
+-            return;
++static_assert(std::atomic<uint64_t>::is_always_lock_free);
++static_assert(std::atomic<uintptr_t>::is_always_lock_free);
++static_assert(std::atomic<uint32_t>::is_always_lock_free);
++
++bool valid_range(uintptr_t base, uint32_t size) noexcept {
++    return base && size && size <= (std::numeric_limits<uintptr_t>::max)() - base;
++}
++bool overlaps(uintptr_t a, uint32_t as, uintptr_t b, uint32_t bs) noexcept {
++    return a < b + bs && b < a + as;
++}
++using SectionRanges = std::vector<std::pair<uint32_t, uint32_t>>;
++// Validate whole request before writing any table slot, including cross-owner overlap.
++bool can_publish(uint8_t* image, uint32_t image_size, const SectionRanges& ranges) noexcept {
++    const uintptr_t owner = reinterpret_cast<uintptr_t>(image);
++    if (!valid_range(owner, image_size) || ranges.empty()) return false;
++    std::size_t free = 0;
++    for (const auto& slot : guest_ranges) if (!slot.owner) ++free;
++    if (ranges.size() > free) return false;
++    for (std::size_t i=0; i<ranges.size(); ++i) {
++        const auto [rva, sz] = ranges[i];
++        if (rva >= image_size || !sz || sz > image_size-rva) return false;
++        const uintptr_t addr = owner+rva;
++        for (std::size_t j=0; j<i; ++j)
++            if (overlaps(addr,sz,owner+ranges[j].first,ranges[j].second)) return false;
++        for (const auto& slot : guest_ranges)
++            if (slot.owner && (slot.owner==owner || overlaps(addr,sz,slot.base.load(),slot.size.load())))
++                return false;
++    }
++    return true;
++}
++void set_slot(AtomicGuestRange& slot, uintptr_t owner, uintptr_t addr, uint32_t size) noexcept {
++    // All fields use seq_cst, so a reader must observe one coherent generation.
++    slot.sequence.fetch_add(1);
++    slot.base.store(addr);
++    slot.size.store(size);
++    slot.owner=owner;
++    slot.sequence.fetch_add(1);
++}
++bool publish_guest_ranges(uint8_t* image, uint32_t image_size, const SectionRanges& ranges) noexcept {
++    if (!can_publish(image,image_size,ranges)) return false;
++    const uintptr_t owner=reinterpret_cast<uintptr_t>(image);
++    for (const auto [rva,sz] : ranges) {
++        for (auto& slot : guest_ranges) if (!slot.owner) {
++            set_slot(slot,owner,owner+rva,sz);
++            break;
+         }
+     }
+-    if (n < kMaxGuestRanges) {
+-        guest_ranges[n].base.store(addr, std::memory_order_relaxed);
+-        guest_ranges[n].size.store(size, std::memory_order_release);
+-        guest_range_count.store(n + 1, std::memory_order_release);
+-    }
++    return true;
+ }
+-
+-void retract_guest_range(uint8_t* base) noexcept {
+-    const auto addr = reinterpret_cast<uintptr_t>(base);
+-    const std::size_t n = guest_range_count.load(std::memory_order_relaxed);
+-    for (std::size_t i = 0; i < n; ++i) {
+-        if (guest_ranges[i].base.load(std::memory_order_relaxed) == addr) {
+-            guest_ranges[i].size.store(0, std::memory_order_release);
+-            return;
+-        }
++void retract_guest_range(uint8_t* image) noexcept {
++    const uintptr_t owner=reinterpret_cast<uintptr_t>(image);
++    if (!owner) return;
++    for (auto& slot : guest_ranges) if (slot.owner==owner) set_slot(slot,0,0,0);
++}
++bool find_guest_range(uintptr_t rip, uint32_t& rva, uint32_t& size) noexcept {
++    for (const auto& slot : guest_ranges) {
++        const uint64_t before=slot.sequence.load();
++        if (before & 1) continue; // Never wait in exception context.
++        const uintptr_t addr=slot.base.load();
++        const uint32_t len=slot.size.load();
++        if (before!=slot.sequence.load() || !len) continue;
++        if (rip>=addr && rip-addr<len) {
++            rva=static_cast<uint32_t>(rip-addr);
++            size=len;
++            return true;
++        }
++    }
++    return false;
++}
++
++// Displaced guest code has an explicit owner and must actually be executable.
++// It is not valid to register an arbitrary host/data/uncommitted range.
++bool executable_memory(uint8_t* base, uint32_t size) noexcept {
++    const uintptr_t start=reinterpret_cast<uintptr_t>(base);
++    if (!valid_range(start,size)) return false;
++    const uintptr_t end=start+size;
++    for (uintptr_t pos=start; pos<end;) {
++        MEMORY_BASIC_INFORMATION mbi{};
++        if (!VirtualQuery(reinterpret_cast<void*>(pos),&mbi,sizeof(mbi)) || mbi.State!=MEM_COMMIT ||
++            (mbi.Protect & PAGE_GUARD)) return false;
++        const DWORD p=mbi.Protect & 0xff;
++        if (p!=PAGE_EXECUTE && p!=PAGE_EXECUTE_READ && p!=PAGE_EXECUTE_READWRITE && p!=PAGE_EXECUTE_WRITECOPY)
++            return false;
++        const uintptr_t region=reinterpret_cast<uintptr_t>(mbi.BaseAddress);
++        if (region>pos || mbi.RegionSize>(std::numeric_limits<uintptr_t>::max)()-region ||
++            region+mbi.RegionSize<=pos) return false;
++        pos=region+mbi.RegionSize;
+     }
++    return true;
+ }
+ 
+ constexpr std::size_t kUdSlots = 8192;
+@@ -246,30 +305,7 @@
+     const auto rip = static_cast<uintptr_t>(info->ContextRecord->Rip);
+     uint32_t hit_rva = 0;
+     uint32_t hit_size = 0;
+-    if (lockfree_veh_enabled()) {
+-        const std::size_t n = guest_range_count.load(std::memory_order_acquire);
+-        for (std::size_t i = 0; i < n; ++i) {
+-            const uintptr_t b = guest_ranges[i].base.load(std::memory_order_relaxed);
+-            const uint32_t sz = guest_ranges[i].size.load(std::memory_order_acquire);
+-            if (sz != 0 && rip - b < sz) {
+-                hit_rva = static_cast<uint32_t>(rip - b);
+-                hit_size = sz;
+-                break;
+-            }
+-        }
+-        if (hit_size == 0) return EXCEPTION_CONTINUE_SEARCH;
+-    } else {
+-        std::shared_lock lock(mappings_mutex);
+-        for (const auto& entry : mappings) {
+-            const auto off = rip - reinterpret_cast<uintptr_t>(entry.first);
+-            if (off < entry.second.size) {
+-                hit_rva = static_cast<uint32_t>(off);
+-                hit_size = entry.second.size;
+-                break;
+-            }
+-        }
+-        if (hit_size == 0) return EXCEPTION_CONTINUE_SEARCH;
+-    }
++    if (!find_guest_range(rip, hit_rva, hit_size)) return EXCEPTION_CONTINUE_SEARCH;
+ 
+     LONG result = rt::avx2_emulation::handler(info);
+     if (result == EXCEPTION_CONTINUE_SEARCH && record->ExceptionCode == STATUS_ILLEGAL_INSTRUCTION) {
+@@ -336,7 +372,9 @@
+ extern "C" int sandy_prepare(uint8_t* base, uint32_t size) noexcept {
+     try {
+         std::unique_lock lock(mappings_mutex);
++        if (!valid_range(reinterpret_cast<uintptr_t>(base),size)) return 0;
+         if (const auto it = mappings.find(base); it != mappings.end()) {
++            if (it->second.size!=size || it->second.explicit_range || it->second.references==SIZE_MAX) return 0;
+             ++it->second.references;
+             return 1;
+         }
+@@ -347,9 +385,12 @@
+         const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
+         if (nt->Signature != IMAGE_NT_SIGNATURE || nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC)
+             return 0;
+-        const auto* section = IMAGE_FIRST_SECTION(nt);
+-        if (reinterpret_cast<const uint8_t*>(section) - base +
+-            size_t(nt->FileHeader.NumberOfSections) * sizeof(*section) > size) return 0;
++        if (nt->FileHeader.SizeOfOptionalHeader != sizeof(IMAGE_OPTIONAL_HEADER64) ||
++            nt->OptionalHeader.NumberOfRvaAndSizes <= IMAGE_DIRECTORY_ENTRY_EXCEPTION ||
++            nt->OptionalHeader.SizeOfImage != size) return 0;
++        const size_t section_offset = size_t(dos->e_lfanew)+sizeof(IMAGE_NT_HEADERS64);
++        if (section_offset > size || size_t(nt->FileHeader.NumberOfSections) > (size-section_offset)/sizeof(IMAGE_SECTION_HEADER)) return 0;
++        const auto* section = reinterpret_cast<const IMAGE_SECTION_HEADER*>(base+section_offset);
+ 
+         WritableCode code;
+         std::vector<std::pair<uint32_t, uint32_t>> executable;
+@@ -357,14 +398,17 @@
+         executable.reserve(nt->FileHeader.NumberOfSections);
+         for (unsigned i = 0; i < nt->FileHeader.NumberOfSections; ++i, ++section) {
+             const auto rva = section->VirtualAddress;
+-            if (!(section->Characteristics & IMAGE_SCN_MEM_EXECUTE) || rva >= size) continue;
+-            const auto length = std::min(section->Misc.VirtualSize ? section->Misc.VirtualSize :
+-                section->SizeOfRawData, static_cast<DWORD>(size - rva));
++            if (!(section->Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
++            const auto length = section->Misc.VirtualSize ? section->Misc.VirtualSize : section->SizeOfRawData;
+             if (!length) continue;
++            if (rva>=size || length>size-rva) return 0;
++            executable.emplace_back(rva,length);
++        }
++        if (!can_publish(base,size,executable)) return 0;
++        for (const auto [rva,length] : executable) {
+             DWORD old = 0;
+             if (!VirtualProtect(base + rva, length, PAGE_EXECUTE_WRITECOPY, &old)) return 0;
+             code.ranges.push_back({base + rva, length, old});
+-            executable.emplace_back(rva, length);
+         }
+         const auto directory = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXCEPTION];
+         const RUNTIME_FUNCTION* pdata = nullptr;
+@@ -403,9 +447,8 @@
+         } catch (...) {
+             ready = false;
+         }
+-        if (ready) {
+-            publish_guest_range(base, size);
+-        } else {
++        if (ready) ready=publish_guest_ranges(base,size,executable);
++        if (!ready) {
+             release_mapping(base, mapping);
+             mappings.erase(it);
+         }
+@@ -415,11 +458,24 @@
+     }
+ }
+ 
+-extern "C" void sandy_register_range(uint8_t* base, uint32_t size) noexcept {
+-    if (!base || size == 0) return;
+-    std::unique_lock lock(mappings_mutex);
+-    mappings.try_emplace(base, Mapping{1, size});
+-    publish_guest_range(base, size);
++extern "C" int sandy_register_range(uint8_t* base, uint32_t size) noexcept {
++    try {
++        if (!executable_memory(base,size)) return 0;
++        std::unique_lock lock(mappings_mutex);
++        if (const auto it=mappings.find(base); it!=mappings.end()) {
++            if (!it->second.explicit_range || it->second.size!=size || it->second.references==SIZE_MAX) return 0;
++            ++it->second.references;
++            return 1;
++        }
++        const SectionRanges range{{0,size}};
++        if (!can_publish(base,size,range)) return 0;
++        const auto it=mappings.try_emplace(base,Mapping{1,size,true}).first;
++        if (!publish_guest_ranges(base,size,range)) {
++            mappings.erase(it);
++            return 0;
++        }
++        return 1;
++    } catch (...) { return 0; }
+ }
+ 
+ extern "C" uint64_t sandy_veh_hits() noexcept {
+@@ -436,6 +492,7 @@
+     return n;
+ }
+ 
++// Caller must quiesce all guest execution before unmapping or freeing stub pages.
+ extern "C" void sandy_unmap(uint8_t* base) noexcept {
+     std::unique_lock lock(mappings_mutex);
+     const auto it = mappings.find(base);
