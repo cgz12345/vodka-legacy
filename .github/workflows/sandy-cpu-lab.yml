@@ -693,3 +693,98 @@ jobs:
           "@ | Set-Content -Encoding ascii run-hardware.cmd
           cmd /c run-hardware.cmd
           if ($LASTEXITCODE -ne 0) { throw "Hardware-reference FMA diagnostic failed: $LASTEXITCODE" }
+
+          # Stage 8: exact pre-negation NaN priority, then repeat the 384
+          # finite/special comparisons and test all 132/213/231 sign forms.
+          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/cgz12345/vodka-legacy/c4ff901142084b4e1d853d3b6f345cd686bb364b/research/avx1-364/fp-exceptions.patch' -OutFile fp-exceptions.patch
+          if ((Get-FileHash fp-exceptions.patch).Hash.ToLowerInvariant() -ne '9a7b533b9ab8da463382c6d7c6779d635f175907df7162a6e7682ff4a940c87f') { throw 'FP exceptions patch mismatch' }
+          git -c core.autocrlf=false apply --check fp-exceptions.patch
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git -c core.autocrlf=false apply fp-exceptions.patch
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $fpHash=@{'avx2_emulation.h'='2d6928ebf510c2f62851828ba1a609a62cc091587a1e329e2f8c0eb4bb9a995a';'isa_jit_patch.h'='b9d3262796fcca9a181cd2788f0b06f00f3634a60ac8cefdbd55667a25ccc5b5'}
+          foreach ($name in $fpHash.Keys) {
+              $f=Join-Path (Get-Location) $name
+              [IO.File]::WriteAllText($f,[IO.File]::ReadAllText($f).Replace("`r`n","`n"),$utf8)
+              if((Get-FileHash $f).Hash.ToLowerInvariant() -ne $fpHash[$name]) { throw "Patched FP source mismatch: $name" }
+          }
+          $h=Get-Content -Raw fma-hardware-lab.cpp
+          $h.Replace('if(total!=384) return 15;','if(total!=384 || mismatch) return 15;') | Set-Content -Encoding ascii fma-hardware-fixed.cpp
+          @'
+          #include "sandy_bridge.cpp"
+          #include <array>
+          namespace av=rt::avx2_emulation;
+          int main() {
+              if(!av::detect_host().fma) return 2;
+              int vendor[4]{};__cpuid(vendor,0);
+              char brand[13]{};std::memcpy(brand,&vendor[1],4);std::memcpy(brand+4,&vendor[3],4);std::memcpy(brand+8,&vendor[2],4);
+              std::printf("Native FMA oracle vendor=%s\n",brand);
+              DWORD len=0;PCONTEXT cx=nullptr;
+              InitializeContext(nullptr,CONTEXT_ALL|CONTEXT_XSTATE,&cx,&len);
+              std::vector<unsigned char> buffer(len);
+              if(!len||!InitializeContext(buffer.data(),CONTEXT_ALL|CONTEXT_XSTATE,&cx,&len)||!SetXStateFeaturesMask(cx,XSTATE_MASK_AVX)) return 10;
+              const std::array<uint64_t,6> fp32{{0x3f800000u,0u,1u,0x7f800000u,0x7fc00111u,0x7f800111u}};
+              const std::array<uint64_t,6> fp64{{0x3ff0000000000000ull,0ull,1ull,0x7ff0000000000000ull,0x7ff8000000000111ull,0x7ff0000000000111ull}};
+              const unsigned oldmx=_mm_getcsr();
+              unsigned total=0,mismatch=0;
+              for(bool wide:{false,true})
+               for(uint8_t op:{0x98,0xa8,0xb8,0x9a,0xaa,0xba,0x9c,0xac,0xbc,0x9e,0xae,0xbe}) {
+                  uint8_t machine[]={0xC5,0xF8,0x10,0x01,0xC5,0xF8,0x10,0x49,0x10,0xC5,0xF8,0x10,0x51,0x20,
+                      0xC4,0xE2,uint8_t(wide?0xF1:0x71),op,0xC2,0xC5,0xF8,0x11,0x01,0xC5,0xF8,0x77,0xC3};
+                  auto* raw=static_cast<uint8_t*>(VirtualAlloc(nullptr,4096,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
+                  if(!raw) return 11;
+                  rt::bmi_emulation::OwnedStubRegion owned(raw);
+                  std::memcpy(raw,machine,sizeof machine);
+                  if(!rt::bmi_emulation::seal_stub_region(raw,4096,sizeof machine)) return 12;
+                  auto native=reinterpret_cast<void(*)(void*)>(raw);
+                  const uint8_t ins[]={0xC4,0xE2,uint8_t(wide?0xF1:0x71),op,0xC2};
+                  const auto decoded=av::decode(ins,sizeof ins);
+                  const auto& source=wide?fp64:fp32;
+                  const uint64_t sign=wide?0x8000000000000000ull:0x80000000ull;
+                  const uint64_t exp=wide?0x7ff0000000000000ull:0x7f800000ull;
+                  const uint64_t frac=wide?0xfffffffffffffull:0x7fffffull;
+                  const auto nan=[&](uint64_t s){return (s&exp)==exp && (s&frac);};
+                  for(uint64_t dst:source) for(uint64_t v0:source) for(uint64_t r0:source) {
+                      uint64_t v=v0|sign, r=r0;
+                      if(nan(v)) v+=0x111; if(nan(r)) r+=0x222;
+                      if(!nan(dst)&&!nan(v)&&!nan(r)) continue;
+                      av::Ymm a{},b{},c{};
+                      if(wide) for(unsigned k=0;k<2;k++){c.u64[k]=dst;a.u64[k]=v;b.u64[k]=r;}
+                      else for(unsigned k=0;k<4;k++){c.u32[k]=uint32_t(dst);a.u32[k]=uint32_t(v);b.u32[k]=uint32_t(r);}
+                      alignas(16) uint8_t registers[48]{};
+                      std::memcpy(registers,c.u8,16);std::memcpy(registers+16,a.u8,16);std::memcpy(registers+32,b.u8,16);
+                      _mm_setcsr(0x1f80);native(registers);
+                      const auto expected_flags=_mm_getcsr()&63u;
+                      _mm_setcsr(0x1f80);cx->MxCsr=cx->FltSave.MxCsr=0x1f80;cx->Rip=0x7000;
+                      if(!av::detail::write_vec(cx,0,c,true)||!av::detail::write_vec(cx,1,a,true)||!av::detail::write_vec(cx,2,b,true)||
+                         !av::apply(decoded,cx)||cx->Rip!=0x7005) return 13;
+                      auto out=av::detail::read_ymm(cx,0);
+                      ++total;
+                      if(std::memcmp(registers,out.u8,16)!=0 || (cx->MxCsr&63u)!=expected_flags || _mm_getcsr()!=0x1f80) {
+                          uint64_t expected=0,actual=0;std::memcpy(&expected,registers,wide?8:4);std::memcpy(&actual,out.u8,wide?8:4);
+                          if(++mismatch<=20) std::printf("NaN form diff op=%02x wide=%d dst=%016llx v=%016llx r=%016llx native=%016llx/%02x emulated=%016llx/%02x\n",op,wide,(unsigned long long)dst,(unsigned long long)v,(unsigned long long)r,(unsigned long long)expected,expected_flags,(unsigned long long)actual,cx->MxCsr&63u);
+                      }
+                  }
+               }
+              _mm_setcsr(oldmx);
+              std::printf("Native FMA NaN comparisons=%u mismatches=%u\n",total,mismatch);
+              if(total!=3648 || mismatch) return 14;
+              std::puts("PASS: all measured 132/213/231 add/sub/negated NaN payload priority and invalid flags");
+              return 0;
+          }
+          '@ | Set-Content -Encoding ascii fma-nan-forms.cpp
+          @"
+          @echo off
+          call "$vs\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++20 /EHsc /O2 /fp:strict /utf-8 /DWIN32_LEAN_AND_MEAN /DNOMINMAX fma-hardware-fixed.cpp /Fe:fma-hardware-fixed.exe
+          if errorlevel 1 exit /b 1
+          fma-hardware-fixed.exe
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++20 /EHsc /O2 /fp:strict /utf-8 /DWIN32_LEAN_AND_MEAN /DNOMINMAX fma-nan-forms.cpp /Fe:fma-nan-forms.exe
+          if errorlevel 1 exit /b 1
+          fma-nan-forms.exe
+          exit /b %ERRORLEVEL%
+          "@ | Set-Content -Encoding ascii run-fp-fixed.cmd
+          cmd /c run-fp-fixed.cmd
+          if ($LASTEXITCODE -ne 0) { throw "Corrected FMA native comparison failed: $LASTEXITCODE" }
