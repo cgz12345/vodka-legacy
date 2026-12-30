@@ -152,3 +152,58 @@ jobs:
           "@ | Set-Content -Encoding ascii run-lab.cmd
           cmd /c run-lab.cmd
           if ($LASTEXITCODE -ne 0) { throw "CPU lab failed: $LASTEXITCODE" }
+
+          # Re-run the independent parity fixture after our narrow conservative source patch.
+          # The original upstream smoke above remains unchanged.
+          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/cgz12345/vodka-legacy/92c15b72a30b479646059aac639eadc3bbdbe8e7/research/avx1-364/conservative.patch' -OutFile conservative.patch
+          if ((Get-FileHash -Algorithm SHA256 conservative.patch).Hash.ToLowerInvariant() -ne '3e34023ba48ab99d2f66d27fb9b9b79b94825c3d97f8707377381a630916f518') { throw 'Unexpected conservative patch hash' }
+          $utf8 = [System.Text.UTF8Encoding]::new($false)
+          foreach ($name in @('avx2_emulation.h','isa_jit_patch.h')) {
+              $file = Join-Path (Get-Location) $name
+              [IO.File]::WriteAllText($file, [IO.File]::ReadAllText($file).Replace("`r`n", "`n"), $utf8)
+          }
+          git apply --check conservative.patch
+          if ($LASTEXITCODE -ne 0) { throw 'Conservative patch did not apply' }
+          git apply conservative.patch
+          if ($LASTEXITCODE -ne 0) { throw 'Conservative patch application failed' }
+          if ((Get-FileHash -Algorithm SHA256 avx2_emulation.h).Hash.ToLowerInvariant() -ne '80e8035f3fd10d1e3bcc6a26db0aa7454112a211d2c2a10128aaa3e264b8e4b2') { throw 'Unexpected patched AVX source' }
+          if ((Get-FileHash -Algorithm SHA256 isa_jit_patch.h).Hash.ToLowerInvariant() -ne 'eb03b9d997a0111f5c5dae1f6eaea0cc6899016f686af9e83176d38d8bfea105') { throw 'Unexpected patched AOT source' }
+          $context = Get-Content -Raw context-lab.cpp
+          $old = 'const bool plain_accepted=av::apply(ad,&plain);'
+          if (!$context.Contains($old)) { throw 'Expected exact previous negative case' }
+          $context = $context.Replace($old, @'
+          EXCEPTION_RECORD no_state{};
+              plain.FltSave.XmmRegisters[0].Low=0x12345678;
+              const bool plain_accepted=av::apply(ad,&plain,&no_state);
+              if (plain_accepted || plain.Rip!=0x6000 || plain.FltSave.XmmRegisters[0].Low!=0x12345678 ||
+                  no_state.ExceptionCode!=STATUS_ILLEGAL_INSTRUCTION) return 60;
+              // A clean, present upper-state save area is legal after activation.
+              if (!SetXStateFeaturesMask(cx,0)) return 61;
+              if (!av::detail::has_vector_context(cx) || !av::detail::write_vec(cx,0,a,true)) return 62;
+              got=av::detail::read_ymm(cx,0); sentinel=av::detail::read_ymm(cx,4);
+              for(unsigned i=0;i<8;i++) if(got.u32[i]!=a.u32[i] || (i>=4 && sentinel.u32[i]!=0)) return 63;
+              const uint8_t pd[]={0xC4,0xE2,0xF1,0xB8,0xC2};
+              const auto dd=av::decode(pd,sizeof pd);
+              if (dd.cat!=av::Category::fma3 || dd.vex_w!=1) return 64;
+              std::vector<uint8_t> stub;
+              const av::Host oldhost{false,false,false};
+              for (auto v : {fd,dd}) {
+                  if (rt::isa_jit_patch::detail::can_fma_zero_spill(v) ||
+                      rt::isa_jit_patch::detail::can_fma_fast_1scratch(v) ||
+                      rt::isa_jit_patch::detail::emit_avx2_fma_body(stub,v,0x1000,0x2000,oldhost,0,false) ||
+                      !stub.empty()) return 65;
+              }
+              std::puts("PASS: missing XSTATE refused without mutation, clean state activated and both FMA AOT widths refused");
+          '@)
+          $context | Set-Content -Encoding ascii guarded-lab.cpp
+          @"
+          @echo off
+          call "$vs\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++20 /EHsc /O2 /fp:strict /utf-8 /DWIN32_LEAN_AND_MEAN /DNOMINMAX guarded-lab.cpp /Fe:guarded-lab.exe
+          if errorlevel 1 exit /b 1
+          guarded-lab.exe
+          exit /b %ERRORLEVEL%
+          "@ | Set-Content -Encoding ascii run-guard.cmd
+          cmd /c run-guard.cmd
+          if ($LASTEXITCODE -ne 0) { throw "Guarded CPU lab failed: $LASTEXITCODE" }
