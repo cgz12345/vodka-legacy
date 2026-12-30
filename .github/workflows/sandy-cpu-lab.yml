@@ -1,0 +1,79 @@
+name: SandyPascal CPU source lab (not integrated)
+on:
+  workflow_dispatch:
+  push:
+    branches: [vodka-continued-dev]
+    paths: ['.github/workflows/sandy-cpu-lab.yml']
+permissions: {}
+jobs:
+  native-cpu-lab:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - name: Verify and fetch only pinned GPL CPU source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $p = 'b0638669d3baed6fe5cfb2aa95cd3f1a949614d8'
+          $url = "https://raw.githubusercontent.com/alerthw/SandyPascal/$p/runtime/crates/larp-loader/native"
+          $files = @{
+              'avx2_emulation.h' = '70c9b6eb261d08fc804c40bdc8a22301eaf1fbba9d087b083cab592ba572aead'
+              'bmi_emulation.h' = '9b436e597bc3e6c8f6c898e61cbe7c802031655ba894fc3c3ab23fa9ad561503'
+              'isa_jit_patch.h' = 'f4f2cb1dfaa4083e86d708022cfe9f6558444a5f475065c76323496205086a37'
+              'sandy_bridge.cpp' = '1d8c803d5a8866f119c46037112d7b8979515eefa7a5a1d5345b9607d0d87a44'
+              'UPSTREAM.md' = 'ba4b3b2de8667458b943c04f4eb8c5f1ea1afe2bef42a1cbc1e2f3cf037957af'
+          }
+          New-Item -Type Directory cpu-lab | Out-Null
+          Set-Location cpu-lab
+          foreach ($file in $files.Keys) {
+              Invoke-WebRequest -Uri "$url/$file" -OutFile $file
+              $sha = (Get-FileHash -Algorithm SHA256 $file).Hash.ToLowerInvariant()
+              if ($sha -ne $files[$file]) { throw "Unexpected source hash: $file" }
+              Write-Host "$file $sha"
+          }
+          Get-Content UPSTREAM.md
+          @'
+          #include <windows.h>
+          #include <intrin.h>
+          #include <cmath>
+          #include <cstdio>
+          extern "C" int sandy_aot_selftest() noexcept;
+          int main() {
+              int regs[4]{};
+              __cpuid(regs, 1);
+              if ((regs[2] & (1 << 27)) == 0 || (regs[2] & (1 << 28)) == 0 ||
+                  (_xgetbv(0) & 6) != 6 || (GetEnabledXStateFeatures() & XSTATE_MASK_AVX) == 0) {
+                  std::puts("AVX/OS YMM state unavailable: not a passing CPU lab");
+                  return 2;
+              }
+              __cpuidex(regs, 7, 0);
+              std::printf("Runner AVX2 CPUID: %s; synthetic emitter test, not physical AVX1-only hardware\n",
+                          (regs[1] & (1 << 5)) ? "yes" : "no");
+              int code = sandy_aot_selftest();
+              std::printf("Upstream standalone six-case AOT self-test returned %d\n", code);
+              if (code) return code;
+              volatile float a=1.0f+std::ldexp(1.0f,-23), b=1.0f-std::ldexp(1.0f,-23), c=-1.0f;
+              volatile float m=a*b; float s=m+c, f=std::fma(float(a),float(b),float(c));
+              volatile double x=1.0+std::ldexp(1.0,-52), y=1.0-std::ldexp(1.0,-52), z=-1.0;
+              volatile double p=x*y; double ds=p+z, df=std::fma(double(x),double(y),double(z));
+              std::printf("FMA counterexample: FP32 split=%a fused=%a; FP64 split=%a fused=%a\n", double(s),double(f),ds,df);
+              if (s!=0 || f!=-std::ldexp(1.0f,-46) || ds!=0 || df!=-std::ldexp(1.0,-104)) return 3;
+              std::puts("PASS: upstream smoke plus independent split-versus-fused rounding counterexample");
+              return 0;
+          }
+          '@ | Set-Content -Encoding ascii lab.cpp
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw "MSVC not available" }
+          @"
+          @echo off
+          call "$vs\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++20 /EHsc /O2 /fp:strict /utf-8 /DWIN32_LEAN_AND_MEAN /DNOMINMAX sandy_bridge.cpp lab.cpp /Fe:cpu-lab.exe
+          if errorlevel 1 exit /b 1
+          set SANDY_EXACT_FMA=0
+          set LARP_EXACT_FMA=0
+          cpu-lab.exe
+          exit /b %ERRORLEVEL%
+          "@ | Set-Content -Encoding ascii run-lab.cmd
+          cmd /c run-lab.cmd
+          if ($LASTEXITCODE -ne 0) { throw "CPU lab failed: $LASTEXITCODE" }
