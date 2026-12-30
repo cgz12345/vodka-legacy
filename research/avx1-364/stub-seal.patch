@@ -1,0 +1,204 @@
+--- a/isa_jit_patch.h
++++ b/isa_jit_patch.h
+@@ -108,6 +108,7 @@
+ }
+ 
+ struct Stats {
++    bool valid = true;
+     std::size_t inplace_sites = 0;
+     std::size_t bmi_stubs = 0;
+     std::size_t bmi_dead_flags = 0;
+@@ -2498,8 +2499,8 @@
+     // Build bitset of every RVA targeted by exports, relocations, .pdata unwind scopes, 32-bit RVA tables in data/gaps,
+     // Clang table-relative switch tables, and direct intra-function branches to guarantee 4-byte cross-instruction fusion
+     // never crosses a jump target.
+-    const bool fuse_4b = fuse_4b_enabled();
+-    const bool cnt_4b = cnt_4b_enabled() && (!bmi_host.lzcnt || !bmi_host.bmi1);
++    const bool fuse_4b = false; // conservative: never rewrite across instruction boundaries
++    const bool cnt_4b = false;
+     const bool need_targets = fuse_4b || cnt_4b;
+     std::vector<uint8_t> target_bits(need_targets ? ((std::size_t(image_size) + 7u) >> 3) : 0u, 0);
+     const auto mark_rva = [&](uint64_t rva) {
+@@ -2629,7 +2630,7 @@
+         uint16_t dead_ymms = 0;
+         bool dead_flags = false;
+     };
+-    const bool dead_opt = dead_reg_opt_enabled();
++    const bool dead_opt = false;
+     std::vector<PendingStub> pending;
+ 
+     const auto mark_block_targets = [&](uint32_t beg_rva, uint32_t end_rva, bool require_term) -> bool {
+@@ -2786,7 +2787,7 @@
+             }
+         }
+ 
+-        const bool back_fuse = back_fuse_4b_enabled();
++        const bool back_fuse = false;
+         bool prev_avail = false;
+         bool prev_in_pending = false;
+         uint32_t prev_rva = 0;
+@@ -3270,6 +3271,7 @@
+     const std::size_t reserve_bytes = (est_bytes + 0xFFFFu) & ~std::size_t(0xFFFFu);
+     uint8_t* stubs = detail::reserve_stub_region(img_base, img_base + image_size, reserve_bytes);
+     if (!stubs) return st;
++    bmi_emulation::OwnedStubRegion owned(stubs);
+ 
+     std::size_t used = 0;
+     std::size_t committed = 0;
+@@ -3443,14 +3445,13 @@
+     }
+ 
+     if (used > 0) {
+-        DWORD old = 0;
+-        VirtualProtect(stubs, committed, PAGE_EXECUTE_READ, &old);
+-        FlushInstructionCache(GetCurrentProcess(), stubs, used);
+-        st.stubs = stubs;
++        if (!bmi_emulation::seal_stub_region(stubs,committed,used)) {
++            st.valid=false;
++            return st;
++        }
++        st.stubs = owned.release();
+         st.stub_bytes = used;
+         st.stub_reserved = reserve_bytes;
+-    } else {
+-        VirtualFree(stubs, 0, MEM_RELEASE);
+     }
+     return st;
+ }
+--- a/bmi_emulation.h
++++ b/bmi_emulation.h
+@@ -467,6 +467,7 @@
+ #include <shared_mutex>
+ #include <utility>
+ #include <vector>
++#include <memory>
+ 
+ #if defined(__clang__)
+ #define LEONIDA_BMI_NO_BUILTIN __attribute__((no_builtin))
+@@ -924,7 +925,20 @@
+     return !(getenv_s(&n, v, "LEONIDA_LZCNT_PATCH") == 0 && n == 2 && v[0] == '0');
+ }
+ 
++// Private image must be abandoned if finalization fails after a branch was written.
++struct StubRegionRelease {
++    void operator()(uint8_t* p) const noexcept { if (p) VirtualFree(p,0,MEM_RELEASE); }
++};
++using OwnedStubRegion = std::unique_ptr<uint8_t,StubRegionRelease>;
++inline bool seal_stub_region(uint8_t* p,std::size_t cap,std::size_t used) noexcept {
++    if (!p || !used || used>cap) return false;
++    DWORD old=0;
++    return VirtualProtect(p,cap,PAGE_EXECUTE_READ,&old) &&
++           FlushInstructionCache(GetCurrentProcess(),p,used);
++}
++
+ struct PatchResult {
++    bool valid = true;
+     std::size_t tzcnt_sites = 0;
+     std::size_t lzcnt_sites = 0;
+     std::size_t stub_sites = 0;
+@@ -1035,6 +1049,7 @@
+                                          reinterpret_cast<uint64_t>(base) + image_size, stub_cap);
+     }
+ 
++    OwnedStubRegion owned(stubs);
+     std::vector<detail::Ud2Entry> new_ud2;
+     for (const auto& s : found) {
+         if (s.dec.op == Op::tzcnt) ++res.tzcnt_sites;
+@@ -1073,13 +1088,11 @@
+ 
+     if (stubs) {
+         if (res.stub_sites) {
+-            DWORD old = 0;
+-            VirtualProtect(stubs, stub_cap, PAGE_EXECUTE_READ, &old);
+-            FlushInstructionCache(GetCurrentProcess(), stubs, stub_used);
+-            res.stubs = stubs;
++            if (!seal_stub_region(stubs,stub_cap,stub_used)) {
++                res.valid=false;
++                return res;
++            }
+             res.stub_bytes = stub_used;
+-        } else {
+-            VirtualFree(stubs, 0, MEM_RELEASE);
+         }
+     }
+ 
+@@ -1094,6 +1107,7 @@
+         t.entries.insert(t.entries.end(), new_ud2.begin(), new_ud2.end());
+         std::sort(t.entries.begin(), t.entries.end());
+     }
++    if (res.stub_sites) res.stubs=owned.release();
+     return res;
+ }
+ 
+--- a/sandy_bridge.cpp
++++ b/sandy_bridge.cpp
+@@ -7,6 +7,7 @@
+ #include <cstring>
+ #include <mutex>
+ #include <limits>
++#include <stdexcept>
+ #include <shared_mutex>
+ #include <unordered_map>
+ #include <vector>
+@@ -28,6 +29,7 @@
+     std::size_t references = 1;
+     uint32_t size = 0;
+     bool explicit_range = false;
++    bool ready = false;
+     void* isa_stubs = nullptr;
+     void* count_stubs = nullptr;
+ };
+@@ -374,7 +376,7 @@
+         std::unique_lock lock(mappings_mutex);
+         if (!valid_range(reinterpret_cast<uintptr_t>(base),size)) return 0;
+         if (const auto it = mappings.find(base); it != mappings.end()) {
+-            if (it->second.size!=size || it->second.explicit_range || it->second.references==SIZE_MAX) return 0;
++            if (!it->second.ready || it->second.size!=size || it->second.explicit_range || it->second.references==SIZE_MAX) return 0;
+             ++it->second.references;
+             return 1;
+         }
+@@ -424,10 +426,12 @@
+         try {
+             const auto isa = rt::isa_jit_patch::patch_image(base, size);
+             mapping.isa_stubs = isa.stubs;
++            if (!isa.valid) throw std::runtime_error("guest ISA stub finalization failed");
+             const auto host = rt::bmi_emulation::detect_host();
+             const auto counts = rt::bmi_emulation::patch_image(
+                 base, size, executable, pdata, pdata_count, !host.bmi1, !host.lzcnt);
+             mapping.count_stubs = counts.stubs;
++            if (!counts.valid) throw std::runtime_error("guest count stub finalization failed");
+             const bool restored = code.restore();
+             ready = restored && FlushInstructionCache(GetCurrentProcess(), base, size);
+             char summary[512]{};
+@@ -448,9 +452,14 @@
+             ready = false;
+         }
+         if (ready) ready=publish_guest_ranges(base,size,executable);
++        mapping.ready=ready;
+         if (!ready) {
+             release_mapping(base, mapping);
+-            mappings.erase(it);
++            mapping.isa_stubs=nullptr;
++            mapping.count_stubs=nullptr;
++            // Poison this private mapping until its owner unmaps it. Never retry
++            // or execute partially rewritten bytes after an AOT failure.
++            std::fprintf(stderr,"guest ISA preparation failed; abandon private image\n");
+         }
+         return ready;
+     } catch (...) {
+@@ -463,13 +472,13 @@
+         if (!executable_memory(base,size)) return 0;
+         std::unique_lock lock(mappings_mutex);
+         if (const auto it=mappings.find(base); it!=mappings.end()) {
+-            if (!it->second.explicit_range || it->second.size!=size || it->second.references==SIZE_MAX) return 0;
++            if (!it->second.ready || !it->second.explicit_range || it->second.size!=size || it->second.references==SIZE_MAX) return 0;
+             ++it->second.references;
+             return 1;
+         }
+         const SectionRanges range{{0,size}};
+         if (!can_publish(base,size,range)) return 0;
+-        const auto it=mappings.try_emplace(base,Mapping{1,size,true}).first;
++        const auto it=mappings.try_emplace(base,Mapping{1,size,true,true}).first;
+         if (!publish_guest_ranges(base,size,range)) {
+             mappings.erase(it);
+             return 0;
