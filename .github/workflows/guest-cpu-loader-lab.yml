@@ -197,7 +197,7 @@ jobs:
         run: |
           cargo test --locked -p larp-loader --lib guest_cpu::tests -- --test-threads=1 2>&1 | Tee-Object ../guest-native-default.log
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          if (-not (Select-String ../guest-native-default.log -SimpleMatch 'test result: ok. 2 passed; 0 failed')) { throw 'Default gate tests did not run' }
+          if (-not (Select-String -Path ../guest-native-default.log -Pattern 'test result: ok. 2 passed; 0 failed' -SimpleMatch)) { throw 'Default gate tests did not run' }
       - name: Link bridge, run loader policy and real private image lifecycle
         working-directory: source
         env:
@@ -205,13 +205,13 @@ jobs:
         run: |
           cargo test --locked -p larp-loader --features guest-cpu-compat --lib guest_cpu::tests -- --test-threads=1 2>&1 | Tee-Object ../guest-native-feature.log
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          if (-not (Select-String ../guest-native-feature.log -SimpleMatch 'test result: ok. 2 passed; 0 failed; 1 ignored')) { throw 'Opt-in gate tests did not run' }
+          if (-not (Select-String -Path ../guest-native-feature.log -Pattern 'test result: ok. 2 passed; 0 failed; 1 ignored' -SimpleMatch)) { throw 'Opt-in gate tests did not run' }
           cargo test --locked -p larp-loader --features guest-cpu-compat --lib guest_cpu::tests::guest_cpu_real_mapped_private_lifecycle -- --ignored --exact --nocapture --test-threads=1 2>&1 | Tee-Object ../guest-mapped-lifecycle.log
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          if (-not (Select-String ../guest-mapped-lifecycle.log -SimpleMatch 'PASS: real private PE load/execute/unload, invalid image admission discards OS module, fresh reload succeeds')) { throw 'Actual private image lifecycle fixture missing' }
+          if (-not (Select-String -Path ../guest-mapped-lifecycle.log -Pattern 'PASS: real private PE load/execute/unload, invalid image admission discards OS module, fresh reload succeeds' -SimpleMatch)) { throw 'Actual private image lifecycle fixture missing' }
           cargo test --locked -p larp-loader --features guest-cpu-compat --lib detour::tests -- --test-threads=1 2>&1 | Tee-Object ../guest-detour-regression.log
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          if (-not (Select-String ../guest-detour-regression.log -SimpleMatch 'a_write_that_cannot_be_finished_is_taken_back ... ok')) { throw 'Existing detour rollback test missing' }
+          if (-not (Select-String -Path ../guest-detour-regression.log -Pattern 'a_write_that_cannot_be_finished_is_taken_back ... ok' -SimpleMatch)) { throw 'Existing detour rollback test missing' }
       - name: Typecheck complete ordinary and opt-in app on exact cumulative sources
         working-directory: source
         run: |
