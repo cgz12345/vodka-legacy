@@ -1,0 +1,84 @@
+diff --git a/apps/larp/src/main.rs b/apps/larp/src/main.rs
+index e3209f7..305ca0d 100644
+--- a/apps/larp/src/main.rs
++++ b/apps/larp/src/main.rs
+@@ -346,6 +346,8 @@ fn main() -> Result<()> {
+         target_feature = "cmpxchg16b",
+     ))]
+     std::hint::black_box("VODKA-CPU:x86-64-v3;");
++    #[cfg(feature = "guest-cpu-compat")]
++    std::hint::black_box("VODKA-GUEST-CPU-COMPAT:experimental;");
+     // Logs the whole marker so link-time optimisation cannot drop its text.
+     tracing::info!(
+         version = env!("CARGO_PKG_VERSION"),
+diff --git a/scripts/build-release.ps1 b/scripts/build-release.ps1
+index d72175f..eb84513 100644
+--- a/scripts/build-release.ps1
++++ b/scripts/build-release.ps1
+@@ -27,6 +27,10 @@ Packages existing builds. Both must carry a build ID of the current commit, from
+ of this script.
+ .PARAMETER SkipManifestCheck
+ For packaging tests with dummy executables only. Requires -SkipBuild.
++.PARAMETER ExperimentalGuestCpuCompat
++Builds an unpublished portable Windows package with the optional guest CPU
++bridge; requires explicit launch opt-in, native Windows, x86-64 host baseline,
++and a fresh clean build. Never use for the ordinary release.
+ .PARAMETER NativeBuild
+ Folder with the native renderer's five programs, built already from the native workspace.
+ Without it this script builds them (Rust 1.98.1, see native/rust-toolchain.toml).
+@@ -75,6 +79,7 @@ param(
+     [switch]$SkipManifestCheck,
+     [string]$NativeBuild,
+     [switch]$DeveloperSourceKeysOnly,
++    [switch]$ExperimentalGuestCpuCompat,
+     [switch]$Help
+ )
+ 
+@@ -83,6 +88,9 @@ if ($Help) {
+     Get-Help $PSCommandPath -Detailed
+     return
+ }
++if ($ExperimentalGuestCpuCompat -and (-not $SkipInstaller -or $SkipBuild -or $WithLinux -or $SkipManifestCheck -or $AllowDirty -or $DeveloperSourceKeysOnly -or $PgoProfdata -or $CpuBaseline -ne 'x86-64')) {
++    throw '-ExperimentalGuestCpuCompat requires a fresh clean portable Windows x86-64 baseline build with full manifest and no PGO.'
++}
+ if ($SkipManifestCheck -and -not $SkipBuild) {
+     throw '-SkipManifestCheck requires -SkipBuild and is only for packaging tests.'
+ }
+@@ -532,19 +540,34 @@ if ($SkipBuild) {
+         $inputs.pgoProfdata = $profileArgument
+         $inputs.pgoProfdataSha256 = $profileHash
+     }
+-    Invoke-Build $repo $runtimeEnv { cargo @selector build --release --locked -p larp --target $targetTriple }
++    $runtimeFeatures = @(if ($ExperimentalGuestCpuCompat) { '--features'; 'guest-cpu-compat' })
++    if ($ExperimentalGuestCpuCompat) {
++        $inputs.experimentalGuestCpuCompat = $true
++        Write-Host 'EXPERIMENTAL guest-cpu-compat package; not an ordinary release'
++    }
++    Invoke-Build $repo $runtimeEnv { cargo @selector build --release --locked -p larp --target $targetTriple @runtimeFeatures }
+     if ($PgoProfdata) {
+         if ((Get-FileHash -LiteralPath $profilePath -Algorithm SHA256).Hash -ne $inputs.pgoProfdataSha256) {
+             throw 'PGO profile changed during the runtime build.'
+         }
+         Assert-PgoSymbolMatch -ProfilePath $profilePath -PdbPath (Join-Path $TargetDir "$targetTriple\release\vodka.pdb")
+     }
+-    if ($Toolchain -or $PgoProfdata) {
++    if ($Toolchain -or $PgoProfdata -or $ExperimentalGuestCpuCompat) {
+         Write-Host "Runtime build inputs: $($inputs | ConvertTo-Json -Compress)"
+     }
+ }
+ 
+-Assert-BuildId 'vodka-continued.exe' ([IO.File]::ReadAllBytes($exe)) $buildId
++$runtimeBytes = [IO.File]::ReadAllBytes($exe)
++Assert-BuildId 'vodka-continued.exe' $runtimeBytes $buildId
++$runtimeText = [Text.Encoding]::GetEncoding(28591).GetString($runtimeBytes)
++$guestCpuMarker = $runtimeText.Contains('VODKA-GUEST-CPU-COMPAT:experimental;')
++if ($guestCpuMarker -ne [bool]$ExperimentalGuestCpuCompat) {
++    throw 'Runtime guest CPU feature marker disagrees with explicit experimental packaging selection.'
++}
++if ($ExperimentalGuestCpuCompat -and $runtimeText.Contains('VODKA-CPU:x86-64-v3;')) {
++    throw 'Experimental guest CPU package unexpectedly requires x86-64-v3.'
++}
++Remove-Variable runtimeBytes,runtimeText
+ if (-not $SkipManifestCheck) {
+     $cleanEnv = @{}
+     foreach ($variable in Get-ChildItem Env: | Where-Object Name -Like 'LARP_*') {
