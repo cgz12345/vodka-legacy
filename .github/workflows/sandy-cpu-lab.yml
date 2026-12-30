@@ -587,3 +587,109 @@ jobs:
           "@ | Set-Content -Encoding ascii run-mxcsr.cmd
           cmd /c run-mxcsr.cmd
           if ($LASTEXITCODE -ne 0) { throw "Guest MXCSR lab failed: $LASTEXITCODE" }
+
+          # Independent FMA3 hardware comparison for unusual values/DAZ/FTZ, using
+          # a tiny fixed synthetic 231 opcode wrapper, never title instructions.
+          @'
+          #include "sandy_bridge.cpp"
+          #include <array>
+          namespace av=rt::avx2_emulation;
+          struct Case { const char* label; uint64_t a,b,c; };
+          int main() {
+              auto host=av::detect_host();
+              if (!host.fma || !host.avx2) { std::puts("No native hardware oracle; not passing"); return 2; }
+              DWORD len=0; PCONTEXT cx=nullptr;
+              InitializeContext(nullptr,CONTEXT_ALL|CONTEXT_XSTATE,&cx,&len);
+              std::vector<unsigned char> buf(len);
+              if(!len || !InitializeContext(buf.data(),CONTEXT_ALL|CONTEXT_XSTATE,&cx,&len) ||
+                 !SetXStateFeaturesMask(cx,XSTATE_MASK_AVX)) return 10;
+              const std::array<Case,12> sp{{
+                  {"denormal-input",1,0x3f800000,0},
+                  {"exact-tiny",0x00800000,0x3f000000,0},
+                  {"inexact-tiny",0x00800000,0x3effffff,0},
+                  {"overflow",0x7f7fffff,0x40000000,0},
+                  {"zero-opposite-signs",0,0x3f800000,0x80000000},
+                  {"negative-zero",0x80000000,0x3f800000,0x80000000},
+                  {"inf-times-zero",0x7f800000,0,0x3f800000},
+                  {"two-qnan",0x7fc01234,0x7fc05678,0x3f800000},
+                  {"three-qnan",0x7fc01234,0x7fc05678,0x7fc09abc},
+                  {"snan",0x7f801234,0x3f800000,0},
+                  {"inf-cancel",0x7f800000,0x3f800000,0xff800000},
+                  {"halfway",0x3f800000,0x3f800000,0x33800000}
+              }};
+              const std::array<Case,12> dp{{
+                  {"denormal-input",1,0x3ff0000000000000ull,0},
+                  {"exact-tiny",0x0010000000000000ull,0x3fe0000000000000ull,0},
+                  {"inexact-tiny",0x0010000000000000ull,0x3fdfffffffffffffull,0},
+                  {"overflow",0x7fefffffffffffffull,0x4000000000000000ull,0},
+                  {"zero-opposite-signs",0,0x3ff0000000000000ull,0x8000000000000000ull},
+                  {"negative-zero",0x8000000000000000ull,0x3ff0000000000000ull,0x8000000000000000ull},
+                  {"inf-times-zero",0x7ff0000000000000ull,0,0x3ff0000000000000ull},
+                  {"two-qnan",0x7ff8000000001234ull,0x7ff8000000005678ull,0x3ff0000000000000ull},
+                  {"three-qnan",0x7ff8000000001234ull,0x7ff8000000005678ull,0x7ff8000000009abcull},
+                  {"snan",0x7ff0000000001234ull,0x3ff0000000000000ull,0},
+                  {"inf-cancel",0x7ff0000000000000ull,0x3ff0000000000000ull,0xfff0000000000000ull},
+                  {"halfway",0x3ff0000000000000ull,0x3ff0000000000000ull,0x3ca0000000000000ull}
+              }};
+              unsigned total=0,mismatch=0;
+              const unsigned oldmx=_mm_getcsr();
+              for(bool wide:{false,true}) {
+                  // vmovups xmm0/1/2,[rcx + 0/16/32]; exact vfmadd231ps/pd;
+                  // vmovups [rcx],xmm0; vzeroupper; ret.
+                  uint8_t machine[]={0xC5,0xF8,0x10,0x01,0xC5,0xF8,0x10,0x49,0x10,0xC5,0xF8,0x10,0x51,0x20,
+                    0xC4,0xE2,0x71,0xB8,0xC2,0xC5,0xF8,0x11,0x01,0xC5,0xF8,0x77,0xC3};
+                  if(wide) machine[15]=0xF1;
+                  auto* code=static_cast<uint8_t*>(VirtualAlloc(nullptr,4096,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
+                  if(!code) return 11;
+                  rt::bmi_emulation::OwnedStubRegion owner(code);
+                  std::memcpy(code,machine,sizeof machine);
+                  if(!rt::bmi_emulation::seal_stub_region(code,4096,sizeof machine)) return 12;
+                  auto native=reinterpret_cast<void(*)(void*)>(code);
+                  const uint8_t ins[]={0xC4,0xE2,uint8_t(wide?0xF1:0x71),0xB8,0xC2};
+                  const auto decoded=av::decode(ins,sizeof ins);
+                  const auto& cases=wide?dp:sp;
+                  for(unsigned mode:{0x1f80u,0x1fc0u,0x9f80u,0x9fc0u})
+                    for(unsigned rc=0;rc<4;rc++)
+                     for(const auto& v:cases) {
+                      const unsigned guest=mode|(rc<<13);
+                      alignas(16) uint8_t regs[48]{};
+                      av::Ymm a{},b{},c{};
+                      if(wide) for(unsigned i=0;i<2;i++) { a.u64[i]=v.a; b.u64[i]=v.b; c.u64[i]=v.c; }
+                      else for(unsigned i=0;i<4;i++) { a.u32[i]=uint32_t(v.a); b.u32[i]=uint32_t(v.b); c.u32[i]=uint32_t(v.c); }
+                      std::memcpy(regs,c.u8,16);std::memcpy(regs+16,a.u8,16);std::memcpy(regs+32,b.u8,16);
+                      _mm_setcsr(guest);
+                      native(regs);
+                      const unsigned wantflags=_mm_getcsr()&63u;
+                      _mm_setcsr(0x1f80);
+                      cx->MxCsr=cx->FltSave.MxCsr=guest;cx->Rip=0x1000;
+                      if(!av::detail::write_vec(cx,0,c,true) || !av::detail::write_vec(cx,1,a,true) || !av::detail::write_vec(cx,2,b,true)) return 13;
+                      if(!av::apply(decoded,cx) || cx->Rip!=0x1005 || _mm_getcsr()!=0x1f80) return 14;
+                      const auto got=av::detail::read_ymm(cx,0);
+                      const unsigned gotflags=cx->MxCsr&63u;
+                      ++total;
+                      if (std::memcmp(regs,got.u8,16)!=0 || wantflags!=gotflags) {
+                          uint64_t want=0,actual=0;
+                          std::memcpy(&want,regs,wide?8:4);std::memcpy(&actual,got.u8,wide?8:4);
+                          ++mismatch;
+                          std::printf("DIFF %s %s mxcsr=%04x native=%016llx flags=%02x emulated=%016llx flags=%02x\n",
+                              wide?"f64":"f32",v.label,guest,(unsigned long long)want,wantflags,(unsigned long long)actual,gotflags);
+                      }
+                  }
+              }
+              _mm_setcsr(oldmx);
+              if(total!=384) return 15;
+              std::printf("DIAGNOSTIC native FMA3 comparisons=%u mismatches=%u; actual AVX1 CRT fallback still untested\n",total,mismatch);
+              return 0;
+          }
+          '@ | Set-Content -Encoding ascii fma-hardware-lab.cpp
+          @"
+          @echo off
+          call "$vs\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++20 /EHsc /O2 /fp:strict /utf-8 /DWIN32_LEAN_AND_MEAN /DNOMINMAX fma-hardware-lab.cpp /Fe:fma-hardware-lab.exe
+          if errorlevel 1 exit /b 1
+          fma-hardware-lab.exe
+          exit /b %ERRORLEVEL%
+          "@ | Set-Content -Encoding ascii run-hardware.cmd
+          cmd /c run-hardware.cmd
+          if ($LASTEXITCODE -ne 0) { throw "Hardware-reference FMA diagnostic failed: $LASTEXITCODE" }
