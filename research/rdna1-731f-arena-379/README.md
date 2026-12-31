@@ -1,0 +1,14 @@
+# #379 — exact native 731f same-budget Mesh arena experiment
+
+Source evidence: [RX 5600 XT 6 GB long-session report](https://github.com/cgz12345/vodka-legacy/issues/379) and [analysis](../rx5600xt-long-session-379/README.md). 249 in-world minute summaries, median 25.5 FPS, FG off; no whole-session freeze/error marker, but local memory was above the effective budget on every recorded minute. Across the active Mesh counters, arena capacity caused 84.9% of flushes. The physical report used 4 x 32 MiB output arenas, 64 slots, scalar prep and no fast indexed path.
+
+This is an **opt-in performance experiment**, not a verified FPS fix. `LARP_RDNA1_731F_SAME_BUDGET_ARENA=1` tries two 64 MiB output arenas instead of the normal preferred four 32 MiB arenas when all the following are true:
+
+- Exact selected AMD PCI device 731f, native Windows (not Wine), known non-UMA, physical 6 GiB dedicated memory. Actual positive local DXGI budget below 6 GiB with enough free headroom.
+- Batched plain scalar Mesh prep, no fast/indexed/fused/compact path or diagnostic/probe that changes the policy; ordinary 64-slot ring. No arena/size/ring/batch/split/local-slot/pretend-memory overrides.
+- Same nominal output allocation (128 MiB) and slot scratch (12 MiB), giving the same accounted 140 MiB pool. Indirect arena resources are fewer. Existing pool-cap check must pass for both layouts; admission retains an additional 256 MiB startup headroom for other allocations. This does not override streaming budget or imply fixed total VRAM use.
+- The trial allocates **both arenas and all 64 slots**, or releases the complete trial and uses unchanged ordinary allocation order. Per-draw maximum output remains 32 MiB; group ranges, scalar compatibility, barrier code and draw order are unchanged. Do not broaden adapter eligibility or reduce per-draw geometry to improve rates.
+
+Source tree `492da9665a58e94fe3fa643260ab7256c37cb2a3`; patch SHA-256 `7707347778310dcf3add51855f6b3f54198b7eb8207baf08bb4e6a513a0c0215`. Cumulative workflow tests the exact adapter gate, nominal footprint/headroom, complete allocation fallback and original ring fallback. No physical success is claimed: fewer rotating resources can reduce graphics/compute overlap even if fewer capacity flushes occur.
+
+Future opt-in A/B: same exact package (do not mix runtime/shaders/launcher), same save copy, graphics settings and FG off; compare the default vs the single environment switch. Keep scalar prep; verify log admission and actual `arenas=2 arena_mb=64 output_mb=32 ring=64 pool_mb=140` and corresponding baseline `4,32,32,64,140`. In a short repeatable route after warming caches, compare native FPS, 1% low/P99 and hitches, Mesh `arena_full` flushes/batch size, local/shared budget and geometry. Reject higher memory pressure, geometry corruption, hangs or perf regression. No repeated four-hour player session is required. No public candidate distribution or release is implied by this note.
