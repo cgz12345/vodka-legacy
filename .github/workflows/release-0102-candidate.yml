@@ -1,0 +1,432 @@
+name: Unpublished 0.10.2 release candidate
+on:
+  workflow_dispatch:
+  push:
+    branches: [vodka-0102-release-dev]
+    paths:
+      - 'research/save-safety-349/*.patch'
+      - 'research/taau-xefg-18/*.patch'
+      - 'research/fsr-pacing-371/*.patch'
+      - 'research/vega-j1-profile/mi50-scalar.patch'
+      - 'research/mi50-indirect-242/*.patch'
+      - 'research/fg-shared-reset-18/*.patch'
+      - 'research/ngx-optiscaler-373/*.patch'
+      - 'research/texture-arena-pressure/*.patch'
+      - 'research/streamline-explicit-373/*.patch'
+      - 'research/cache-full-374/*.patch'
+      - 'research/mixed-prep-isolation/*.patch'
+      - 'research/polaris-6fdf-365/*.patch'
+      - 'research/vega20-66af-ring-377/*.patch'
+      - 'research/continued-116-budget/*.patch'
+      - 'research/continued-116-watchdog/*.patch'
+      - 'research/focus-alias-376/*.patch'
+      - 'research/owned-texture-release-1083/*.patch'
+      - 'research/rdna1-731f-arena-379/*.patch'
+      - 'research/resource-desc1-278/*.patch'
+      - 'research/legacy-save-compare-1047/*.patch'
+      - 'research/stream-eviction-371/*.patch'
+      - 'research/rdna1-residency-1054/*.patch'
+      - 'research/four-core-smt-509/*.patch'
+      - 'research/nvidia-cardpages-5313/*.patch'
+      - 'research/paging-fence-5441/*.patch'
+      - 'research/sparse-geometry-5122/*.patch'
+      - 'research/upload-bind-5045/*.patch'
+      - 'research/unknown-gpu-budget-380/*.patch'
+      - 'research/pager-preserve-large-5421/*.patch'
+      - 'research/polaris-67df-374/*.patch'
+      - 'research/polaris-67df-arena-374/*.patch'
+      - 'research/near-textures-466/*.patch'
+      - 'research/xefg-consistent-present-373/*.patch'
+      - 'research/release-0102/*.patch'
+      - '.github/workflows/release-0102-candidate.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify-and-build:
+    runs-on: windows-2025
+    timeout-minutes: 100
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Preserve the exact source bytes
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            research/save-safety-349
+            research/taau-xefg-18
+            research/fsr-pacing-371
+            research/vega-j1-profile
+            research/mi50-indirect-242
+            research/fg-shared-reset-18
+            research/ngx-optiscaler-373
+            research/texture-arena-pressure
+            research/streamline-explicit-373
+            research/cache-full-374
+            research/mixed-prep-isolation
+            research/polaris-6fdf-365
+            research/vega20-66af-ring-377
+            research/continued-116-budget
+            research/continued-116-watchdog
+            research/focus-alias-376
+            research/owned-texture-release-1083
+            research/rdna1-731f-arena-379
+            research/resource-desc1-278
+            research/legacy-save-compare-1047
+            research/stream-eviction-371
+            research/rdna1-residency-1054
+            research/four-core-smt-509
+            research/nvidia-cardpages-5313
+            research/paging-fence-5441
+            research/sparse-geometry-5122
+            research/upload-bind-5045
+            research/unknown-gpu-budget-380
+            research/pager-preserve-large-5421
+            research/polaris-67df-374
+            research/polaris-67df-arena-374
+            research/near-textures-466
+            research/xefg-consistent-present-373
+            research/release-0100/translation
+            research/release-0102
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 52210093984
+          name: continued-112-source-fd5d2b8a13736650fc008ae3c11caf684e479d38
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: audited-artifact
+      - uses: actions/download-artifact@v4
+        with:
+          name: virage-073-pinned-preflight-research-879c52ffcac9f9ea43d384add0fa6d7235020c6b
+          run-id: 51838008063
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: virage-bundle
+      - name: Verify exact 0.10.1 release source and thirty-three ordered leaves and release metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.10.1 --repo $env:GITHUB_REPOSITORY --pattern vodka-legacy-v0.10.1-source.zip --dir .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $zip = 'vodka-legacy-v0.10.1-source.zip'
+          if ((Get-FileHash $zip).Hash.ToLowerInvariant() -cne '66c1d8c1f9934eb0043c05d81e93bf8be7c6b5f165018e3c79580d7aa624a1ba') { throw 'Release source digest mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath source
+          git -C source init -q
+          git -C source config core.autocrlf false
+          git -C source add -f -- .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $exec = @('linux/build-native.sh','linux/build.sh','linux/common.sh','linux/fetch-ffx.sh','linux/run.sh','linux/setup.sh','linux/tests/fetch-ffx.sh','linux/tests/launcher.sh')
+          git -C source update-index --chmod=+x -- $exec
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((git -C source write-tree) -cne 'a9d3f0bba4267ae724b57a9cf281b1602397609d') { throw 'Archive tree mismatch' }
+          git -C source config user.name 'Vodka Legacy CI'
+          git -C source config user.email 'ci@example.invalid'
+          git -C source commit --no-gpg-sign -qm 'Exact archived 0.10.1 release source'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $patches = @(
+            @{ Path='research/save-safety-349/save-safety.patch'; Sha='d7ea47250d0d82812de742e3cbc778de1a51a31c9ad5da44d0ca9c5dc5b65cb5'; Tree='7afdbf41a2cb2fb551498bfb95ba6ceab73867c9' },
+            @{ Path='research/taau-xefg-18/native-stamp-receipts.patch'; Sha='1bf1f21dda50fc357e5e05cf380a55c4aba2e4d0bf5fb08d285b138b87f69903'; Tree='8f9adc9c71a2fe30aae5ec1d6c679609148652d0' },
+            @{ Path='research/fsr-pacing-371/fsr-drop-reasons.patch'; Sha='b8918e0d55e2069d149c047fee9802cd574371991385e780ab1b3c1a587c31d2'; Tree='8c0825427549080e8feae3ddc289d3404cb55691' },
+            @{ Path='research/vega-j1-profile/mi50-scalar.patch'; Sha='e5b5c0d5624ccf23acfba88f9474016bf6889a22d9b9787d99664c6942a8f9fb'; Tree='95d02c41b83158e33c19308580c6a8efea21fdc3' },
+            @{ Path='research/mi50-indirect-242/indirect-compute-receipts.patch'; Sha='70863b407d0f15c496e48057d1ba5f1a024836d75b25980196cf6bcf94ac8ea0'; Tree='54cabcb631bf9bd2d2cfaa0e74290560ef9a7634' },
+            @{ Path='research/fg-shared-reset-18/shared-reset-receipts.patch'; Sha='9f7563e16bcb7a7ff49834f25ddca7e14ff12561001c0f0178a2b1f5a6b73a9f'; Tree='167d2dd7d2363ac4876fd25ca4900c48af213ac4' },
+            @{ Path='research/ngx-optiscaler-373/ngx-core-receipts.patch'; Sha='64858a26106fa6ef52f66dd5ef5f0eff5e7a208c4a874c92fed3a211c50eb55b'; Tree='23b23b0a7a92061fafbbdd1de9d39ab535d840f0' },
+            @{ Path='research/texture-arena-pressure/texture-arena-pressure.patch'; Sha='72e72dc95e492c4766a8336e6f602272393c62c359a495a39e30d2de2280e53e'; Tree='60133a438f83b1ae679f88f64ee2bd0b5b1de50a' },
+            @{ Path='research/streamline-explicit-373/streamline-explicit.patch'; Sha='1d5d56f2728b15cd904488b8a43f91806c146e4909ac36bcee3878617a1ec38f'; Tree='0cfb990fb7ff7915e83abcc3198f1ebc6801e04a' },
+            @{ Path='research/cache-full-374/cache-warning.patch'; Sha='39d4275672712dd06f9052f65c27084bdbe4423e4b6b8e85443513fc114b09ee'; Tree='562bd592cdc55895ed43d900d2a6374b01d86a1f' },
+            @{ Path='research/mixed-prep-isolation/mixed-only.patch'; Sha='1cb03fbdf61b3eec768caf0270cdc7891ecac3f30d49927ff5d55c55eca0cc27'; Tree='6f27efa26b09ec2e2acf90c78a6da81328ab4d4b' },
+            @{ Path='research/polaris-6fdf-365/polaris-6fdf-scalar.patch'; Sha='d4c9d71b1c10bfe6949cda04df87966c24fa5aeab2cfd7d582958a1f2ef9b974'; Tree='e9fe1587a7d7952b7a4ff09f878b384c48b0121f' },
+            @{ Path='research/vega20-66af-ring-377/vega20-ring.patch'; Sha='ab4864cc26c6e6dcdd7a99bd00c397d51ca7c44c96dbfa5f8cb7acc480215b28'; Tree='300441639f826ea1dc0082c546e614c08f5df50e' },
+            @{ Path='research/continued-116-budget/budget-env.patch'; Sha='8bd76811ab360f953261879452cd66ad7c43dd09d210870fc3b9b8e246384a33'; Tree='82546cec3203df3e653a8a1ea947546c3905c0ec' },
+            @{ Path='research/continued-116-watchdog/watchdog-caller.patch'; Sha='41f41c4bb081a08028efc6f4aadf38a1546854b97ca1530c015608987a18e52b'; Tree='2db6078292064f318db7e09f8cd2c899a68333ae' },
+            @{ Path='research/focus-alias-376/focus-alias.patch'; Sha='bf5a8991a2fef4856f6583543f694f48f8cc7ddbaea9357759a5b0dc5ecd0900'; Tree='3f2ca3b6d0288eec34efba739ac112e1f9ae2cd1' },
+            @{ Path='research/owned-texture-release-1083/owned-release.patch'; Sha='f6493562935f693ac864e76f37708d8d02044219317caa7d28dc9fa85ec0a2f8'; Tree='e2784f80973ed6562f31eb41d073c46cba960020' },
+            @{ Path='research/rdna1-731f-arena-379/rdna1-same-budget-arena.patch'; Sha='7707347778310dcf3add51855f6b3f54198b7eb8207baf08bb4e6a513a0c0215'; Tree='492da9665a58e94fe3fa643260ab7256c37cb2a3' },
+            @{ Path='research/resource-desc1-278/resource-desc1.patch'; Sha='4e6004be0c37a33f0b7bac30c77143f8811fcd72efdddf7f0d7b1aec5f28c61d'; Tree='5753a471157c921d00b2afaacb2edc2773649eae' },
+            @{ Path='research/legacy-save-compare-1047/bounded-save-compare.patch'; Sha='35fcec2a3dab4cc4589735a9f2370a36df0adc66bc9838b9c232c7b0c9b1b0b1'; Tree='562c09d16b4dcde8c702fca7e39340f673b3bb55' },
+            @{ Path='research/stream-eviction-371/kept-eviction-receipts.patch'; Sha='75b30d58c3987ae6b20dc5ff73ea0bf62a6767df5b87068f05fab3a8f4bf4a1e'; Tree='5f4ed74d5afef9e7a09193645ecb27fa2cccba6f' },
+            @{ Path='research/rdna1-residency-1054/balanced-priorities.patch'; Sha='9af63bb329f0db6a69a3e719e3f9e8d4cfb37d5f2c0c2c0d626668e66d17fb41'; Tree='c86614fcbedfa41b923025b1ecd0960b463d74bb' },
+            @{ Path='research/four-core-smt-509/four-translators.patch'; Sha='ab9b9567be3c552de864363fa4fb1338af7da3fb265ee1832abb8607e0cfe216'; Tree='4036873b5056ea4fe4d4507c2007066aadb59038' },
+            @{ Path='research/nvidia-cardpages-5313/cardpage-receipts.patch'; Sha='d351362f2a07e13b2875f8b70a6ea8a1cd19a4800fab7f00a62c6a1ef97ee6db'; Tree='4e3b851f8b81fd9956b01071854762c463ed095c' },
+            @{ Path='research/paging-fence-5441/paging-fence-reuse.patch'; Sha='5bf9130c973d7c3184ac358ea8dbdb8f4e95605e23e85ea1b8a6f61da7060660'; Tree='ac3e9b4ca8f88f2258958cd8cefea835c94bbe5b' },
+            @{ Path='research/sparse-geometry-5122/sparse-geometry-run-ends.patch'; Sha='43d4f7dc4a005b8aeb4ea8c18fb9595b620f9de9f6c86d21273fbb1df53c5a99'; Tree='9390f64c462ff55315737aa1fbb6d0254dd2cb65' },
+            @{ Path='research/upload-bind-5045/upload-single-lookup.patch'; Sha='fa39b883b386f793f2f0e8735fd2c6897742090f4a76df7faf8662028f286278'; Tree='c30a5296ff4269b70ff078999973f64d266e9d1d' },
+            @{ Path='research/unknown-gpu-budget-380/unknown-gpu-budget.patch'; Sha='d36d4678c00f070668b81733afae1b475e69ffa9b5a5c026c7f8178c8d37e329'; Tree='0a0171bbca2ca18eb5beaeb5f506ad251e986883' },
+            @{ Path='research/pager-preserve-large-5421/two-block-preserve.patch'; Sha='f7b6743e95ae63ae6177b2bb7210e7f7190fc924f1e4fe675100afacff4372ba'; Tree='a3492226c9410702445e3b7802db528485e71225' },
+            @{ Path='research/polaris-67df-374/polaris-67df-8gb-scalar.patch'; Sha='39338dc8a951b89a60c8f1a47b6762a2c799e5e71d251cc09da70cd11e91cde8'; Tree='d972e44fe0407c7146988430082b8fe5d24e3a95' },
+            @{ Path='research/polaris-67df-arena-374/same-budget-arena.patch'; Sha='b14542bff6ee4d90e7972c5f244a7fc3fad40b5160e6f9b027540c1f8f9d2217'; Tree='591be4ece2ed19e372444846154037e62a70ee75' },
+            @{ Path='research/near-textures-466/near-texture.patch'; Sha='71fc4ab1d6c93763fb243d23b1ed317c4d83d73c5c61ab40ab84afb4ae5b067a'; Tree='9a1433f5f3cb1922390c850ca5799dbb799cbcb0' },
+            @{ Path='research/xefg-consistent-present-373/present-receipt.patch'; Sha='f34c793f372e41dc8d42c01b4102c1fa942cfac431b8ef0316b6ad53d233faf2'; Tree='23aad1d963bacc478c11e927a6e00e3dd2f655b8' },
+            @{ Path='research/release-0102/version-and-notes.patch'; Sha='48c32dc743c24953e3cc2787d73e0c1da7f3a63e649d51d8692fee5c360f413c'; Tree='fb7f47ebe225de835a925deab5a4b4dec4c0c540' }
+          )
+          foreach ($entry in $patches) {
+            $patch = (Resolve-Path $entry.Path).Path
+            if ((Get-FileHash $patch).Hash.ToLowerInvariant() -cne $entry.Sha) { throw 'Patch mismatch' }
+            git -C source apply --index $patch
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            if ((git -C source write-tree) -cne $entry.Tree) { throw 'Patched tree mismatch' }
+          }
+          git -C source diff --cached --check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git -C source commit --no-gpg-sign -qm 'Unpublished 0.10.2 exact candidate'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git -C source rev-parse HEAD 'HEAD^{tree}' | Set-Content source-identity.txt
+          if (git -C source status --porcelain) { throw 'Dirty candidate' }
+      - name: Archive exact tracked candidate source before build
+        run: |
+          $sourceZip = Join-Path (Get-Location) 'vodka-legacy-v0.10.2-source.zip'
+          git -C source archive --format=zip --output=$sourceZip HEAD
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (-not (Test-Path $sourceZip -PathType Leaf)) { throw 'Missing exact source archive' }
+          $sha = (Get-FileHash -LiteralPath $sourceZip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$sha  vodka-legacy-v0.10.2-source.zip" | Set-Content source-SHA256SUMS.txt
+      - name: Prepare pinned FFX and compiler
+        run: |
+          New-Item -ItemType Directory -Force source/target/ffx-fg-v2.4.0 | Out-Null
+          tar -xzf audited-artifact/continued-ffx-stock.tar.gz -C source/target/ffx-fg-v2.4.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $kits = "${env:ProgramFiles(x86)}\Windows Kits\10\bin"
+          $compiler = Get-ChildItem "$kits\*\x64\dxc.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $compiler) { throw 'DXC unavailable' }
+          "DXC=$($compiler.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Run overlay and exact cumulative runtime regressions
+        working-directory: source
+        env:
+          RUST_TEST_THREADS: 1
+        run: |
+          cargo test --locked -p larp-overlay 2>&1 | Tee-Object -FilePath ../overlay-tests.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $tests = @(
+            'draw::tests::upload_block_bounds_are_half_open_and_ordered',
+            'draw::tests::upload_match_preserves_first_overlap_and_checked_boundaries',
+            'draw::tests::promoted_cbv_upload_requires_the_whole_aligned_view',
+            'draw::tests::promoted_short_constant_srv_cannot_read_past_upload_block',
+            'draw::tests::root_srv_short_title_upload_preserves_original_bias_on_warp',
+            'draw::tests::upload_refusal_does_not_supply_zero_bias',
+            'pager::tests::two_block_protection_only_when_clean_whole_block_ascending_order',
+            'pager::tests::two_block_protection_preserves_only_the_last_large_fit',
+            'pager::tests::guarded_two_whole_block_map_keeps_exact_charge_and_chunk_order',
+            'draw::root_cbv_declared_size_and_alignment_bound_the_copy',
+            'draw::root_srv_upload_padding_preserves_bias_and_zeros_only_the_tail',
+            'residency::async_paging::tests::paging_burst_reuses_only_completed_fences_between_prunes',
+            'residency::async_paging::tests::paging_removal_is_retirement_not_completion',
+            'residency::async_paging::tests::paging_probe_catches_a_completed_entry_in_a_growing_backlog',
+            'residency::async_paging::tests::failed_queue_wait_keeps_fallback_and_only_deduplicates_success',
+            'residency::async_paging::tests::inclusive_gate_never_double_charges_the_fallback_to_a_hitch',
+            'pieces::tests::multi_chunk_piece_aligns_to_chunk_boundary_to_avoid_extra_chunk',
+            'pieces::tests::multi_chunk_piece_reuses_the_far_edge_but_keeps_the_first_equal_fit',
+            'pieces::tests::refused_far_edge_can_reuse_idle_mappings_at_the_original_fit',
+            'pieces::tests::fullest_fit_across_slots_can_start_inside_a_run_but_never_crosses_a_boundary',
+            'pieces::tests::take_range_splits_middle_of_free_run_and_rollback_restores_chunk_used',
+            'cardpage_receipts::hypothetical_page_tail_ledger_balances_only_large_separate_tags',
+            'vendor::card_page_receipts_require_explicit_native_nvidia',
+            'heaps::rdna1_balanced_residency_is_opt_in_exact_and_preserves_default_heap_tiers',
+            'list::thin::scheduler_tests::translator_pool_and_streaming_boosts_follow_worker_affinity',
+            'list::thin::scheduler_tests::frame_pool_sizing_honours_physical_cores_and_overrides',
+            'list::thin::scheduler_tests::four_translators_require_exact_smt_topology_and_respect_two_worker_override',
+            'stream_receipts::kept_drop_reasons_have_disjoint_byte_counters',
+            'stream_receipts::streaming_receipts_interval_is_bounded_and_wrap_safe',
+            'stream_receipts::streaming_receipts_counter_intervals_drain_independently',
+            'mips::kept_trim_receipts_distinguish_cap_burst_and_deficit_without_double_counting',
+            'mips::kept_burst_mode_scopes_only_automatic_extra_trim',
+            'mips::kept_limit_tests::a_zero_budget_drops_kept_textures_and_enforces_zero_on_later_releases',
+            'mips::kept_limit_tests::a_cap_eviction_cannot_supply_the_same_space_twice',
+            'mips::kept_limit_tests::reentry_soft_preference_keeps_accounting_and_pressure_order',
+            'mips::kept_limit_tests::missing_heap_stats_still_enforce_the_kept_limit',
+            'cardmem::tests::launch_budget_sources_choose_only_valid_smallest_caps','cardmem::tests::launch_cap_can_only_lower_a_known_budget','cardmem::tests::vega_auto_cap_is_narrow_and_explicit_budget_wins',
+            'vendor::rdna1_confirmed_scalar_prep_is_narrow_and_native_only','vendor::mi50_confirmed_scalar_prep_is_narrow_and_native_only','vendor::polaris_6fdf_confirmed_scalar_prep_is_narrow_and_preserves_other_profiles','vendor::polaris_67df_8gb_scalar_prep_is_native_and_capacity_scoped','vendor::vega20_wine_ring_candidate_is_exact_and_wine_only','mesh_emu::vega20_wine_wide_ring_requires_explicit_safe_plain_local_slot_path','mesh_emu::wide_mesh_ring_requires_exact_adapter_headroom_and_explicit_batch_limit','mesh_emu::wide_mesh_slot_masks_distinguish_both_halves','mesh_emu::batch_local_slots_never_alias_or_exceed_allocated_ring','mesh_emu::grouped_prep_preserves_scalar_fallback_and_explicit_comparisons','mesh_emu::mixed_prep_can_be_disabled_without_bypassing_grouped_policy','mesh_emu::tests::warp_grouped_prep_matches_scalar_indirect_and_hwm_bytes','mesh_emu::tests::warp_mixed_prep_matches_scalar_indirect_and_hwm_bytes','mesh_emu::tests::mesh_switch_matrix','vendor::tests::tool_and_runtime_publish_same_settings',
+            'dlssfg::release_fg_interval_reads_each_counter_once_and_preserves_the_next_window',
+            'benchmark::present_delta_keeps_native_and_generated_separate',
+            'dlssfg::generation_source_holds_cover_picture_and_every_overlay_until_private_fence',
+            'dlssfg::frame_generation_fence_removal_is_not_completion',
+            'dlssfg::frame_generation_backpressure_waits_only_at_capacity',
+            'fgcar::mask::tests::a_table_in_flight_is_freed_only_when_its_fence_passes',
+            'fsrfg::tests::output_motion_vectors_cover_both_axes_without_widening_depth',
+            'fsrfg::tests::a_context_is_asked_only_for_sizes_and_a_format_it_can_take',
+            'fsrfg::tests::a_frame_is_given_only_as_the_context_was_made',
+            'fsrfg::tests::invalid_context_is_refused_before_opening_the_sdk',
+            'heaps::tests::warp_tile_heap_remains_charged_during_destruction',
+            'heaps::tests::deferred_release_charges_batches_through_destruction_and_never_exceeds_256_mib',
+            'heaps::tests::only_the_card_s_own_pressure_releases_a_heap_at_once',
+            'heaps::tests::kinds_lock_independently_and_pieces_coalesce_on_return',
+            'heaps::tests::the_spares_a_pool_keeps_are_the_same_on_return_and_on_a_retry',
+            'heaps::tests::geometry_tiles_use_dedicated_fixed_heap_kind',
+            'fence::tests::null_wait_survives_rewind_during_settlement',
+            'fence::tests::null_event_returns_immediately_when_value_already_reached',
+            'fence::tests::null_event_blocks_until_set_reaches_target_value',
+            'fence::tests::null_event_wakes_multiple_waiters_at_their_respective_thresholds',
+            'fence::tests::null_event_does_not_lose_signal_between_initial_check_and_wait',
+            'fence::tests::non_null_event_registration_and_signal_behavior_unchanged',
+            'fence::tests::rewind_never_wakes_waiter_registered_after_rewind',
+            'fence::tests::concurrent_rewind_after_fast_path_load_null_event_rechecks_under_lock',
+            'fence::tests::concurrent_rewind_drains_in_flight_unlocked_set_wakeup',
+            'barriers::copy_source_layout_tests::split_texture_widening_on_direct_lists',
+            'barriers::copy_source_layout_tests::split_texture_widening_on_compute_lists',
+            'barriers::copy_source_layout_tests::direct_compute_direct_tracks_emitted_mips_and_folded_batches',
+            'dlssfg::native_taau_receipt_does_not_cross_frame_or_temporal_epoch_and_scope_restores',
+            'xefg::xefg_meter_counts_actual_present_receipt_not_last_stage_hint',
+            'xefg::tests::last_multiplier_clears_on_plain_disabled_and_failed_presents_then_recovers',
+            'xefg::input_tests::rejects_incomplete_or_out_of_bounds_inputs',
+            'dlssfg::private_fg_drop_classes_partition_the_original_total',
+            'dlssfg::tests::pair_deadline_is_relative_to_actual_entry_even_when_present_blocks',
+            'pipeline::indirect_compute_refusal_receipts_are_bounded_and_keep_known_keys',
+            'pipeline::manifest::tests::runtime_switches_preserve_blob_and_manifest_identity',
+            'pipeline::manifest::tests::runtime_changes_reuse_entries_but_description_inputs_do_not',
+            'poolheap::alias_policy_tests::focus_output_targets_are_opt_in_and_disjoint_on_both_packers',
+            'poolheap::alias_policy_tests::focus_alias_bytes_are_optional_and_retry_preserves_other_policy',
+            'poolheap::alias_policy_tests::water_copy_is_disjoint_in_placed_and_tiled_layouts',
+            'poolheap::alias_policy_tests::raw_reflections_end_before_their_textures_share_memory',
+            'poolheap::alias_policy_tests::automatic_isolation_keeps_streaming_reserve_on_an_eight_gib_card',
+            'dlssfg::shared_reset_diagnostics_match_policy_and_count_a_consumed_reset_once',
+            'dlssfg::tests::frame_generation_preserves_explicit_reset_and_adds_camera_cuts',
+            'dlssfg::tests::recording_replacement_carries_reset_and_misses_within_the_epoch',
+            'dlssfg::tests::a_submitted_miss_forces_the_next_success_to_reset',
+            'dlss::ngx_core_origin_reports_local_candidate_and_unknown_without_loading',
+            'vendor::user_ngx_sr_route_never_changes_native_or_wine_policy',
+            'texevents::texture_arena_pressure_only_gates_speculation_and_unused_reserves',
+            'texevents::arena_tests::a_cut_short_of_room_takes_a_spare_then_waits_then_makes',
+            'texevents::arena_tests::early_ahead_asks_at_a_quarter_and_tops_the_spares_up',
+            'texevents::arena_tests::failed_arena_creation_rechecks_space_and_permission_once',
+            'texevents::arena_tests::dedicated_uploads_bypass_an_in_progress_arena',
+            'texevents::registry_tests::a_released_texture_that_owned_its_memory_lets_its_host_texture_go',
+            'vendor::rdna1_731f_arena_candidate_is_exact_and_native_only',
+            'mesh_emu::rdna1_same_budget_arena_admission_and_footprint',
+            'mesh_emu::rdna1_same_budget_trial_is_atomic_and_default_off',
+            'mesh_emu::polaris_same_budget_arena_is_opt_in_exact_and_preserves_footprint',
+            'mesh_emu::mesh_flush_reason_is_exclusive_and_preserves_original_trigger',
+            'pipeline::manifest::tests::the_environment_leaves_out_runtime_knobs',
+            'cardmem::near_texture_priority_is_local_manual_and_emergency_safe',
+            'sessionwatch::texture_heap_trim_starts_before_budget_exhaustion',
+            'pipeline::make::tests::late_preload_sample_cannot_restart_a_paused_group',
+            'pipeline::make::tests::paused_preloads_require_fresh_physical_and_commit_margin_to_resume',
+            'pipeline::make::tests::preload_no_depth_mode_parsing_and_ram_floors',
+            'mesh_emu::mesh_arena_budget_retries_actual_smaller_ring',
+            'descriptor::stage::tests::snapshot_rejects_odd_versions_revocation_reuse_and_exhaustion',
+            'descriptor::stage::tests::forgot_preserves_reused_entry_of_newer_generation',
+            'descriptor::stage::tests::reverse_list_retirement_order_keeps_freed_held_until_earlier_list_ends',
+            'texevents::view_age_tests::a_view_is_old_once_every_submission_started_before_it_has_finished',
+            'texevents::view_age_tests::a_young_view_defers_even_a_same_texture_or_copied_slot_until_the_next_drain',
+            'texevents::filled_tests::cancellation_replacement_and_rearm_survive_stale_completion',
+            'texevents::filled_tests::rearm_if_advances_matching_watch_without_overwriting_newer_arm',
+            'resource::allocation_info_tests::newer_descriptions_lie_64_bytes_apart'
+          )
+          foreach ($test in $tests) {
+            cargo test --locked -p larp-gpu --lib $test -- --exact --nocapture 2>&1 | Tee-Object -FilePath ../one-runtime-test.log
+            $rc = $LASTEXITCODE
+            Get-Content ../one-runtime-test.log | Add-Content ../runtime-test.log
+            if ($rc) { exit $rc }
+            if (-not (Select-String -Path ../one-runtime-test.log -SimpleMatch "test $test ... ok") -or -not (Select-String -Path ../one-runtime-test.log -SimpleMatch 'test result: ok. 1 passed; 0 failed; 0 ignored')) { throw "Exact test missing: $test" }
+          }
+      - name: Verify exact owned-release callback and borrowed/loaded lifecycle
+        working-directory: source
+        env:
+          RUST_TEST_THREADS: 1
+        run: |
+          $tests = @(
+            'mips::row_tests::release_lets_go_of_owned_memory_before_giving_it_back',
+            'mips::row_tests::release_flag40_keeps_borrowed_memory_and_releases_the_object',
+            'mips::row_tests::release_flag40_drops_the_loaded_field_reference_after_parts'
+          )
+          foreach ($test in $tests) {
+            cargo test --locked -p larp --bin vodka $test -- --exact --nocapture 2>&1 | Tee-Object -FilePath ../one-owned-release-test.log
+            $rc = $LASTEXITCODE
+            Get-Content ../one-owned-release-test.log | Add-Content ../owned-release-tests.log
+            if ($rc) { exit $rc }
+            if (-not (Select-String -Path ../one-owned-release-test.log -SimpleMatch "test $test ... ok") -or -not (Select-String -Path ../one-owned-release-test.log -SimpleMatch 'test result: ok. 1 passed; 0 failed; 0 ignored')) { throw "Exact test missing: $test" }
+          }
+      - name: Verify bounded legacy save retirement and migration safety
+        working-directory: source
+        env:
+          RUST_TEST_THREADS: 1
+        run: |
+          $tests = @(
+            'modules::xgamesave::legacy_tests::retirement_requires_a_complete_bounded_match',
+            'modules::xgamesave::legacy_tests::retirement_retries_interruptions_and_keeps_uncertain_originals',
+            'modules::xgamesave::legacy_tests::migration_retirement_compares_the_whole_large_save',
+            'modules::xgamesave::legacy_tests::migration_waits_for_every_blob_and_preserves_unrelated_files',
+            'modules::xgamesave::legacy_tests::coexistence_and_invalid_display_do_not_erase_legacy_data'
+          )
+          foreach ($test in $tests) {
+            cargo test --locked -p larp-hle --lib $test -- --exact --nocapture 2>&1 | Tee-Object -FilePath ../one-save-retirement-test.log
+            $rc = $LASTEXITCODE
+            Get-Content ../one-save-retirement-test.log | Add-Content ../save-retirement-tests.log
+            if ($rc) { exit $rc }
+            if (-not (Select-String -Path ../one-save-retirement-test.log -SimpleMatch "test $test ... ok") -or -not (Select-String -Path ../one-save-retirement-test.log -SimpleMatch 'test result: ok. 1 passed; 0 failed; 0 ignored')) { throw "Exact test missing: $test" }
+          }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build and test combined launcher on synthetic inputs
+        working-directory: source/launcher
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: |
+          npm install --global pnpm@11.21.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pnpm install --frozen-lockfile
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pnpm test 2>&1 | Tee-Object -FilePath ../../launcher-frontend-tests.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pnpm build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --locked --manifest-path src-tauri/Cargo.toml save_import::tests -- --test-threads=1 2>&1 | Tee-Object -FilePath ../../launcher-save-tests.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path ../../launcher-save-tests.log -SimpleMatch 'normal_play_keeps_changed_raw_snapshots_without_overwriting_or_touching_active_saves ... ok')) { throw 'Auto-backup regression missing' }
+          cargo test --locked --manifest-path src-tauri/Cargo.toml pcsetup::sources::tests -- --test-threads=1 2>&1 | Tee-Object -FilePath ../../launcher-source-tests.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --locked --manifest-path src-tauri/Cargo.toml cache_disk_full_requires_exact_current_cache_write_warning -- --test-threads=1 2>&1 | Tee-Object -FilePath ../../launcher-source-tests.log -Append
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path ../../launcher-source-tests.log -SimpleMatch 'cache_disk_full_requires_exact_current_cache_write_warning ... ok')) { throw 'Cache disk-full receipt regression missing' }
+          cargo test --locked --manifest-path src-tauri/Cargo.toml process_status_and_batched_log_payloads -- --test-threads=1 2>&1 | Tee-Object -FilePath ../../launcher-source-tests.log -Append
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path ../../launcher-source-tests.log -SimpleMatch 'process_status_and_batched_log_payloads ... ok')) { throw 'Cache disk-full wire receipt regression missing' }
+          cargo test --locked --manifest-path src-tauri/Cargo.toml process::crash::tests -- --test-threads=1 2>&1 | Tee-Object -FilePath ../../launcher-source-tests.log -Append
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path ../../launcher-source-tests.log -SimpleMatch 'watchdog_direct_caller_must_match_primary_title_image_and_site ... ok')) { throw 'Exact watchdog direct caller regression missing' }
+          $budgetTests = @(
+            'budget::tests::shared_launcher_cases',
+            'budget::tests::iris_xe_without_budget_is_unknown_and_observed_budget_resolves_it',
+            'diagnostics::tests::fit_stamp_uses_saved_features_and_is_quiet_with_headroom'
+          )
+          foreach ($test in $budgetTests) {
+            cargo test --locked --manifest-path src-tauri/Cargo.toml $test -- --exact --test-threads=1 2>&1 | Tee-Object -FilePath ../../one-launcher-budget-test.log
+            $rc = $LASTEXITCODE
+            Get-Content ../../one-launcher-budget-test.log | Add-Content ../../launcher-source-tests.log
+            if ($rc) { exit $rc }
+            if (-not (Select-String -Path ../../one-launcher-budget-test.log -SimpleMatch "test $test ... ok") -or -not (Select-String -Path ../../one-launcher-budget-test.log -SimpleMatch 'test result: ok. 1 passed; 0 failed; 0 ignored')) { throw "Exact launcher budget test missing: $test" }
+          }
+      - name: Compile ordinary package with complete manifest and matching launcher
+        working-directory: source
+        run: |
+          npm install --global pnpm@11.21.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (git status --porcelain) { throw 'Dirty prepackage source' }
+          .\scripts\build-release.ps1 -SkipInstaller -VirageBundleDir (Resolve-Path ../virage-bundle).ProviderPath
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify actual embedded five-profile manifest
+        run: |
+          $exe = 'source/dist/vodka-continued-win64/vodka-continued.exe'
+          & $exe shader-key --diff (Resolve-Path 'research/release-0100/translation').Path --require-equal 2>&1 | Tee-Object -FilePath shader-key-equality.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -LiteralPath shader-key-equality.log -SimpleMatch 'vodka build version="0.10.2"')) { throw 'Expected actual 0.10.2 runtime identity' }
+          if (-not (Select-String -LiteralPath shader-key-equality.log -Pattern '^key manifest [0-9a-f]{16} profiles nvidia,amd,amd-rdna2,amd-rdna4,amd-wine programs 25904$')) { throw 'Expected full five-profile manifest' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: internal-release-0102-${{ github.sha }}
+          path: |
+            source/dist/vodka-continued-win64.zip
+            source/dist/SHA256SUMS.txt
+            source-identity.txt
+            vodka-legacy-v0.10.2-source.zip
+            source-SHA256SUMS.txt
+            shader-key-equality.log
+            overlay-tests.log
+            runtime-test.log
+            owned-release-tests.log
+            save-retirement-tests.log
+            launcher-frontend-tests.log
+            launcher-save-tests.log
+            launcher-source-tests.log
+          if-no-files-found: error
