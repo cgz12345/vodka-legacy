@@ -30,6 +30,8 @@ on:
       - 'research/nvidia-cardpages-5313/*.patch'
       - 'research/paging-fence-5441/*.patch'
       - 'research/sparse-geometry-5122/*.patch'
+      - 'research/upload-bind-5045/*.patch'
+      - 'research/unknown-gpu-budget-380/*.patch'
       - '.github/workflows/post-0101-maintenance.yml'
 permissions:
   contents: read
@@ -74,6 +76,8 @@ jobs:
             research/nvidia-cardpages-5313
             research/paging-fence-5441
             research/sparse-geometry-5122
+            research/upload-bind-5045
+            research/unknown-gpu-budget-380
             research/release-0100/translation
       - uses: actions/download-artifact@v4
         with:
@@ -87,7 +91,7 @@ jobs:
           run-id: 51838008063
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: virage-bundle
-      - name: Verify exact 0.10.1 release source and twenty-six ordered leaves
+      - name: Verify exact 0.10.1 release source and twenty-eight ordered leaves
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -134,7 +138,9 @@ jobs:
             @{ Path='research/four-core-smt-509/four-translators.patch'; Sha='ab9b9567be3c552de864363fa4fb1338af7da3fb265ee1832abb8607e0cfe216'; Tree='4036873b5056ea4fe4d4507c2007066aadb59038' },
             @{ Path='research/nvidia-cardpages-5313/cardpage-receipts.patch'; Sha='d351362f2a07e13b2875f8b70a6ea8a1cd19a4800fab7f00a62c6a1ef97ee6db'; Tree='4e3b851f8b81fd9956b01071854762c463ed095c' },
             @{ Path='research/paging-fence-5441/paging-fence-reuse.patch'; Sha='5bf9130c973d7c3184ac358ea8dbdb8f4e95605e23e85ea1b8a6f61da7060660'; Tree='ac3e9b4ca8f88f2258958cd8cefea835c94bbe5b' },
-            @{ Path='research/sparse-geometry-5122/sparse-geometry-run-ends.patch'; Sha='43d4f7dc4a005b8aeb4ea8c18fb9595b620f9de9f6c86d21273fbb1df53c5a99'; Tree='9390f64c462ff55315737aa1fbb6d0254dd2cb65' }
+            @{ Path='research/sparse-geometry-5122/sparse-geometry-run-ends.patch'; Sha='43d4f7dc4a005b8aeb4ea8c18fb9595b620f9de9f6c86d21273fbb1df53c5a99'; Tree='9390f64c462ff55315737aa1fbb6d0254dd2cb65' },
+            @{ Path='research/upload-bind-5045/upload-single-lookup.patch'; Sha='fa39b883b386f793f2f0e8735fd2c6897742090f4a76df7faf8662028f286278'; Tree='c30a5296ff4269b70ff078999973f64d266e9d1d' },
+            @{ Path='research/unknown-gpu-budget-380/unknown-gpu-budget.patch'; Sha='d36d4678c00f070668b81733afae1b475e69ffa9b5a5c026c7f8178c8d37e329'; Tree='0a0171bbca2ca18eb5beaeb5f506ad251e986883' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
@@ -166,6 +172,14 @@ jobs:
           cargo test --locked -p larp-overlay 2>&1 | Tee-Object -FilePath ../overlay-tests.log
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $tests = @(
+            'draw::tests::upload_block_bounds_are_half_open_and_ordered',
+            'draw::tests::upload_match_preserves_first_overlap_and_checked_boundaries',
+            'draw::tests::promoted_cbv_upload_requires_the_whole_aligned_view',
+            'draw::tests::promoted_short_constant_srv_cannot_read_past_upload_block',
+            'draw::tests::root_srv_short_title_upload_preserves_original_bias_on_warp',
+            'draw::tests::upload_refusal_does_not_supply_zero_bias',
+            'draw::root_cbv_declared_size_and_alignment_bound_the_copy',
+            'draw::root_srv_upload_padding_preserves_bias_and_zeros_only_the_tail',
             'residency::async_paging::tests::paging_burst_reuses_only_completed_fences_between_prunes',
             'residency::async_paging::tests::paging_removal_is_retirement_not_completion',
             'residency::async_paging::tests::paging_probe_catches_a_completed_entry_in_a_growing_backlog',
@@ -326,6 +340,18 @@ jobs:
           cargo test --locked --manifest-path src-tauri/Cargo.toml process::crash::tests -- --test-threads=1 2>&1 | Tee-Object -FilePath ../../launcher-source-tests.log -Append
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if (-not (Select-String -Path ../../launcher-source-tests.log -SimpleMatch 'watchdog_direct_caller_must_match_primary_title_image_and_site ... ok')) { throw 'Exact watchdog direct caller regression missing' }
+          $budgetTests = @(
+            'budget::tests::shared_launcher_cases',
+            'budget::tests::iris_xe_without_budget_is_unknown_and_observed_budget_resolves_it',
+            'diagnostics::tests::fit_stamp_uses_saved_features_and_is_quiet_with_headroom'
+          )
+          foreach ($test in $budgetTests) {
+            cargo test --locked --manifest-path src-tauri/Cargo.toml $test -- --exact --test-threads=1 2>&1 | Tee-Object -FilePath ../../one-launcher-budget-test.log
+            $rc = $LASTEXITCODE
+            Get-Content ../../one-launcher-budget-test.log | Add-Content ../../launcher-source-tests.log
+            if ($rc) { exit $rc }
+            if (-not (Select-String -Path ../../one-launcher-budget-test.log -SimpleMatch "test $test ... ok") -or -not (Select-String -Path ../../one-launcher-budget-test.log -SimpleMatch 'test result: ok. 1 passed; 0 failed; 0 ignored')) { throw "Exact launcher budget test missing: $test" }
+          }
       - name: Compile ordinary package with complete manifest and matching launcher
         working-directory: source
         run: |
