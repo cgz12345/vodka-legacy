@@ -1,0 +1,170 @@
+diff --git a/crates/larp-gpu/src/mesh_emu.rs b/crates/larp-gpu/src/mesh_emu.rs
+index 6ca1f90d489011cadb5a10a949ef29e8a8c84854..ea25983d7158591185652e72af39ae0274e4573e 100644
+--- a/crates/larp-gpu/src/mesh_emu.rs
++++ b/crates/larp-gpu/src/mesh_emu.rs
+@@ -3050,6 +3050,64 @@ fn rdna1_same_budget_arena_admission_and_footprint() {
+     assert_eq!((32*MIB).min(64*MIB),32*MIB);
+ }
+ 
++// #374: the physical 67df 8 GiB report shows repeated arena-full flushes
++// with 4 x 64 MiB, 64 slots and 2 MiB per-slot scratch. Keep those
++// same output bytes and slots, but trial fewer larger rotating arenas.
++// Rotation overlap can regress; this is default-off, not a FPS guarantee.
++fn polaris_same_budget_arena_allowed(requested: bool, exact_native_adapter: bool,
++    arch_known: bool, uma: bool, dedicated: u64, local: Option<(u64,u64)>,
++    tested_path: bool, overrides: bool, compact_size: u64, baseline_arena: u64) -> bool {
++    const MIB: u64 = 1 << 20;
++    if !requested || !exact_native_adapter || !arch_known || uma || !tested_path
++        || overrides || !((7680*MIB)..=(8192*MIB)).contains(&dedicated)
++        || compact_size != 2*MIB || baseline_arena != 64*MIB {
++        return false;
++    }
++    let baseline = arena_pool_bytes(64*MIB,4,compact_size,RING);
++    let trial = arena_pool_bytes(128*MIB,2,compact_size,RING);
++    local.is_some_and(|(budget,used)| budget >= 6<<30 && budget <= dedicated
++        && trial == baseline
++        && arena_pool_allowed(64*MIB,4,compact_size,RING,budget)
++        && arena_pool_allowed(128*MIB,2,compact_size,RING,budget)
++        // Leave at least 512 MiB beyond the entire nominal scratch pool.
++        && budget.saturating_sub(used) >= baseline.saturating_add(512*MIB))
++}
++
++#[test]
++fn polaris_same_budget_arena_is_opt_in_exact_and_preserves_footprint() {
++    const MIB: u64 = 1 << 20;
++    let dedicated = 8135*MIB;
++    let budget = 7367*MIB;
++    let baseline = arena_pool_bytes(64*MIB,4,2*MIB,RING);
++    assert_eq!(baseline,392*MIB);
++    assert_eq!(baseline,arena_pool_bytes(128*MIB,2,2*MIB,RING));
++    let used = budget - baseline - 512*MIB;
++    let check = |requested, exact, known, uma, d, local, path, overrides, compact, arena|
++        polaris_same_budget_arena_allowed(requested,exact,known,uma,d,local,path,overrides,compact,arena);
++    assert!(check(true,true,true,false,dedicated,Some((budget,used)),true,false,2*MIB,64*MIB));
++    assert!(!check(true,true,true,false,dedicated,Some((budget,used+1)),true,false,2*MIB,64*MIB));
++    assert!(!check(true,true,true,false,dedicated,Some((budget,budget+1)),true,false,2*MIB,64*MIB));
++    for local in [None,Some((0,0)),Some(((6<<30)-1,0)),Some((dedicated+1,0))] {
++        assert!(!check(true,true,true,false,dedicated,local,true,false,2*MIB,64*MIB));
++    }
++    for d in [0,4096*MIB,6144*MIB,7679*MIB,8193*MIB] {
++        assert!(!check(true,true,true,false,d,Some((budget,0)),true,false,2*MIB,64*MIB));
++    }
++    for (requested,exact,known,uma,path,overrides) in [
++        (false,true,true,false,true,false),
++        (true,false,true,false,true,false),
++        (true,true,false,false,true,false),
++        (true,true,true,true,true,false),
++        (true,true,true,false,false,false),
++        (true,true,true,false,true,true),
++    ] {
++        assert!(!check(requested,exact,known,uma,dedicated,Some((budget,0)),path,overrides,2*MIB,64*MIB));
++    }
++    assert!(!check(true,true,true,false,dedicated,Some((budget,0)),true,false,64<<10,64*MIB));
++    assert!(!check(true,true,true,false,dedicated,Some((budget,0)),true,false,2*MIB,32*MIB));
++    assert_eq!((32*MIB).min(128*MIB),32*MIB);
++}
++
+ // An incomplete trial never escapes: the first allocation is dropped when
+ // the second fails, before the caller starts its ordinary fallback.
+ fn try_exact_arena_pool<A,S>(eligible: bool, arenas: impl FnOnce() -> Option<A>,
+@@ -3452,6 +3510,36 @@ fn create_buffers(h: &Host) -> Option<Buffers> {
+             "RDNA1 same-budget arena opt-in admission (allocation may still fall back)");
+     }
+ 
++    let polaris_arena_requested = std::env::var_os("LARP_POLARIS_67DF_SAME_BUDGET_ARENA").is_some_and(|v|v=="1");
++    let polaris_policy = crate::vendor::policy();
++    let polaris_exact = polaris_arena_requested && crate::vendor::polaris_67df_8gb_confirmed_scalar_prep_for(
++        polaris_policy.vendor, polaris_policy.device_id, polaris_policy.translator.wine, dedicated);
++    // Preserve the observed path, including the existing fast-pipeline
++    // availability. The new option must not enable the grouped/mixed paths,
++    // widen any draw, switch local slots, or enable a different shader.
++    let polaris_path = polaris_exact && batch_enabled() && fast && !wide_fast
++        && !compact_enabled() && !indexed_unpack_enabled() && !fused_index_enabled()
++        && !grouped_prep_enabled() && adaptive_wide_enabled()
++        && !root_delta_enabled() && !scoped_barriers_enabled()
++        && !arena_probe::enabled() && !crate::host::HostList::close_trace_enabled();
++    let polaris_overrides = rdna1_overrides || target_ring != RING || rdna1_arena_requested
++        || vega20_wide_requested || [
++            "LARP_MESH_WIDE", "LARP_MESH_HALF_CHUNKS", "LARP_MESH_EMU_GROUP_CAP",
++            "LARP_MESH_EMU_CLEAR", "LARP_MESH_FAST", "LARP_MESH_FAST_WIDE",
++            "LARP_MESH_ROOT_DELTA", "LARP_MESH_SCOPED_BARRIERS", "LARP_MESH_ADAPTIVE",
++            "LARP_PRETEND_BUDGET_MB", "LARP_CARD_BUDGET_MB",
++        ].iter().any(|name| std::env::var_os(name).is_some());
++    let polaris_arena_eligible = polaris_same_budget_arena_allowed(
++        polaris_arena_requested, polaris_exact, arch_known, uma, dedicated, local,
++        polaris_path, polaris_overrides, preferred_compact_size, arena_candidates[0]);
++    if polaris_arena_requested {
++        tracing::info!(eligible=polaris_arena_eligible, exact_native_67df=polaris_exact,
++            tested_path=polaris_path, overrides=polaris_overrides,
++            arch_known, uma, dedicated_mb=dedicated>>20, budget_mb=budget>>20,
++            headroom_mb=?local.map(|(total,used)|total.saturating_sub(used)>>20),
++            "Polaris same-budget arena opt-in admission (allocation may still fall back)");
++    }
++
+     let allocate_arenas = |ring_budget: usize, arena_size: u64, arena_count: usize| -> Option<Vec<Arena>> {
+         let mut made = Vec::with_capacity(arena_count);
+         for _ in 0..arena_count {
+@@ -3490,6 +3578,12 @@ fn create_buffers(h: &Host) -> Option<Buffers> {
+             ) {
+                 return Some((RING,64<<20,arenas,slots));
+             }
++            if let Some((arenas,slots)) = try_exact_arena_pool(
++                polaris_arena_eligible && compact_size == preferred_compact_size,
++                ||allocate_arenas(RING,128<<20,2), ||allocate_slots(RING,compact_size),
++            ) {
++                return Some((RING,128<<20,arenas,slots));
++            }
+             let (ring_budget, arena_bytes, arenas) = arena_pool_candidates(
+                 &arena_candidates, preferred_arenas, compact_size, target_ring, memory,
+             ).find_map(|(ring_budget, arena_size, arena_count)| {
+@@ -3590,6 +3684,9 @@ fn create_buffers(h: &Host) -> Option<Buffers> {
+         pool_mb,
+         rdna1_same_budget_arena_admitted = rdna1_arena_eligible
+             && arenas.len() == 2 && arena_bytes == 64 << 20 && slots.len() == RING,
++        polaris_same_budget_arena_admitted = polaris_arena_eligible
++            && arenas.len() == 2 && arena_bytes == 128 << 20 && slots.len() == RING
++            && compact_size == preferred_compact_size,
+         balanced_arena_requested = balanced,
+         pascal_large_arena_requested = balanced_mode.as_deref() == Some("128"),
+         pascal_large_arena_admitted = large_pascal,
+diff --git a/crates/larp-gpu/src/pipeline/manifest.rs b/crates/larp-gpu/src/pipeline/manifest.rs
+index df0884db630157cd63913921584acce9fe1183b7..6f07d3a83cb0bcceeaed7b716cafbb47635bb299 100644
+--- a/crates/larp-gpu/src/pipeline/manifest.rs
++++ b/crates/larp-gpu/src/pipeline/manifest.rs
+@@ -403,6 +403,7 @@ const RUNTIME_ONLY: &[&str] = &[
+     "LARP_MESH_SCOPED_BARRIERS",
+     // Host-only arena capacity selection and bookkeeping probe; never shader translation.
+     "LARP_MESH_ARENA_BALANCED", "LARP_MESH_ARENA_PROBE",
++    "LARP_POLARIS_67DF_SAME_BUDGET_ARENA",
+     "LARP_LEGACY_BARRIER_BATCH",
+     "LARP_LEGACY_UAV_SCOPED",
+     "LARP_VEGA_J1",
+@@ -1554,6 +1555,7 @@ mod tests {
+             "LARP_UPLOAD_ARENA_SHARED", "LARP_UPLOAD_ARENA_AHEAD", "LARP_HEAP_GROW_ONE", "LARP_UPLOAD_HEAP_RETAIN",
+             "LARP_ASYNC_RESIDENT", "LARP_PAGING_FENCE_REUSE", "LARP_PAGER_PRESERVE_LARGE", "LARP_MIPS_READ_POOL", "LARP_TEXTURE_ALLOC_INFO_CACHE", "LARP_TEXHEAP_FAST_SEARCH",
+             "LARP_GEOMETRY_CHUNK_MB", "LARP_GEOMETRY_FULLEST_FIRST",
++            "LARP_POLARIS_67DF_SAME_BUDGET_ARENA",
+             "LARP_FED_DIRECT", "LARP_SPARSE_BUFFERS", "LARP_RT_TRANSIENT_POOL",
+             "LARP_RT_COMPACT_SEGREGATE", "LARP_RT_SCOPED_BARRIERS", "LARP_GUARD_RT_DISPATCH",
+             "LARP_RT_PREBUILD_MEMO", "LARP_RT_SERIAL_BUILDS", "LARP_RT_BUILD_LOG", "LARP_INDIRECT_ADAPTIVE_SPLIT", "LARP_CLAMP_HOIST",
+@@ -1709,6 +1711,7 @@ mod tests {
+             "LARP_CARD_PAGE_RECEIPTS", "LARP_PAGING_FENCE_REUSE", "LARP_PAGER_PRESERVE_LARGE",
+             "LARP_CARD_BUDGET_MB", "LARP_PRETEND_BUDGET_MB",
+             "LARP_MESH_DRAIN",
++            "LARP_POLARIS_67DF_SAME_BUDGET_ARENA",
+             "LARP_MESH_ARENA_BALANCED", "LARP_MESH_ARENA_PROBE", "LARP_DRIVER_CORES", "LARP_THROTTLE_NV_COMPILER",
+             "LARP_MESH_GROUPED_PREP", "LARP_MESH_MIXED_PREP", "LARP_VEGA20_WIDE_RING",
+             "LARP_TEXEVENTS_DEFER_BLOCKED",
+diff --git a/crates/larp-gpu/src/vendor.rs b/crates/larp-gpu/src/vendor.rs
+index f1cfbf1cf8f1c1edfa02a43a0b97cf01b56fb834..b687ee8f11b81caad3ef65f648bfaff5a63b9651 100644
+--- a/crates/larp-gpu/src/vendor.rs
++++ b/crates/larp-gpu/src/vendor.rs
+@@ -663,7 +663,7 @@ fn polaris_6fdf_confirmed_scalar_prep_for(vendor: Vendor, device: u32, wine: boo
+ // #374: the RX 580 Nitro+ 8 GiB reporter confirmed the grouped-prep-off
+ // workaround. Both physical sessions log native 67df, grouped/mixed off,
+ // and 8135 MiB dedicated. Other capacities and IDs have no such receipt.
+-fn polaris_67df_8gb_confirmed_scalar_prep_for(vendor: Vendor, device: u32, wine: bool, dedicated: u64) -> bool {
++pub(crate) fn polaris_67df_8gb_confirmed_scalar_prep_for(vendor: Vendor, device: u32, wine: bool, dedicated: u64) -> bool {
+     vendor == Vendor::Amd && device == 0x67df && !wine
+         && ((7680u64 << 20)..=(8192u64 << 20)).contains(&dedicated)
+ }
