@@ -22,6 +22,7 @@ on:
       - 'research/focus-alias-376/*.patch'
       - 'research/owned-texture-release-1083/*.patch'
       - 'research/rdna1-731f-arena-379/*.patch'
+      - 'research/resource-desc1-278/*.patch'
       - '.github/workflows/post-0101-maintenance.yml'
 permissions:
   contents: read
@@ -58,6 +59,7 @@ jobs:
             research/focus-alias-376
             research/owned-texture-release-1083
             research/rdna1-731f-arena-379
+            research/resource-desc1-278
             research/release-0100/translation
       - uses: actions/download-artifact@v4
         with:
@@ -71,7 +73,7 @@ jobs:
           run-id: 51838008063
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: virage-bundle
-      - name: Verify exact 0.10.1 release source and eighteen ordered leaves
+      - name: Verify exact 0.10.1 release source and nineteen ordered leaves
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -110,7 +112,8 @@ jobs:
             @{ Path='research/continued-116-watchdog/watchdog-caller.patch'; Sha='41f41c4bb081a08028efc6f4aadf38a1546854b97ca1530c015608987a18e52b'; Tree='2db6078292064f318db7e09f8cd2c899a68333ae' },
             @{ Path='research/focus-alias-376/focus-alias.patch'; Sha='bf5a8991a2fef4856f6583543f694f48f8cc7ddbaea9357759a5b0dc5ecd0900'; Tree='3f2ca3b6d0288eec34efba739ac112e1f9ae2cd1' },
             @{ Path='research/owned-texture-release-1083/owned-release.patch'; Sha='f6493562935f693ac864e76f37708d8d02044219317caa7d28dc9fa85ec0a2f8'; Tree='e2784f80973ed6562f31eb41d073c46cba960020' },
-            @{ Path='research/rdna1-731f-arena-379/rdna1-same-budget-arena.patch'; Sha='7707347778310dcf3add51855f6b3f54198b7eb8207baf08bb4e6a513a0c0215'; Tree='492da9665a58e94fe3fa643260ab7256c37cb2a3' }
+            @{ Path='research/rdna1-731f-arena-379/rdna1-same-budget-arena.patch'; Sha='7707347778310dcf3add51855f6b3f54198b7eb8207baf08bb4e6a513a0c0215'; Tree='492da9665a58e94fe3fa643260ab7256c37cb2a3' },
+            @{ Path='research/resource-desc1-278/resource-desc1.patch'; Sha='4e6004be0c37a33f0b7bac30c77143f8811fcd72efdddf7f0d7b1aec5f28c61d'; Tree='5753a471157c921d00b2afaacb2edc2773649eae' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
@@ -200,7 +203,8 @@ jobs:
             'vendor::rdna1_731f_arena_candidate_is_exact_and_native_only',
             'mesh_emu::rdna1_same_budget_arena_admission_and_footprint',
             'mesh_emu::rdna1_same_budget_trial_is_atomic_and_default_off',
-            'mesh_emu::mesh_arena_budget_retries_actual_smaller_ring'
+            'mesh_emu::mesh_arena_budget_retries_actual_smaller_ring',
+            'resource::allocation_info_tests::newer_descriptions_lie_64_bytes_apart'
           )
           foreach ($test in $tests) {
             cargo test --locked -p larp-gpu --lib $test -- --exact --nocapture 2>&1 | Tee-Object -FilePath ../one-runtime-test.log
