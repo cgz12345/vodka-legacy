@@ -1,0 +1,211 @@
+diff --git a/crates/larp-gpu/src/mips.rs b/crates/larp-gpu/src/mips.rs
+index a7f1689..2579c24 100644
+--- a/crates/larp-gpu/src/mips.rs
++++ b/crates/larp-gpu/src/mips.rs
+@@ -2969,6 +2969,10 @@ struct Store {
+     looked: Option<(u64, u64)>,
+     /// The kept-side ceiling at that look (zero without a budget).
+     limit: u64,
++    // Retain the source of the ceiling for subsequent trims at the same
++    // sample. Only streaming receipts use this; admission is unchanged.
++    limit_reason: crate::stream_receipts::KeptDrop,
++    nonburst_limit: u64,
+     // An opt-in bounded metadata-only preference, never a VRAM reservation.
+     reentry: Option<Box<reentry::Policy>>,
+     reentry_soft: bool,
+@@ -3111,16 +3115,21 @@ impl Store {
+         self.looked = Some((frame, sample));
+         let finished = crate::host::finished();
+         self.going.retain(|&(started, at, _)| finished < started || frame < at + GOING_FRAMES);
+-        let Some((limit, asked)) = kept_budget(figures, kept_cap()) else {
++        let cap = kept_cap();
++        let Some((limit, asked)) = kept_budget(figures, cap) else {
+             premise(KEPT_NO_BUDGET, || "the system reports no budget for the card's memory: nothing is kept".into());
+             self.limit = 0;
++            self.nonburst_limit = 0;
++            self.limit_reason = crate::stream_receipts::KeptDrop::NoBudget;
+             self.reentry_soft = false;
+             self.reentry = None;
+             self.trim_to_limit(frame, 0, retire);
+             return;
+         };
+         self.limit = limit;
+-        let burst = self.releases.extra_trim(frame, crate::streamed::released_bytes(), figures, kept_cap(), kept_burst_mode());
++        self.nonburst_limit = limit;
++        let burst = self.releases.extra_trim(frame, crate::streamed::released_bytes(), figures, cap, kept_burst_mode());
++        self.limit_reason = kept_limit_reason(cap, burst);
+         // Do not favor re-entries when the real heap asks for room or the
+         // streaming-release burst applies. Cached trims keep this decision.
+         self.reentry_soft = asked == 0 && limit != 0 && !burst;
+@@ -3154,7 +3163,9 @@ impl Store {
+     fn trim_to_limit(&mut self, frame: u64, mut short: u64, mut retire: impl FnMut(Arc<Hosted>)) {
+         let soft = self.reentry_soft && self.limit != 0 && short == 0;
+         while self.limit == 0 || self.kept_bytes > self.limit || short > 0 {
++            let reason = kept_trim_reason(self.limit_reason, short, self.kept_bytes, self.nonburst_limit);
+             let Some((bytes, hosted)) = self.take_oldest(frame, soft) else { break };
++            crate::stream_receipts::kept_drop(reason, bytes);
+             retire(hosted);
+             short = short.saturating_sub(bytes);
+         }
+@@ -3177,6 +3188,7 @@ impl Store {
+             // change its release order.
+             if let Some(policy)=self.reentry.as_mut() {policy.forget(*name);}
+             Self::account_drop(&mut self.kept_bytes, &mut self.going, frame, s.bytes);
++            crate::stream_receipts::kept_drop(crate::stream_receipts::KeptDrop::Compaction, s.bytes);
+             removed.push(s.hosted);
+             false
+         });
+@@ -3253,6 +3265,46 @@ fn kept_holes() -> Option<u64> {
+     Some(heaps.saturating_sub(taken))
+ }
+ 
++fn kept_limit_reason(cap: Option<u64>, burst: bool) -> crate::stream_receipts::KeptDrop {
++    use crate::stream_receipts::KeptDrop::*;
++    if cap.is_some() {
++        ExplicitCap
++    } else if burst {
++        BurstCap
++    } else {
++        AutoCap
++    }
++}
++
++fn kept_trim_reason(limit: crate::stream_receipts::KeptDrop, short: u64, kept: u64, nonburst_limit: u64)
++    -> crate::stream_receipts::KeptDrop
++{
++    use crate::stream_receipts::KeptDrop::*;
++    if short != 0 {
++        Deficit
++    } else if limit == BurstCap && kept > nonburst_limit {
++        // That eviction would have been required even without the burst.
++        AutoCap
++    } else {
++        limit
++    }
++}
++
++#[test]
++fn kept_trim_receipts_distinguish_cap_burst_and_deficit_without_double_counting() {
++    use crate::stream_receipts::KeptDrop::*;
++    assert_eq!(kept_limit_reason(None, false), AutoCap);
++    assert_eq!(kept_limit_reason(Some(0), false), ExplicitCap);
++    assert_eq!(kept_limit_reason(Some(64 << 20), true), ExplicitCap);
++    assert_eq!(kept_limit_reason(None, true), BurstCap);
++    for limit in [AutoCap, ExplicitCap, BurstCap, NoBudget] {
++        assert_eq!(kept_trim_reason(limit, 0, 100, 100), limit);
++        assert_eq!(kept_trim_reason(limit, 1, 101, 100), Deficit);
++    }
++    assert_eq!(kept_trim_reason(BurstCap, 0, 101, 100), AutoCap);
++    assert_eq!(kept_trim_reason(BurstCap, 0, 100, 100), BurstCap);
++}
++
+ fn kept_deficit(asked: u64, going: u64, holes: u64) -> u64 {
+     asked.saturating_sub(going).saturating_sub(holes)
+ }
+@@ -5862,9 +5914,12 @@ mod kept_limit_tests {
+         store.limit = 2 * bytes;
+         store.trim_at(10, 1, drop, || (1, Some(Figures { budget: 0, system: 0, used: 4 << 30 })));
+         assert_eq!(store.limit, 0);
++        assert_eq!(store.limit_reason, crate::stream_receipts::KeptDrop::NoBudget);
++        assert_eq!(store.nonburst_limit, 0);
+         assert!(store.kept.is_empty() && store.by_name.is_empty());
+         keep(&mut store, 2, bytes);
+         store.trim_at(10, 1, drop, || panic!("must reuse this sample's zero limit"));
++        assert_eq!(store.limit_reason, crate::stream_receipts::KeptDrop::NoBudget);
+         assert!(store.kept.is_empty() && store.by_name.is_empty());
+         assert_eq!(store.kept_bytes, 0);
+         assert_eq!(store.going.iter().map(|g| g.2).sum::<u64>(), 2 * bytes);
+diff --git a/crates/larp-gpu/src/stream_receipts.rs b/crates/larp-gpu/src/stream_receipts.rs
+index 4217000..af793e9 100644
+--- a/crates/larp-gpu/src/stream_receipts.rs
++++ b/crates/larp-gpu/src/stream_receipts.rs
+@@ -24,9 +24,15 @@ pub(crate) enum Metric {
+     CompactDriver,
+     CompactPublished,
+     CompactStale,
++    KeptDropAutoCapBytes,
++    KeptDropExplicitCapBytes,
++    KeptDropBurstCapBytes,
++    KeptDropNoBudgetBytes,
++    KeptDropDeficitBytes,
++    KeptDropCompactionBytes,
+ }
+ 
+-const COUNT: usize = Metric::CompactStale as usize + 1;
++const COUNT: usize = Metric::KeptDropCompactionBytes as usize + 1;
+ 
+ struct Counters([AtomicU64; COUNT]);
+ impl Counters {
+@@ -57,6 +63,53 @@ pub(crate) fn add(metric: Metric, n: u64) {
+     }
+ }
+ 
++/// A byte is attributed to the decision that first required the eviction.
++/// When a cap and a heap deficit overlap, count the deficit first rather
++/// than counting the same byte twice. This does not prove GPU retirement.
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
++pub(crate) enum KeptDrop {
++    #[default]
++    AutoCap,
++    ExplicitCap,
++    BurstCap,
++    NoBudget,
++    Deficit,
++    Compaction,
++}
++
++impl KeptDrop {
++    fn metric(self) -> Metric {
++        match self {
++            Self::AutoCap => Metric::KeptDropAutoCapBytes,
++            Self::ExplicitCap => Metric::KeptDropExplicitCapBytes,
++            Self::BurstCap => Metric::KeptDropBurstCapBytes,
++            Self::NoBudget => Metric::KeptDropNoBudgetBytes,
++            Self::Deficit => Metric::KeptDropDeficitBytes,
++            Self::Compaction => Metric::KeptDropCompactionBytes,
++        }
++    }
++}
++
++pub(crate) fn kept_drop(reason: KeptDrop, bytes: u64) {
++    add(reason.metric(), bytes);
++}
++
++#[test]
++fn kept_drop_reasons_have_disjoint_byte_counters() {
++    let c = Counters::new();
++    let reasons = [KeptDrop::AutoCap, KeptDrop::ExplicitCap, KeptDrop::BurstCap,
++        KeptDrop::NoBudget, KeptDrop::Deficit, KeptDrop::Compaction];
++    for (i, reason) in reasons.into_iter().enumerate() {
++        c.add(reason.metric(), (i as u64 + 1) * 64);
++    }
++    let values = c.take();
++    for (i, reason) in reasons.into_iter().enumerate() {
++        assert_eq!(values[reason.metric() as usize], (i as u64 + 1) * 64);
++    }
++    assert_eq!(values.iter().sum::<u64>(), 21 * 64);
++    assert!(c.take().iter().all(|n| *n == 0));
++}
++
+ const FRAMES: u64 = 120;
+ 
+ #[derive(Default)]
+@@ -110,6 +163,18 @@ pub(crate) fn sample(frame: u64, card: Option<crate::cardmem::Figures>, pressure
+         budget_refused_total, space_refused_total,
+         "streaming receipts: observed events, not proof of asset or GPU completion"
+     );
++    // Preserve the main receipt's schema; the same sampled frame is the
++    // join key. Cross-thread counter updates can straddle a sample boundary.
++    tracing::info!(
++        frame, ?previous_frame,
++        kept_drop_auto_cap_bytes = n(KeptDropAutoCapBytes),
++        kept_drop_explicit_cap_bytes = n(KeptDropExplicitCapBytes),
++        kept_drop_burst_cap_bytes = n(KeptDropBurstCapBytes),
++        kept_drop_no_budget_bytes = n(KeptDropNoBudgetBytes),
++        kept_drop_deficit_bytes = n(KeptDropDeficitBytes),
++        kept_drop_compaction_bytes = n(KeptDropCompactionBytes),
++        "kept mip eviction reasons: observed bytes, not proof of heap retirement"
++    );
+ }
+ 
+ #[test]
