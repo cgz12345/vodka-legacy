@@ -291,6 +291,13 @@ jobs:
             'pipeline::make::tests::paused_preloads_require_fresh_physical_and_commit_margin_to_resume',
             'pipeline::make::tests::preload_no_depth_mode_parsing_and_ram_floors',
             'mesh_emu::mesh_arena_budget_retries_actual_smaller_ring',
+            'descriptor::stage::tests::snapshot_rejects_odd_versions_revocation_reuse_and_exhaustion',
+            'descriptor::stage::tests::forgot_preserves_reused_entry_of_newer_generation',
+            'descriptor::stage::tests::reverse_list_retirement_order_keeps_freed_held_until_earlier_list_ends',
+            'texevents::view_age_tests::a_view_is_old_once_every_submission_started_before_it_has_finished',
+            'texevents::view_age_tests::a_young_view_defers_even_a_same_texture_or_copied_slot_until_the_next_drain',
+            'texevents::filled_tests::cancellation_replacement_and_rearm_survive_stale_completion',
+            'texevents::filled_tests::rearm_if_advances_matching_watch_without_overwriting_newer_arm',
             'resource::allocation_info_tests::newer_descriptions_lie_64_bytes_apart'
           )
           foreach ($test in $tests) {
