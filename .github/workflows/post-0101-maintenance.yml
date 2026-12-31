@@ -35,6 +35,7 @@ on:
       - 'research/pager-preserve-large-5421/*.patch'
       - 'research/polaris-67df-374/*.patch'
       - 'research/polaris-67df-arena-374/*.patch'
+      - 'research/near-textures-466/*.patch'
       - '.github/workflows/post-0101-maintenance.yml'
 permissions:
   contents: read
@@ -84,6 +85,7 @@ jobs:
             research/pager-preserve-large-5421
             research/polaris-67df-374
             research/polaris-67df-arena-374
+            research/near-textures-466
             research/release-0100/translation
       - uses: actions/download-artifact@v4
         with:
@@ -97,7 +99,7 @@ jobs:
           run-id: 51838008063
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: virage-bundle
-      - name: Verify exact 0.10.1 release source and thirty-one ordered leaves
+      - name: Verify exact 0.10.1 release source and thirty-two ordered leaves
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -149,7 +151,8 @@ jobs:
             @{ Path='research/unknown-gpu-budget-380/unknown-gpu-budget.patch'; Sha='d36d4678c00f070668b81733afae1b475e69ffa9b5a5c026c7f8178c8d37e329'; Tree='0a0171bbca2ca18eb5beaeb5f506ad251e986883' },
             @{ Path='research/pager-preserve-large-5421/two-block-preserve.patch'; Sha='f7b6743e95ae63ae6177b2bb7210e7f7190fc924f1e4fe675100afacff4372ba'; Tree='a3492226c9410702445e3b7802db528485e71225' },
             @{ Path='research/polaris-67df-374/polaris-67df-8gb-scalar.patch'; Sha='39338dc8a951b89a60c8f1a47b6762a2c799e5e71d251cc09da70cd11e91cde8'; Tree='d972e44fe0407c7146988430082b8fe5d24e3a95' },
-            @{ Path='research/polaris-67df-arena-374/same-budget-arena.patch'; Sha='b14542bff6ee4d90e7972c5f244a7fc3fad40b5160e6f9b027540c1f8f9d2217'; Tree='591be4ece2ed19e372444846154037e62a70ee75' }
+            @{ Path='research/polaris-67df-arena-374/same-budget-arena.patch'; Sha='b14542bff6ee4d90e7972c5f244a7fc3fad40b5160e6f9b027540c1f8f9d2217'; Tree='591be4ece2ed19e372444846154037e62a70ee75' },
+            @{ Path='research/near-textures-466/near-texture.patch'; Sha='71fc4ab1d6c93763fb243d23b1ed317c4d83d73c5c61ab40ab84afb4ae5b067a'; Tree='9a1433f5f3cb1922390c850ca5799dbb799cbcb0' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
@@ -278,6 +281,11 @@ jobs:
             'mesh_emu::polaris_same_budget_arena_is_opt_in_exact_and_preserves_footprint',
             'mesh_emu::mesh_flush_reason_is_exclusive_and_preserves_original_trigger',
             'pipeline::manifest::tests::the_environment_leaves_out_runtime_knobs',
+            'cardmem::near_texture_priority_is_local_manual_and_emergency_safe',
+            'sessionwatch::texture_heap_trim_starts_before_budget_exhaustion',
+            'pipeline::make::tests::late_preload_sample_cannot_restart_a_paused_group',
+            'pipeline::make::tests::paused_preloads_require_fresh_physical_and_commit_margin_to_resume',
+            'pipeline::make::tests::preload_no_depth_mode_parsing_and_ram_floors',
             'mesh_emu::mesh_arena_budget_retries_actual_smaller_ring',
             'resource::allocation_info_tests::newer_descriptions_lie_64_bytes_apart'
           )
