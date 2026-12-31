@@ -1,0 +1,109 @@
+diff --git a/crates/larp-gpu/src/heaps.rs b/crates/larp-gpu/src/heaps.rs
+index 56aa86f..55fcf0c 100644
+--- a/crates/larp-gpu/src/heaps.rs
++++ b/crates/larp-gpu/src/heaps.rs
+@@ -805,6 +805,72 @@ fn heap_name(kind: Kind, size: u64) -> String {
+     format!("placed buffer heap {kind:?} gen={generation} bytes={size}")
+ }
+ 
++// Narrow opt-in adaptation of Continued PR #1054. Its revised heap tiers
++// keep low-headroom render targets above ordinary card heap allocations.
++// Do not replace the old default, change heap sizes or tag placed resources.
++fn balanced_rdna1_scope(asked: bool, vendor: crate::vendor::Vendor, pci: u32, wine: bool, alias_priority: bool) -> bool {
++    asked && vendor == crate::vendor::Vendor::Amd && matches!(pci, 0x731f | 0x7340)
++        && !wine && alias_priority
++}
++
++fn balanced_rdna1_residency() -> bool {
++    static ASKED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    if !*ASKED.get_or_init(|| std::env::var("LARP_RDNA1_BALANCED_RESIDENCY").ok().is_some_and(|s| s.trim() == "1")) {
++        return false;
++    }
++    let selected = crate::vendor::policy();
++    // Do not latch the pre-device answer. Explicit master/alias disable
++    // remains authoritative, and Wine's existing vendor policy is untouched.
++    if !balanced_rdna1_scope(true, selected.vendor, selected.device_id, crate::vendor::runs_under_wine(),
++        selected.committed_target_priority) || !crate::residency::alias_pool() {
++        return false;
++    }
++    static SAID: std::sync::Once = std::sync::Once::new();
++    SAID.call_once(|| tracing::info!(pci = selected.device_id, "placed heaps: opt-in balanced RDNA1 WDDM priorities (LARP_RDNA1_BALANCED_RESIDENCY=1)"));
++    true
++}
++
++fn placed_heap_residency_priority(kind: Kind, balanced: bool) -> Option<crate::residency::Priority> {
++    use crate::residency::Priority;
++    if !balanced {
++        return Some(if kind.on_card() { Priority::Critical } else { Priority::Low });
++    }
++    match kind {
++        Kind::Card | Kind::CardTilesFixed => Some(Priority::Elevated),
++        Kind::ReadBack => Some(Priority::Low),
++        Kind::CardGeometryTiles | Kind::Upload | Kind::Shared => None,
++    }
++}
++
++#[test]
++fn rdna1_balanced_residency_is_opt_in_exact_and_preserves_default_heap_tiers() {
++    use crate::residency::Priority;
++    use crate::vendor::Vendor;
++    for pci in [0x731f, 0x7340, 0x73ff, 0x67df, 0] {
++        for asked in [false, true] {
++            for wine in [false, true] {
++                for alias in [false, true] {
++                    let want = asked && !wine && alias && matches!(pci, 0x731f | 0x7340);
++                    assert_eq!(balanced_rdna1_scope(asked, Vendor::Amd, pci, wine, alias), want);
++                    assert!(!balanced_rdna1_scope(asked, Vendor::Nvidia, pci, wine, alias));
++                }
++            }
++        }
++    }
++    for kind in [Kind::Card, Kind::CardTilesFixed, Kind::CardGeometryTiles] {
++        assert_eq!(placed_heap_residency_priority(kind, false), Some(Priority::Critical));
++    }
++    for kind in [Kind::Upload, Kind::ReadBack, Kind::Shared] {
++        assert_eq!(placed_heap_residency_priority(kind, false), Some(Priority::Low));
++    }
++    assert_eq!(placed_heap_residency_priority(Kind::Card, true), Some(Priority::Elevated));
++    assert_eq!(placed_heap_residency_priority(Kind::CardTilesFixed, true), Some(Priority::Elevated));
++    assert_eq!(placed_heap_residency_priority(Kind::ReadBack, true), Some(Priority::Low));
++    for kind in [Kind::CardGeometryTiles, Kind::Upload, Kind::Shared] {
++        assert_eq!(placed_heap_residency_priority(kind, true), None);
++    }
++}
++
+ // A zero reservation installs a whole spare. Failure to make a speculative
+ // heap must never blacklist normal allocations.
+ fn grow(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usize, u64)> {
+@@ -852,7 +918,9 @@ fn grow(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
+     };
+     crate::made::at("heap of placed buffers", size);
+     crate::hostmem::heap_of_pieces(kind.place(), size);
+-    crate::residency::set_heap(device, &heap, if kind.on_card() { crate::residency::Priority::Critical } else { crate::residency::Priority::Low });
++    if let Some(priority) = placed_heap_residency_priority(kind, balanced_rdna1_residency()) {
++        crate::residency::set_heap(device, &heap, priority);
++    }
+     crate::host::name(&heap, || heap_name(kind, size));
+     let mut free = BTreeMap::new();
+     if free_bytes > 0 {
+diff --git a/crates/larp-gpu/src/pipeline/manifest.rs b/crates/larp-gpu/src/pipeline/manifest.rs
+index 4e0e4cf..667912c 100644
+--- a/crates/larp-gpu/src/pipeline/manifest.rs
++++ b/crates/larp-gpu/src/pipeline/manifest.rs
+@@ -168,6 +168,7 @@ const RUNTIME_ONLY: &[&str] = &[
+     "LARP_UHD_PACK",
+     "LARP_PLACED_UNMAP_EVICT",
+     "LARP_RESIDENCY_ALIAS_POOL",
++    "LARP_RDNA1_BALANCED_RESIDENCY",
+     "LARP_RESIDENCY_TITLE_HEAP",
+     "LARP_RESIDENCY_IDLE_LOW",
+     "LARP_RR_MENU_PLAIN",
+@@ -1622,7 +1623,7 @@ mod tests {
+             "LARP_RESET_TARGET_VIEWS", "LARP_DLSS_BIAS_MASK", "LARP_ALIAS_SHARE", "LARP_ALIAS_OWN", "LARP_FOCUS_ALIAS_ISOLATE", "LARP_ALIAS_WHOLE", "LARP_ALIAS_SHARE_MIN",
+             "LARP_PLACED_DROP_EVICT",
+             "LARP_RR_MENU_PLAIN",
+-            "LARP_RESIDENCY_ALIAS_POOL", "LARP_RESIDENCY_IDLE_LOW",
++            "LARP_RESIDENCY_ALIAS_POOL", "LARP_RESIDENCY_IDLE_LOW", "LARP_RDNA1_BALANCED_RESIDENCY",
+             "LARP_COMPUTE_RUN", "LARP_LOWSPEC_4G",
+             "LARP_POOL_PACK", "LARP_UHD_PACK", "LARP_SWAP_BUFFERS", "LARP_BUFFER_SEQ_ISOLATE", "LARP_PLACED_UNMAP_EVICT",
+             "LARP_THIN_STREAM_YIELD", "LARP_THIN_THREADS", "LARP_THIN_EARLY_PRIORITY", "LARP_THIN_LARGEST_FIRST", "LARP_THIN_TRACE_MS",
