@@ -28,6 +28,8 @@ on:
       - 'research/rdna1-residency-1054/*.patch'
       - 'research/four-core-smt-509/*.patch'
       - 'research/nvidia-cardpages-5313/*.patch'
+      - 'research/paging-fence-5441/*.patch'
+      - 'research/sparse-geometry-5122/*.patch'
       - '.github/workflows/post-0101-maintenance.yml'
 permissions:
   contents: read
@@ -70,6 +72,8 @@ jobs:
             research/rdna1-residency-1054
             research/four-core-smt-509
             research/nvidia-cardpages-5313
+            research/paging-fence-5441
+            research/sparse-geometry-5122
             research/release-0100/translation
       - uses: actions/download-artifact@v4
         with:
@@ -83,7 +87,7 @@ jobs:
           run-id: 51838008063
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: virage-bundle
-      - name: Verify exact 0.10.1 release source and twenty-four ordered leaves
+      - name: Verify exact 0.10.1 release source and twenty-six ordered leaves
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -128,7 +132,9 @@ jobs:
             @{ Path='research/stream-eviction-371/kept-eviction-receipts.patch'; Sha='75b30d58c3987ae6b20dc5ff73ea0bf62a6767df5b87068f05fab3a8f4bf4a1e'; Tree='5f4ed74d5afef9e7a09193645ecb27fa2cccba6f' },
             @{ Path='research/rdna1-residency-1054/balanced-priorities.patch'; Sha='9af63bb329f0db6a69a3e719e3f9e8d4cfb37d5f2c0c2c0d626668e66d17fb41'; Tree='c86614fcbedfa41b923025b1ecd0960b463d74bb' },
             @{ Path='research/four-core-smt-509/four-translators.patch'; Sha='ab9b9567be3c552de864363fa4fb1338af7da3fb265ee1832abb8607e0cfe216'; Tree='4036873b5056ea4fe4d4507c2007066aadb59038' },
-            @{ Path='research/nvidia-cardpages-5313/cardpage-receipts.patch'; Sha='d351362f2a07e13b2875f8b70a6ea8a1cd19a4800fab7f00a62c6a1ef97ee6db'; Tree='4e3b851f8b81fd9956b01071854762c463ed095c' }
+            @{ Path='research/nvidia-cardpages-5313/cardpage-receipts.patch'; Sha='d351362f2a07e13b2875f8b70a6ea8a1cd19a4800fab7f00a62c6a1ef97ee6db'; Tree='4e3b851f8b81fd9956b01071854762c463ed095c' },
+            @{ Path='research/paging-fence-5441/paging-fence-reuse.patch'; Sha='5bf9130c973d7c3184ac358ea8dbdb8f4e95605e23e85ea1b8a6f61da7060660'; Tree='ac3e9b4ca8f88f2258958cd8cefea835c94bbe5b' },
+            @{ Path='research/sparse-geometry-5122/sparse-geometry-run-ends.patch'; Sha='43d4f7dc4a005b8aeb4ea8c18fb9595b620f9de9f6c86d21273fbb1df53c5a99'; Tree='9390f64c462ff55315737aa1fbb6d0254dd2cb65' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
@@ -160,6 +166,16 @@ jobs:
           cargo test --locked -p larp-overlay 2>&1 | Tee-Object -FilePath ../overlay-tests.log
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $tests = @(
+            'residency::async_paging::tests::paging_burst_reuses_only_completed_fences_between_prunes',
+            'residency::async_paging::tests::paging_removal_is_retirement_not_completion',
+            'residency::async_paging::tests::paging_probe_catches_a_completed_entry_in_a_growing_backlog',
+            'residency::async_paging::tests::failed_queue_wait_keeps_fallback_and_only_deduplicates_success',
+            'residency::async_paging::tests::inclusive_gate_never_double_charges_the_fallback_to_a_hitch',
+            'pieces::tests::multi_chunk_piece_aligns_to_chunk_boundary_to_avoid_extra_chunk',
+            'pieces::tests::multi_chunk_piece_reuses_the_far_edge_but_keeps_the_first_equal_fit',
+            'pieces::tests::refused_far_edge_can_reuse_idle_mappings_at_the_original_fit',
+            'pieces::tests::fullest_fit_across_slots_can_start_inside_a_run_but_never_crosses_a_boundary',
+            'pieces::tests::take_range_splits_middle_of_free_run_and_rollback_restores_chunk_used',
             'cardpage_receipts::hypothetical_page_tail_ledger_balances_only_large_separate_tags',
             'vendor::card_page_receipts_require_explicit_native_nvidia',
             'heaps::rdna1_balanced_residency_is_opt_in_exact_and_preserves_default_heap_tiers',
