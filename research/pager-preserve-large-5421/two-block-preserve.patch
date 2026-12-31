@@ -1,0 +1,208 @@
+diff --git a/crates/larp-gpu/src/pager.rs b/crates/larp-gpu/src/pager.rs
+index 9ae34a7..760fb1b 100644
+--- a/crates/larp-gpu/src/pager.rs
++++ b/crates/larp-gpu/src/pager.rs
+@@ -1493,9 +1493,26 @@ impl Buddy {
+     }
+ 
+     /// A block of 2^`order` pages: the lowest free one that fits.
++    #[cfg(test)]
+     fn take(&mut self, order: usize) -> Option<u32> {
+-        let (mut k, at) =
++        self.take_preserving(order, None)
++    }
++
++    // Narrow adaptation of Ibn-batutta's VODKA PR #5421. Only when the
++    // first block of an eligible two-block map would split the *sole*
++    // fitting block for its larger second chunk, use another already
++    // free smaller-order block. Never reorder the map or touch slots.
++    fn take_preserving(&mut self, order: usize, preserve: Option<usize>) -> Option<u32> {
++        let (mut k, mut at) =
+             (order..=MAX_ORDER).filter_map(|k| Some((k, *self.free[k].first()?))).min_by_key(|&(_, at)| at)?;
++        if let Some(larger) = preserve.filter(|&larger| larger > order && larger <= MAX_ORDER)
++            && k == larger && self.free[larger].len() == 1
++            && self.free[larger + 1..].iter().all(BTreeSet::is_empty)
++            && let Some((other_order, other_at)) =
++                (order..larger).find_map(|j| Some((j, *self.free[j].first()?)))
++        {
++            (k, at) = (other_order, other_at);
++        }
+         self.free[k].remove(&at);
+         while k > order {
+             k -= 1;
+@@ -1568,6 +1585,7 @@ struct State {
+ 
+ #[derive(Default)]
+ struct Attempt {
++    preserve_order: Option<usize>,
+     allow_reclaim: bool,
+     used_warm: bool,
+     checked_slots: [bool; 2],
+@@ -2044,7 +2062,12 @@ impl State {
+             return Ok((page, 0));
+         }
+         add(WARM_MISSES, 1);
+-        let Some(page) = self.buddy.take(order) else {
++        let preserve = if attempt.used_warm || self.warm.bytes != 0 || !self.pending_decommits.is_empty() {
++            None
++        } else {
++            attempt.preserve_order
++        };
++        let Some(page) = self.buddy.take_preserving(order, preserve) else {
+             // An earlier warm hit can itself prevent buddy coalescing.
+             if attempt.allow_reclaim && (1u32 << order) <= self.pages
+                 && (attempt.used_warm || self.warm.bytes != 0
+@@ -2652,6 +2675,8 @@ enum Handed {
+ /// `physical_count` at +1, the base at +8, the chunks from +16), alive and
+ /// the caller's for the call.
+ pub unsafe fn alloc_map(map: *mut u8) -> bool {
++    static PROTECT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    let protect = *PROTECT.get_or_init(|| std::env::var_os("LARP_PAGER_PRESERVE_LARGE").is_some_and(|v| v == "1"));
+     for attempt in 0..=MAX_RECLAIM_RETRIES {
+         let caps = cached_caps();
+         let cap = caps.keep;
+@@ -2677,7 +2702,7 @@ pub unsafe fn alloc_map(map: *mut u8) -> bool {
+         };
+         st.set_caps(caps);
+         // SAFETY: the caller's map, with the title's lock held.
+-        let result = unsafe { alloc_map_locked_inner(&t, st, map, attempt < MAX_RECLAIM_RETRIES) };
++        let result = unsafe { alloc_map_locked_inner(&t, st, map, attempt < MAX_RECLAIM_RETRIES, protect) };
+         // Legacy loans must be repaid when any chunk fails (including a
+         // reclaim retry), and a successful map must take any intervening
+         // budget/room change before unlocking the title's counters.
+@@ -2720,7 +2745,7 @@ pub unsafe fn alloc_map(map: *mut u8) -> bool {
+ #[cfg(test)]
+ unsafe fn alloc_map_locked(t: &Locked, st: &mut State, map: *mut u8) -> bool {
+     // SAFETY: as [`alloc_map`].
+-    matches!(unsafe { alloc_map_locked_inner(t, st, map, false) }, Handed::Done)
++    matches!(unsafe { alloc_map_locked_inner(t, st, map, false, false) }, Handed::Done)
+ }
+ 
+ /// Estimated block charge; new small pages are admitted on demand.
+@@ -2737,13 +2762,21 @@ unsafe fn map_block_charge(map: *mut u8) -> Option<u64> {
+     })
+ }
+ 
++/// Scope the optional placement change to two whole, ascending-order blocks.
++fn two_block_reservation_order(enabled: bool, clean: bool, count: usize, first: u64, second: u64) -> Option<usize> {
++    if !enabled || !clean || count != 2 || first < BIG || second < BIG { return None; }
++    let a = order_for(first);
++    let b = order_for(second);
++    (a < b && b <= MAX_ORDER).then_some(b)
++}
++
+ /// Allocates a resource map while the title's lock and allocator state are held,
+ /// returning the refusal kind on failure so [`alloc_map`] can back off after
+ /// releasing all locks.
+ ///
+ /// # Safety
+ /// As [`alloc_map`].
+-unsafe fn alloc_map_locked_inner(t: &Locked, st: &mut State, map: *mut u8, allow_reclaim: bool) -> Handed {
++unsafe fn alloc_map_locked_inner(t: &Locked, st: &mut State, map: *mut u8, allow_reclaim: bool, protect: bool) -> Handed {
+     // SAFETY: the map's header and chunks, by the contract.
+     let (virtuals, physicals) = unsafe { (usize::from(map.read()), usize::from(map.add(1).read())) };
+     let count = virtuals + physicals;
+@@ -2760,7 +2793,13 @@ unsafe fn alloc_map_locked_inner(t: &Locked, st: &mut State, map: *mut u8, allow
+         return Handed::Refused(RefusalKind::Budget);
+     }
+     t.set_used(t.used() + blocks);
+-    let mut attempt = Attempt { allow_reclaim, ..Attempt::default() };
++    let preserve_order = if protect && count == 2 {
++        let clean = st.warm.bytes == 0 && st.resting.is_empty() && st.pending_decommits.is_empty();
++        two_block_reservation_order(protect, clean, count, size(0), size(1))
++    } else {
++        None
++    };
++    let mut attempt = Attempt { preserve_order, allow_reclaim, ..Attempt::default() };
+     let mut done = 0;
+     let mut failure = None;
+     for i in 0..count {
+@@ -3308,6 +3347,58 @@ mod tests {
+         map
+     }
+ 
++    #[test]
++    fn two_block_protection_only_when_clean_whole_block_ascending_order() {
++        let p = PAGE as u64;
++        assert_eq!(two_block_reservation_order(true, true, 2, p, 4*p), Some(2));
++        for (enabled, clean, count, a, b) in [
++            (false,true,2,p,4*p), (true,false,2,p,4*p),
++            (true,true,3,p,4*p), (true,true,2,SLOT as u64,4*p),
++            (true,true,2,4*p,p), (true,true,2,2*p,2*p),
++            (true,true,2,p,u64::MAX),
++        ] {
++            assert_eq!(two_block_reservation_order(enabled,clean,count,a,b), None);
++        }
++    }
++
++    #[test]
++    fn two_block_protection_preserves_only_the_last_large_fit() {
++        let mut baseline = Buddy::new(8, [4,5,6].into_iter());
++        assert_eq!(baseline.take(0), Some(0));
++        assert_eq!(baseline.take(2), None);
++        let mut guarded = Buddy::new(8, [4,5,6].into_iter());
++        assert_eq!(guarded.take_preserving(0, Some(2)), Some(7));
++        assert_eq!(guarded.take_preserving(2, Some(2)), Some(0));
++        // Two large blocks or one larger block can serve the request
++        // without moving the first chunk away from the original low fit.
++        let mut multiple = Buddy::new(12, [4,5,6].into_iter());
++        assert_eq!(multiple.take_preserving(0, Some(2)), Some(0));
++        assert_eq!(multiple.take(2), Some(8));
++        let mut wide = Buddy::new(8, std::iter::empty());
++        assert_eq!(wide.take_preserving(0, Some(2)), Some(0));
++        assert_eq!(wide.take(2), Some(4));
++        // No smaller alternate means no changed placement.
++        let mut no_alt = Buddy::new(7, [4,5,6].into_iter());
++        assert_eq!(no_alt.take_preserving(0, Some(2)), Some(0));
++    }
++
++    #[test]
++    fn guarded_two_whole_block_map_keeps_exact_charge_and_chunk_order() {
++        let page = PAGE as u64;
++        with_map_pool(5*page, 8, |t, st| {
++            // Three reserved arena pages create an isolated synthetic
++            // free-space shape; they are not part of this map's charge.
++            st.buddy = Buddy::new(8, [4,5,6].into_iter());
++            let mut map = resource_map(1, &[page, 4*page]);
++            assert!(matches!(unsafe { alloc_map_locked_inner(t, st, map.as_mut_ptr().cast(), false, true) }, Handed::Done));
++            assert_eq!(map[1], map[3]);
++            assert_eq!(map[3] as usize, st.base + 7*PAGE);
++            assert_eq!(map[6] as usize, st.base);
++            assert_eq!(t.used(), 5*page);
++            assert_eq!(st.counted, 5*page);
++        });
++    }
++
+     #[test]
+     fn elastic_shrink_rechecks_allocations_under_the_title_lock() {
+         let base = ELASTIC_STEP;
+diff --git a/crates/larp-gpu/src/pipeline/manifest.rs b/crates/larp-gpu/src/pipeline/manifest.rs
+index 351870d..df0884d 100644
+--- a/crates/larp-gpu/src/pipeline/manifest.rs
++++ b/crates/larp-gpu/src/pipeline/manifest.rs
+@@ -97,6 +97,7 @@ const RUNTIME_ONLY: &[&str] = &[
+     "LARP_HOST_RAM_FLOOR_MB",
+     "LARP_ASYNC_RESIDENT",
+     "LARP_PAGING_FENCE_REUSE",
++    "LARP_PAGER_PRESERVE_LARGE",
+     "LARP_MIPS_READ_POOL",
+     "LARP_TEXEVENTS_DEFER_BLOCKED",
+     "LARP_TEXEVENTS_WAIT_LOG",
+@@ -1551,7 +1552,7 @@ mod tests {
+         let vars = [
+             "LARP_LOADED_DETILE", "LARP_SDL", "LARP_HDR_PAPER_WHITE", "LARP_HDR_MAX_NITS",
+             "LARP_UPLOAD_ARENA_SHARED", "LARP_UPLOAD_ARENA_AHEAD", "LARP_HEAP_GROW_ONE", "LARP_UPLOAD_HEAP_RETAIN",
+-            "LARP_ASYNC_RESIDENT", "LARP_PAGING_FENCE_REUSE", "LARP_MIPS_READ_POOL", "LARP_TEXTURE_ALLOC_INFO_CACHE", "LARP_TEXHEAP_FAST_SEARCH",
++            "LARP_ASYNC_RESIDENT", "LARP_PAGING_FENCE_REUSE", "LARP_PAGER_PRESERVE_LARGE", "LARP_MIPS_READ_POOL", "LARP_TEXTURE_ALLOC_INFO_CACHE", "LARP_TEXHEAP_FAST_SEARCH",
+             "LARP_GEOMETRY_CHUNK_MB", "LARP_GEOMETRY_FULLEST_FIRST",
+             "LARP_FED_DIRECT", "LARP_SPARSE_BUFFERS", "LARP_RT_TRANSIENT_POOL",
+             "LARP_RT_COMPACT_SEGREGATE", "LARP_RT_SCOPED_BARRIERS", "LARP_GUARD_RT_DISPATCH",
+@@ -1705,7 +1706,7 @@ mod tests {
+             "LARP_INDIRECT_DROP_RECEIPTS",
+             "LARP_FG_RESET_RECEIPTS",
+             "LARP_TEXTURE_ARENA_PRESSURE",
+-            "LARP_CARD_PAGE_RECEIPTS", "LARP_PAGING_FENCE_REUSE",
++            "LARP_CARD_PAGE_RECEIPTS", "LARP_PAGING_FENCE_REUSE", "LARP_PAGER_PRESERVE_LARGE",
+             "LARP_CARD_BUDGET_MB", "LARP_PRETEND_BUDGET_MB",
+             "LARP_MESH_DRAIN",
+             "LARP_MESH_ARENA_BALANCED", "LARP_MESH_ARENA_PROBE", "LARP_DRIVER_CORES", "LARP_THROTTLE_NV_COMPILER",
