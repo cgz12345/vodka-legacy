@@ -1,0 +1,18 @@
+# ResourceDesc1 ABI correction: upstream #278 (staged, not released)
+
+Source: [upstream PR #278](https://git.gtahub.st/ClemEsBot1/vodka-continued/pulls/278), head `947125a9d4307256a8f4fb600dcd43ff776f6ee8`, ABI change in `f15816b632a93eeaa8298b2e0b661b91c6945ea3` from Sanjxz / HyperRamzey, GPL-3.0-or-later. The PR credits nightvertex and ExzoTikStyle's [VIctory-xmem 3ad2bb754a](https://github.com/lobomfz/VIctory-xmem/commit/3ad2bb754acdc1967c89b2d51da19e43be3fdaf7), originally adapted from larp d165fd6. Only the resource ABI part is replayed here, with attribution preserved; the other four changes need separate review.
+
+The exact 0.10.1 source archive and 18-leaf maintenance tree `492da9665a58e94fe3fa643260ab7256c37cb2a3` both have a `ResourceDesc1` that embeds the padded 56-byte plain descriptor before three 32-bit values. The Rust type is 72 bytes, and `allocation_info2` reads consecutive guest descriptors with that stride. The flattened Direct3D12 descriptor ([official header](https://github.com/microsoft/DirectX-Headers/blob/main/include/directx/d3d12.h)) puts the mip-region fields at byte 52, using the plain descriptor's four trailing padding bytes; the complete structure is 64 bytes. A multi-descriptor call therefore reads each successive record eight bytes too late in the previous implementation. This is a real source/ABI discrepancy, but we have not established how often the title calls this interface with multiple descriptors, or connected it to any particular user-reported crash or textures.
+
+The upstream resource-only hunks apply cleanly at adjusted offsets to the exact 18-leaf tree. The patch preserves the original placement calculation and supported console formats, uses the flattened structure and unaligned reads, and includes compile-time size, alignment and individual Windows SDK field-offset checks. The regression compares five raw 64-byte descriptors (buffers, textures, formats 189/190) with the existing plain placement function, nonzero sampler region values, an intentionally unaligned input, per-resource output values/null output, and null input. No shader-cache or vendor-path policy change.
+
+- Stage patch SHA-256: `4e6004be0c37a33f0b7bac30c77143f8811fcd72efdddf7f0d7b1aec5f28c61d`.
+- Exact cumulative staged source tree: `5753a471157c921d00b2afaacb2edc2773649eae`.
+- Awaiting inclusion in the ordered cumulative Windows CI workflow after the current 18th candidate finishes; no new package, FPS or hardware claim.
+
+## Other upstream review, 31 Dec
+
+- #1047: 29 commits, overwhelmingly Native renderer. The one shared legacy conversion fix (8d0ba2e2) bounds the second read used to verify a saved original before retirement to 256 KiB; current 1.1.3 has the same full-file re-read in the older flat xgamesave.rs, not newer xgamesave/legacy.rs. Candidate for a focused adaptation preserving byte-for-byte comparison, complete EOF and changed/unreadable original retention. No proof of a game FPS gain.
+- #508: exact retail build pool-mark race on large player moves, upstream fault-injection test (not our own hardware/reproduction); hash-gated title instruction modification with rollback-failure stop. Current hook table has that retail hash but no pool_marks yet. Do not port without reviewing exact loader rollback behavior and both patch commits; unrelated to ordinary mesh arena throughput or guaranteed fix for #329.
+- #1093/#1094: Native texture-slot reuse/pending uploads and recorded descriptor lifetime. Upstream synthetic RTX4090 tests only, not our Legacy renderer or AMD gameplay; no direct copy.
+- Upstream #278's remaining Wine dynamic exports, mod startup, XMem allocation policy, and DSP bound are distinct from the ABI leaf. Do not claim their inclusion.
