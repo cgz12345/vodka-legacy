@@ -27,6 +27,7 @@ on:
       - 'research/stream-eviction-371/*.patch'
       - 'research/rdna1-residency-1054/*.patch'
       - 'research/four-core-smt-509/*.patch'
+      - 'research/nvidia-cardpages-5313/*.patch'
       - '.github/workflows/post-0101-maintenance.yml'
 permissions:
   contents: read
@@ -68,6 +69,7 @@ jobs:
             research/stream-eviction-371
             research/rdna1-residency-1054
             research/four-core-smt-509
+            research/nvidia-cardpages-5313
             research/release-0100/translation
       - uses: actions/download-artifact@v4
         with:
@@ -81,7 +83,7 @@ jobs:
           run-id: 51838008063
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: virage-bundle
-      - name: Verify exact 0.10.1 release source and twenty-three ordered leaves
+      - name: Verify exact 0.10.1 release source and twenty-four ordered leaves
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -125,7 +127,8 @@ jobs:
             @{ Path='research/legacy-save-compare-1047/bounded-save-compare.patch'; Sha='35fcec2a3dab4cc4589735a9f2370a36df0adc66bc9838b9c232c7b0c9b1b0b1'; Tree='562c09d16b4dcde8c702fca7e39340f673b3bb55' },
             @{ Path='research/stream-eviction-371/kept-eviction-receipts.patch'; Sha='75b30d58c3987ae6b20dc5ff73ea0bf62a6767df5b87068f05fab3a8f4bf4a1e'; Tree='5f4ed74d5afef9e7a09193645ecb27fa2cccba6f' },
             @{ Path='research/rdna1-residency-1054/balanced-priorities.patch'; Sha='9af63bb329f0db6a69a3e719e3f9e8d4cfb37d5f2c0c2c0d626668e66d17fb41'; Tree='c86614fcbedfa41b923025b1ecd0960b463d74bb' },
-            @{ Path='research/four-core-smt-509/four-translators.patch'; Sha='ab9b9567be3c552de864363fa4fb1338af7da3fb265ee1832abb8607e0cfe216'; Tree='4036873b5056ea4fe4d4507c2007066aadb59038' }
+            @{ Path='research/four-core-smt-509/four-translators.patch'; Sha='ab9b9567be3c552de864363fa4fb1338af7da3fb265ee1832abb8607e0cfe216'; Tree='4036873b5056ea4fe4d4507c2007066aadb59038' },
+            @{ Path='research/nvidia-cardpages-5313/cardpage-receipts.patch'; Sha='d351362f2a07e13b2875f8b70a6ea8a1cd19a4800fab7f00a62c6a1ef97ee6db'; Tree='4e3b851f8b81fd9956b01071854762c463ed095c' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
@@ -157,6 +160,8 @@ jobs:
           cargo test --locked -p larp-overlay 2>&1 | Tee-Object -FilePath ../overlay-tests.log
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $tests = @(
+            'cardpage_receipts::hypothetical_page_tail_ledger_balances_only_large_separate_tags',
+            'vendor::card_page_receipts_require_explicit_native_nvidia',
             'heaps::rdna1_balanced_residency_is_opt_in_exact_and_preserves_default_heap_tiers',
             'list::thin::scheduler_tests::translator_pool_and_streaming_boosts_follow_worker_affinity',
             'list::thin::scheduler_tests::frame_pool_sizing_honours_physical_cores_and_overrides',
