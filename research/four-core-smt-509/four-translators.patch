@@ -1,0 +1,108 @@
+diff --git a/crates/larp-gpu/src/list/thin.rs b/crates/larp-gpu/src/list/thin.rs
+index 53c4187..1627705 100644
+--- a/crates/larp-gpu/src/list/thin.rs
++++ b/crates/larp-gpu/src/list/thin.rs
+@@ -3447,9 +3447,15 @@ fn cap_16t() -> bool {
+     *CAP.get_or_init(|| is_on(std::env::var("LARP_THIN_CAP_16T").ok().as_deref()))
+ }
+ 
+-fn threads_for(logical: usize, physical: usize, explicit: Option<usize>, cap_16t: bool) -> usize {
++/// Translators on four cores with SMT (eight logical processors): half of them,
++/// the rule of the larger processors.
++const FOUR_CORES_SMT: usize = 4;
++
++fn threads_for(logical: usize, physical: usize, smt: bool, explicit: Option<usize>, cap_16t: bool) -> usize {
+     if let Some(n) = explicit.filter(|&n| n != 0) {
+         n.min(MOST_THREADS)
++    } else if (logical, physical, smt) == (8, 4, true) {
++        FOUR_CORES_SMT
+     } else if logical <= 6 || (1..=4).contains(&physical) {
+         2
+     } else if logical <= 8 {
+@@ -3468,7 +3474,10 @@ fn threads() -> usize {
+     static COUNT: OnceLock<usize> = OnceLock::new();
+     *COUNT.get_or_init(|| {
+         let explicit = std::env::var("LARP_THIN_THREADS").ok().and_then(|s| s.trim().parse().ok());
+-        threads_for(translator_logical(), STREAM_TOPOLOGY.get().map_or(0, |t| t.0), explicit, cap_16t())
++        let physical = STREAM_TOPOLOGY.get().map_or(0, |t| t.0);
++        // Four fast cores without SMT beside four small ones are eight processors too.
++        let smt = WorkerCpus::current().frame == 2 * physical;
++        threads_for(translator_logical(), physical, smt, explicit, cap_16t())
+     })
+ }
+ 
+@@ -6354,14 +6363,19 @@ mod scheduler_tests {
+             (8, 8, 16, 12, false, 12, 6, 4, 5),
+             (12, 6, 8, 20, false, 20, 8, 7, 8),
+             (16, 8, 8, 24, false, 24, 8, 7, 8),
+-            (8, 4, 0, 8, false, 8, 2, 1, 2),
++            (8, 4, 0, 8, false, 8, FOUR_CORES_SMT, 2.min(FOUR_CORES_SMT - 1), 3.min(FOUR_CORES_SMT)),
++            (4, 4, 4, 8, false, 8, 2, 1, 2), // four fast cores without SMT, four small ones
++            // Four fast cores with SMT, four or eight small ones: unbound, then bound to the fast ones.
++            (8, 4, 4, 12, false, 12, 2, 1, 2),
++            (8, 4, 8, 16, false, 16, 2, 1, 2),
++            (8, 4, 8, 16, true, 8, FOUR_CORES_SMT, 2.min(FOUR_CORES_SMT - 1), 3.min(FOUR_CORES_SMT)),
+             (12, 6, 0, 12, false, 12, 6, 4, 5),
+             (16, 8, 0, 16, false, 16, 8, 6, 7),
+             (8, 8, 0, 16, false, 8, 3, 2, 3),
+         ] {
+             let logical = translator_logical_for(WorkerCpus::new(frame, background, available), fast);
+             assert_eq!(logical, budget);
+-            let n = threads_for(logical, physical, None, false);
++            let n = threads_for(logical, physical, frame == 2 * physical, None, false);
+             assert_eq!(n, workers);
+             assert_eq!(boost_cap(logical, n, Pressure::BoostOnly), boost_only);
+             assert_eq!(boost_cap(logical, n, Pressure::Active), active);
+@@ -6372,15 +6386,17 @@ mod scheduler_tests {
+     #[test]
+     fn frame_pool_sizing_honours_physical_cores_and_overrides() {
+         for (logical, physical, expected, capped) in [
+-            (6, 6, 2, 2), (8, 4, 2, 2), (8, 8, 3, 3), (10, 5, 5, 5), (12, 6, 6, 6),
++            (4, 4, 2, 2), (6, 3, 2, 2), (6, 4, 2, 2), (7, 4, 2, 2), (8, 4, FOUR_CORES_SMT, FOUR_CORES_SMT),
++            (6, 6, 2, 2), (8, 0, 3, 3), (8, 8, 3, 3), (10, 5, 5, 5), (12, 6, 6, 6),
+             (14, 7, 7, 6), (15, 0, 7, 6), (16, 8, 8, 6), (16, 4, 2, 2), (17, 0, 8, 8),
+             (24, 12, 8, 8), (32, 16, 8, 8),
+         ] {
++            let smt = logical == 2 * physical;
+             for (cap, count) in [(false, expected), (true, capped)] {
+-                assert_eq!(threads_for(logical, physical, None, cap), count);
+-                assert_eq!(threads_for(logical, physical, Some(0), cap), count);
++                assert_eq!(threads_for(logical, physical, smt, None, cap), count);
++                assert_eq!(threads_for(logical, physical, smt, Some(0), cap), count);
+                 for n in [1, 7, 8, 12, usize::MAX] {
+-                    assert_eq!(threads_for(logical, physical, Some(n), cap), n.min(MOST_THREADS));
++                    assert_eq!(threads_for(logical, physical, smt, Some(n), cap), n.min(MOST_THREADS));
+                 }
+             }
+         }
+@@ -6391,6 +6407,30 @@ mod scheduler_tests {
+         assert!(!can_shed(12, 6, 4));
+     }
+ 
++    #[test]
++    fn four_translators_require_exact_smt_topology_and_respect_two_worker_override() {
++        for logical in 1usize..=64 {
++            for physical in 0usize..=32 {
++                for smt in [false, true] {
++                    for cap in [false, true] {
++                        let old = if logical <= 6 || (1..=4).contains(&physical) {
++                            2
++                        } else if logical <= 8 {
++                            3
++                        } else if cap && logical <= 16 {
++                            (logical / 2).min(6)
++                        } else {
++                            (logical / 2).min(8)
++                        };
++                        let want = if (logical, physical, smt) == (8, 4, true) { 4 } else { old };
++                        assert_eq!(threads_for(logical, physical, smt, None, cap), want);
++                        assert_eq!(threads_for(logical, physical, smt, Some(2), cap), 2);
++                    }
++                }
++            }
++        }
++    }
++
+     #[test]
+     fn adaptive_shedding_needs_sustained_backlog_and_recovers_one_slot_at_a_time() {
+         for (waiting, age, detiles) in [(4, 0u64, 0), (1, 12, 0), (0, 0, 8)] {
