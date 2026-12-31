@@ -33,6 +33,7 @@ on:
       - 'research/upload-bind-5045/*.patch'
       - 'research/unknown-gpu-budget-380/*.patch'
       - 'research/pager-preserve-large-5421/*.patch'
+      - 'research/polaris-67df-374/*.patch'
       - '.github/workflows/post-0101-maintenance.yml'
 permissions:
   contents: read
@@ -80,6 +81,7 @@ jobs:
             research/upload-bind-5045
             research/unknown-gpu-budget-380
             research/pager-preserve-large-5421
+            research/polaris-67df-374
             research/release-0100/translation
       - uses: actions/download-artifact@v4
         with:
@@ -93,7 +95,7 @@ jobs:
           run-id: 51838008063
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: virage-bundle
-      - name: Verify exact 0.10.1 release source and twenty-nine ordered leaves
+      - name: Verify exact 0.10.1 release source and thirty ordered leaves
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -143,7 +145,8 @@ jobs:
             @{ Path='research/sparse-geometry-5122/sparse-geometry-run-ends.patch'; Sha='43d4f7dc4a005b8aeb4ea8c18fb9595b620f9de9f6c86d21273fbb1df53c5a99'; Tree='9390f64c462ff55315737aa1fbb6d0254dd2cb65' },
             @{ Path='research/upload-bind-5045/upload-single-lookup.patch'; Sha='fa39b883b386f793f2f0e8735fd2c6897742090f4a76df7faf8662028f286278'; Tree='c30a5296ff4269b70ff078999973f64d266e9d1d' },
             @{ Path='research/unknown-gpu-budget-380/unknown-gpu-budget.patch'; Sha='d36d4678c00f070668b81733afae1b475e69ffa9b5a5c026c7f8178c8d37e329'; Tree='0a0171bbca2ca18eb5beaeb5f506ad251e986883' },
-            @{ Path='research/pager-preserve-large-5421/two-block-preserve.patch'; Sha='f7b6743e95ae63ae6177b2bb7210e7f7190fc924f1e4fe675100afacff4372ba'; Tree='a3492226c9410702445e3b7802db528485e71225' }
+            @{ Path='research/pager-preserve-large-5421/two-block-preserve.patch'; Sha='f7b6743e95ae63ae6177b2bb7210e7f7190fc924f1e4fe675100afacff4372ba'; Tree='a3492226c9410702445e3b7802db528485e71225' },
+            @{ Path='research/polaris-67df-374/polaris-67df-8gb-scalar.patch'; Sha='39338dc8a951b89a60c8f1a47b6762a2c799e5e71d251cc09da70cd11e91cde8'; Tree='d972e44fe0407c7146988430082b8fe5d24e3a95' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
@@ -212,7 +215,7 @@ jobs:
             'mips::kept_limit_tests::reentry_soft_preference_keeps_accounting_and_pressure_order',
             'mips::kept_limit_tests::missing_heap_stats_still_enforce_the_kept_limit',
             'cardmem::tests::launch_budget_sources_choose_only_valid_smallest_caps','cardmem::tests::launch_cap_can_only_lower_a_known_budget','cardmem::tests::vega_auto_cap_is_narrow_and_explicit_budget_wins',
-            'vendor::rdna1_confirmed_scalar_prep_is_narrow_and_native_only','vendor::mi50_confirmed_scalar_prep_is_narrow_and_native_only','vendor::polaris_6fdf_confirmed_scalar_prep_is_narrow_and_preserves_other_profiles','vendor::vega20_wine_ring_candidate_is_exact_and_wine_only','mesh_emu::vega20_wine_wide_ring_requires_explicit_safe_plain_local_slot_path','mesh_emu::wide_mesh_ring_requires_exact_adapter_headroom_and_explicit_batch_limit','mesh_emu::wide_mesh_slot_masks_distinguish_both_halves','mesh_emu::batch_local_slots_never_alias_or_exceed_allocated_ring','mesh_emu::grouped_prep_preserves_scalar_fallback_and_explicit_comparisons','mesh_emu::mixed_prep_can_be_disabled_without_bypassing_grouped_policy','mesh_emu::tests::warp_grouped_prep_matches_scalar_indirect_and_hwm_bytes','mesh_emu::tests::warp_mixed_prep_matches_scalar_indirect_and_hwm_bytes','mesh_emu::tests::mesh_switch_matrix','vendor::tests::tool_and_runtime_publish_same_settings',
+            'vendor::rdna1_confirmed_scalar_prep_is_narrow_and_native_only','vendor::mi50_confirmed_scalar_prep_is_narrow_and_native_only','vendor::polaris_6fdf_confirmed_scalar_prep_is_narrow_and_preserves_other_profiles','vendor::polaris_67df_8gb_scalar_prep_is_native_and_capacity_scoped','vendor::vega20_wine_ring_candidate_is_exact_and_wine_only','mesh_emu::vega20_wine_wide_ring_requires_explicit_safe_plain_local_slot_path','mesh_emu::wide_mesh_ring_requires_exact_adapter_headroom_and_explicit_batch_limit','mesh_emu::wide_mesh_slot_masks_distinguish_both_halves','mesh_emu::batch_local_slots_never_alias_or_exceed_allocated_ring','mesh_emu::grouped_prep_preserves_scalar_fallback_and_explicit_comparisons','mesh_emu::mixed_prep_can_be_disabled_without_bypassing_grouped_policy','mesh_emu::tests::warp_grouped_prep_matches_scalar_indirect_and_hwm_bytes','mesh_emu::tests::warp_mixed_prep_matches_scalar_indirect_and_hwm_bytes','mesh_emu::tests::mesh_switch_matrix','vendor::tests::tool_and_runtime_publish_same_settings',
             'dlssfg::release_fg_interval_reads_each_counter_once_and_preserves_the_next_window',
             'benchmark::present_delta_keeps_native_and_generated_separate',
             'dlssfg::generation_source_holds_cover_picture_and_every_overlay_until_private_fence',
