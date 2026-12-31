@@ -1,0 +1,496 @@
+diff --git a/apps/larp/src/main.rs b/apps/larp/src/main.rs
+index e3209f7923445f8da322cdd1bd76a02f1611c4c9..e085d9953f16b446018c12389095cfd403b452ef 100644
+--- a/apps/larp/src/main.rs
++++ b/apps/larp/src/main.rs
+@@ -280,7 +280,7 @@ enum Command {
+     // VILauncher reports the hyphenated spelling (#668).
+     #[command(visible_alias = "nv-profile")]
+     Nvprofile {
+-        #[arg(long, value_parser = ["1024", "2048"])]
++        #[arg(long, value_parser = ["1024", "2048", "off"])]
+         shader_heap_mib: Option<String>,
+     },
+ }
+@@ -608,7 +608,7 @@ mod tests {
+ 
+     #[test]
+     fn nvprofile_accepts_exact_heap_mib_values() {
+-        for mib in ["1024", "2048"] {
++        for mib in ["1024", "2048", "off"] {
+             let cli = Cli::try_parse_from(["vodka", "nvprofile", "--shader-heap-mib", mib]).unwrap();
+             assert!(matches!(cli.command, Command::Nvprofile { shader_heap_mib: Some(value) } if value == mib));
+         }
+diff --git a/crates/larp-gpu/src/nvprofile.rs b/crates/larp-gpu/src/nvprofile.rs
+index 5702aad87eeb17d80aa6e4b1db3353f17cebf3d2..1647093b8e70e8bbfb3dcc4b99d751b338b33046 100644
+--- a/crates/larp-gpu/src/nvprofile.rs
++++ b/crates/larp-gpu/src/nvprofile.rs
+@@ -410,6 +410,35 @@ pub fn ensure() -> Outcome {
+ }
+ 
+ fn ensure_with_request(explicit_mib: Option<&str>) -> Outcome {
++    let env = std::env::var("LARP_NV_SHADER_HEAP_MIB");
++    with_profile_access(explicit_mib, env.as_deref().ok(), || ensure_enabled(explicit_mib, env.as_deref()))
++}
++
++// Guard the entire driver settings path, including library loading and DRS reads.
++// A process-wide opt-out also wins over an explicit profile command.
++fn with_profile_access(explicit: Option<&str>, env: Option<&str>, access: impl FnOnce() -> Outcome) -> Outcome {
++    if explicit == Some("off") || env == Some("off") {
++        tracing::info!("NVIDIA driver profile disabled (off), skipping NVAPI driver settings");
++        return Outcome::NotHere("driver profile disabled by request".into());
++    }
++    access()
++}
++
++#[test]
++fn profile_off_never_enters_driver_access() {
++    assert!(matches!(ensure_with_request(Some("off")), Outcome::NotHere(reason)
++        if reason == "driver profile disabled by request"));
++    for (explicit, env) in [(None, Some("off")), (Some("2048"), Some("off")), (Some("off"), Some("1024"))] {
++        let result = with_profile_access(explicit, env, || panic!("unexpected driver access"));
++        assert!(matches!(result, Outcome::NotHere(reason) if reason == "driver profile disabled by request"));
++    }
++    for env in [None, Some("1024"), Some("2048")] {
++        let result = with_profile_access(None, env, || Outcome::Set(7));
++        assert!(matches!(result, Outcome::Set(7)));
++    }
++}
++
++fn ensure_enabled(explicit_mib: Option<&str>, env: Result<&str, &std::env::VarError>) -> Outcome {
+     // GPU unit tests can create a real host. Keep the test executable out
+     // of the driver's settings database (hodenbaer #1496, 15fe5a33).
+     if cfg!(test) {
+@@ -422,11 +451,10 @@ fn ensure_with_request(explicit_mib: Option<&str>) -> Outcome {
+         Ok(api) => api,
+         Err(why) => return Outcome::NotHere(why),
+     };
+-    let env = std::env::var("LARP_NV_SHADER_HEAP_MIB");
+     let requested = match explicit_mib {
+         Some(value) => parse_heap_mib(value).map(Some),
+         None => match env {
+-            Ok(value) => parse_heap_mib(&value).map(Some),
++            Ok(value) => parse_heap_mib(value).map(Some),
+             Err(std::env::VarError::NotPresent) => Ok(None),
+             Err(error) => Err(error.to_string()),
+         },
+diff --git a/launcher/src-tauri/src/config.rs b/launcher/src-tauri/src/config.rs
+index be6ba0e68fc99491a5cbcc497b7b0296efc7fc4b..1f266b337b7c2293009503f3851119e84a00ca07 100644
+--- a/launcher/src-tauri/src/config.rs
++++ b/launcher/src-tauri/src/config.rs
+@@ -624,7 +624,7 @@ impl Config {
+             launch.prepare_mode = defaults.prepare_mode;
+             dirty = true;
+         }
+-        if !matches!(launch.nv_shader_heap_mib.as_str(), "1024" | "2048") {
++        if !matches!(launch.nv_shader_heap_mib.as_str(), "1024" | "2048" | "off") {
+             eprintln!(
+                 "Repaired invalid launcher config ({scope}): nv_shader_heap_mib {:?} -> {:?}",
+                 launch.nv_shader_heap_mib, defaults.nv_shader_heap_mib
+@@ -832,7 +832,7 @@ impl Config {
+             "Choose a supported shader preparation mode"
+         );
+         ensure!(
+-            matches!(options.nv_shader_heap_mib.as_str(), "1024" | "2048"),
++            matches!(options.nv_shader_heap_mib.as_str(), "1024" | "2048" | "off"),
+             "Choose a supported NVIDIA shader heap request"
+         );
+         ensure!(
+@@ -1342,12 +1342,13 @@ mod tests {
+     fn nv_shader_heap_defaults_to_one_gib_and_round_trips() {
+         let mut config: Config = serde_json::from_str(r#"{"launch": {}}"#).unwrap();
+         assert_eq!(config.launch.nv_shader_heap_mib, "1024");
+-        for mib in ["1024", "2048"] {
++        for mib in ["1024", "2048", "off"] {
+             config.launch.nv_shader_heap_mib = mib.into();
+             config.validate().unwrap();
+             let saved = serde_json::to_value(&config).unwrap();
+             assert_eq!(saved["launch"]["nvShaderHeapMib"], mib);
+-            let restored = serde_json::from_value::<Config>(saved).unwrap();
++            let mut restored = serde_json::from_value::<Config>(saved).unwrap();
++            Config::repair_launch_options(&mut restored.launch, "test");
+             assert_eq!(restored.launch.nv_shader_heap_mib, mib);
+         }
+         config.launch.nv_shader_heap_mib = "1536".into();
+diff --git a/launcher/src-tauri/src/platform/windows/checks.rs b/launcher/src-tauri/src/platform/windows/checks.rs
+index 2a01b7217bb055063e8d78ebd0e108c1aa11ff78..121ad42889109ebbbd5edf3d8ce6276bfd1a1883 100644
+--- a/launcher/src-tauri/src/platform/windows/checks.rs
++++ b/launcher/src-tauri/src/platform/windows/checks.rs
+@@ -811,7 +811,7 @@ pub(crate) fn run_checks(config: &Config, root: &Path, console: &str, texture: &
+     if let Ok(exe) = setup_runner(&config.paths.larp_exe) {
+         if let Some(reason) = crate::cpu::incompatibility(exe) {
+             checks.push(cpu_check(reason));
+-        } else {
++        } else if config.launch.nv_shader_heap_mib != "off" {
+             checks.extend(check_nvprofile(&facts, exe, root, &config.launch.nv_shader_heap_mib));
+         }
+         checks.extend(super::driver_cache::check(&facts, &config.paths.cache_dir));
+@@ -862,6 +862,9 @@ pub(crate) fn apply(id: &str, config: &Config, root: &Path) -> Result<String> {
+             )
+         }
+         SetupFix::NvProfile(exe) => {
++            if config.launch.nv_shader_heap_mib == "off" {
++                bail!("NVIDIA driver profile changes are disabled in Settings.");
++            }
+             if let Some(reason) = crate::cpu::incompatibility(exe) {
+                 bail!(reason);
+             }
+diff --git a/launcher/src-tauri/src/platform/windows/profile.rs b/launcher/src-tauri/src/platform/windows/profile.rs
+index f613fa029667e2726ad22a1b1e9ad72afb29d6ec..9bf82dd1fcd4ebd84b9e4595635ef1b0cec09e5e 100644
+--- a/launcher/src-tauri/src/platform/windows/profile.rs
++++ b/launcher/src-tauri/src/platform/windows/profile.rs
+@@ -39,7 +39,7 @@ pub(crate) fn run_nvprofile_elevated(exe: &Path, root: &Path, mib: &str) -> bool
+ }
+ 
+ pub(crate) fn nvprofile_probe(gpu: Option<&str>, exe: &Path, root: &Path, mib: &str) -> Option<Command> {
+-    if !gpu.is_some_and(|name| name.to_ascii_lowercase().contains("nvidia")) || !exe.is_file() {
++    if mib == "off" || !gpu.is_some_and(|name| name.to_ascii_lowercase().contains("nvidia")) || !exe.is_file() {
+         return None;
+     }
+     let mut probe = command(exe);
+diff --git a/launcher/src-tauri/src/process/plan.rs b/launcher/src-tauri/src/process/plan.rs
+index ef2a0c0315321e2bbf361dd746d85da5c2b903c5..02e3a78524160e4ef15fab030d1a4773a1a0888f 100644
+--- a/launcher/src-tauri/src/process/plan.rs
++++ b/launcher/src-tauri/src/process/plan.rs
+@@ -58,6 +58,10 @@ pub(super) fn configure_for_vendor(
+         kind != Kind::Profile || nvidia,
+         "NVIDIA profile requires an NVIDIA GPU."
+     );
++    ensure!(
++        kind != Kind::Profile || config.launch.nv_shader_heap_mib != "off",
++        "NVIDIA driver profile changes are disabled in Settings."
++    );
+     if !nvidia {
+         config.launch.use_mfg_unlocker = false;
+         config.launch.dlss_int8 = "off".into();
+@@ -67,6 +71,12 @@ pub(super) fn configure_for_vendor(
+     Ok(nvidia)
+ }
+ 
++pub(super) fn with_driver_profile(nvidia: bool, mib: &str, probe: impl FnOnce()) {
++    if nvidia && mib != "off" {
++        probe();
++    }
++}
++
+ pub(super) fn planned(
+     ctx: &LaunchContext,
+     config: &Config,
+@@ -90,6 +100,10 @@ fn planned_with_writes(
+     let create = |write| -> Result<Command> {
+         let mut child = build(ctx, config, root, kind, warp.as_deref(), write, display)?;
+         append_action_args(&mut child, config, kind, translate);
++        // Both Play and shader preparation can create a device, including in exported plans.
++        if config.launch.nv_shader_heap_mib == "off" {
++            child.env("LARP_NV_SHADER_HEAP_MIB", "off");
++        }
+         #[cfg(windows)]
+         if native::chosen(config, kind) {
+             return native::command(&child, config, root, kind);
+diff --git a/launcher/src-tauri/src/process/runner.rs b/launcher/src-tauri/src/process/runner.rs
+index 66f4a916e649fe4d2e75cd9b722ce67aff591196..700737837d24583ba94e2659e817747e5762d0db 100644
+--- a/launcher/src-tauri/src/process/runner.rs
++++ b/launcher/src-tauri/src/process/runner.rs
+@@ -592,11 +592,11 @@ impl Runner {
+                     bindings.display()
+                 ));
+             }
+-            if nvidia {
+-                let mib = &config.launch.nv_shader_heap_mib;
++            let mib = &config.launch.nv_shader_heap_mib;
++            plan::with_driver_profile(nvidia, mib, || {
+                 first.env("LARP_NV_SHADER_HEAP_MIB", mib);
+                 ensure_nvprofile(&config.paths.larp_exe, root, mib, output);
+-            }
++            });
+         }
+         #[cfg(windows)]
+         let native = native::chosen(config, kind);
+diff --git a/launcher/src-tauri/src/process/tests_launch.rs b/launcher/src-tauri/src/process/tests_launch.rs
+index 8979dd46ef702f9186b3fafd9cbc008b8aec66d9..e61a89ba48fca5760ffd33be80f1a85cff9204a6 100644
+--- a/launcher/src-tauri/src/process/tests_launch.rs
++++ b/launcher/src-tauri/src/process/tests_launch.rs
+@@ -1,5 +1,29 @@
+ use super::*;
+ 
++#[test]
++fn profile_off_covers_play_preparation_and_preview() {
++    let temp = tempfile::tempdir().unwrap();
++    let root = temp.path();
++    let mut cfg = shader_config(root);
++    fs::write(&cfg.paths.larp_exe, b"fixture").unwrap();
++    cfg.launch.nv_shader_heap_mib = "off".into();
++    assert!(nvprofile_probe(Some("NVIDIA"), &cfg.paths.larp_exe, root, "off").is_none());
++    assert!(configure_for_vendor(&mut cfg, Kind::Profile, Some(0x10de)).is_err());
++    plan::with_driver_profile(true, "off", || panic!("profile probe attempted"));
++    for value in ["1024", "2048"] {
++        let mut called = false;
++        plan::with_driver_profile(true, value, || called = true);
++        assert!(called);
++    }
++    for kind in [Kind::Shaders, Kind::Play] {
++        let dry = playtest_command(cfg.clone(), kind, 0x10de).unwrap();
++        let live = planned(&LaunchContext, &cfg, root, kind, false).unwrap();
++        for cmd in [dry, live] {
++            assert_eq!(child_env(&cmd, "LARP_NV_SHADER_HEAP_MIB"), Some(std::ffi::OsStr::new("off")));
++        }
++    }
++}
++
+ #[test]
+ fn playtest_export_matches_full_and_play_without_writing() {
+     let temp = tempfile::tempdir().unwrap();
+diff --git a/launcher/src/controls.ts b/launcher/src/controls.ts
+index 66925aff08fa833c7b389ce09cedf704eeb921c8..66c2bf3663084d2a496e7a7f47cb034a1d8d58f0 100644
+--- a/launcher/src/controls.ts
++++ b/launcher/src/controls.ts
+@@ -273,9 +273,9 @@ export const launchFields: LaunchFieldMeta[] = [
+   {
+     key: 'nvShaderHeapMib',
+     label: 'NVIDIA shader heap request',
+-    description: 'Requests a driver virtual address space size, not physical VRAM. Requires administrator approval and a game restart.',
++    description: 'The size sets virtual address space. Changes require a game restart and may need administrator approval. Leaving settings unchanged skips the approval request.',
+     control: 'select',
+-    choices: [['1024', '1 GiB (default)'], ['2048', '2 GiB']],
++    choices: [['1024', '1 GiB (default)'], ['2048', '2 GiB'], ['off', 'Leave driver settings unchanged']],
+   },
+   {
+     key: 'gpuCrashDiagnostics',
+diff --git a/launcher/src/locales/ar.ts b/launcher/src/locales/ar.ts
+index 85a24ebd4f0aab015c99b3ddb708a4335c0c3fef..c75ce86e8cd01bc3952a24796029ca7c3124c86b 100644
+--- a/launcher/src/locales/ar.ts
++++ b/launcher/src/locales/ar.ts
+@@ -21,7 +21,8 @@ export default {
+   "Pilot-only weapon fire (RB), independent of yaw keys. None keeps the original fire mapping.": "إطلاق الأسلحة (RB) أثناء قيادة الطائرة فقط، مستقل عن مفاتيح الانعراج. دون تعيين يبقى الإطلاق الأصلي.",
+   "Air RB": "طيران RB",
+   "NVIDIA shader heap request": "طلب مساحة كومة تظليل NVIDIA",
+-  "Requests a driver virtual address space size, not physical VRAM. Requires administrator approval and a game restart.": "يطلب حجم مساحة العناوين الافتراضية لبرنامج التشغيل، وليس ذاكرة الفيديو الفعلية. يتطلب موافقة المسؤول وإعادة تشغيل اللعبة.",
++  "The size sets virtual address space. Changes require a game restart and may need administrator approval. Leaving settings unchanged skips the approval request.": "يحدد الحجم مساحة العناوين الافتراضية. قد يتطلب تغييره موافقة المسؤول وإعادة تشغيل اللعبة. إبقاء الإعدادات كما هي يتخطى طلب الإذن.",
++  "Leave driver settings unchanged": "إبقاء إعدادات برنامج التشغيل كما هي",
+   "1 GiB (default)": "1 GiB (افتراضي)",
+   "2 GiB": "2 GiB",
+   "NoMesh releases": "إصدارات NoMesh",
+diff --git a/launcher/src/locales/de.ts b/launcher/src/locales/de.ts
+index db835422ceeb8ac255714c94058a7b00c9dfed6c..9640aed85086f3b57ff8948d4adb2b57c308b059 100644
+--- a/launcher/src/locales/de.ts
++++ b/launcher/src/locales/de.ts
+@@ -21,7 +21,8 @@ export default {
+   "Pilot-only weapon fire (RB), independent of yaw keys. None keeps the original fire mapping.": "Waffenfeuer (RB) nur beim Steuern, unabhängig von den Giertasten. Ohne Belegung bleibt die bisherige Feuerbelegung erhalten.",
+   "Air RB": "Flug RB",
+   "NVIDIA shader heap request": "NVIDIA-Shader-Heap-Anforderung",
+-  "Requests a driver virtual address space size, not physical VRAM. Requires administrator approval and a game restart.": "Fordert virtuellen Adressraum des Treibers an, keinen physischen VRAM. Administratorfreigabe und Spielneustart erforderlich.",
++  "The size sets virtual address space. Changes require a game restart and may need administrator approval. Leaving settings unchanged skips the approval request.": "Die Größe bestimmt den virtuellen Adressraum. Änderungen erfordern einen Spielneustart und ggf. Administratorrechte. Ohne Änderung entfällt die Abfrage.",
++  "Leave driver settings unchanged": "Treibereinstellungen unverändert lassen",
+   "1 GiB (default)": "1 GiB (Standard)",
+   "2 GiB": "2 GiB",
+   "NoMesh releases": "NoMesh-Versionen",
+diff --git a/launcher/src/locales/es.ts b/launcher/src/locales/es.ts
+index ed3c5ca58b90d14125ef6e53eff1a09f716ae309..851c2e5451076df41f6aa450531445fd4c979489 100644
+--- a/launcher/src/locales/es.ts
++++ b/launcher/src/locales/es.ts
+@@ -21,7 +21,8 @@ export default {
+   "Pilot-only weapon fire (RB), independent of yaw keys. None keeps the original fire mapping.": "Dispara armas (RB) solo al pilotar, independientemente de las teclas de guiñada. Sin asignar conserva el disparo original.",
+   "Air RB": "Aire RB",
+   "NVIDIA shader heap request": "Solicitud de heap de sombreadores NVIDIA",
+-  "Requests a driver virtual address space size, not physical VRAM. Requires administrator approval and a game restart.": "Solicita espacio de direcciones virtuales del controlador, no VRAM física. Requiere autorización de administrador y reiniciar el juego.",
++  "The size sets virtual address space. Changes require a game restart and may need administrator approval. Leaving settings unchanged skips the approval request.": "El tamaño indica el espacio de direcciones virtuales. Cambiarlo requiere reiniciar el juego y puede pedir permisos de administrador. Mantener los ajustes evita la solicitud.",
++  "Leave driver settings unchanged": "No modificar la configuración del controlador",
+   "1 GiB (default)": "1 GiB (predeterminado)",
+   "2 GiB": "2 GiB",
+   "NoMesh releases": "Versiones de NoMesh",
+diff --git a/launcher/src/locales/fr.ts b/launcher/src/locales/fr.ts
+index 699408a9ad650c29b1945804bf555fec8fd686fa..b2fee4e5bd9685ae501a1920f98989f868a4ba24 100644
+--- a/launcher/src/locales/fr.ts
++++ b/launcher/src/locales/fr.ts
+@@ -23,7 +23,8 @@ export default {
+   "Pilot-only weapon fire (RB), independent of yaw keys. None keeps the original fire mapping.": "Tir (RB) uniquement en pilotant, indépendant des touches de lacet. Sans affectation, le tir conserve sa commande d’origine.",
+   "Air RB": "Air : RB",
+   "NVIDIA shader heap request": "Taille de heap des shaders NVIDIA",
+-  "Requests a driver virtual address space size, not physical VRAM. Requires administrator approval and a game restart.": "Demande un espace d’adresses virtuelles au pilote, pas de VRAM physique. Autorisation administrateur et redémarrage du jeu requis.",
++  "The size sets virtual address space. Changes require a game restart and may need administrator approval. Leaving settings unchanged skips the approval request.": "La taille indique l’espace d’adressage virtuel. Une modification nécessite de relancer le jeu et peut demander des droits administrateur. Conserver les paramètres évite cette demande.",
++  "Leave driver settings unchanged": "Conserver les paramètres du pilote",
+   "1 GiB (default)": "1 GiB (par défaut)",
+   "2 GiB": "2 GiB",
+   "NoMesh releases": "Versions de NoMesh",
+diff --git a/launcher/src/locales/it.ts b/launcher/src/locales/it.ts
+index fd927d9cf19c4adcf6cea04fc393de2c778a3bab..073c6efb3c6a31e10e46c8f5be905256f75cc938 100644
+--- a/launcher/src/locales/it.ts
++++ b/launcher/src/locales/it.ts
+@@ -21,7 +21,8 @@ export default {
+   "Pilot-only weapon fire (RB), independent of yaw keys. None keeps the original fire mapping.": "Fuoco delle armi (RB) solo durante il pilotaggio, indipendente dai tasti di imbardata. Senza assegnazione mantiene il comando di fuoco originale.",
+   "Air RB": "Volo RB",
+   "NVIDIA shader heap request": "Richiesta heap shader NVIDIA",
+-  "Requests a driver virtual address space size, not physical VRAM. Requires administrator approval and a game restart.": "Richiede spazio di indirizzi virtuale al driver, non VRAM fisica. Richiede autorizzazione amministratore e riavvio del gioco.",
++  "The size sets virtual address space. Changes require a game restart and may need administrator approval. Leaving settings unchanged skips the approval request.": "La dimensione indica lo spazio di indirizzi virtuali. La modifica richiede un riavvio del gioco e può richiedere privilegi amministrativi. Mantenere le impostazioni evita la richiesta.",
++  "Leave driver settings unchanged": "Non modificare le impostazioni del driver",
+   "1 GiB (default)": "1 GiB (predefinito)",
+   "2 GiB": "2 GiB",
+   "NoMesh releases": "Versioni NoMesh",
+diff --git a/launcher/src/locales/ja.ts b/launcher/src/locales/ja.ts
+index 2373dbff0bec3dcd25d854d51518f2befb7d2dc6..cb18220a3128f426d7f603607d6cfb15b8907d37 100644
+--- a/launcher/src/locales/ja.ts
++++ b/launcher/src/locales/ja.ts
+@@ -28,7 +28,8 @@ export default {
+   "Mvfg": "MVFG",
+   "Ditto": "Ditto",
+   "NVIDIA shader heap request": "NVIDIA シェーダーヒープの要求サイズ",
+-  "Requests a driver virtual address space size, not physical VRAM. Requires administrator approval and a game restart.": "物理 VRAM ではなく、ドライバーの仮想アドレス空間のサイズを要求します。管理者の承認とゲームの再起動が必要です。",
++  "The size sets virtual address space. Changes require a game restart and may need administrator approval. Leaving settings unchanged skips the approval request.": "サイズは仮想アドレス空間を示します。変更にはゲームの再起動が必要で、管理者の承認を求められる場合があります。設定を変更しない場合は承認を求めません。",
++  "Leave driver settings unchanged": "ドライバー設定を変更しない",
+   "DittoSR": "DittoSR",
+   "MVFG": "MVFG",
+   "HDR10 output": "HDR10 出力",
+diff --git a/launcher/src/locales/ko.ts b/launcher/src/locales/ko.ts
+index af4f38aa22fa237640f7abba9a6b89f7aa112bcb..7dc282b5c9d592f73875a862779601466120abe3 100644
+--- a/launcher/src/locales/ko.ts
++++ b/launcher/src/locales/ko.ts
+@@ -23,7 +23,8 @@ export default {
+   "Pilot-only weapon fire (RB), independent of yaw keys. None keeps the original fire mapping.": "요 키와 별개로 조종 중에만 무기를 발사합니다(RB). 미지정 시 기존 발사 키를 유지합니다.",
+   "Air RB": "항공 RB",
+   "NVIDIA shader heap request": "NVIDIA 셰이더 힙 요청",
+-  "Requests a driver virtual address space size, not physical VRAM. Requires administrator approval and a game restart.": "물리 VRAM이 아닌 드라이버 가상 주소 공간의 크기를 요청합니다. 관리자 승인 및 게임 재시작이 필요합니다.",
++  "The size sets virtual address space. Changes require a game restart and may need administrator approval. Leaving settings unchanged skips the approval request.": "크기는 가상 주소 공간을 나타냅니다. 변경 시 게임을 다시 시작해야 하며 관리자 승인이 필요할 수 있습니다. 설정을 유지하면 승인을 요청하지 않습니다.",
++  "Leave driver settings unchanged": "드라이버 설정 유지",
+   "1 GiB (default)": "1 GiB (기본값)",
+   "2 GiB": "2 GiB",
+   "NoMesh releases": "NoMesh 릴리스",
+diff --git a/launcher/src/locales/pl.ts b/launcher/src/locales/pl.ts
+index 5d93c92505a3ddf47f803c069964ed0298acac44..a3c09117cf31fe561434bb6c2505ed089835bb4e 100644
+--- a/launcher/src/locales/pl.ts
++++ b/launcher/src/locales/pl.ts
+@@ -21,7 +21,8 @@ export default {
+   "Pilot-only weapon fire (RB), independent of yaw keys. None keeps the original fire mapping.": "Ostrzał (RB) tylko podczas pilotowania, niezależny od klawiszy odchylenia. Brak przypisania zachowuje pierwotne sterowanie ostrzałem.",
+   "Air RB": "Lot RB",
+   "NVIDIA shader heap request": "Żądanie sterty shaderów NVIDIA",
+-  "Requests a driver virtual address space size, not physical VRAM. Requires administrator approval and a game restart.": "Żąda przestrzeni adresów wirtualnych sterownika, nie fizycznej pamięci VRAM. Wymaga zgody administratora i ponownego uruchomienia gry.",
++  "The size sets virtual address space. Changes require a game restart and may need administrator approval. Leaving settings unchanged skips the approval request.": "Rozmiar dotyczy wirtualnej przestrzeni adresowej. Zmiana wymaga ponownego uruchomienia gry i może wymagać zgody administratora. Zachowanie ustawień pomija pytanie o zgodę.",
++  "Leave driver settings unchanged": "Pozostaw ustawienia sterownika bez zmian",
+   "1 GiB (default)": "1 GiB (domyślnie)",
+   "2 GiB": "2 GiB",
+   "NoMesh releases": "Wydania NoMesh",
+diff --git a/launcher/src/locales/pt-BR.ts b/launcher/src/locales/pt-BR.ts
+index e13bde065bdf7df2677817e4a08a1e90c0b10953..51768a9b3eb8ef83bd5a54102c5347055b8abae8 100644
+--- a/launcher/src/locales/pt-BR.ts
++++ b/launcher/src/locales/pt-BR.ts
+@@ -21,7 +21,8 @@ export default {
+   "Pilot-only weapon fire (RB), independent of yaw keys. None keeps the original fire mapping.": "Disparo de armas (RB) apenas ao pilotar, independente das teclas de guinada. Sem atribuição mantém o disparo original.",
+   "Air RB": "Aéreo RB",
+   "NVIDIA shader heap request": "Solicitação de heap de shaders NVIDIA",
+-  "Requests a driver virtual address space size, not physical VRAM. Requires administrator approval and a game restart.": "Solicita espaço de endereços virtuais do driver, não VRAM física. Requer autorização de administrador e reiniciar o jogo.",
++  "The size sets virtual address space. Changes require a game restart and may need administrator approval. Leaving settings unchanged skips the approval request.": "O tamanho indica o espaço de endereços virtuais. Alterá-lo requer reiniciar o jogo e pode exigir aprovação do administrador. Manter as configurações evita a solicitação.",
++  "Leave driver settings unchanged": "Manter configurações do driver",
+   "1 GiB (default)": "1 GiB (padrão)",
+   "2 GiB": "2 GiB",
+   "NoMesh releases": "Versões do NoMesh",
+diff --git a/launcher/src/locales/ru.ts b/launcher/src/locales/ru.ts
+index 547bcaebfa5a2cb41ed65e22a85f0199770d77c7..d7fc04fc5549e7ec6ca86169af2b197fbd4a7d35 100644
+--- a/launcher/src/locales/ru.ts
++++ b/launcher/src/locales/ru.ts
+@@ -22,7 +22,8 @@ export default {
+   "Pilot-only weapon fire (RB), independent of yaw keys. None keeps the original fire mapping.": "Стрельба (RB) только при пилотировании, независимо от клавиш рыскания. Без назначения сохраняется исходное управление стрельбой.",
+   "Air RB": "Полёт RB",
+   "NVIDIA shader heap request": "Запрос размера кучи шейдеров NVIDIA",
+-  "Requests a driver virtual address space size, not physical VRAM. Requires administrator approval and a game restart.": "Запрашивает виртуальное адресное пространство драйвера, а не физическую VRAM. Требуются права администратора и перезапуск игры.",
++  "The size sets virtual address space. Changes require a game restart and may need administrator approval. Leaving settings unchanged skips the approval request.": "Размер относится к виртуальному адресному пространству. Изменение требует перезапуска игры и может потребовать прав администратора. При сохранении настроек запрос не появится.",
++  "Leave driver settings unchanged": "Не менять настройки драйвера",
+   "1 GiB (default)": "1 GiB (по умолчанию)",
+   "2 GiB": "2 GiB",
+   "NoMesh releases": "Выпуски NoMesh",
+diff --git a/launcher/src/locales/tr.ts b/launcher/src/locales/tr.ts
+index a3cc8a3a100d4197024de759fc976795abb306c3..0e6c122c83c5fdfbae340d6ae4d9a3e4b0d7a10e 100644
+--- a/launcher/src/locales/tr.ts
++++ b/launcher/src/locales/tr.ts
+@@ -21,7 +21,8 @@ export default {
+   "Pilot-only weapon fire (RB), independent of yaw keys. None keeps the original fire mapping.": "Yalnızca pilotken, sapma tuşlarından bağımsız silah ateşi (RB). Atanmamışsa özgün ateş atamasını korur.",
+   "Air RB": "Hava RB",
+   "NVIDIA shader heap request": "NVIDIA gölgelendirici öbek isteği",
+-  "Requests a driver virtual address space size, not physical VRAM. Requires administrator approval and a game restart.": "Fiziksel VRAM değil, sürücü sanal adres alanı boyutunu ister. Yönetici onayı ve oyunun yeniden başlatılması gerekir.",
++  "The size sets virtual address space. Changes require a game restart and may need administrator approval. Leaving settings unchanged skips the approval request.": "Boyut sanal adres alanını belirtir. Değişiklik oyunun yeniden başlatılmasını ve bazen yönetici onayı gerektirir. Ayarlar korunursa onay istenmez.",
++  "Leave driver settings unchanged": "Sürücü ayarlarını değiştirme",
+   "1 GiB (default)": "1 GiB (varsayılan)",
+   "2 GiB": "2 GiB",
+   "NoMesh releases": "NoMesh sürümleri",
+diff --git a/launcher/src/locales/vi.ts b/launcher/src/locales/vi.ts
+index 91cec81eec893db27b11b7e3af06e90f2d6d7968..c245afd0bc1e421cce32a39d4e0afe65ba6d5d19 100644
+--- a/launcher/src/locales/vi.ts
++++ b/launcher/src/locales/vi.ts
+@@ -2549,7 +2549,8 @@ export default {
+   "Mvfg": "MVFG",
+   "Ditto": "Ditto",
+   "NVIDIA shader heap request": "Yêu cầu kích thước shader heap NVIDIA",
+-  "Requests a driver virtual address space size, not physical VRAM. Requires administrator approval and a game restart.": "Yêu cầu kích thước không gian địa chỉ ảo của trình điều khiển, không phải VRAM vật lý. Cần quyền quản trị viên và khởi động lại game.",
++  "The size sets virtual address space. Changes require a game restart and may need administrator approval. Leaving settings unchanged skips the approval request.": "Kích thước cho biết không gian địa chỉ ảo. Thay đổi cần khởi động lại trò chơi và có thể cần quyền quản trị. Giữ nguyên cài đặt sẽ bỏ qua yêu cầu cấp quyền.",
++  "Leave driver settings unchanged": "Giữ nguyên cài đặt trình điều khiển",
+   "DittoSR": "DittoSR",
+   "MVFG": "MVFG",
+   "HDR peak brightness (nits)": "Độ sáng đỉnh HDR (nit)",
+diff --git a/launcher/src/locales/zh-CN.ts b/launcher/src/locales/zh-CN.ts
+index 569e04625c8101b572b540e865a5fe99d1e4472c..3df47d034823ba0014fb79f858c0fd9c1dc91496 100644
+--- a/launcher/src/locales/zh-CN.ts
++++ b/launcher/src/locales/zh-CN.ts
+@@ -22,7 +22,8 @@ export default {
+   "Pilot-only weapon fire (RB), independent of yaw keys. None keeps the original fire mapping.": "仅在驾驶飞行器时开火（RB），独立于偏航按键。未绑定时保留原有开火映射。",
+   "Air RB": "飞行 RB",
+   "NVIDIA shader heap request": "NVIDIA 着色器堆请求",
+-  "Requests a driver virtual address space size, not physical VRAM. Requires administrator approval and a game restart.": "请求驱动虚拟地址空间大小，而非物理显存。需要管理员授权并重启游戏。",
++  "The size sets virtual address space. Changes require a game restart and may need administrator approval. Leaving settings unchanged skips the approval request.": "1 GiB 和 2 GiB 指驱动虚拟地址空间。更改需要重启游戏，可能需要管理员授权。选择不修改时，保留现有驱动配置并跳过授权请求。",
++  "Leave driver settings unchanged": "不修改驱动配置",
+   "1 GiB (default)": "1 GiB（默认）",
+   "2 GiB": "2 GiB",
+   "NoMesh releases": "NoMesh 发布版本",
+diff --git a/launcher/src/locales/zh-TW.ts b/launcher/src/locales/zh-TW.ts
+index 85bfbbe04ddd9f8c4ead9b8c46dc14e9a1491ac5..260736a7f369d3e94b778be3b1447098b473bb9a 100644
+--- a/launcher/src/locales/zh-TW.ts
++++ b/launcher/src/locales/zh-TW.ts
+@@ -23,7 +23,8 @@ export default {
+   "Pilot-only weapon fire (RB), independent of yaw keys. None keeps the original fire mapping.": "僅在駕駛飛行器時開火（RB），獨立於偏航按鍵。未綁定時保留原有開火對應。",
+   "Air RB": "飛行 RB",
+   "NVIDIA shader heap request": "NVIDIA 著色器堆積請求",
+-  "Requests a driver virtual address space size, not physical VRAM. Requires administrator approval and a game restart.": "請求驅動程式虛擬位址空間大小，而非實體顯示記憶體。需要管理員授權並重新啟動遊戲。",
++  "The size sets virtual address space. Changes require a game restart and may need administrator approval. Leaving settings unchanged skips the approval request.": "1 GiB 和 2 GiB 指驅動程式虛擬位址空間。變更後須重新啟動遊戲，且可能需要管理員授權。選擇不修改時會保留現有設定並略過授權要求。",
++  "Leave driver settings unchanged": "不修改驅動程式設定",
+   "1 GiB (default)": "1 GiB（預設）",
+   "2 GiB": "2 GiB",
+   "NoMesh releases": "NoMesh 發布版本",
+diff --git a/launcher/src/pages/settings/rows.ts b/launcher/src/pages/settings/rows.ts
+index 1bfd7cc36ef10ca0d459cb595e291a06682dd3ed..8ffcfe5e340663fdd30894a5fdc032eda728fa16 100644
+--- a/launcher/src/pages/settings/rows.ts
++++ b/launcher/src/pages/settings/rows.ts
+@@ -119,7 +119,7 @@ function fields(keys: string[], filtering = false): string {
+       case 'buttons': return renderSubviewLink('buttons')
+       case 'shaderReplace': return renderPathSettingRow('shaderReplace')
+       case 'nvShaderHeapMib': return state.boot?.platform?.profile !== false && isNvidiaGpu() ? renderFieldByKey(key) : ''
+-      case 'driverProfile': return state.boot?.platform?.profile !== false && isNvidiaGpu() ? `<div class="setting-row" data-row-key="driverProfile">
++      case 'driverProfile': return state.config.launch.nvShaderHeapMib !== 'off' && state.boot?.platform?.profile !== false && isNvidiaGpu() ? `<div class="setting-row" data-row-key="driverProfile">
+         <div class="setting-info">
+           <div class="setting-label-row">
+             <span class="setting-label">${tx('NVIDIA Driver Shader Profile')}</span>
+diff --git a/launcher/src/types.ts b/launcher/src/types.ts
+index 32db5fb311badbc1e09a5c6849e627ed7b27fe0a..3634462dc853440b9956bde3b6018d8f5069c7f8 100644
+--- a/launcher/src/types.ts
++++ b/launcher/src/types.ts
+@@ -55,7 +55,7 @@ export interface LaunchOptions {
+   subrenderWorkers: number
+   lazyPipelines: boolean
+   prepareMode: 'full' | 'balanced' | 'fast'
+-  nvShaderHeapMib: '1024' | '2048'
++  nvShaderHeapMib: '1024' | '2048' | 'off'
+   hidePipelineBanner: boolean
+   autoMinimize: boolean
+   autoRuntimes: boolean
+diff --git a/launcher/tests/localization.test.mjs b/launcher/tests/localization.test.mjs
+index 4dd88d9aee631548f30e8db7540036439ea837e1..47e3ec8606ecf9bc8ff97c33dc03b9a51cabb433 100644
+--- a/launcher/tests/localization.test.mjs
++++ b/launcher/tests/localization.test.mjs
+@@ -282,10 +282,10 @@ test('Vietnamese covers the native descriptions used when the launcher has no sh
+   assert.deepEqual([...descriptions].filter(key => !vi[key]?.trim()), [])
+ })
+ 
+-test('NVIDIA shader heap has exactly two persisted choices', async () => {
++test('NVIDIA shader heap includes an explicit driver profile opt-out', async () => {
+   const field = launchFields.find(field => field.key === 'nvShaderHeapMib')
+   assert.equal(field.control, 'select')
+-  assert.deepEqual(field.choices, [['1024', '1 GiB (default)'], ['2048', '2 GiB']])
++  assert.deepEqual(field.choices, [['1024', '1 GiB (default)'], ['2048', '2 GiB'], ['off', 'Leave driver settings unchanged']])
+   assert.ok(read('../src/pages/settings/rows.ts').includes("case 'nvShaderHeapMib': return state.boot?.platform?.profile !== false && isNvidiaGpu() ? renderFieldByKey(key)"))
+ })
+ 

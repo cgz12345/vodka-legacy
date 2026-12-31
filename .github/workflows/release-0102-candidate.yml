@@ -159,7 +159,8 @@ jobs:
             @{ Path='research/near-textures-466/near-texture.patch'; Sha='71fc4ab1d6c93763fb243d23b1ed317c4d83d73c5c61ab40ab84afb4ae5b067a'; Tree='9a1433f5f3cb1922390c850ca5799dbb799cbcb0' },
             @{ Path='research/xefg-consistent-present-373/present-receipt.patch'; Sha='f34c793f372e41dc8d42c01b4102c1fa942cfac431b8ef0316b6ad53d233faf2'; Tree='23aad1d963bacc478c11e927a6e00e3dd2f655b8' },
             @{ Path='research/owned-texture-release-1083/owned-release.patch'; Sha='f6493562935f693ac864e76f37708d8d02044219317caa7d28dc9fa85ec0a2f8'; Tree='eff42fa3c6f0b73c8391685563f26e355cb38dcc'; Reverse=$true },
-            @{ Path='research/release-0102/version-and-notes.patch'; Sha='48c32dc743c24953e3cc2787d73e0c1da7f3a63e649d51d8692fee5c360f413c'; Tree='0b4de8510170ab6e9e19396839f942cdb8ab52cd' }
+            @{ Path='research/release-0102/version-and-notes.patch'; Sha='48c32dc743c24953e3cc2787d73e0c1da7f3a63e649d51d8692fee5c360f413c'; Tree='0b4de8510170ab6e9e19396839f942cdb8ab52cd' },
+            @{ Path='research/release-0102/nvprofile-opt-out.patch'; Sha='d05566190637f257981b65b17e2c40d546fbede52839e0961e5d17c522d1ec7f'; Tree='167a2da461017dc985c9ca20514789364f01f6c6' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
@@ -273,6 +274,8 @@ jobs:
             'dlssfg::private_fg_drop_classes_partition_the_original_total',
             'dlssfg::tests::pair_deadline_is_relative_to_actual_entry_even_when_present_blocks',
             'pipeline::indirect_compute_refusal_receipts_are_bounded_and_keep_known_keys',
+            'nvprofile::profile_off_never_enters_driver_access',
+            'nvprofile::gpu_tests_leave_the_driver_profile_alone',
             'pipeline::manifest::tests::runtime_switches_preserve_blob_and_manifest_identity',
             'pipeline::manifest::tests::runtime_changes_reuse_entries_but_description_inputs_do_not',
             'poolheap::alias_policy_tests::focus_output_targets_are_opt_in_and_disjoint_on_both_packers',
@@ -329,6 +332,7 @@ jobs:
         run: |
           if (Select-String -Path apps/larp/src/mips.rs,crates/larp-gpu/src/texevents.rs -SimpleMatch 'owned_released') { throw 'Isolated callback unexpectedly remains' }
           $tests = @(
+            'tests::nvprofile_accepts_exact_heap_mib_values',
             'mips::row_tests::release_flag40_keeps_borrowed_memory_and_releases_the_object',
             'mips::row_tests::release_flag40_drops_the_loaded_field_reference_after_parts'
           )
@@ -390,6 +394,10 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if (-not (Select-String -Path ../../launcher-source-tests.log -SimpleMatch 'watchdog_direct_caller_must_match_primary_title_image_and_site ... ok')) { throw 'Exact watchdog direct caller regression missing' }
           $budgetTests = @(
+            'config::tests::nv_shader_heap_defaults_to_one_gib_and_round_trips',
+            'process::tests_launch::profile_off_covers_play_preparation_and_preview',
+            'process::tests_launch::playtest_export_matches_full_and_play_without_writing',
+            'process::tests_launch::playtest_migrates_legacy_launch_settings_like_gui_without_saving',
             'budget::tests::shared_launcher_cases',
             'budget::tests::iris_xe_without_budget_is_unknown_and_observed_budget_resolves_it',
             'diagnostics::tests::fit_stamp_uses_saved_features_and_is_quiet_with_headroom'
