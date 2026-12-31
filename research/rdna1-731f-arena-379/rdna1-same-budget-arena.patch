@@ -1,0 +1,275 @@
+diff --git a/crates/larp-gpu/src/mesh_emu.rs b/crates/larp-gpu/src/mesh_emu.rs
+index c26e0dea3fe9ecfc52ca95d2055b85092d841d9e..c8e8390448133ab6ff4ef7615d5db381ab2e7a40 100644
+--- a/crates/larp-gpu/src/mesh_emu.rs
++++ b/crates/larp-gpu/src/mesh_emu.rs
+@@ -2995,6 +2995,91 @@ fn arena_pool_allowed(arena_size: u64, arena_count: usize, compact_size: u64, sl
+     arena_pool_bytes(arena_size, arena_count, compact_size, slots) <= allowance
+ }
+ 
++// #379: try fewer, larger arenas without increasing the nominal scratch pool.
++// Preserve the existing per-draw 32 MiB output cap; never make grouped prep
++// available or increase the per-draw group range. Smaller rotation depth is
++// an explicit experiment, not a default performance promise.
++fn rdna1_same_budget_arena_allowed(requested: bool, exact_native_adapter: bool,
++    arch_known: bool, uma: bool, dedicated: u64, local: Option<(u64,u64)>,
++    plain_scalar: bool, overrides: bool, compact_size: u64) -> bool {
++    const MIB: u64 = 1 << 20;
++    if !requested || !exact_native_adapter || !arch_known || uma || !plain_scalar
++        || overrides || dedicated != 6 << 30 || compact_size != 64 << 10 {
++        return false;
++    }
++    let baseline = arena_pool_bytes(32*MIB, 4, compact_size, RING);
++    let trial = arena_pool_bytes(64*MIB, 2, compact_size, RING);
++    local.is_some_and(|(budget,used)| budget > 0 && budget < dedicated
++        && trial <= baseline
++        && arena_pool_allowed(32*MIB,4,compact_size,RING,budget)
++        && arena_pool_allowed(64*MIB,2,compact_size,RING,budget)
++        // Keep a further 256 MiB above the whole nominal scratch pool
++        // for small committed resources and changing startup allocation.
++        && budget.saturating_sub(used) >= baseline.saturating_add(256*MIB))
++}
++
++#[test]
++fn rdna1_same_budget_arena_admission_and_footprint() {
++    const MIB: u64 = 1 << 20;
++    let dedicated = 6 << 30;
++    let budget = 5202*MIB;
++    let baseline = arena_pool_bytes(32*MIB,4,64<<10,RING);
++    assert_eq!(baseline, 140*MIB);
++    assert_eq!(baseline, arena_pool_bytes(64*MIB,2,64<<10,RING));
++    let used = budget - baseline - 256*MIB;
++    let check = |requested, exact, known, uma, d, local, scalar, overrides, compact|
++        rdna1_same_budget_arena_allowed(requested,exact,known,uma,d,local,scalar,overrides,compact);
++    assert!(check(true,true,true,false,dedicated,Some((budget,used)),true,false,64<<10));
++    assert!(!check(true,true,true,false,dedicated,Some((budget,used+1)),true,false,64<<10));
++    assert!(!check(true,true,true,false,dedicated,Some((budget,budget+1)),true,false,64<<10));
++    assert!(!check(true,true,true,false,dedicated,None,true,false,64<<10));
++    assert!(!check(true,true,true,false,dedicated,Some((0,0)),true,false,64<<10));
++    assert!(!check(true,true,true,false,dedicated,Some((dedicated,0)),true,false,64<<10));
++    assert!(!check(true,true,true,false,8<<30,Some((budget,0)),true,false,64<<10));
++    assert!(!check(true,true,true,false,dedicated,Some((budget,0)),true,false,128<<10));
++    for (requested,exact,known,uma,scalar,overrides) in [
++        (false,true,true,false,true,false),
++        (true,false,true,false,true,false),
++        (true,true,false,false,true,false),
++        (true,true,true,true,true,false),
++        (true,true,true,false,false,false),
++        (true,true,true,false,true,true),
++    ] {
++        assert!(!check(requested,exact,known,uma,dedicated,Some((budget,0)),scalar,overrides,64<<10));
++    }
++    assert_eq!((32*MIB).min(64*MIB),32*MIB);
++}
++
++// An incomplete trial never escapes: the first allocation is dropped when
++// the second fails, before the caller starts its ordinary fallback.
++fn try_exact_arena_pool<A,S>(eligible: bool, arenas: impl FnOnce() -> Option<A>,
++    slots: impl FnOnce() -> Option<S>) -> Option<(A,S)> {
++    if !eligible { return None; }
++    let arenas = arenas()?;
++    let slots = slots()?;
++    Some((arenas,slots))
++}
++
++#[test]
++fn rdna1_same_budget_trial_is_atomic_and_default_off() {
++    use std::cell::Cell;
++    struct Lease<'a>(&'a Cell<u32>);
++    impl Drop for Lease<'_> {
++        fn drop(&mut self) { self.0.set(self.0.get()+1); }
++    }
++    let dropped = Cell::new(0);
++    assert!(try_exact_arena_pool(false,||Some(Lease(&dropped)),||Some(())).is_none());
++    assert_eq!(dropped.get(),0);
++    assert!(try_exact_arena_pool(true,||None::<Lease<'_>>,|| -> Option<()> { panic!("slot allocator after arena failure") }).is_none());
++    assert_eq!(dropped.get(),0);
++    assert!(try_exact_arena_pool(true,||Some(Lease(&dropped)),||None::<()>).is_none());
++    assert_eq!(dropped.get(),1);
++    let both = try_exact_arena_pool(true,||Some(Lease(&dropped)),||Some(Lease(&dropped))).unwrap();
++    assert_eq!(dropped.get(),1);
++    drop(both);
++    assert_eq!(dropped.get(),3);
++}
++
+ // Try the original arena preference order at the largest feasible
+ // actual ring first, then the same choices for smaller rings. Previously
+ // an impossible 64-slot budget could reject all arenas before a 32/16/8
+@@ -3347,76 +3432,71 @@ fn create_buffers(h: &Host) -> Option<Buffers> {
+         requested_ring.filter(|&v|v>0 && v<=RING).unwrap_or(RING)
+     };
+ 
++    let rdna1_arena_requested = std::env::var_os("LARP_RDNA1_731F_SAME_BUDGET_ARENA").is_some_and(|v|v=="1");
++    let rdna1_exact = rdna1_arena_requested && crate::vendor::rdna1_731f_arena_candidate();
++    let rdna1_plain_scalar = rdna1_arena_requested && plain_wide_ring && !grouped_prep_enabled()
++        && !arena_probe::enabled() && !crate::host::HostList::close_trace_enabled();
++    let rdna1_overrides = [
++        "LARP_MESH_ARENA_MB", "LARP_MESH_ARENA_BALANCED", "LARP_MESH_EMU_MB",
++        "LARP_MESH_EMU_RING", "LARP_MESH_EMU_BATCH_LIMIT", "LARP_PRETEND_CARD_MB",
++        "LARP_MESH_INDIRECT_SPLIT", "LARP_MESH_BATCH_LOCAL_SLOTS",
++    ].iter().any(|name| std::env::var_os(name).is_some());
++    let rdna1_arena_eligible = rdna1_same_budget_arena_allowed(
++        rdna1_arena_requested, rdna1_exact, arch_known, uma, dedicated, local,
++        rdna1_plain_scalar, rdna1_overrides || target_ring != RING, preferred_compact_size);
++    if rdna1_arena_requested {
++        tracing::info!(eligible=rdna1_arena_eligible, exact_native_731f=rdna1_exact,
++            plain_scalar=rdna1_plain_scalar, overrides=rdna1_overrides,
++            arch_known, uma, dedicated_mb=dedicated>>20, budget_mb=budget>>20,
++            headroom_mb=?local.map(|(total,used)|total.saturating_sub(used)>>20),
++            "RDNA1 same-budget arena opt-in admission (allocation may still fall back)");
++    }
++
++    let allocate_arenas = |ring_budget: usize, arena_size: u64, arena_count: usize| -> Option<Vec<Arena>> {
++        let mut made = Vec::with_capacity(arena_count);
++        for _ in 0..arena_count {
++            let output = h.uav_buffer_now(arena_size)?;
++            let indirect = h.uav_buffer_now((ring_budget.max(RING) as u64) * ARENA_INDIRECT_STRIDE)?;
++            // SAFETY: valid GPU buffers.
++            let (output_va, indirect_va) = unsafe {
++                (output.GetGPUVirtualAddress(), indirect.GetGPUVirtualAddress())
++            };
++            made.push(Arena { output, output_va, indirect, indirect_va });
++        }
++        Some(made)
++    };
++    let allocate_slots = |count: usize, compact_size: u64| -> Option<Vec<Slot>> {
++        let mut made = Vec::with_capacity(count);
++        for idx in 0..count {
++            let indirect = h.uav_buffer_now(64)?;
++            let slot_map = h.uav_buffer_now(u64::from(MAX_GROUP_CAP) * 4)?;
++            let compact = h.uav_buffer_now(compact_size)?;
++            // SAFETY: valid GPU buffers.
++            let (indirect_va, slot_map_va, compact_va) = unsafe {
++                (indirect.GetGPUVirtualAddress(), slot_map.GetGPUVirtualAddress(), compact.GetGPUVirtualAddress())
++            };
++            made.push(Slot { index:idx, indirect, indirect_va, slot_map, slot_map_va, compact, compact_va });
++        }
++        Some(made)
++    };
+     let (compact_size, (ring_budget, arena_bytes, arenas, slots)) = try_compact_pool(
+         preferred_compact_size, |compact_size| {
+-            let mut chosen_arenas = None;
+-            for (ring_budget, arena_size, arena_count) in arena_pool_candidates(
+-                &arena_candidates, preferred_arenas, compact_size, target_ring, memory,
++            // A trial is all-or-nothing: if any arena or any of the 64 slots
++            // fails, release all its resources before the unchanged normal
++            // allocation order. Never keep a partial experimental pool.
++            if let Some((arenas,slots)) = try_exact_arena_pool(
++                rdna1_arena_eligible && compact_size == preferred_compact_size,
++                ||allocate_arenas(RING,64<<20,2), ||allocate_slots(RING,compact_size),
+             ) {
+-                let mut made = Vec::with_capacity(arena_count);
+-                let mut ok = true;
+-                for _ in 0..arena_count {
+-                    let Some(output) = h.uav_buffer_now(arena_size) else {
+-                        ok = false;
+-                        break;
+-                    };
+-                    let Some(indirect) = h.uav_buffer_now((ring_budget.max(RING) as u64) * ARENA_INDIRECT_STRIDE) else {
+-                        ok = false;
+-                        break;
+-                    };
+-                    // SAFETY: valid GPU buffers.
+-                    let (output_va, indirect_va) = unsafe {
+-                        (output.GetGPUVirtualAddress(), indirect.GetGPUVirtualAddress())
+-                    };
+-                    made.push(Arena { output, output_va, indirect, indirect_va });
+-                }
+-                if ok && made.len() == arena_count {
+-                    chosen_arenas = Some((ring_budget, arena_size, made));
+-                    break;
+-                }
++                return Some((RING,64<<20,arenas,slots));
+             }
+-            let (ring_budget, arena_bytes, arenas) = chosen_arenas?;
+-            let mut chosen_slots = None;
+-            for count in mesh_ring_candidates(ring_budget) {
+-                let mut made = Vec::with_capacity(count);
+-                let mut ok = true;
+-                for idx in 0..count {
+-                    let Some(indirect) = h.uav_buffer_now(64) else {
+-                        ok = false;
+-                        break;
+-                    };
+-                    let Some(slot_map) = h.uav_buffer_now(u64::from(MAX_GROUP_CAP) * 4) else {
+-                        ok = false;
+-                        break;
+-                    };
+-                    let Some(compact) = h.uav_buffer_now(compact_size) else {
+-                        ok = false;
+-                        break;
+-                    };
+-                    // SAFETY: valid GPU buffers.
+-                    let (indirect_va, slot_map_va, compact_va) = unsafe {
+-                        (
+-                            indirect.GetGPUVirtualAddress(),
+-                            slot_map.GetGPUVirtualAddress(),
+-                            compact.GetGPUVirtualAddress(),
+-                        )
+-                    };
+-                    made.push(Slot {
+-                        index: idx,
+-                        indirect,
+-                        indirect_va,
+-                        slot_map,
+-                        slot_map_va,
+-                        compact,
+-                        compact_va,
+-                    });
+-                }
+-                if ok && made.len() == count {
+-                    chosen_slots = Some(made);
+-                    break;
+-                }
+-            }
+-            let slots = chosen_slots?;
++            let (ring_budget, arena_bytes, arenas) = arena_pool_candidates(
++                &arena_candidates, preferred_arenas, compact_size, target_ring, memory,
++            ).find_map(|(ring_budget, arena_size, arena_count)| {
++                allocate_arenas(ring_budget,arena_size,arena_count)
++                    .map(|arenas|(ring_budget,arena_size,arenas))
++            })?;
++            let slots = mesh_ring_candidates(ring_budget).find_map(|count|allocate_slots(count,compact_size))?;
+             Some((ring_budget, arena_bytes, arenas, slots))
+         },
+     )?;
+@@ -3508,6 +3588,8 @@ fn create_buffers(h: &Host) -> Option<Buffers> {
+         wide_ring_admitted = wide_ring,
+         vega20_wide_ring_admitted = vega20_wide_ring && slots.len() == RING_MAX,
+         pool_mb,
++        rdna1_same_budget_arena_admitted = rdna1_arena_eligible
++            && arenas.len() == 2 && arena_bytes == 64 << 20 && slots.len() == RING,
+         balanced_arena_requested = balanced,
+         pascal_large_arena_requested = balanced_mode.as_deref() == Some("128"),
+         pascal_large_arena_admitted = large_pascal,
+diff --git a/crates/larp-gpu/src/vendor.rs b/crates/larp-gpu/src/vendor.rs
+index 24e18b770ea84e098646ad1e65933270abfbc3be..62601a88fa2960276cb50f6d31c9becc0fa384b0 100644
+--- a/crates/larp-gpu/src/vendor.rs
++++ b/crates/larp-gpu/src/vendor.rs
+@@ -583,6 +583,27 @@ pub(crate) fn gtx1080ti_large_arena() -> bool {
+     HOST.get().is_some_and(|host| gtx1080ti_large_arena_for(host.vendor, host.device_id, host.translator.wine))
+ }
+ 
++// #379: only the observed native PCI 731f path, not the entire RDNA1 family.
++fn rdna1_731f_arena_for(vendor: Vendor, device: u32, wine: bool) -> bool {
++    vendor == Vendor::Amd && device == 0x731f && !wine
++}
++
++pub(crate) fn rdna1_731f_arena_candidate() -> bool {
++    HOST.get().is_some_and(|host| rdna1_731f_arena_for(host.vendor, host.device_id, host.translator.wine))
++}
++
++#[test]
++fn rdna1_731f_arena_candidate_is_exact_and_native_only() {
++    for vendor in [Vendor::Amd, Vendor::Nvidia, Vendor::Other(0)] {
++        for id in [0, 0x66a1, 0x66af, 0x67df, 0x6fdf, 0x731f, 0x7340, 0x73df] {
++            for wine in [false, true] {
++                assert_eq!(rdna1_731f_arena_for(vendor, id, wine),
++                    vendor == Vendor::Amd && id == 0x731f && !wine);
++            }
++        }
++    }
++}
++
+ // #377: exact Radeon VII PCI identity on Wine. This qualifies only
+ // the opt-in wide-ring experiment, not any other translator/vendor policy.
+ fn vega20_wine_ring_for(vendor: Vendor, device: u32, wine: bool) -> bool {
