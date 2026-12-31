@@ -157,7 +157,7 @@ The current Vodka 0.8.1 integration is developed on [`vodka-dev`](https://github
 ### Your first PR
 
 1. Fork the repository and branch from [`vodka-dev`](https://github.com/cgz12345/vodka-legacy/tree/vodka-dev). Target that branch for new PRs.
-2. Pick an open issue, investigate it, and make a focused change. For Vodka, keep the reproducible changes in `tools/vodka070_merge/`, `vodka-port/` and the integration tooling rather than committing the generated source tree.
+2. Pick an open issue, investigate it, and make a focused change. For current Vodka Legacy 0.10.x, reconstruct the exact candidate and keep reproducible source patches in the wrapper, rather than committing the generated source tree.
 3. Open a PR, link the issue, explain the suspected cause and what you changed. Include your GPU, driver, before/after results and what you have or have not tested.
 
 **Small PRs are welcome!** You don't need to fix everything. Feel free to use Codex, Claude Code, Cursor or any other AI tool. Just tell us what you changed and whether you were able to test it. Thanks for helping!
@@ -255,9 +255,9 @@ This comparison covers [Vodka 89c42a0](https://github.com/cgz12345/vodka-legacy/
 
 ### Build from source
 
-**Reproduce v0.9.2-a:** use the exact matching source archive and source ledger from the [v0.9.2-a release](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.9.2-a). For ongoing development, see the [0.9.2 developer workflow](https://github.com/cgz12345/vodka-legacy/blob/vodka-dev/docs/DEVELOPING_VODKA_092.md).
+**Current 0.10.x development (Continued 1.1.3):** see [Developing Vodka Legacy 0.10.x](docs/DEVELOPING_CONTINUED_LEGACY.md). Reconstruct the exact cumulative candidate using the published 0.10.1 source archive and the ordered, digest-checked maintenance leaves. Edit the reconstructed source and submit a focused patch against the verified tree. Target new PRs to `vodka-continued-dev`.
 
-**Working on the current Vodka development branch?** Start with [Developing Vodka Legacy 0.9.2](docs/DEVELOPING_VODKA_092.md). It explains the three checkouts, how to generate and edit the exact Legacy candidate, how to build/test it, and how to export a verified source patch and manifest for a PR. Do not edit the historical `larp/` tree for new 0.9.2 runtime changes.
+**Historical v0.9.2-a replay:** use its exact [release source archive and ledger](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.9.2-a) and the [0.9.2 developer workflow](https://github.com/cgz12345/vodka-legacy/blob/vodka-dev/docs/DEVELOPING_VODKA_092.md). This is not the current 0.10.x development path.
 
 The instructions below reproduce older published releases; they are not the current development workflow.
 
@@ -278,7 +278,7 @@ python tools/prepare-vodka075.py --vodka vodka-base --out vodka-candidate --ledg
 python tools/verify-vodka071-source.py --source vodka-candidate --ledger candidate076.json --expected-tree afb2758358de1e55bb12284484bfd3d0a811c8c9
 ```
 
-Use a new output directory. Build from `vodka-candidate` following the remaining workflow steps. Deploy the matching shader replacements and runtimes together; do not mix files from different releases. For new development, use [`vodka-dev`](https://github.com/cgz12345/vodka-legacy/tree/vodka-dev) and its current integration workflow rather than assuming the release tree stays current.
+Use a new output directory. Build from `vodka-candidate` following the remaining workflow steps. Deploy the matching shader replacements and runtimes together; do not mix files from different releases. For new 0.10.x development, use [`vodka-continued-dev`](https://github.com/cgz12345/vodka-legacy/tree/vodka-continued-dev) and its current integration workflow rather than assuming the release tree stays current.
 
 **Historical 0.7.1 reconstruction:** the [original workflow](.github/workflows/vodka-070-full.yml) and [migration notes](docs/vodka-070-backport.md) document the older path. In a clean checkout (Git with LF line endings, Python 3, PowerShell):
 
