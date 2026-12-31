@@ -8,6 +8,8 @@ The 32-leaf candidate at [workflow run 52967161289](https://github.com/cgz12345/
 
 The default-off [near-camera texture detail experiment](../research/near-textures-466/README.md) preserves one adaptive mip for two near detail bands only at low/moderate pressure, honoring manual detail and existing high/emergency policy. Exact regression coverage also verifies existing heap-trim and preload safeguards reviewed in the [upstream PR 1052/935 audit](../research/upstream-1052-935/README.md). The prior [same-budget Polaris arena trial](../research/polaris-67df-arena-374/README.md) remains default-off, two 128 MiB arenas instead of four 64 MiB under exact PCI, capacity, budget and headroom gates. Both trials require physical comparison; neither establishes visual recovery or improved FPS. The #374 occasional device reset remains unresolved.
 
+The 33-leaf build adds [consistent XeSS presentation observations](../research/xefg-consistent-present-373/README.md): the shared latest multiplier now uses the same validated receipt as the rate counter, including failed queries, failed generation or plain presents. This is a concrete stale-state correction, not a proven stutter or FPS fix. CI is pending.
+
 ## What is included in maintenance
 
 | Area | Source behavior | Evidence and boundaries |
