@@ -1,0 +1,17 @@
+# Continued PR 1052 and 935 applicability audit
+
+Reviewed 2026-12-31 UTC against the reconstructed 31-leaf source tree `591be4ece2ed19e372444846154037e62a70ee75`. The official release is still 0.10.1 (Continued 1.1.3). Upstream tags now include stable 1.1.5 (`c978c8851fe659db5a63454476f54d959ac47920`) and 1.1.6-beta.1 (`6b3bc01a1df8499f81d22b33fbb3b3b10b7bb34c`); neither is a new Legacy baseline.
+
+## [PR 1052](https://git.gtahub.st/ClemEsBot1/vodka-continued/pulls/1052) – texture heap hysteresis
+
+Reviewed open PR head `61a80a16778a47cd0af5400d73698676fb515d4a`, against 1.1.5. It changes newer `texheap.rs` and `pipeline/manifest.rs`: the newer code unconditionally set drop-empty for tight budgets, and the proposed automatic mode instead retains an empty block below target. Reported upstream tests on a 1080p DLSS/RR/DLSS-FG configuration show 74.0 median FPS for both auto/off, but auto lower peak VRAM by 397 MB compared with off. That is neither a measured gain versus the old eager policy nor Legacy old-GPU evidence.
+
+Our exact source has no `set_drop_empty` Rust API or tight-budget override in `texheap.rs`; `D3D12MemAlloc.cpp` already keeps the first empty block for hysteresis unless a budget is exceeded, and deletes a second empty block. `sessionwatch.rs::memory_maintenance` trims empty texture blocks every eligible 5-second interval only when known usage is at least 87.5% of budget (`texture_trim_pressure`), invoking `larp_d3d12ma_trim_empty`, which removes up to four empty blocks per pool. No unconditional under-10-GiB new eager behavior is present. Do not introduce the newer shim/interface to fix a regression not present here, or an always-retain switch that disables actual emergency trimming. The existing exact test `sessionwatch::texture_heap_trim_starts_before_budget_exhaustion` can guard the threshold.
+
+## [PR 935](https://git.gtahub.st/ClemEsBot1/vodka-continued/pulls/935) – deferred preload memory floors
+
+Reviewed open PR metadata head `c4c5653c974acfcc3ccde171b5fd28155d255939`, base 1.1.6-beta.1. The PR diff endpoint returned an empty body and files endpoint null; its description reports a newer deferred retry state `PAUSED_OUT`, 1.5/1.75 GiB floor/resume, nine scheduler tests. Do not claim that its code was independently inspected or directly merged.
+
+Our source has a different preload scheduler. In `pipeline/make.rs`, default Auto uses drawn floor 2 GiB and unseen shadow/predicted 4 GiB, while explicit Force uses 1.5 GiB; resume margin is 512 MiB in each case. The check uses both free physical RAM and commit, has per-tier paused state, compare-and-exchange against stale samples, and separately gates bulk-worker slots at 1/2/3 GiB. The stated newer low-memory race is not demonstrated in this scheduler, and lowering our default thresholds would not be a fix. Preserve existing behavior; explicitly run `pipeline::make::tests::late_preload_sample_cannot_restart_a_paused_group`, `pipeline::make::tests::paused_preloads_require_fresh_physical_and_commit_margin_to_resume` and `pipeline::make::tests::preload_no_depth_mode_parsing_and_ram_floors` in the next cumulative CI after confirming exact module names.
+
+No source patch is warranted from these PRs at present. Separately staged near-detail PR 466 experiment is default-off, and its validation remains pending. Future evidence should measure the actual pressure levels, heap occupancy and native game frame intervals on the exact Legacy candidate, not infer a speedup from unrelated upstream hardware.
