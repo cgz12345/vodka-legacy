@@ -1,0 +1,68 @@
+diff --git a/crates/larp-gpu/src/residency/async_paging.rs b/crates/larp-gpu/src/residency/async_paging.rs
+index 0e0990ac6248e33d4123a44b2778552e801c99ae..44e2077e2ab283e873b246a77c56682ea5f4ad86 100644
+--- a/crates/larp-gpu/src/residency/async_paging.rs
++++ b/crates/larp-gpu/src/residency/async_paging.rs
+@@ -134,19 +134,39 @@ pub(crate) fn enqueue(device: &ID3D12Device, resource: &ID3D12Resource) -> bool
+ 
+ /// Takes the entries whose fence came out of the table, their fences back
+ /// for the next enqueues.
+-fn prune(p: &mut Paging, retired: &mut Vec<ID3D12Resource>) {
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++enum Completion { Pending, Complete, Removed }
++
++fn completion(requested: u64, completed: u64) -> Completion {
++    if completed == u64::MAX {
++        Completion::Removed
++    } else if completed >= requested {
++        Completion::Complete
++    } else {
++        Completion::Pending
++    }
++}
++
++fn prune(p: &mut Paging, retired: &mut Vec<(ID3D12Resource, Option<ID3D12Fence>)>) {
+     let mut i = 0;
+     while i < p.pending.len() {
+         // SAFETY: a plain query (`u64::MAX` once the device is removed).
+-        if unsafe { p.pending[i].fence.GetCompletedValue() } >= p.pending[i].value {
+-            let done = p.pending.swap_remove(i);
+-            retired.push(done.resource);
+-            p.free.push(PagingFence {
+-                fence: done.fence,
+-                value: done.value,
+-            });
+-        } else {
++        let status = completion(p.pending[i].value, unsafe { p.pending[i].fence.GetCompletedValue() });
++        if status == Completion::Pending {
+             i += 1;
++        } else {
++            let done = p.pending.swap_remove(i);
++            // Removal retires the dead entry as before, but cannot prove
++            // residency. Never put the removed-device sentinel into free.
++            let removed_fence = if status == Completion::Complete {
++                p.free.push(PagingFence { fence: done.fence, value: done.value });
++                None
++            } else {
++                Some(done.fence)
++            };
++            // No additional COM AddRef in the ordinary completion path.
++            // Release the texture and any dead fence outside PAGING.
++            retired.push((done.resource, removed_fence));
+         }
+     }
+     PENDING.store(p.pending.len() as u64, Ordering::Release);
+@@ -286,6 +306,14 @@ pub(crate) fn timing_counts() -> [u64; 4] {
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn paging_removal_is_retirement_not_completion() {
++        assert_eq!(completion(7, 6), Completion::Pending);
++        assert_eq!(completion(7, 7), Completion::Complete);
++        assert_eq!(completion(7, 8), Completion::Complete);
++        assert_eq!(completion(7, u64::MAX), Completion::Removed);
++    }
++
+     #[test]
+     fn failed_queue_wait_keeps_fallback_and_only_deduplicates_success() {
+         let mut waited = Vec::new();

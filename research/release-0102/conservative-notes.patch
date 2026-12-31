@@ -1,0 +1,14 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index a96cfeef9faca5b4a100598032fe99cb1cc95dff..5cb220598891d43b813499238b028e77456e4a6b 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -4,7 +4,8 @@
+ 
+ - Targeted native AMD mesh preparation defaults for reported PCI IDs 1002:66a1, 1002:6fdf and the RX 580 8 GiB class (1002:67df); scalar fallback addresses specific reported geometry corruption. Other adapters keep their established behavior. No general hardware or FPS claim.
+ - Safer legacy save discovery, backup and migration; improve the handling of unknown GPU budgets and low-memory texture upload pressure.
+-- Fix resource descriptor handling and selected lifetime, paging and upload invariants. Preserve safe default settings; new arena and retention experiments remain opt-in where documented.
++- Correct the 64-byte resource description stride. Keep the previous sparse geometry placement and upload lookup. Do not recycle a paging fence after device removal. Device removal remains unresolved.
++- Select Leave driver settings unchanged in the NVIDIA shader heap setting to skip driver profile access. The default remains 1 GiB.
+ - Improve frame-generation input/reset and presentation receipts, including XeSS and FSR. Explicit Streamline installation and native TAAU input handling receive targeted changes. Diagnostics are not proof of display FPS or latency.
+ - Maintain the Continued 1.1.3 baseline and the full five-profile shader cache manifest. Do not mix launcher, runtime or shader folders between versions.
+ - Known limits: non-RT local lighting/bed brightness, phone and selfie rendering, texture streaming, device hangs and adapter-specific issues remain under investigation. Do not enable experimental reset overrides by default. Keep a previous working release as a fallback.

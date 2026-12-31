@@ -1,8 +1,8 @@
-name: Unpublished 0.10.2 release candidate (owned-release isolation)
+name: Unpublished conservative 0.10.2 candidate
 on:
   workflow_dispatch:
   push:
-    branches: [vodka-0102-release-dev]
+    branches: [vodka-0102-conservative-dev]
     paths:
       - 'research/save-safety-349/*.patch'
       - 'research/taau-xefg-18/*.patch'
@@ -38,6 +38,7 @@ on:
       - 'research/near-textures-466/*.patch'
       - 'research/xefg-consistent-present-373/*.patch'
       - 'research/release-0102/*.patch'
+      - 'research/release-0102/verify-conservative.py'
       - '.github/workflows/release-0102-candidate.yml'
 permissions:
   contents: read
@@ -103,7 +104,7 @@ jobs:
           run-id: 51838008063
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: virage-bundle
-      - name: Verify exact source, 33 leaves, single owned-release reversal and version metadata
+      - name: Verify exact 0.10.1 base and conservative patch ledger
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -141,38 +142,37 @@ jobs:
             @{ Path='research/continued-116-budget/budget-env.patch'; Sha='8bd76811ab360f953261879452cd66ad7c43dd09d210870fc3b9b8e246384a33'; Tree='82546cec3203df3e653a8a1ea947546c3905c0ec' },
             @{ Path='research/continued-116-watchdog/watchdog-caller.patch'; Sha='41f41c4bb081a08028efc6f4aadf38a1546854b97ca1530c015608987a18e52b'; Tree='2db6078292064f318db7e09f8cd2c899a68333ae' },
             @{ Path='research/focus-alias-376/focus-alias.patch'; Sha='bf5a8991a2fef4856f6583543f694f48f8cc7ddbaea9357759a5b0dc5ecd0900'; Tree='3f2ca3b6d0288eec34efba739ac112e1f9ae2cd1' },
-            @{ Path='research/owned-texture-release-1083/owned-release.patch'; Sha='f6493562935f693ac864e76f37708d8d02044219317caa7d28dc9fa85ec0a2f8'; Tree='e2784f80973ed6562f31eb41d073c46cba960020' },
-            @{ Path='research/rdna1-731f-arena-379/rdna1-same-budget-arena.patch'; Sha='7707347778310dcf3add51855f6b3f54198b7eb8207baf08bb4e6a513a0c0215'; Tree='492da9665a58e94fe3fa643260ab7256c37cb2a3' },
-            @{ Path='research/resource-desc1-278/resource-desc1.patch'; Sha='4e6004be0c37a33f0b7bac30c77143f8811fcd72efdddf7f0d7b1aec5f28c61d'; Tree='5753a471157c921d00b2afaacb2edc2773649eae' },
-            @{ Path='research/legacy-save-compare-1047/bounded-save-compare.patch'; Sha='35fcec2a3dab4cc4589735a9f2370a36df0adc66bc9838b9c232c7b0c9b1b0b1'; Tree='562c09d16b4dcde8c702fca7e39340f673b3bb55' },
-            @{ Path='research/stream-eviction-371/kept-eviction-receipts.patch'; Sha='75b30d58c3987ae6b20dc5ff73ea0bf62a6767df5b87068f05fab3a8f4bf4a1e'; Tree='5f4ed74d5afef9e7a09193645ecb27fa2cccba6f' },
-            @{ Path='research/rdna1-residency-1054/balanced-priorities.patch'; Sha='9af63bb329f0db6a69a3e719e3f9e8d4cfb37d5f2c0c2c0d626668e66d17fb41'; Tree='c86614fcbedfa41b923025b1ecd0960b463d74bb' },
-            @{ Path='research/four-core-smt-509/four-translators.patch'; Sha='ab9b9567be3c552de864363fa4fb1338af7da3fb265ee1832abb8607e0cfe216'; Tree='4036873b5056ea4fe4d4507c2007066aadb59038' },
-            @{ Path='research/nvidia-cardpages-5313/cardpage-receipts.patch'; Sha='d351362f2a07e13b2875f8b70a6ea8a1cd19a4800fab7f00a62c6a1ef97ee6db'; Tree='4e3b851f8b81fd9956b01071854762c463ed095c' },
-            @{ Path='research/paging-fence-5441/paging-fence-reuse.patch'; Sha='5bf9130c973d7c3184ac358ea8dbdb8f4e95605e23e85ea1b8a6f61da7060660'; Tree='ac3e9b4ca8f88f2258958cd8cefea835c94bbe5b' },
-            @{ Path='research/sparse-geometry-5122/sparse-geometry-run-ends.patch'; Sha='43d4f7dc4a005b8aeb4ea8c18fb9595b620f9de9f6c86d21273fbb1df53c5a99'; Tree='9390f64c462ff55315737aa1fbb6d0254dd2cb65' },
-            @{ Path='research/upload-bind-5045/upload-single-lookup.patch'; Sha='fa39b883b386f793f2f0e8735fd2c6897742090f4a76df7faf8662028f286278'; Tree='c30a5296ff4269b70ff078999973f64d266e9d1d' },
-            @{ Path='research/unknown-gpu-budget-380/unknown-gpu-budget.patch'; Sha='d36d4678c00f070668b81733afae1b475e69ffa9b5a5c026c7f8178c8d37e329'; Tree='0a0171bbca2ca18eb5beaeb5f506ad251e986883' },
-            @{ Path='research/pager-preserve-large-5421/two-block-preserve.patch'; Sha='f7b6743e95ae63ae6177b2bb7210e7f7190fc924f1e4fe675100afacff4372ba'; Tree='a3492226c9410702445e3b7802db528485e71225' },
-            @{ Path='research/polaris-67df-374/polaris-67df-8gb-scalar.patch'; Sha='39338dc8a951b89a60c8f1a47b6762a2c799e5e71d251cc09da70cd11e91cde8'; Tree='d972e44fe0407c7146988430082b8fe5d24e3a95' },
-            @{ Path='research/polaris-67df-arena-374/same-budget-arena.patch'; Sha='b14542bff6ee4d90e7972c5f244a7fc3fad40b5160e6f9b027540c1f8f9d2217'; Tree='591be4ece2ed19e372444846154037e62a70ee75' },
-            @{ Path='research/near-textures-466/near-texture.patch'; Sha='71fc4ab1d6c93763fb243d23b1ed317c4d83d73c5c61ab40ab84afb4ae5b067a'; Tree='9a1433f5f3cb1922390c850ca5799dbb799cbcb0' },
-            @{ Path='research/xefg-consistent-present-373/present-receipt.patch'; Sha='f34c793f372e41dc8d42c01b4102c1fa942cfac431b8ef0316b6ad53d233faf2'; Tree='23aad1d963bacc478c11e927a6e00e3dd2f655b8' },
-            @{ Path='research/owned-texture-release-1083/owned-release.patch'; Sha='f6493562935f693ac864e76f37708d8d02044219317caa7d28dc9fa85ec0a2f8'; Tree='eff42fa3c6f0b73c8391685563f26e355cb38dcc'; Reverse=$true },
-            @{ Path='research/release-0102/version-and-notes.patch'; Sha='48c32dc743c24953e3cc2787d73e0c1da7f3a63e649d51d8692fee5c360f413c'; Tree='0b4de8510170ab6e9e19396839f942cdb8ab52cd' },
-            @{ Path='research/release-0102/nvprofile-opt-out.patch'; Sha='d05566190637f257981b65b17e2c40d546fbede52839e0961e5d17c522d1ec7f'; Tree='167a2da461017dc985c9ca20514789364f01f6c6' }
+            @{ Path='research/rdna1-731f-arena-379/rdna1-same-budget-arena.patch'; Sha='7707347778310dcf3add51855f6b3f54198b7eb8207baf08bb4e6a513a0c0215'; Tree='0c9bba1d466a48b97b993b5c0b63a40b12ecbb95' },
+            @{ Path='research/resource-desc1-278/resource-desc1.patch'; Sha='4e6004be0c37a33f0b7bac30c77143f8811fcd72efdddf7f0d7b1aec5f28c61d'; Tree='c8e27132fabc6ac680e647e141cc2de89c6247f9' },
+            @{ Path='research/legacy-save-compare-1047/bounded-save-compare.patch'; Sha='35fcec2a3dab4cc4589735a9f2370a36df0adc66bc9838b9c232c7b0c9b1b0b1'; Tree='8f211fd7679ff6f7c426bd7699a4e1b90eecfd6a' },
+            @{ Path='research/stream-eviction-371/kept-eviction-receipts.patch'; Sha='75b30d58c3987ae6b20dc5ff73ea0bf62a6767df5b87068f05fab3a8f4bf4a1e'; Tree='cf696a37807eaa3768ce156289a612a63fcccb26' },
+            @{ Path='research/rdna1-residency-1054/balanced-priorities.patch'; Sha='9af63bb329f0db6a69a3e719e3f9e8d4cfb37d5f2c0c2c0d626668e66d17fb41'; Tree='2fbf63f3cb76dfefcbceaa4ddf223ae3b5512bbd' },
+            @{ Path='research/four-core-smt-509/four-translators.patch'; Sha='ab9b9567be3c552de864363fa4fb1338af7da3fb265ee1832abb8607e0cfe216'; Tree='6855669f21deee39cf0f1f51ed2a123336f033da' },
+            @{ Path='research/nvidia-cardpages-5313/cardpage-receipts.patch'; Sha='d351362f2a07e13b2875f8b70a6ea8a1cd19a4800fab7f00a62c6a1ef97ee6db'; Tree='bd25054a563873ed0e7d8dddb2d99090a2f2e9b2' },
+            @{ Path='research/release-0102/paging-removal-only.patch'; Sha='6b44fd5ebef1989f190f23d0e3be9c8e2dc16277ed5c83c1e5bd5d268b2a1246'; Tree='f2430ea543e67c5b84ca99f1139322b5bfac85f3' },
+            @{ Path='research/release-0102/upload-bounds-test-only.patch'; Sha='87345be4300536f7dcf3ce738d52ae38da68f9088f28e26b9283e52a6b07d8e9'; Tree='992575a5f1dc730ecc47086367fba23b3a38cc9c' },
+            @{ Path='research/unknown-gpu-budget-380/unknown-gpu-budget.patch'; Sha='d36d4678c00f070668b81733afae1b475e69ffa9b5a5c026c7f8178c8d37e329'; Tree='753afda99fe0a9965fe83cc810a23d9baf058575' },
+            @{ Path='research/release-0102/pager-preserve-without-reuse.patch'; Sha='0d0fc92eb33f3cef5948afab28a9a218fd0093fb2d0984d7431e82174f649c24'; Tree='f30c8fea94be7fa27b7c20c337761305121f6530' },
+            @{ Path='research/polaris-67df-374/polaris-67df-8gb-scalar.patch'; Sha='39338dc8a951b89a60c8f1a47b6762a2c799e5e71d251cc09da70cd11e91cde8'; Tree='f8c17d3a1091fd2e40d1aedb9db19a231903acf9' },
+            @{ Path='research/release-0102/polaris-arena-without-reuse.patch'; Sha='e01abe6aa4b4276d8d064a11fa02a132b05f33620841fb96261336926cd657c7'; Tree='e8897b103688ac1cc0221f4c3d00e2bc7696230b' },
+            @{ Path='research/near-textures-466/near-texture.patch'; Sha='71fc4ab1d6c93763fb243d23b1ed317c4d83d73c5c61ab40ab84afb4ae5b067a'; Tree='ae802eae54e7ea9d400340dd7239f9c1c385d68a' },
+            @{ Path='research/xefg-consistent-present-373/present-receipt.patch'; Sha='f34c793f372e41dc8d42c01b4102c1fa942cfac431b8ef0316b6ad53d233faf2'; Tree='5657186f001cff4df3fd6443be43c7f612701163' },
+            @{ Path='research/release-0102/version-and-notes.patch'; Sha='48c32dc743c24953e3cc2787d73e0c1da7f3a63e649d51d8692fee5c360f413c'; Tree='e012ddbf9f45d09f7a33bece03b7f1b9d6710c82' },
+            @{ Path='research/release-0102/nvprofile-opt-out.patch'; Sha='d05566190637f257981b65b17e2c40d546fbede52839e0961e5d17c522d1ec7f'; Tree='0b8fa355efef4ac9f2c3a4ef48d38dcc249e0de0' },
+            @{ Path='research/release-0102/conservative-notes.patch'; Sha='7a628361f9c1a652e7004eca580dc55dbfad21f800d78de4211a13757c106e6a'; Tree='64254516e68f8eda12054fb2be9fb9eebf2bf8f0' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
             if ((Get-FileHash $patch).Hash.ToLowerInvariant() -cne $entry.Sha) { throw 'Patch mismatch' }
-            if ($entry.Reverse) { git -C source apply --index --reverse $patch }
-            else { git -C source apply --index $patch }
+            git -C source apply --index $patch
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
             if ((git -C source write-tree) -cne $entry.Tree) { throw 'Patched tree mismatch' }
           }
+          python research/release-0102/verify-conservative.py source
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           git -C source diff --cached --check
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          git -C source commit --no-gpg-sign -qm 'Unpublished 0.10.2 exact candidate'
+          git -C source commit --no-gpg-sign -qm 'Unpublished conservative 0.10.2 candidate'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           git -C source rev-parse HEAD 'HEAD^{tree}' | Set-Content source-identity.txt
           if (git -C source status --porcelain) { throw 'Dirty candidate' }
@@ -212,14 +212,12 @@ jobs:
             'pager::tests::guarded_two_whole_block_map_keeps_exact_charge_and_chunk_order',
             'draw::root_cbv_declared_size_and_alignment_bound_the_copy',
             'draw::root_srv_upload_padding_preserves_bias_and_zeros_only_the_tail',
-            'residency::async_paging::tests::paging_burst_reuses_only_completed_fences_between_prunes',
             'residency::async_paging::tests::paging_removal_is_retirement_not_completion',
-            'residency::async_paging::tests::paging_probe_catches_a_completed_entry_in_a_growing_backlog',
             'residency::async_paging::tests::failed_queue_wait_keeps_fallback_and_only_deduplicates_success',
             'residency::async_paging::tests::inclusive_gate_never_double_charges_the_fallback_to_a_hitch',
             'pieces::tests::multi_chunk_piece_aligns_to_chunk_boundary_to_avoid_extra_chunk',
-            'pieces::tests::multi_chunk_piece_reuses_the_far_edge_but_keeps_the_first_equal_fit',
-            'pieces::tests::refused_far_edge_can_reuse_idle_mappings_at_the_original_fit',
+            'pieces::tests::straddle_only_when_no_intra_chunk_fit_and_prefer_the_fuller_pair',
+            'pieces::tests::run_edges_and_bridges_preserve_free_units',
             'pieces::tests::fullest_fit_across_slots_can_start_inside_a_run_but_never_crosses_a_boundary',
             'pieces::tests::take_range_splits_middle_of_free_run_and_rollback_restores_chunk_used',
             'cardpage_receipts::hypothetical_page_tail_ledger_balances_only_large_separate_tags',
@@ -424,13 +422,20 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Select-String -LiteralPath shader-key-equality.log -SimpleMatch 'vodka build version="0.10.2"')) { throw 'Expected actual 0.10.2 runtime identity' }
           if (-not (Select-String -LiteralPath shader-key-equality.log -Pattern '^key manifest [0-9a-f]{16} profiles nvidia,amd,amd-rdna2,amd-rdna4,amd-wine programs 25904$')) { throw 'Expected full five-profile manifest' }
+      - name: Bind archive checksums and both binaries to the tested build
+        env:
+          EXPECTED_TREE: 64254516e68f8eda12054fb2be9fb9eebf2bf8f0
+        run: |
+          python research/release-0102/verify-conservative.py package
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
-          name: internal-release-0102-${{ github.sha }}
+          name: internal-conservative-0102-${{ github.sha }}
           path: |
             source/dist/vodka-continued-win64.zip
             source/dist/SHA256SUMS.txt
             source-identity.txt
+            conservative-identity.json
             vodka-legacy-v0.10.2-source.zip
             source-SHA256SUMS.txt
             shader-key-equality.log

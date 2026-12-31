@@ -1,0 +1,35 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 6afbddbe5dbe34b36ab87846fcd543e4f6c7bec3..6af5c88e28beb8acc8cdb1ecb2277dd6eca77a18 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -22294,6 +22294,30 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn upload_match_preserves_first_overlap_and_checked_boundaries() {
++        let mut state = Box::<State>::default();
++        state.upload_block(0x4000, 16);
++        state.upload_block(0x1000, 16);
++        state.upload_block(0x1008, 16);
++        state.upload_block(0x1018, 0);
++        state.upload_block(u64::MAX - 32, 16);
++        assert_eq!(state.upload_block_left(0x4000), Some(16));
++        assert_eq!(state.upload_block_left(0x1008), Some(8));
++        assert_eq!(state.upload_block_left(0x100f), Some(1));
++        assert_eq!(state.upload_block_left(0x1010), Some(8));
++        assert_eq!(state.upload_block_left(0x1018), None);
++        assert_eq!(state.upload_block_left(0x3fff), None);
++        assert_eq!(state.upload_block_left(u64::MAX - 33), None);
++        assert_eq!(state.upload_block_left(u64::MAX - 17), Some(1));
++        assert_eq!(state.upload_block_left(u64::MAX - 16), None);
++        assert_eq!(state.upload_block_left(0), None);
++        state.upload_blocks.clear();
++        assert_eq!(state.upload_block_left(0x1008), None);
++        state.upload_block(0x1008, 1);
++        assert_eq!(state.upload_block_left(0x1008), Some(1));
++    }
++
+     #[cfg(windows)]
+     #[test]
+     fn promoted_short_constant_srv_cannot_read_past_upload_block() {
