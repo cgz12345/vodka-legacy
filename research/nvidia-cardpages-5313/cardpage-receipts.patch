@@ -1,0 +1,250 @@
+diff --git a/crates/larp-gpu/Cargo.toml b/crates/larp-gpu/Cargo.toml
+index 42894b5..c8ee42b 100644
+--- a/crates/larp-gpu/Cargo.toml
++++ b/crates/larp-gpu/Cargo.toml
+@@ -22,7 +22,7 @@ larp-formats.workspace = true
+ larp-overlay = { path = "../larp-overlay" }
+ larp-pipeline.workspace = true
+ larp-shader = { workspace = true, features = ["host"] }
+-windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Performance", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading"] }
++windows-sys = { workspace = true, features = ["Wdk_Graphics_Direct3D", "Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Performance", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+ windows = { workspace = true, features = [
+     "Win32_Devices_Display",
+     "Win32_Graphics_Direct3D",
+diff --git a/crates/larp-gpu/src/cardmem.rs b/crates/larp-gpu/src/cardmem.rs
+index 0945fa4..7c758a1 100644
+--- a/crates/larp-gpu/src/cardmem.rs
++++ b/crates/larp-gpu/src/cardmem.rs
+@@ -1038,6 +1038,7 @@ fn summary(level: u32, pool: u64, pool_budget: u64, refused: u64, f: Figures, in
+         compactions_abandoned = rt.compactions_abandoned,
+         "card memory summary"
+     );
++    crate::cardpage_receipts::summary(f.used, f.budget);
+     // LARP_LOG_STREAM_PRESSURE=1 adds placement counters to the regular
+     // pressure diagnostics without changing the pressure policy.
+     #[cfg(feature = "diagnostics")]
+diff --git a/crates/larp-gpu/src/cardpage_receipts.rs b/crates/larp-gpu/src/cardpage_receipts.rs
+new file mode 100644
+index 0000000..11ca05c
+--- /dev/null
++++ b/crates/larp-gpu/src/cardpage_receipts.rs
+@@ -0,0 +1,125 @@
++//! Opt-in evidence for native NVIDIA local-memory accounting (#5313).
++//! The 2 MiB tail hypothesis and D3DKMT local process-group query are
++//! adapted from o-raskin's GPL-3.0-or-later VODKA PR #5313. The original
++//! allocation experiment used an RTX 5080 Laptop, not every NVIDIA device.
++//! Do not change the budget or pressure policy on the basis of this estimate.
++use std::sync::OnceLock;
++use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
++
++const PAGE: u64 = 2 << 20;
++
++fn tail(bytes: u64) -> Option<u64> {
++    // Allocation-info failure can return MAX. A placed suballocation is
++    // never passed here; only a separately tagged commitment or heap is.
++    (bytes > PAGE && bytes != u64::MAX).then(|| (PAGE - bytes % PAGE) % PAGE)
++}
++
++#[derive(Default)]
++struct Ledger {
++    large: AtomicU64,
++    tails: AtomicU64,
++}
++impl Ledger {
++    fn made(&self, bytes: u64) {
++        if let Some(tail) = tail(bytes) {
++            self.large.fetch_add(1, Relaxed);
++            self.tails.fetch_add(tail, Relaxed);
++        }
++    }
++    fn gone(&self, bytes: u64) {
++        if let Some(tail) = tail(bytes) {
++            self.large.fetch_sub(1, Relaxed);
++            self.tails.fetch_sub(tail, Relaxed);
++        }
++    }
++    // Two independent observations; concurrent retirement may straddle them.
++    fn sample(&self) -> (u64, u64) {
++        (self.large.load(Relaxed), self.tails.load(Relaxed))
++    }
++}
++
++static LEDGER: Ledger = Ledger { large: AtomicU64::new(0), tails: AtomicU64::new(0) };
++fn asked() -> bool {
++    static ASKED: OnceLock<bool> = OnceLock::new();
++    *ASKED.get_or_init(|| std::env::var_os("LARP_CARD_PAGE_RECEIPTS").is_some_and(|v| v == "1"))
++}
++
++// The immutable request is independent of adapter selection. Matched tag
++// creation/destruction counts remain balanced even before host selection.
++pub(crate) fn made(bytes: u64) {
++    if asked() { LEDGER.made(bytes); }
++}
++pub(crate) fn gone(bytes: u64) {
++    if asked() { LEDGER.gone(bytes); }
++}
++pub(crate) fn summary(dxgi_used: u64, budget: u64) {
++    if !crate::vendor::card_page_receipts(asked()) { return; }
++    let (large, tails) = LEDGER.sample();
++    let kernel = local_group();
++    tracing::info!(
++        frame = crate::frame::current(),
++        tagged_large_allocations = large,
++        hypothetical_2m_page_tail_mb = tails >> 20,
++        kernel_local_usage_mb = kernel.map(|(usage, _)| usage >> 20),
++        kernel_local_demoted_mb = kernel.map(|(_, demoted)| demoted >> 20),
++        kernel_query_ok = kernel.is_some(),
++        dxgi_used_mb = dxgi_used >> 20,
++        budget_mb = budget >> 20,
++        "native NVIDIA card page receipts (estimate only; budget unchanged)"
++    );
++}
++
++#[cfg(windows)]
++fn local_group() -> Option<(u64, u64)> {
++    use windows_sys::Wdk::Graphics::Direct3D::*;
++    use windows_sys::Win32::Foundation::LUID;
++    use windows_sys::Win32::System::Threading::GetCurrentProcess;
++    use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
++    // Avoid a new static import on Wine or an older Windows graphics
++    // stack. The already-loaded system GDI module owns this query export.
++    type Query = unsafe extern "system" fn(*const D3DKMT_QUERYSTATISTICS) -> i32;
++    let dll = [103u16, 100, 105, 51, 50, 46, 100, 108, 108, 0]; // gdi32.dll
++    let module = unsafe { GetModuleHandleW(dll.as_ptr()) };
++    if module.is_null() { return None; }
++    let address = unsafe { GetProcAddress(module, c"D3DKMTQueryStatistics".as_ptr().cast()) }?;
++    // SAFETY: lookup of the exact GDI export and its declared ABI.
++    let call: Query = unsafe { std::mem::transmute(address) };
++    let host = crate::host::host()?;
++    // SAFETY: a plain query on this live selected device, not a cached
++    // adapter identity from another host.
++    let luid = unsafe { host.device.GetAdapterLuid() };
++    // SAFETY: this process's pseudo handle; nothing to close.
++    let process = unsafe { GetCurrentProcess() };
++    let mut query = D3DKMT_QUERYSTATISTICS {
++        Type: D3DKMT_QUERYSTATISTICS_PROCESS_SEGMENT_GROUP,
++        AdapterLuid: LUID { LowPart: luid.LowPart, HighPart: luid.HighPart },
++        hProcess: process,
++        Anonymous: D3DKMT_QUERYSTATISTICS_0 {
++            QueryProcessSegmentGroup: D3DKMT_MEMORY_SEGMENT_GROUP_LOCAL,
++        },
++        ..Default::default()
++    };
++    // SAFETY: the whole initialized query belongs to us; the successful
++    // result is the union member selected by Type above. No other process
++    // is inspected and failure stays None instead of becoming a zero.
++    let status = unsafe { call(&raw mut query) };
++    if status < 0 { return None; }
++    let own = unsafe { query.QueryResult.ProcessSegmentGroupInformation };
++    Some((own.Usage, own.Demoted.iter().copied().fold(0u64, u64::saturating_add)))
++}
++
++#[cfg(not(windows))]
++fn local_group() -> Option<(u64, u64)> { None }
++
++#[test]
++fn hypothetical_page_tail_ledger_balances_only_large_separate_tags() {
++    let ledger = Ledger::default();
++    let inputs = [0, 1, PAGE - 1, PAGE, PAGE + 1, 3 * PAGE, 3 * PAGE + 65536, u64::MAX];
++    for b in inputs { ledger.made(b); }
++    assert_eq!(ledger.sample(), (3, (PAGE - 1) + (PAGE - 65536)));
++    ledger.gone(PAGE + 1);
++    assert_eq!(ledger.sample(), (2, PAGE - 65536));
++    for b in inputs.into_iter().filter(|b| *b != PAGE + 1) { ledger.gone(b); }
++    assert_eq!(ledger.sample(), (0, 0));
++    assert_eq!(tail(u64::MAX - 1), Some(2));
++}
+diff --git a/crates/larp-gpu/src/hostmem.rs b/crates/larp-gpu/src/hostmem.rs
+index 97516fb..8044ede 100644
+--- a/crates/larp-gpu/src/hostmem.rs
++++ b/crates/larp-gpu/src/hostmem.rs
+@@ -407,6 +407,7 @@ fn tag(object: &ID3D12Object, pool: Pool, place: Place, bytes: u64) {
+     let unknown = unsafe { IUnknown::from_raw(tag.cast()) };
+     // Counted first: the host may release the tag at once on a refusal.
+     add(pool, place, bytes);
++    if place == Place::Card { crate::cardpage_receipts::made(bytes); }
+     // SAFETY: a plain call on a live object; the host takes a reference of
+     // its own and releases it when it destroys the object.
+     if let Err(e) = unsafe { object.SetPrivateDataInterface(&KEY, &unknown) } {
+@@ -473,6 +474,7 @@ impl Tag {
+                 ALIASES.lock().unwrap_or_else(|e| e.into_inner()).retain(|a| a.tag != this as usize);
+             }
+             sub(tag.pool as usize, tag.place as usize, tag.bytes);
++            if tag.place == Place::Card { crate::cardpage_receipts::gone(tag.bytes); }
+         }
+         left
+     }
+diff --git a/crates/larp-gpu/src/lib.rs b/crates/larp-gpu/src/lib.rs
+index ac18338..703133a 100644
+--- a/crates/larp-gpu/src/lib.rs
++++ b/crates/larp-gpu/src/lib.rs
+@@ -33,6 +33,7 @@ mod heaps;
+ mod refill;
+ mod sparse;
+ pub mod cardmem;
++mod cardpage_receipts;
+ mod copyheaps;
+ mod hostmem;
+ mod poolheap;
+diff --git a/crates/larp-gpu/src/pipeline/manifest.rs b/crates/larp-gpu/src/pipeline/manifest.rs
+index 667912c..f3c7e6c 100644
+--- a/crates/larp-gpu/src/pipeline/manifest.rs
++++ b/crates/larp-gpu/src/pipeline/manifest.rs
+@@ -69,6 +69,7 @@ const PIPELINE_CODE: &str = env!("LARP_PIPELINE_CODE");
+ /// runtime knobs, logging, UI/presentation toggles, stall and crash
+ /// diagnostics, and this switch itself.
+ const RUNTIME_ONLY: &[&str] = &[
++    "LARP_CARD_PAGE_RECEIPTS",
+     "LARP_MESH_DRAIN",
+     "LARP_QUEUE_COALESCE",
+     "LARP_CACHE_GC",
+@@ -1623,7 +1624,7 @@ mod tests {
+             "LARP_RESET_TARGET_VIEWS", "LARP_DLSS_BIAS_MASK", "LARP_ALIAS_SHARE", "LARP_ALIAS_OWN", "LARP_FOCUS_ALIAS_ISOLATE", "LARP_ALIAS_WHOLE", "LARP_ALIAS_SHARE_MIN",
+             "LARP_PLACED_DROP_EVICT",
+             "LARP_RR_MENU_PLAIN",
+-            "LARP_RESIDENCY_ALIAS_POOL", "LARP_RESIDENCY_IDLE_LOW", "LARP_RDNA1_BALANCED_RESIDENCY",
++            "LARP_RESIDENCY_ALIAS_POOL", "LARP_RESIDENCY_IDLE_LOW", "LARP_RDNA1_BALANCED_RESIDENCY", "LARP_CARD_PAGE_RECEIPTS",
+             "LARP_COMPUTE_RUN", "LARP_LOWSPEC_4G",
+             "LARP_POOL_PACK", "LARP_UHD_PACK", "LARP_SWAP_BUFFERS", "LARP_BUFFER_SEQ_ISOLATE", "LARP_PLACED_UNMAP_EVICT",
+             "LARP_THIN_STREAM_YIELD", "LARP_THIN_THREADS", "LARP_THIN_EARLY_PRIORITY", "LARP_THIN_LARGEST_FIRST", "LARP_THIN_TRACE_MS",
+@@ -1703,6 +1704,7 @@ mod tests {
+             "LARP_INDIRECT_DROP_RECEIPTS",
+             "LARP_FG_RESET_RECEIPTS",
+             "LARP_TEXTURE_ARENA_PRESSURE",
++            "LARP_CARD_PAGE_RECEIPTS",
+             "LARP_CARD_BUDGET_MB", "LARP_PRETEND_BUDGET_MB",
+             "LARP_MESH_DRAIN",
+             "LARP_MESH_ARENA_BALANCED", "LARP_MESH_ARENA_PROBE", "LARP_DRIVER_CORES", "LARP_THROTTLE_NV_COMPILER",
+diff --git a/crates/larp-gpu/src/vendor.rs b/crates/larp-gpu/src/vendor.rs
+index 62601a8..46437db 100644
+--- a/crates/larp-gpu/src/vendor.rs
++++ b/crates/larp-gpu/src/vendor.rs
+@@ -792,6 +792,28 @@ pub(crate) fn policy() -> &'static HostPolicy {
+     HOST.get().unwrap_or_else(|| &UNSELECTED)
+ }
+ 
++/// Native NVIDIA-only opt-in receipt. Do not latch the selected policy
++/// before device creation, and never treat a vendor name as a measurement.
++fn card_page_receipts_for(requested: bool, vendor: Vendor, wine: bool) -> bool {
++    requested && vendor == Vendor::Nvidia && !wine
++}
++
++pub(crate) fn card_page_receipts(requested: bool) -> bool {
++    let p = policy();
++    card_page_receipts_for(requested, p.vendor, p.translator.wine)
++}
++
++#[test]
++fn card_page_receipts_require_explicit_native_nvidia() {
++    for v in [Vendor::Nvidia, Vendor::Amd, Vendor::Intel, Vendor::Other(0)] {
++        for requested in [false, true] {
++            for wine in [false, true] {
++                assert_eq!(card_page_receipts_for(requested, v, wine), requested && v == Vendor::Nvidia && !wine);
++            }
++        }
++    }
++}
++
+ /// Runtime-only exact three-compute workaround. Do not latch a false
+ /// pre-device answer; HOST_NO_RT is set after selected adapter discovery.
+ pub(crate) fn xid13_pascal_skip(stage:&str,cull:bool,hash:&str)->bool{
