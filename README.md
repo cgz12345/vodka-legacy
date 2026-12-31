@@ -2,16 +2,26 @@
 
 Vodka Legacy is an independent compatibility fork for older Direct3D 12 GPUs without native mesh shaders, hardware ray tracing or barycentrics support.
 
-## Current release: v0.10.0
+## Current release: v0.10.1
 
-[**Download v0.10.0 (Windows x64)**](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.10.0) · [Direct ZIP](https://github.com/cgz12345/vodka-legacy/releases/download/v0.10.0/vodka-continued-win64.zip) · [v0.9.2-a fallback](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.9.2-a)
+[**Download v0.10.1 (Windows x64)**](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.10.1) · [Direct ZIP](https://github.com/cgz12345/vodka-legacy/releases/download/v0.10.1/vodka-continued-win64.zip) · [v0.10.0 fallback](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.10.0) · [v0.9.2-a fallback](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.9.2-a)
 
 The new compatibility line is based on Vodka Continued **1.1.3**, not the 1.1.4 beta. It retains previous Legacy compatibility changes and verified community work; the experimental software BVH implementation was removed. The included runtime and launcher share the exact build identity. All five shader-cache digest profiles contain 25,904 program keys each and were verified against independent generation; per-machine compiled caches are still prepared on first use.
 
 - Extract the new ZIP into its own directory. Use the included `vodka-continued-launcher.exe`, not an older launcher. Keep saves and a working previous installation; do not combine runtime, launcher or shader files from different releases.
-- The exact release passed [CI](https://github.com/cgz12345/vodka-legacy/actions/runs/52358806282) and a five-minute Tesla V100 16 GB smoke with cold shader preparation, exterior rendering and a normal exit. Settled porch windows averaged 21.58 native FPS at 1080p XeSS Balanced, FG off, with a custom non-RT SSGI profile. This is limited test coverage, not a universal speedup claim.
-- Bed overbrightness, local lighting/reflection artifacts, phone/camera, streaming and adapter-specific compatibility problems remain open. The final smoke did not reach the bedroom. See [release notes](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.10.0) and the [verification ledger](docs/continued-0100-readiness.md).
+- The exact v0.10.1 package passed [CI](https://github.com/cgz12345/vodka-legacy/actions/runs/52619855055), including 53 exact runtime regressions, package coherence, and all five shader-cache profile checks. Community fixes target specific RDNA1 geometry, FSR history handling, optional low-VRAM budget and super-resolution paths, Wine and diagnostics. Physical hardware validation remains limited; this is not a universal speedup or stability claim.
+- Bed overbrightness, local lighting/reflection artifacts, phone/camera, streaming and adapter-specific compatibility problems remain open. See [release notes](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.10.1) and the [verification ledger](https://github.com/cgz12345/vodka-legacy/blob/vodka-continued-dev/docs/continued-0100-readiness.md).
 - If performance drops after a GPU failure, check Settings → Advanced for automatic GPU crash details. A GTX 1070 user on 0.9.2-a reported that turning off automatically enabled hardware DRED (`hw`) improved FPS ([#18](https://github.com/cgz12345/vodka-legacy/issues/18#issuecomment-8159174897)). Full DRED intentionally disables carrier consolidation; `hw` does not use those per-command markers but may still cost performance. Disabling crash details reduces diagnostic evidence and is only an optional comparison, not a universal performance fix.
+
+### Current AMD compatibility notice
+
+- Radeon RX 5700 / 5700 XT and RX 570 users have reported severe geometry corruption after moving to 0.10.0 ([#348](https://github.com/cgz12345/vodka-legacy/issues/348), [#349](https://github.com/cgz12345/vodka-legacy/issues/349)). v0.10.1 includes a targeted compatibility policy for the reported PCI device IDs 1002:731f and 1002:7340; it is not a universal RDNA1 or Polaris fix. Keep a known-good older installation; roll back if the new release is unplayable on your card. Do not mix files between releases.
+- An RX 5700 XT user reported corrupt FSR 2× generated frames and separately a `DEVICE_HUNG` ([#351](https://github.com/cgz12345/vodka-legacy/issues/351)). Turning frame generation off removed that user's corrupted generated frames; it is not a confirmed solution for geometry corruption or hangs. The version comparison used different render scales and upscaler presets.
+- Legacy's maintainer has a Tesla V100, not an AMD test card. Community logs and voluntary source contributions are welcome; Community A/B reports on the affected RDNA1 devices support the narrow workaround; the exact new package still needs broader hardware validation.
+
+## Active development
+
+This branch is the 0.10.x development wrapper targeting Continued 1.1.3. It is not a separate public release. See the [current maintenance candidate status](docs/maintenance-candidate-status.md) and [developer guide](docs/DEVELOPING_CONTINUED_LEGACY.md) for the ordered source patch replay, verified build and remaining physical validation. Do not mix development artifacts with published game installations.
 
 ## Historical release: v0.9.2-a
 
