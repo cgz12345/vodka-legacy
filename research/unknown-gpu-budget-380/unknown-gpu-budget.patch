@@ -1,0 +1,208 @@
+diff --git a/launcher/src-tauri/src/budget.rs b/launcher/src-tauri/src/budget.rs
+index 6126e4d..725bb90 100644
+--- a/launcher/src-tauri/src/budget.rs
++++ b/launcher/src-tauri/src/budget.rs
+@@ -154,7 +154,9 @@ fn measure(hw: &Hardware, config: &Config, values: &Values, observed: i64) -> Co
+         });
+     }
+     ConfigFit {
+-        verdict: model.verdict(c.total(), budget, compute),
++        // A zero budget is absence of usable budget evidence, not a
++        // successful fit (e.g. 128 MiB dedicated on an Iris Xe iGPU).
++        verdict: if budget <= 0 { "unknown" } else { model.verdict(c.total(), budget, compute) },
+         estimated_gb: gb(c.total()),
+         budget_gb: gb(budget),
+         total_vram_gb: gb(total),
+@@ -186,7 +188,7 @@ fn evaluate(hw: &Hardware, config: &Config, settings: &Values, observed: i64) ->
+     #[cfg(target_os = "linux")]
+     values.extend(config.linux.pins.clone());
+     let mut fit = measure(hw, config, &values, observed);
+-    if fit.verdict == "fits" {
++    if matches!(fit.verdict, "fits" | "unknown") {
+         return fit;
+     }
+     let mut next = config.clone();
+@@ -205,7 +207,7 @@ fn evaluate(hw: &Hardware, config: &Config, settings: &Values, observed: i64) ->
+         ("console", "series-s"),
+     ] {
+         let current = updated.as_ref().unwrap_or(&fit);
+-        if current.verdict == "fits" {
++        if matches!(current.verdict, "fits" | "unknown") {
+             break;
+         }
+         #[cfg(target_os = "linux")]
+@@ -344,7 +346,7 @@ mod tests {
+             assert_eq!(fit, evaluate(&hw, &config, &settings, observed));
+             assert_eq!(fit.arch, case["arch"], "{name}");
+             assert_eq!(fit.verdict, case["verdict"], "{name}");
+-            assert_eq!(fit.reasons.is_empty(), fit.verdict == "fits", "{name}");
++            assert_eq!(fit.reasons.is_empty(), matches!(fit.verdict, "fits" | "unknown"), "{name}");
+             let estimate = if cfg!(target_os = "linux") && case["wineEstimate"].is_number() {
+                 &case["wineEstimate"]
+             } else {
+@@ -367,6 +369,23 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn iris_xe_without_budget_is_unknown_and_observed_budget_resolves_it() {
++        let mut hw = adapter("Intel(R) Iris(R) Xe Graphics", 0.125);
++        hw.vendor_id = Some(0x8086);
++        let config = Config::default();
++        let values = Values::from([("upscaler".into(), "fsr".into()), ("upscaler_mode".into(), "performance".into())]);
++        let fit = evaluate(&hw, &config, &values, 0);
++        assert_eq!(fit.verdict, "unknown");
++        assert_eq!(fit.total_vram_gb, 0.125);
++        assert_eq!(fit.budget_gb, 0.0);
++        assert!(fit.estimated_gb > 0.0);
++        assert!(fit.flagged_controls.is_empty() && fit.reasons.is_empty() && fit.trim_actions.is_empty());
++        let observed = evaluate(&hw, &config, &values, 4096);
++        assert_eq!(observed.budget_gb, 4.0);
++        assert_ne!(observed.verdict, "unknown");
++    }
++
+     #[test]
+     fn trim_order_round_trips_through_the_real_settings_writer() {
+         let hw = adapter("GeForce RTX 3070", 8.0);
+diff --git a/launcher/src-tauri/src/diagnostics.rs b/launcher/src-tauri/src/diagnostics.rs
+index bcfef75..448c9cb 100644
+--- a/launcher/src-tauri/src/diagnostics.rs
++++ b/launcher/src-tauri/src/diagnostics.rs
+@@ -719,7 +719,14 @@ fn report(
+             config,
+             saved.as_ref().unwrap_or(&settings::Values::new()),
+         );
+-        if fit.verdict != "fits" {
++        if fit.verdict == "unknown" {
++            // Do not imply either a fit or zero available shared GPU memory.
++            let _ = writeln!(
++                text,
++                "Config fit: unknown (usable GPU budget not established; est. {:.1} GB; dedicated {:.1} GB)",
++                fit.estimated_gb, fit.total_vram_gb
++            );
++        } else if fit.verdict != "fits" {
+             let mut active = Vec::new();
+             for segment in &fit.segments {
+                 let key = segment.id;
+diff --git a/launcher/src-tauri/src/diagnostics/tests.rs b/launcher/src-tauri/src/diagnostics/tests.rs
+index f98735c..84b1ed0 100644
+--- a/launcher/src-tauri/src/diagnostics/tests.rs
++++ b/launcher/src-tauri/src/diagnostics/tests.rs
+@@ -155,11 +155,13 @@ fn fit_stamp_uses_saved_features_and_is_quiet_with_headroom() {
+     assert!(build(&config, &hw).contains("dlss_preset=M"));
+     config.launch.dlss_int8 = "m-perf".into();
+     assert!(build(&config, &hw).contains("dlss_int8=m-perf"));
+-    for missing in [None, Some(0)] {
++    for missing in [None, Some(0), Some(128 << 20)] {
+         hw.vram_bytes = missing;
+         let unknown = build(&config, &hw);
+-        assert!(!unknown.contains("Config fit:"));
+-        assert!(unknown.contains("\"verdict\":\"fits\""));
++        assert!(unknown.contains("Config fit: unknown (usable GPU budget not established;"));
++        assert!(unknown.contains("\"verdict\":\"unknown\""));
++        assert!(!unknown.contains("\"verdict\":\"fits\""));
++        assert!(!unknown.contains(" / 0.0 GB usable"));
+     }
+ }
+ 
+diff --git a/launcher/src/budget.ts b/launcher/src/budget.ts
+index 55f92f5..a68a88b 100644
+--- a/launcher/src/budget.ts
++++ b/launcher/src/budget.ts
+@@ -26,7 +26,7 @@ function isLaunchTrim(key: TrimKey): key is LaunchTrimKey {
+ }
+ 
+ export interface ConfigFit {
+-  verdict: 'fits' | 'tight' | 'over'
++  verdict: 'fits' | 'tight' | 'over' | 'unknown'
+   estimated_gb: number
+   budget_gb: number
+   total_vram_gb: number
+@@ -179,7 +179,7 @@ function measure(hw: Hardware | undefined, launch: LaunchOptions, values: Values
+     reasons.push({ key: presetAdvice, params: [preset] })
+   }
+   return {
+-    verdict: over ? 'over' : tight || compute ? 'tight' : 'fits',
++    verdict: budget <= 0 ? 'unknown' : over ? 'over' : tight || compute ? 'tight' : 'fits',
+     estimated_gb: estimate / 1024, budget_gb: budget / 1024, total_vram_gb: total / 1024,
+     arch, segments, flagged_controls, reasons, trim_actions: [],
+   }
+@@ -221,7 +221,7 @@ export function evaluateConfigFit(hw: Hardware | undefined, config: Config, sett
+   if (same) fit.observed = observed
+   let current = fit
+   for (const [key, value] of trims) {
+-    if (current.verdict === 'fits') break
++    if (current.verdict === 'fits' || current.verdict === 'unknown') break
+     if (current.verdict !== 'over' && key !== 'dlssInt8' && key !== 'dlssPreset') continue
+     if (!current.flagged_controls.includes(key) || Object.hasOwn(config.linux?.pins ?? {}, key)) continue
+     if (key === 'texture_detail' && values[key] === value) continue
+diff --git a/launcher/tests/budget-cases.json b/launcher/tests/budget-cases.json
+index 37660b5..c9fee65 100644
+--- a/launcher/tests/budget-cases.json
++++ b/launcher/tests/budget-cases.json
+@@ -214,7 +214,7 @@
+     "gpu": "NVIDIA GeForce RTX 3070", "arch": "ampere", "gb": 0,
+     "launch": {"dlssPreset":"M"},
+     "settings": {},
+-    "estimate": 5650, "budget": 0, "verdict": "fits",
++    "estimate": 5650, "budget": 0, "verdict": "unknown",
+     "flagged": [], "trim": []
+   },
+   {
+@@ -262,7 +262,7 @@
+     "gpu": "Unknown adapter", "arch": "unknown", "gb": 0,
+     "launch": {"console":"series-x"},
+     "settings": {"frame_generation":"4x"},
+-    "estimate": 7723, "budget": 0, "verdict": "fits",
++    "estimate": 7723, "budget": 0, "verdict": "unknown",
+     "flagged": [], "trim": []
+   },
+   {
+diff --git a/launcher/tests/budget.test.mjs b/launcher/tests/budget.test.mjs
+index 3fc1857..35fcf9c 100644
+--- a/launcher/tests/budget.test.mjs
++++ b/launcher/tests/budget.test.mjs
+@@ -37,7 +37,7 @@ for (const c of cases) {
+     assert.deepEqual(fit.flagged_controls, c.flagged, c.gpu)
+     assert.deepEqual(fit.trim_actions.map(a => a.key), c.trim, c.gpu)
+     assert.ok(fit.reasons.length <= 3)
+-    assert.equal(fit.reasons.length === 0, c.verdict === 'fits')
++    assert.equal(fit.reasons.length === 0, c.verdict === 'fits' || c.verdict === 'unknown')
+     assert.equal(fit.segments.reduce((sum, s) => sum + s.gb * 1024, 0), c.estimate)
+     if (c.wineEstimate != null) {
+       const wine = evaluateConfigFit(hw, { ...cfg, linux: { pins: {} } }, c.settings, observation)
+@@ -47,6 +47,25 @@ for (const c of cases) {
+   })
+ }
+ 
++test('Iris Xe 128 MiB dedicated has unknown fit until a matching budget observation', () => {
++  const hw = { gpu: 'Intel(R) Iris(R) Xe Graphics', vendorId: 0x8086, arch: 'unknown', vramBytes: 128 * 2 ** 20, driverVersion: '32.0.101.7088' }
++  const cfg = config()
++  const values = { upscaler: 'fsr', upscaler_mode: 'performance' }
++  const unknown = evaluateConfigFit(hw, cfg, values)
++  assert.equal(unknown.verdict, 'unknown')
++  assert.equal(unknown.total_vram_gb, 0.125)
++  assert.equal(unknown.budget_gb, 0)
++  assert.ok(unknown.estimated_gb > 0)
++  assert.deepEqual(unknown.flagged_controls, [])
++  assert.deepEqual(unknown.reasons, [])
++  assert.deepEqual(unknown.trim_actions, [])
++  const measured = { schema: 1, gpu: hw.gpu, driverVersion: hw.driverVersion, windows: 3, medianBudgetMb: 4096 }
++  const known = evaluateConfigFit(hw, cfg, values, measured)
++  assert.equal(known.budget_gb, 4)
++  assert.notEqual(known.verdict, 'unknown')
++  assert.equal(evaluateConfigFit(hw, cfg, values, { ...measured, driverVersion: 'different' }).verdict, 'unknown')
++})
++
+ test('trim and undo contain only affected controls and skip inactive features and pinned settings', () => {
+   const cfg = config({ console: 'series-x', dlssPreset: 'M' })
+   const values = Object.freeze({ ...stacked })
+@@ -378,7 +397,7 @@ test('only over offers a trim and never from temporary startup values', () => {
+   for (const vramBytes of [0, null, undefined]) {
+     app.hardware = { ...ampere, vramBytes }
+     const fit = app.currentFit()
+-    assert.equal(fit.verdict, 'fits')
++    assert.equal(fit.verdict, 'unknown')
+     assert.deepEqual(fit.reasons, [])
+     assert.equal(app.renderFitBar(fit), '')
+     assert.equal(app.renderFitHint(), '')
