@@ -1,4 +1,4 @@
-name: Unpublished 0.10.2 release candidate
+name: Unpublished 0.10.2 release candidate (owned-release isolation)
 on:
   workflow_dispatch:
   push:
@@ -103,7 +103,7 @@ jobs:
           run-id: 51838008063
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: virage-bundle
-      - name: Verify exact 0.10.1 release source and thirty-three ordered leaves and release metadata
+      - name: Verify exact source, 33 leaves, single owned-release reversal and version metadata
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -158,12 +158,14 @@ jobs:
             @{ Path='research/polaris-67df-arena-374/same-budget-arena.patch'; Sha='b14542bff6ee4d90e7972c5f244a7fc3fad40b5160e6f9b027540c1f8f9d2217'; Tree='591be4ece2ed19e372444846154037e62a70ee75' },
             @{ Path='research/near-textures-466/near-texture.patch'; Sha='71fc4ab1d6c93763fb243d23b1ed317c4d83d73c5c61ab40ab84afb4ae5b067a'; Tree='9a1433f5f3cb1922390c850ca5799dbb799cbcb0' },
             @{ Path='research/xefg-consistent-present-373/present-receipt.patch'; Sha='f34c793f372e41dc8d42c01b4102c1fa942cfac431b8ef0316b6ad53d233faf2'; Tree='23aad1d963bacc478c11e927a6e00e3dd2f655b8' },
-            @{ Path='research/release-0102/version-and-notes.patch'; Sha='48c32dc743c24953e3cc2787d73e0c1da7f3a63e649d51d8692fee5c360f413c'; Tree='fb7f47ebe225de835a925deab5a4b4dec4c0c540' }
+            @{ Path='research/owned-texture-release-1083/owned-release.patch'; Sha='f6493562935f693ac864e76f37708d8d02044219317caa7d28dc9fa85ec0a2f8'; Tree='eff42fa3c6f0b73c8391685563f26e355cb38dcc'; Reverse=$true },
+            @{ Path='research/release-0102/version-and-notes.patch'; Sha='48c32dc743c24953e3cc2787d73e0c1da7f3a63e649d51d8692fee5c360f413c'; Tree='0b4de8510170ab6e9e19396839f942cdb8ab52cd' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
             if ((Get-FileHash $patch).Hash.ToLowerInvariant() -cne $entry.Sha) { throw 'Patch mismatch' }
-            git -C source apply --index $patch
+            if ($entry.Reverse) { git -C source apply --index --reverse $patch }
+            else { git -C source apply --index $patch }
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
             if ((git -C source write-tree) -cne $entry.Tree) { throw 'Patched tree mismatch' }
           }
@@ -289,7 +291,9 @@ jobs:
             'texevents::arena_tests::early_ahead_asks_at_a_quarter_and_tops_the_spares_up',
             'texevents::arena_tests::failed_arena_creation_rechecks_space_and_permission_once',
             'texevents::arena_tests::dedicated_uploads_bypass_an_in_progress_arena',
-            'texevents::registry_tests::a_released_texture_that_owned_its_memory_lets_its_host_texture_go',
+            'texevents::registry_tests::a_slot_released_is_never_seen_absent_without_the_lock',
+            'texevents::registry_tests::slots_of_the_registry_are_torn_down_through_the_filter',
+            'texevents::linger_tests::linger_is_two_phase_and_waits_for_queued_submissions',
             'vendor::rdna1_731f_arena_candidate_is_exact_and_native_only',
             'mesh_emu::rdna1_same_budget_arena_admission_and_footprint',
             'mesh_emu::rdna1_same_budget_trial_is_atomic_and_default_off',
@@ -318,13 +322,13 @@ jobs:
             if ($rc) { exit $rc }
             if (-not (Select-String -Path ../one-runtime-test.log -SimpleMatch "test $test ... ok") -or -not (Select-String -Path ../one-runtime-test.log -SimpleMatch 'test result: ok. 1 passed; 0 failed; 0 ignored')) { throw "Exact test missing: $test" }
           }
-      - name: Verify exact owned-release callback and borrowed/loaded lifecycle
+      - name: Verify preserved borrowed/loaded lifecycle (owned-release callback reverted)
         working-directory: source
         env:
           RUST_TEST_THREADS: 1
         run: |
+          if (Select-String -Path apps/larp/src/mips.rs,crates/larp-gpu/src/texevents.rs -SimpleMatch 'owned_released') { throw 'Isolated callback unexpectedly remains' }
           $tests = @(
-            'mips::row_tests::release_lets_go_of_owned_memory_before_giving_it_back',
             'mips::row_tests::release_flag40_keeps_borrowed_memory_and_releases_the_object',
             'mips::row_tests::release_flag40_drops_the_loaded_field_reference_after_parts'
           )
