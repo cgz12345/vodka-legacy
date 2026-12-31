@@ -24,6 +24,7 @@ on:
       - 'research/rdna1-731f-arena-379/*.patch'
       - 'research/resource-desc1-278/*.patch'
       - 'research/legacy-save-compare-1047/*.patch'
+      - 'research/stream-eviction-371/*.patch'
       - '.github/workflows/post-0101-maintenance.yml'
 permissions:
   contents: read
@@ -62,6 +63,7 @@ jobs:
             research/rdna1-731f-arena-379
             research/resource-desc1-278
             research/legacy-save-compare-1047
+            research/stream-eviction-371
             research/release-0100/translation
       - uses: actions/download-artifact@v4
         with:
@@ -75,7 +77,7 @@ jobs:
           run-id: 51838008063
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: virage-bundle
-      - name: Verify exact 0.10.1 release source and twenty ordered leaves
+      - name: Verify exact 0.10.1 release source and twenty-one ordered leaves
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -116,7 +118,8 @@ jobs:
             @{ Path='research/owned-texture-release-1083/owned-release.patch'; Sha='f6493562935f693ac864e76f37708d8d02044219317caa7d28dc9fa85ec0a2f8'; Tree='e2784f80973ed6562f31eb41d073c46cba960020' },
             @{ Path='research/rdna1-731f-arena-379/rdna1-same-budget-arena.patch'; Sha='7707347778310dcf3add51855f6b3f54198b7eb8207baf08bb4e6a513a0c0215'; Tree='492da9665a58e94fe3fa643260ab7256c37cb2a3' },
             @{ Path='research/resource-desc1-278/resource-desc1.patch'; Sha='4e6004be0c37a33f0b7bac30c77143f8811fcd72efdddf7f0d7b1aec5f28c61d'; Tree='5753a471157c921d00b2afaacb2edc2773649eae' },
-            @{ Path='research/legacy-save-compare-1047/bounded-save-compare.patch'; Sha='35fcec2a3dab4cc4589735a9f2370a36df0adc66bc9838b9c232c7b0c9b1b0b1'; Tree='562c09d16b4dcde8c702fca7e39340f673b3bb55' }
+            @{ Path='research/legacy-save-compare-1047/bounded-save-compare.patch'; Sha='35fcec2a3dab4cc4589735a9f2370a36df0adc66bc9838b9c232c7b0c9b1b0b1'; Tree='562c09d16b4dcde8c702fca7e39340f673b3bb55' },
+            @{ Path='research/stream-eviction-371/kept-eviction-receipts.patch'; Sha='75b30d58c3987ae6b20dc5ff73ea0bf62a6767df5b87068f05fab3a8f4bf4a1e'; Tree='5f4ed74d5afef9e7a09193645ecb27fa2cccba6f' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
@@ -148,6 +151,15 @@ jobs:
           cargo test --locked -p larp-overlay 2>&1 | Tee-Object -FilePath ../overlay-tests.log
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $tests = @(
+            'stream_receipts::kept_drop_reasons_have_disjoint_byte_counters',
+            'stream_receipts::streaming_receipts_interval_is_bounded_and_wrap_safe',
+            'stream_receipts::streaming_receipts_counter_intervals_drain_independently',
+            'mips::kept_trim_receipts_distinguish_cap_burst_and_deficit_without_double_counting',
+            'mips::kept_burst_mode_scopes_only_automatic_extra_trim',
+            'mips::kept_limit_tests::a_zero_budget_drops_kept_textures_and_enforces_zero_on_later_releases',
+            'mips::kept_limit_tests::a_cap_eviction_cannot_supply_the_same_space_twice',
+            'mips::kept_limit_tests::reentry_soft_preference_keeps_accounting_and_pressure_order',
+            'mips::kept_limit_tests::missing_heap_stats_still_enforce_the_kept_limit',
             'cardmem::tests::launch_budget_sources_choose_only_valid_smallest_caps','cardmem::tests::launch_cap_can_only_lower_a_known_budget','cardmem::tests::vega_auto_cap_is_narrow_and_explicit_budget_wins',
             'vendor::rdna1_confirmed_scalar_prep_is_narrow_and_native_only','vendor::mi50_confirmed_scalar_prep_is_narrow_and_native_only','vendor::polaris_6fdf_confirmed_scalar_prep_is_narrow_and_preserves_other_profiles','vendor::vega20_wine_ring_candidate_is_exact_and_wine_only','mesh_emu::vega20_wine_wide_ring_requires_explicit_safe_plain_local_slot_path','mesh_emu::wide_mesh_ring_requires_exact_adapter_headroom_and_explicit_batch_limit','mesh_emu::wide_mesh_slot_masks_distinguish_both_halves','mesh_emu::batch_local_slots_never_alias_or_exceed_allocated_ring','mesh_emu::grouped_prep_preserves_scalar_fallback_and_explicit_comparisons','mesh_emu::mixed_prep_can_be_disabled_without_bypassing_grouped_policy','mesh_emu::tests::warp_grouped_prep_matches_scalar_indirect_and_hwm_bytes','mesh_emu::tests::warp_mixed_prep_matches_scalar_indirect_and_hwm_bytes','mesh_emu::tests::mesh_switch_matrix','vendor::tests::tool_and_runtime_publish_same_settings',
             'dlssfg::release_fg_interval_reads_each_counter_once_and_preserves_the_next_window',
