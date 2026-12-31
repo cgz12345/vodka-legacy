@@ -1,0 +1,105 @@
+diff --git a/apps/larp/src/hooks.rs b/apps/larp/src/hooks.rs
+index c10d597..8218ad1 100644
+--- a/apps/larp/src/hooks.rs
++++ b/apps/larp/src/hooks.rs
+@@ -3246,6 +3246,8 @@ mod reflection_tile_tests {
+     }
+ }
+ 
++static NEAR_TEXTURE_PRIORITY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++
+ /// In place of `tex_stream_band_from_thresholds(d2, thresholds, n, scale)`:
+ /// the title's band (`larp_game::hooks` `Hooks::stream_band` has its
+ /// rule), less the levels the texture detail or the streaming pressure asks
+@@ -3276,7 +3278,12 @@ extern "system" fn stream_band(d2: f32, thresholds: *const f32, n: u32, scale: f
+     let band = 3u32.saturating_sub(i as u32);
+     // The player's texture detail, or the streaming pressure's thinning by
+     // distance where that asks for more (`larp_hle::cardmem::band_drop`).
+-    let chosen = band.saturating_sub(larp_hle::cardmem::band_drop(band));
++    let drop = if NEAR_TEXTURE_PRIORITY.get() == Some(&true) {
++        larp_hle::cardmem::near_texture_band_drop(band, d2)
++    } else {
++        larp_hle::cardmem::band_drop(band)
++    };
++    let chosen = band.saturating_sub(drop);
+     if chosen < band && larp_hle::modules::dstorage::score::enabled() {
+         let manual = band.saturating_sub(larp_hle::cardmem::texture_drop());
+         larp_hle::modules::dstorage::score::dropped(manual.saturating_sub(chosen));
+@@ -3288,6 +3295,8 @@ extern "system" fn stream_band(d2: f32, thresholds: *const f32, n: u32, scale: f
+ /// `base` ([`stream_band`]), if it is a build we have it for: the texture
+ /// detail of the menu then takes effect. Call before the title runs.
+ pub fn stream_band_choice(blake3_hex: &str, base: usize) {
++    let requested = std::env::var("LARP_NEAR_TEXTURE_PRIORITY").as_deref() == Ok("1");
++    let _ = NEAR_TEXTURE_PRIORITY.set(requested);
+     stream_speed::install(blake3_hex, base);
+     const WITHOUT: &str = "the texture detail option does nothing";
+     let Some(f) = larp_game::hooks::hooks(blake3_hex).and_then(|h| h.stream_band) else {
+@@ -3299,6 +3308,9 @@ pub fn stream_band_choice(blake3_hex: &str, base: usize) {
+     match unsafe { larp_loader::replace(base + f.rva, f.entry, stream_band as *const () as usize) } {
+         Ok(()) => {
+             larp_hle::cardmem::texture_drop_placed();
++            if NEAR_TEXTURE_PRIORITY.get() == Some(&true) {
++                tracing::info!("hook: opt-in near texture priority (10 m, one mip, pressure 1-2)");
++            }
+             tracing::debug!("hook: tex_stream_band_from_thresholds at title+{:#x} replaced (texture detail)", f.rva);
+         }
+         Err(e) => tracing::warn!("hook: tex_stream_band_from_thresholds at title+{:#x} not replaced: {e}; {WITHOUT}", f.rva),
+diff --git a/crates/larp-gpu/src/cardmem.rs b/crates/larp-gpu/src/cardmem.rs
+index 7c758a1..b72b648 100644
+--- a/crates/larp-gpu/src/cardmem.rs
++++ b/crates/larp-gpu/src/cardmem.rs
+@@ -452,6 +452,54 @@ pub fn band_drop(band: u32) -> u32 {
+     texture_drop().max(adaptive_drop(PRESSURE_LEVEL.load(Relaxed) as u32, band))
+ }
+ 
++/// Opt-in near-camera relief. Use one pressure snapshot for both the
++/// ordinary drop and exception, so emergency pressure cannot be mistaken
++/// for a lower pressure by a second independent atomic load.
++pub fn near_texture_band_drop(band: u32, d2: f32) -> u32 {
++    BAND_CALLS.fetch_add(1, Relaxed);
++    near_texture_drop_for(texture_drop(), PRESSURE_LEVEL.load(Relaxed) as u32, band, d2)
++}
++
++fn near_texture_drop_for(manual: u32, pressure: u32, band: u32, d2: f32) -> u32 {
++    let adaptive = adaptive_drop(pressure, band);
++    // Only bands 1 and 2 at 0..10 m, and only one adaptive mip.
++    // Preserve manual detail and the stock high/emergency pressure policy.
++    let adaptive = if (1..=2).contains(&pressure) && (1..=2).contains(&band)
++        && d2.is_finite() && (0.0..=100.0).contains(&d2) {
++        adaptive.saturating_sub(1)
++    } else {
++        adaptive
++    };
++    manual.max(adaptive)
++}
++
++#[test]
++fn near_texture_priority_is_local_manual_and_emergency_safe() {
++    for pressure in 0..=5 {
++        for band in 0..=4 {
++            for manual in 0u32..=2 {
++                let stock = manual.max(adaptive_drop(pressure, band));
++                for d2 in [-1.0, 100.01, 625.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
++                    assert_eq!(near_texture_drop_for(manual, pressure, band, d2), stock);
++                }
++                for d2 in [0.0, 6.25, 64.0, 100.0] {
++                    let actual = near_texture_drop_for(manual, pressure, band, d2);
++                    assert!(actual >= manual && actual <= stock && stock - actual <= 1);
++                    if (1..=2).contains(&pressure) && (1..=2).contains(&band) {
++                        assert_eq!(actual, manual.max(adaptive_drop(pressure, band).saturating_sub(1)));
++                    } else {
++                        assert_eq!(actual, stock);
++                    }
++                }
++            }
++        }
++    }
++    assert_eq!(near_texture_drop_for(0, 2, 1, 64.0), 0);
++    assert_eq!(near_texture_drop_for(1, 2, 1, 64.0), 1);
++    assert_eq!(near_texture_drop_for(0, 3, 1, 64.0), adaptive_drop(3, 1));
++    assert_eq!(near_texture_drop_for(0, 4, 2, 9.0), adaptive_drop(4, 2));
++}
++
+ /// Bands chosen since the start, for the pressure's periodic line.
+ static BAND_CALLS: AtomicU64 = AtomicU64::new(0);
+ 
