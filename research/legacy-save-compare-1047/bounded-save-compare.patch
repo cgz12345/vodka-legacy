@@ -1,0 +1,131 @@
+diff --git a/crates/larp-hle/src/modules/xgamesave.rs b/crates/larp-hle/src/modules/xgamesave.rs
+index a40e39229000f4781b6408cae12fbb8dbdc79016..d062917717cedacdb7b8f941adfa2a2806f1a68b 100644
+--- a/crates/larp-hle/src/modules/xgamesave.rs
++++ b/crates/larp-hle/src/modules/xgamesave.rs
+@@ -329,6 +329,32 @@ fn summaries(root: &Path) -> Vec<Summary> {
+     out
+ }
+ 
++// Adapted from Ibn_razzi's upstream #1047 / 8d0ba2e2 (GPL-3.0-or-later).
++// The initial snapshot is already held; cap only the second comparison read.
++const LEGACY_COMPARE_MAX: usize = 256 << 10;
++
++fn legacy_compare_capacity(largest: usize) -> usize {
++    largest.clamp(1, LEGACY_COMPARE_MAX)
++}
++
++/// Compare through EOF; changed or unreadable originals must stay in place.
++fn unchanged_legacy(mut source: impl std::io::Read, mut original: &[u8], scratch: &mut [u8]) -> bool {
++    if scratch.is_empty() {
++        return false;
++    }
++    loop {
++        match source.read(scratch) {
++            Ok(0) => return original.is_empty(),
++            Ok(n) => {
++                let Some(rest) = original.strip_prefix(&scratch[..n]) else { return false; };
++                original = rest;
++            }
++            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
++            Err(_) => return false,
++        }
++    }
++}
++
+ /// Convert an old save only if every blob and its optional display name are
+ /// readable. An existing committed save is not proof that these are its files.
+ fn migrate(root: &Path, name: &str, old: &Path) -> std::io::Result<Option<PathBuf>> {
+@@ -358,13 +384,18 @@ fn migrate(root: &Path, name: &str, old: &Path) -> std::io::Result<Option<PathBu
+ 
+     // Never recursively remove a legacy folder. Leave unrelated files and any
+     // input that changed while writing the new version in the original place.
++    let largest = blobs.iter().map(|(_, _, data)| data.len())
++        .chain(display.iter().map(String::len)).max().unwrap_or(0);
++    let mut scratch = vec![0; legacy_compare_capacity(largest)];
++    let mut matches = |path: &Path, data: &[u8]|
++        fs::File::open(path).is_ok_and(|file| unchanged_legacy(file, data, &mut scratch));
+     for (_, path, data) in blobs {
+-        if fs::read(&path).is_ok_and(|bytes| bytes == data) {
++        if matches(&path, &data) {
+             let _ = fs::remove_file(path);
+         }
+     }
+     if let Some(display) = display
+-        && fs::read_to_string(&display_path).is_ok_and(|s| s == display)
++        && matches(&display_path, display.as_bytes())
+     {
+         let _ = fs::remove_file(display_path);
+     }
+@@ -768,6 +799,72 @@ mod legacy_tests {
+         }
+     }
+ 
++    #[test]
++    fn retirement_requires_a_complete_bounded_match() {
++        assert_eq!(legacy_compare_capacity(0), 1);
++        assert_eq!(legacy_compare_capacity(128), 128);
++        assert_eq!(legacy_compare_capacity(usize::MAX), 256 << 10);
++        let mut scratch = [0; 3];
++        assert!(!unchanged_legacy(b"extra".as_slice(), b"", &mut []));
++        for bytes in [b"".as_slice(), b"one", b"two parts", b"last byte!"] {
++            assert!(unchanged_legacy(bytes, bytes, &mut scratch));
++            let mut longer = bytes.to_vec();
++            longer.push(0);
++            assert!(!unchanged_legacy(&longer[..], bytes, &mut scratch));
++            assert!(!unchanged_legacy(bytes, &longer[..], &mut scratch));
++            for index in 0..bytes.len() {
++                let mut changed = bytes.to_vec();
++                changed[index] ^= 1;
++                assert!(!unchanged_legacy(&changed[..], bytes, &mut scratch));
++            }
++        }
++    }
++
++    #[test]
++    fn retirement_retries_interruptions_and_keeps_uncertain_originals() {
++        use std::io::{ErrorKind, Read};
++        struct Short(bool);
++        impl Read for Short {
++            fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
++                if std::mem::take(&mut self.0) {
++                    Err(ErrorKind::Interrupted.into())
++                } else {
++                    out[0] = b'x';
++                    Ok(1)
++                }
++            }
++        }
++        struct Failed;
++        impl Read for Failed {
++            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
++                Err(ErrorKind::PermissionDenied.into())
++            }
++        }
++        let mut scratch = [0; 8];
++        assert!(unchanged_legacy(Short(true).take(3), b"xxx", &mut scratch));
++        assert!(!unchanged_legacy(b"xxx".as_slice().chain(Failed), b"xxx", &mut scratch));
++        assert!(!unchanged_legacy(Failed, b"", &mut scratch));
++    }
++
++    #[test]
++    fn migration_retirement_compares_the_whole_large_save() {
++        let fixture = Fixture::new();
++        let root = &fixture.0;
++        let old = root.join("slot");
++        fs::create_dir(&old).unwrap();
++        let data: Vec<u8> = (0..(2 * LEGACY_COMPARE_MAX + 13)).map(|i| (i % 251) as u8).collect();
++        fs::write(old.join("save"), &data).unwrap();
++        fs::write(old.join("save.bak"), b"personal backup").unwrap();
++        fs::write(old.join(".display"), "进度").unwrap();
++        let dir = migrate(root, "slot", &old).unwrap().unwrap();
++        assert_eq!(read(&Container { name: "slot".into(), dir: dir.clone() }, None).unwrap(),
++            [("save".to_string(), data)]);
++        assert_eq!(current(&dir).unwrap().unwrap().display, "进度");
++        assert!(!old.join("save").exists());
++        assert!(!old.join(".display").exists());
++        assert_eq!(fs::read(old.join("save.bak")).unwrap(), b"personal backup");
++    }
++
+     #[test]
+     fn migration_waits_for_every_blob_and_preserves_unrelated_files() {
+         let fixture = Fixture::new();
