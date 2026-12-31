@@ -13,3 +13,7 @@ Patch SHA-256 5bf9130c973d7c3184ac358ea8dbdb8f4e95605e23e85ea1b8a6f61da7060660, 
 ## Other related upstream checks
 
 Original PR #5395 (head ddc9aac04e36ec24255bb7867c3d24a60b2110c6, diff SHA 67eb226f9a4d8ae8c4ddd58ec9eb9a941fd3836055c9f831ea6fe47045278893) per-page-per-pressure compaction continuation is already present in exact Legacy source, including `alternating_pressure_keeps_separate_positions_on_the_same_page`. Do not duplicate. #5421 mixed pager small-first fragmentation fix solves a reproducible synthetic refusal but has changed later-map acceptance with some regressions in the author's large mixed sequence; do not apply blindly. #5302 private tiled-target lazy allocation savings are interesting but change lifetime and fallback semantics, not included.
+
+## 2026-12-31 cumulative CI
+
+[Run 52931889130](https://github.com/cgz12345/vodka-legacy/actions/runs/52931889130) all steps passed including exact ten paging and geometry tests. Artifact 18317213841 independently verified outer SHA-256 bb5e1b1b8ffc87d68c15d726f20614a6ccd64e54cdc288950a4bc42884e8ec3b, inner SHA-256 026daf09a477ee99f4a1ad2f9806381828056369593c2c3d118f817ea17e4c25, both CRC (372 inner files), source aa1e00f902ca8d7af7c737bfe4324436d881f12d tree 9390f64c462ff55315737aa1fbb6d0254dd2cb65, both executable BUILD-ID aa1e00f902ca-20261231084647, frontend 563/563 and actual five manifest profiles each 25904 programs. Actual old GPU/game performance or visual improvement not established; no distribution/release.
