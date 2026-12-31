@@ -43,6 +43,10 @@ cargo test --locked -p larp-overlay
 
 Refer to CI for the precise per-feature tests/FFX preparation and the five-profile shader manifest verification. Use a separate test installation and save backups. Do not claim old-CPU or GPU/game compatibility from a build or synthetic tests alone.
 
+## Analyze existing player reports
+
+Use the [read-only launcher-log triage helper](launcher-log-triage.md) to separate launches, actual FG backend receipts, native FPS, memory and fault evidence before asking for additional tests. It is not a substitute for a controlled A/B capture.
+
 ## Export a focused contribution
 
 After editing and testing, commit source changes in the candidate. From there:
