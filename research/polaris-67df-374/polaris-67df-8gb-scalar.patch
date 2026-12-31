@@ -1,0 +1,92 @@
+diff --git a/crates/larp-gpu/src/mesh_emu.rs b/crates/larp-gpu/src/mesh_emu.rs
+index c8e8390448133ab6ff4ef7615d5db381ab2e7a40..6ca1f90d489011cadb5a10a949ef29e8a8c84854 100644
+--- a/crates/larp-gpu/src/mesh_emu.rs
++++ b/crates/larp-gpu/src/mesh_emu.rs
+@@ -1437,7 +1437,7 @@ fn grouped_prep_enabled() -> bool {
+         crate::host::HostList::close_trace_enabled(), scalar_default);
+     if scalar_default && value.is_none() {
+         static SAID: std::sync::Once = std::sync::Once::new();
+-        SAID.call_once(|| tracing::info!("Verified reported native AMD IDs (7340/731f/66a1/6fdf) compatibility: scalar mesh prep by default; LARP_MESH_GROUPED_PREP=1 enables the grouped comparison"));
++        SAID.call_once(|| tracing::info!("Verified reported native AMD IDs (7340/731f/66a1/6fdf and 67df 8-GiB class) compatibility: scalar mesh prep by default; LARP_MESH_GROUPED_PREP=1 enables the grouped comparison"));
+     }
+     enabled
+ }
+diff --git a/crates/larp-gpu/src/vendor.rs b/crates/larp-gpu/src/vendor.rs
+index 46437db5fa6417d1078184008a546e60f84f6e4c..f1cfbf1cf8f1c1edfa02a43a0b97cf01b56fb834 100644
+--- a/crates/larp-gpu/src/vendor.rs
++++ b/crates/larp-gpu/src/vendor.rs
+@@ -655,20 +655,39 @@ fn mi50_confirmed_scalar_prep_for(vendor: Vendor, device: u32, wine: bool) -> bo
+ // #365: a native RX 590 GME (Polaris, PCI 6fdf) user verified that
+ // v0.10.1 no longer exhibits rainbow color corruption or screen flashing
+ // with LARP_MESH_GROUPED_PREP=0, TAAU and FG off. The clean log confirms
+-// actual scalar prep. Do not widen this to 67df or all Polaris.
++// actual scalar prep. Do not infer other Polaris IDs from this report.
+ fn polaris_6fdf_confirmed_scalar_prep_for(vendor: Vendor, device: u32, wine: bool) -> bool {
+     vendor == Vendor::Amd && device == 0x6fdf && !wine
+ }
+ 
+-fn confirmed_scalar_prep_for(vendor: Vendor, device: u32, wine: bool) -> bool {
++// #374: the RX 580 Nitro+ 8 GiB reporter confirmed the grouped-prep-off
++// workaround. Both physical sessions log native 67df, grouped/mixed off,
++// and 8135 MiB dedicated. Other capacities and IDs have no such receipt.
++fn polaris_67df_8gb_confirmed_scalar_prep_for(vendor: Vendor, device: u32, wine: bool, dedicated: u64) -> bool {
++    vendor == Vendor::Amd && device == 0x67df && !wine
++        && ((7680u64 << 20)..=(8192u64 << 20)).contains(&dedicated)
++}
++
++fn confirmed_scalar_prep_for(vendor: Vendor, device: u32, wine: bool, dedicated: u64) -> bool {
+     rdna1_confirmed_scalar_prep_for(vendor, device, wine)
+         || mi50_confirmed_scalar_prep_for(vendor, device, wine)
+         || polaris_6fdf_confirmed_scalar_prep_for(vendor, device, wine)
++        || polaris_67df_8gb_confirmed_scalar_prep_for(vendor, device, wine, dedicated)
+ }
+ 
+ pub(crate) fn confirmed_scalar_prep() -> bool {
+     HOST.get().is_some_and(|host| {
+-        confirmed_scalar_prep_for(host.vendor, host.device_id, host.translator.wine)
++        // Only use live selected physical capacity, not a pretend-card test
++        // or the process's fluctuating local budget. Do not initialize a host
++        // recursively or widen the policy if capacity is unknown.
++        let dedicated = if host.vendor == Vendor::Amd && host.device_id == 0x67df
++            && !host.translator.wine && std::env::var_os("LARP_PRETEND_CARD_MB").is_none()
++        {
++            crate::host::host_if_initialized().map_or(0, |h| h.adapter_memory())
++        } else {
++            0
++        };
++        confirmed_scalar_prep_for(host.vendor, host.device_id, host.translator.wine, dedicated)
+     })
+ }
+ 
+@@ -679,13 +698,30 @@ fn polaris_6fdf_confirmed_scalar_prep_is_narrow_and_preserves_other_profiles() {
+             for wine in [false, true] {
+                 assert_eq!(polaris_6fdf_confirmed_scalar_prep_for(vendor, id, wine),
+                     vendor == Vendor::Amd && id == 0x6fdf && !wine);
+-                assert_eq!(confirmed_scalar_prep_for(vendor, id, wine),
++                assert_eq!(confirmed_scalar_prep_for(vendor, id, wine, 0),
+                     vendor == Vendor::Amd && matches!(id, 0x6fdf | 0x66a1 | 0x731f | 0x7340) && !wine);
+             }
+         }
+     }
+ }
+ 
++#[test]
++fn polaris_67df_8gb_scalar_prep_is_native_and_capacity_scoped() {
++    for vendor in [Vendor::Amd, Vendor::Nvidia, Vendor::Other(0)] {
++        for id in [0, 0x6fdf, 0x67df, 0x67ef, 0x66a1, 0x731f, 0x7340] {
++            for wine in [false, true] {
++                for mb in [0u64, 4096, 6144, 7679, 7680, 8135, 8192, 8193, 16384] {
++                    let scoped = vendor == Vendor::Amd && id == 0x67df && !wine
++                        && (7680..=8192).contains(&mb);
++                    assert_eq!(polaris_67df_8gb_confirmed_scalar_prep_for(vendor, id, wine, mb << 20), scoped);
++                    assert_eq!(confirmed_scalar_prep_for(vendor, id, wine, mb << 20),
++                        scoped || (vendor == Vendor::Amd && matches!(id, 0x6fdf | 0x66a1 | 0x731f | 0x7340) && !wine));
++                }
++            }
++        }
++    }
++}
++
+ #[test]
+ fn mi50_confirmed_scalar_prep_is_narrow_and_native_only() {
+     for vendor in [Vendor::Amd, Vendor::Nvidia, Vendor::Other(0)] {
