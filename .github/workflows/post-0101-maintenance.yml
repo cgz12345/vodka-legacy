@@ -20,6 +20,7 @@ on:
       - 'research/continued-116-budget/*.patch'
       - 'research/continued-116-watchdog/*.patch'
       - 'research/focus-alias-376/*.patch'
+      - 'research/owned-texture-release-1083/*.patch'
       - '.github/workflows/post-0101-maintenance.yml'
 permissions:
   contents: read
@@ -54,6 +55,7 @@ jobs:
             research/continued-116-budget
             research/continued-116-watchdog
             research/focus-alias-376
+            research/owned-texture-release-1083
             research/release-0100/translation
       - uses: actions/download-artifact@v4
         with:
@@ -67,7 +69,7 @@ jobs:
           run-id: 51838008063
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: virage-bundle
-      - name: Verify exact 0.10.1 release source and sixteen ordered leaves
+      - name: Verify exact 0.10.1 release source and seventeen ordered leaves
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -104,7 +106,8 @@ jobs:
             @{ Path='research/vega20-66af-ring-377/vega20-ring.patch'; Sha='ab4864cc26c6e6dcdd7a99bd00c397d51ca7c44c96dbfa5f8cb7acc480215b28'; Tree='300441639f826ea1dc0082c546e614c08f5df50e' },
             @{ Path='research/continued-116-budget/budget-env.patch'; Sha='8bd76811ab360f953261879452cd66ad7c43dd09d210870fc3b9b8e246384a33'; Tree='82546cec3203df3e653a8a1ea947546c3905c0ec' },
             @{ Path='research/continued-116-watchdog/watchdog-caller.patch'; Sha='41f41c4bb081a08028efc6f4aadf38a1546854b97ca1530c015608987a18e52b'; Tree='2db6078292064f318db7e09f8cd2c899a68333ae' },
-            @{ Path='research/focus-alias-376/focus-alias.patch'; Sha='bf5a8991a2fef4856f6583543f694f48f8cc7ddbaea9357759a5b0dc5ecd0900'; Tree='3f2ca3b6d0288eec34efba739ac112e1f9ae2cd1' }
+            @{ Path='research/focus-alias-376/focus-alias.patch'; Sha='bf5a8991a2fef4856f6583543f694f48f8cc7ddbaea9357759a5b0dc5ecd0900'; Tree='3f2ca3b6d0288eec34efba739ac112e1f9ae2cd1' },
+            @{ Path='research/owned-texture-release-1083/owned-release.patch'; Sha='f6493562935f693ac864e76f37708d8d02044219317caa7d28dc9fa85ec0a2f8'; Tree='e2784f80973ed6562f31eb41d073c46cba960020' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
@@ -189,7 +192,8 @@ jobs:
             'texevents::arena_tests::a_cut_short_of_room_takes_a_spare_then_waits_then_makes',
             'texevents::arena_tests::early_ahead_asks_at_a_quarter_and_tops_the_spares_up',
             'texevents::arena_tests::failed_arena_creation_rechecks_space_and_permission_once',
-            'texevents::arena_tests::dedicated_uploads_bypass_an_in_progress_arena'
+            'texevents::arena_tests::dedicated_uploads_bypass_an_in_progress_arena',
+            'texevents::registry_tests::a_released_texture_that_owned_its_memory_lets_its_host_texture_go'
           )
           foreach ($test in $tests) {
             cargo test --locked -p larp-gpu --lib $test -- --exact --nocapture 2>&1 | Tee-Object -FilePath ../one-runtime-test.log
@@ -197,6 +201,23 @@ jobs:
             Get-Content ../one-runtime-test.log | Add-Content ../runtime-test.log
             if ($rc) { exit $rc }
             if (-not (Select-String -Path ../one-runtime-test.log -SimpleMatch "test $test ... ok") -or -not (Select-String -Path ../one-runtime-test.log -SimpleMatch 'test result: ok. 1 passed; 0 failed; 0 ignored')) { throw "Exact test missing: $test" }
+          }
+      - name: Verify exact owned-release callback and borrowed/loaded lifecycle
+        working-directory: source
+        env:
+          RUST_TEST_THREADS: 1
+        run: |
+          $tests = @(
+            'mips::row_tests::release_lets_go_of_owned_memory_before_giving_it_back',
+            'mips::row_tests::release_flag40_keeps_borrowed_memory_and_releases_the_object',
+            'mips::row_tests::release_flag40_drops_the_loaded_field_reference_after_parts'
+          )
+          foreach ($test in $tests) {
+            cargo test --locked -p larp --bin vodka $test -- --exact --nocapture 2>&1 | Tee-Object -FilePath ../one-owned-release-test.log
+            $rc = $LASTEXITCODE
+            Get-Content ../one-owned-release-test.log | Add-Content ../owned-release-tests.log
+            if ($rc) { exit $rc }
+            if (-not (Select-String -Path ../one-owned-release-test.log -SimpleMatch "test $test ... ok") -or -not (Select-String -Path ../one-owned-release-test.log -SimpleMatch 'test result: ok. 1 passed; 0 failed; 0 ignored')) { throw "Exact test missing: $test" }
           }
       - uses: actions/setup-node@v4
         with:
@@ -253,6 +274,7 @@ jobs:
             shader-key-equality.log
             overlay-tests.log
             runtime-test.log
+            owned-release-tests.log
             launcher-frontend-tests.log
             launcher-save-tests.log
             launcher-source-tests.log
