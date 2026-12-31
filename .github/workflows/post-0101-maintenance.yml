@@ -32,6 +32,7 @@ on:
       - 'research/sparse-geometry-5122/*.patch'
       - 'research/upload-bind-5045/*.patch'
       - 'research/unknown-gpu-budget-380/*.patch'
+      - 'research/pager-preserve-large-5421/*.patch'
       - '.github/workflows/post-0101-maintenance.yml'
 permissions:
   contents: read
@@ -78,6 +79,7 @@ jobs:
             research/sparse-geometry-5122
             research/upload-bind-5045
             research/unknown-gpu-budget-380
+            research/pager-preserve-large-5421
             research/release-0100/translation
       - uses: actions/download-artifact@v4
         with:
@@ -91,7 +93,7 @@ jobs:
           run-id: 51838008063
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: virage-bundle
-      - name: Verify exact 0.10.1 release source and twenty-eight ordered leaves
+      - name: Verify exact 0.10.1 release source and twenty-nine ordered leaves
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -140,7 +142,8 @@ jobs:
             @{ Path='research/paging-fence-5441/paging-fence-reuse.patch'; Sha='5bf9130c973d7c3184ac358ea8dbdb8f4e95605e23e85ea1b8a6f61da7060660'; Tree='ac3e9b4ca8f88f2258958cd8cefea835c94bbe5b' },
             @{ Path='research/sparse-geometry-5122/sparse-geometry-run-ends.patch'; Sha='43d4f7dc4a005b8aeb4ea8c18fb9595b620f9de9f6c86d21273fbb1df53c5a99'; Tree='9390f64c462ff55315737aa1fbb6d0254dd2cb65' },
             @{ Path='research/upload-bind-5045/upload-single-lookup.patch'; Sha='fa39b883b386f793f2f0e8735fd2c6897742090f4a76df7faf8662028f286278'; Tree='c30a5296ff4269b70ff078999973f64d266e9d1d' },
-            @{ Path='research/unknown-gpu-budget-380/unknown-gpu-budget.patch'; Sha='d36d4678c00f070668b81733afae1b475e69ffa9b5a5c026c7f8178c8d37e329'; Tree='0a0171bbca2ca18eb5beaeb5f506ad251e986883' }
+            @{ Path='research/unknown-gpu-budget-380/unknown-gpu-budget.patch'; Sha='d36d4678c00f070668b81733afae1b475e69ffa9b5a5c026c7f8178c8d37e329'; Tree='0a0171bbca2ca18eb5beaeb5f506ad251e986883' },
+            @{ Path='research/pager-preserve-large-5421/two-block-preserve.patch'; Sha='f7b6743e95ae63ae6177b2bb7210e7f7190fc924f1e4fe675100afacff4372ba'; Tree='a3492226c9410702445e3b7802db528485e71225' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
@@ -178,6 +181,9 @@ jobs:
             'draw::tests::promoted_short_constant_srv_cannot_read_past_upload_block',
             'draw::tests::root_srv_short_title_upload_preserves_original_bias_on_warp',
             'draw::tests::upload_refusal_does_not_supply_zero_bias',
+            'pager::tests::two_block_protection_only_when_clean_whole_block_ascending_order',
+            'pager::tests::two_block_protection_preserves_only_the_last_large_fit',
+            'pager::tests::guarded_two_whole_block_map_keeps_exact_charge_and_chunk_order',
             'draw::root_cbv_declared_size_and_alignment_bound_the_copy',
             'draw::root_srv_upload_padding_preserves_bias_and_zeros_only_the_tail',
             'residency::async_paging::tests::paging_burst_reuses_only_completed_fences_between_prunes',
