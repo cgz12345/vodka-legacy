@@ -1,0 +1,167 @@
+diff --git a/apps/larp/src/mips.rs b/apps/larp/src/mips.rs
+index 5e3f953..eadaa10 100644
+--- a/apps/larp/src/mips.rs
++++ b/apps/larp/src/mips.rs
+@@ -1759,7 +1759,7 @@ extern "system" fn release(texture: u64) -> u64 {
+     let t = at();
+     // SAFETY: the title passes a live texture and consumes the parts synchronously.
+     unsafe {
+-        release_with(texture, |parts| {
++        release_with(texture, larp_hle::texevents::owned_released, |parts| {
+             t.call1(t.m.calls.release_parts, parts.at() as u64);
+         });
+     }
+@@ -1769,7 +1769,11 @@ extern "system" fn release(texture: u64) -> u64 {
+ /// # Safety
+ /// The texture and any depth attributes must be live and writable for
+ /// the duration of the title's release. The callback must consume the parts.
+-unsafe fn release_with(texture: u64, release_parts: impl FnOnce(&Block<32>)) {
++unsafe fn release_with(
++    texture: u64,
++    owned_released: impl FnOnce(u64),
++    release_parts: impl FnOnce(&Block<32>),
++) {
+     let tex = texture as usize;
+     // SAFETY: the title's texture, its attribute list and functions; the
+     // parts block lives through the call.
+@@ -1805,6 +1809,12 @@ unsafe fn release_with(texture: u64, release_parts: impl FnOnce(&Block<32>)) {
+         parts.u32(0x10, get::<u32>(tex + 0x14));
+         parts.0[0x14] = (flags & 3) as u8;
+         parts.0[0x15] = ((flags >> 6) & 1) as u8;
++        // End the registry's exact owned view before either a private-depth
++        // VirtualFree or release_parts can return the address to its owner.
++        // Handles still follow their existing field-reference lifecycle.
++        if address != 0 && !layer::is_handle(address) {
++            owned_released(address);
++        }
+         if get::<u8>(tex + 0xE) & 0x40 != 0 {
+             // 0x144FB04DD: a depth texture. Not owned: its attribute of kind
+             // 2 decides (0xFF at +0x11, or none: a private reservation).
+@@ -2757,9 +2767,11 @@ mod row_tests {
+             let mut released = None;
+             // SAFETY: a complete non-depth fixture without an owned GPU address.
+             unsafe {
+-                release_with(tex.at_mut() as u64, |parts| {
+-                    released = Some((parts.get64(0), parts.get64(8)));
+-                });
++                release_with(
++                    tex.at_mut() as u64,
++                    |_| unreachable!("it owns no memory"),
++                    |parts| released = Some((parts.get64(0), parts.get64(8))),
++                );
+             }
+             assert_eq!(released, Some((object, 0)));
+             assert_eq!(tex.get64(0x18), memory);
+@@ -2768,6 +2780,33 @@ mod row_tests {
+         assert!(WARNED[Warn::ReleaseFlag40 as usize].load(Ordering::Relaxed));
+     }
+ 
++    #[test]
++    fn release_lets_go_of_owned_memory_before_giving_it_back() {
++        const AT: u64 = 0x7FFF_5000_0000;
++        let handle = layer::HANDLE | 0x7fff;
++        let cases: [(u32, u64, &[(&str, u64)]); 4] = [
++            (0, AT, &[("given back", 0)]),
++            (4, AT, &[("let go", AT), ("given back", AT)]),
++            (4, 0, &[("given back", 0)]),
++            (4, handle, &[("given back", handle)]),
++        ];
++        for (flags, address, expected) in cases {
++            let mut tex = Block::<0x50>::new();
++            tex.u32(0x10, flags);
++            tex.u64(0x18, address);
++            let steps = std::cell::RefCell::new(Vec::new());
++            // SAFETY: a complete non-depth fixture without a resource object.
++            unsafe {
++                release_with(
++                    tex.at_mut() as u64,
++                    |address| steps.borrow_mut().push(("let go", address)),
++                    |parts| steps.borrow_mut().push(("given back", parts.get64(8))),
++                );
++            }
++            assert_eq!(steps.into_inner(), expected);
++        }
++    }
++
+     #[test]
+     fn release_flag40_drops_the_loaded_field_reference_after_parts() {
+         let handle = loaded(&[1; 32], 32);
+@@ -2776,7 +2815,11 @@ mod row_tests {
+         tex.u64(0x18, handle);
+         // SAFETY: non-depth fixture with a live loaded handle and no owned address.
+         unsafe {
+-            release_with(tex.at_mut() as u64, |_| assert!(layer::is_loaded(handle)));
++            release_with(
++                tex.at_mut() as u64,
++                |_| unreachable!("it owns no memory"),
++                |_| assert!(layer::is_loaded(handle)),
++            );
+         }
+         assert!(!layer::is_loaded(handle));
+         assert_eq!(tex.get64(0x18), handle);
+diff --git a/crates/larp-gpu/src/texevents.rs b/crates/larp-gpu/src/texevents.rs
+index 0862000..4b34cc7 100644
+--- a/crates/larp-gpu/src/texevents.rs
++++ b/crates/larp-gpu/src/texevents.rs
+@@ -4098,6 +4098,18 @@ pub fn unmapped(at: usize, len: usize) {
+     let _ = release(at as u64, len as u64, UNMAPS);
+ }
+ 
++/// The title is about to give back the memory a texture owned at `address`
++/// (`tex_release`, before `tex_release_parts`). It goes to a heap of the
++/// title's, not to the pager, so neither [`released`] nor [`unmapped`]
++/// follows: the entry kept its host texture on the card until another
++/// texture was placed at the very same address.
++pub fn owned_released(address: u64) {
++    if address == 0 || address == u64::MAX || crate::mips::is_handle(address) {
++        return;
++    }
++    let _ = release(address, 1, RELEASES);
++}
++
+ /// The title is giving the view slot at `handle` back to its pool of
+ /// single views (`crate::descriptor` `view_slot_freeing`, before the free):
+ /// it is no texture's slot from here on. The pool gives out the slot freed
+@@ -8232,6 +8244,42 @@ mod registry_tests {
+         assert!(r.by_handle.contains_key(&slot) && filter.matches(&r.by_handle, &r.lingering));
+     }
+ 
++    /// No chunk is released and nothing is unmapped when a texture that owned
++    /// its memory goes. Its neighbours, and one placed inside what was its
++    /// range, are not its own.
++    #[test]
++    fn a_released_texture_that_owned_its_memory_lets_its_host_texture_go() {
++        let at = 0x7FFF_3000_0000u64;
++        let addresses = [at - 0x1_0000, at, at + 0x1000];
++        let [before, own, inside] = addresses.map(|address| {
++            let (_, insert) = ready_texture(address);
++            with_registry(|r| {
++                insert(r);
++                Arc::downgrade(&r.entries[&address].hosted)
++            })
++        });
++        let held = || [&before, &own, &inside].map(|hosted| hosted.upgrade().is_some());
++        assert_eq!(held(), [true; 3]);
++        owned_released(0);
++        owned_released(u64::MAX);
++        owned_released(crate::mips::HANDLE | 0x7fff);
++        assert_eq!(held(), [true; 3]);
++        // Existing GPU/descriptor users keep their own reference. Removing
++        // the registry entry must not destroy such a resource prematurely.
++        let in_flight = own.upgrade().unwrap();
++        owned_released(at);
++        assert_eq!(held(), [true; 3]);
++        assert!(in_flight.left.load(Relaxed));
++        drop(in_flight);
++        assert_eq!(held(), [true, false, true]);
++        assert!(with_registry(|r| !r.entries.contains_key(&at)));
++        // Told twice (the pager's unmap, for memory that was its own after all).
++        owned_released(at);
++        assert_eq!(held(), [true, false, true]);
++        with_registry(|r| addresses.map(|address| r.remove_entry(address)));
++        assert_eq!(held(), [false; 3]);
++    }
++
+     #[test]
+     fn slots_of_the_registry_are_torn_down_through_the_filter() {
+         let (slot, hosted) = (0x7FFF_D00D_0040u64, hosted());
