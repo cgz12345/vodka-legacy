@@ -42,6 +42,7 @@ on:
       - 'research/fsr-copy-extent-242/*.patch'
       - 'research/mi50-graphics-indirect-242/*.patch'
       - 'research/terminal-buffer-loss-261/*.patch'
+      - 'research/pressure-warning-242/*.patch'
       - '.github/workflows/post-0101-maintenance.yml'
 permissions:
   contents: read
@@ -98,6 +99,7 @@ jobs:
             research/fsr-copy-extent-242
             research/mi50-graphics-indirect-242
             research/terminal-buffer-loss-261
+            research/pressure-warning-242
             research/release-0100/translation
       - uses: actions/download-artifact@v4
         with:
@@ -170,7 +172,8 @@ jobs:
             @{ Path='research/ditto-readiness-384/ditto-readiness.patch'; Sha='7ca5d0d3f6970c8e1f17887a27682dba1adb64527d366c93e86ec20bb797f9a1'; Tree='bf50928e400836f46026325cb811bf057375a20b' },
             @{ Path='research/fsr-copy-extent-242/copy-fsr-receipts.patch'; Sha='3f564b31f806d774db7344294b5e17e805ce208225ff28517f2bf7064c38f2a3'; Tree='f02d501bd6d1a33596134ea3873cd67a97a6aaf5' },
             @{ Path='research/mi50-graphics-indirect-242/indirect-graphics-receipts.patch'; Sha='87905a0d1417b76a6f6c2dc0a78ae0a7db807a0fa440d8075c02b6f6eba0711d'; Tree='0e4961d62714e4628cbacd86d2ecf4fd2b1957dc' },
-            @{ Path='research/terminal-buffer-loss-261/terminal-buffer-loss.patch'; Sha='b356575c0147e66d882c844731b2203d238cff978de91abf3eda9d8020c125db'; Tree='53d6845b4e057fbeb8c913cee2546870e0c1c6a2' }
+            @{ Path='research/terminal-buffer-loss-261/terminal-buffer-loss.patch'; Sha='b356575c0147e66d882c844731b2203d238cff978de91abf3eda9d8020c125db'; Tree='53d6845b4e057fbeb8c913cee2546870e0c1c6a2' },
+            @{ Path='research/pressure-warning-242/pressure-warning.patch'; Sha='b0521e248b43770bfccfb792c9329d161c4cd7798fe552731853b7c2414dedc4'; Tree='bdedc5d7010a155d10403413d182858307aec00c' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
@@ -276,6 +279,11 @@ jobs:
             'dlssfg::tests::pair_deadline_is_relative_to_actual_entry_even_when_present_blocks',
             'pipeline::indirect_compute_refusal_receipts_are_bounded_and_keep_known_keys',
             'pipeline::indirect_graphics_refusal_receipts_are_bounded_by_separate_kind',
+            'overlay::advisor::tests::pressure_warning_distinguishes_usage_from_streaming_pressure',
+            'overlay::advisor::tests::figures_dxgi_did_not_give_are_not_made_up',
+            'overlay::advisor::tests::always_shows_the_bar_and_the_key_toggles_it',
+            'overlay::advisor::tests::pressure_and_recovery_keep_the_last_valid_vram_reading',
+            'overlay::advisor::tests::thresholds_sit_where_the_design_puts_them',
             'host::title_buffer_loss_guard_marks_only_confirmed_loss',
             'host::buffer_allocation_failure_mark_is_thread_local',
             'host::allocation_loss::tests::terminal_allocation_first_receipt_refuses_oom_and_preserves_original',
