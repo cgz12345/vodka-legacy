@@ -43,6 +43,7 @@ on:
       - 'research/mi50-graphics-indirect-242/*.patch'
       - 'research/terminal-buffer-loss-261/*.patch'
       - 'research/pressure-warning-242/*.patch'
+      - 'research/shader-folder-sky-261/*.patch'
       - '.github/workflows/post-0101-maintenance.yml'
 permissions:
   contents: read
@@ -100,6 +101,7 @@ jobs:
             research/mi50-graphics-indirect-242
             research/terminal-buffer-loss-261
             research/pressure-warning-242
+            research/shader-folder-sky-261
             research/release-0100/translation
       - uses: actions/download-artifact@v4
         with:
@@ -173,7 +175,8 @@ jobs:
             @{ Path='research/fsr-copy-extent-242/copy-fsr-receipts.patch'; Sha='3f564b31f806d774db7344294b5e17e805ce208225ff28517f2bf7064c38f2a3'; Tree='f02d501bd6d1a33596134ea3873cd67a97a6aaf5' },
             @{ Path='research/mi50-graphics-indirect-242/indirect-graphics-receipts.patch'; Sha='87905a0d1417b76a6f6c2dc0a78ae0a7db807a0fa440d8075c02b6f6eba0711d'; Tree='0e4961d62714e4628cbacd86d2ecf4fd2b1957dc' },
             @{ Path='research/terminal-buffer-loss-261/terminal-buffer-loss.patch'; Sha='b356575c0147e66d882c844731b2203d238cff978de91abf3eda9d8020c125db'; Tree='53d6845b4e057fbeb8c913cee2546870e0c1c6a2' },
-            @{ Path='research/pressure-warning-242/pressure-warning.patch'; Sha='b0521e248b43770bfccfb792c9329d161c4cd7798fe552731853b7c2414dedc4'; Tree='bdedc5d7010a155d10403413d182858307aec00c' }
+            @{ Path='research/pressure-warning-242/pressure-warning.patch'; Sha='b0521e248b43770bfccfb792c9329d161c4cd7798fe552731853b7c2414dedc4'; Tree='bdedc5d7010a155d10403413d182858307aec00c' },
+            @{ Path='research/shader-folder-sky-261/shader-folder-repair.patch'; Sha='dce60de19d94a4e866f13f6f38bffc8e2285eb7286b3a65cd9067e674d667db3'; Tree='0d8b65f7c89ec81aad7c731b69cea3036c5bfe48' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
@@ -410,7 +413,10 @@ jobs:
           $budgetTests = @(
             'budget::tests::shared_launcher_cases',
             'budget::tests::iris_xe_without_budget_is_unknown_and_observed_budget_resolves_it',
-            'diagnostics::tests::fit_stamp_uses_saved_features_and_is_quiet_with_headroom'
+            'diagnostics::tests::fit_stamp_uses_saved_features_and_is_quiet_with_headroom',
+            'pcsetup::tests::unusable_custom_pack_offers_only_verified_paired_bundled_selection',
+            'process::tests_contract::launch_and_setup_resolve_the_same_shader_pack',
+            'pcsetup::tests::a_complete_pack_holds_this_release_and_nothing_else'
           )
           foreach ($test in $budgetTests) {
             cargo test --locked --manifest-path src-tauri/Cargo.toml $test -- --exact --test-threads=1 2>&1 | Tee-Object -FilePath ../../one-launcher-budget-test.log
