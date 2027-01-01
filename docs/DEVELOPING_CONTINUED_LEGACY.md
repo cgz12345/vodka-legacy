@@ -65,4 +65,4 @@ Replay the patch in a second clean reconstructed tree before submitting. Submit 
 
 ## Release status
 
-The current public 0.10.1 package is unchanged. This guide is for development only; it does not mark a new release or imply the experimental CPU compatibility paths are playable.
+The current public release is [0.10.2](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.10.2). The ordered maintenance replay in this guide still requires the exact published 0.10.1 source archive as its pinned input, not the 0.10.2 archive. The 0.10.2 conservative release and the cumulative development replay are different trees. This guide does not imply that development builds or experimental CPU compatibility paths are playable.
