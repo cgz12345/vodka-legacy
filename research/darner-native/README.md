@@ -295,3 +295,15 @@ The existing opt-in live-object hook now carries its exact generation, canonical
 The new WARP fixture uses distinct actual committed host buffers to check exact resource identity/VA/offset, mismatch and short room refusals, absence of existing title backing and stale generation. The prior private compute/raster and fence tests remain. This is an incremental diagnostic bridge, no game validation. Windows and Linux CI pending.
 
 Exact tree `0163999e248090c6cb4e2b786ab871848cda84ba`, raw patch SHA `13af82749b284fb416e08238034451b9b0e20b3340a3eb3aaf97d7971797e240`, gzip SHA `7aae7685271404610af3a5bc0d80cfb3ee7864da995ded9b81653919b186dcde`. Reconstruct with `python research/darner-native/prepare_stage21.py --out darner-source`.
+
+### Stage 21 validation receipt
+
+[Run 53202824517](https://github.com/cgz12345/vodka-legacy/actions/runs/53202824517) passed Linux and Windows, including the actual WARP backing stamp mismatch/refusal test, all previous pair and fence tests, and native lookup. Still no title producer proof.
+
+## Stage 22: bounded prior same-list single UAV observation
+
+Opt-in provenance now records candidate prior direct dispatch bindings only after the ordinary dispatch was recorded. Only actual selected single descriptor UAV table runs with no half/shift replacement and a live named buffer, matching descriptor slot VA metadata, bounded complete logical interval in already known stable backing, and access flags are considered. No root UAV, copied multi-descriptor run, unnamed/loose or oversized range is guessed. At a successful Stage21 native indirect observation, compare exact named generation, 12-byte containment, backing identity metadata, offset and VA to up to 64 recent recorded candidates (at most 16 per dispatch). Reset on a newly opened list; no cross-list/queue proof. Report whether a global COMMON-to-COMMON barrier was actually recorded by the existing tracker between the two; this is not a buffer-specific access-state transition, write proof, ownership proof, or GPU fence proof. No native command ordering, barriers or dispatch behavior changed. No private title pair enabled. Absence of a candidate is not absence of a producer.
+
+The exact WARP test uses two real committed buffers for containment, wrong backing, insufficient range, zero dispatch, bounded journal, stale generation and list reset, plus a real existing tracker global barrier submitted to WARP. This verifies diagnostic mechanics; synthetic candidate input is not a real title dispatch or proof of producer writes. Previous actual native private producer tests still run separately. CI pending; no game or FPS claim.
+
+Exact tree `7fab4957a145c01de36d745b1e75200fa2782359`, raw SHA `df73940d158065e5051fb4552864ca7176c988b960d22da0878fde51423f523d`, gzip SHA `9ca78a54569a473ba10a9713c478f549a9cb9b0477cc8945f4f60c94868a6fca`. Reconstruct with `python research/darner-native/prepare_stage22.py --out darner-source`.
