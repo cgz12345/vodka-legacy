@@ -1,0 +1,266 @@
+diff --git a/launcher/src/locales/ar.ts b/launcher/src/locales/ar.ts
+index 85a24ebd4f0aab015c99b3ddb708a4335c0c3fef..79db876cf80b8d8889a8c14a2cb1e062f26e508e 100644
+--- a/launcher/src/locales/ar.ts
++++ b/launcher/src/locales/ar.ts
+@@ -1106,6 +1106,8 @@ export default {
+   "Experimental graphics": "خيارات الرسومات التجريبية",
+   "Extra mods folder": "مجلد إضافي للتعديلات",
+   "FPS cap": "الحد الأقصى لمعدل الإطارات",
++  "DittoSR supports 2× only. In the runtime folder, edit dittosr/dittosr.ini: set enabled=1 and frame_gen=1 under [dittosr], then restart.": "يدعم DittoSR معدل 2× فقط. في مجلد التشغيل، عدّل dittosr/dittosr.ini: اضبط enabled=1 وframe_gen=1 ضمن [dittosr]، ثم أعد التشغيل.",
++  "DittoSR Frame Generation supports 2× only.": "يدعم توليد الإطارات DittoSR معدل 2× فقط.",
+   "FSR Frame Generation supports 2× only.": "تدعم تقنية FSR لتوليد الإطارات معدل 2× فقط.",
+   "FSR Quality + FSR FG 2×": "جودة FSR + توليد الإطارات FSR FG 2×",
+   "FSR upscaling and 2× frame generation.": "رفع الدقة وتوليد الإطارات بمعدل 2× بتقنية FSR.",
+diff --git a/launcher/src/locales/de.ts b/launcher/src/locales/de.ts
+index db835422ceeb8ac255714c94058a7b00c9dfed6c..7d2cdfa02d761be6f6246c1775352d3391f4b9bb 100644
+--- a/launcher/src/locales/de.ts
++++ b/launcher/src/locales/de.ts
+@@ -1134,6 +1134,8 @@ export default {
+   "Experimental DLSS 5 lighting and detail, off by default. Requires native Windows, a current driver and an active upscaler. Get Runtimes under System. RTX 50 uses NVIDIA-signed dlss/nvngx_dlssnr.dll. RTX 20/30/40 uses unsigned openNR dlss-nr-compat/nvngx_dlssnr.dll, verified by SHA-256. Reduces FPS and uses more VRAM.": "Experimentelle Beleuchtung und Details mit DLSS 5, standardmäßig aus. Erfordert natives Windows, einen aktuellen Treiber und aktives Upscaling. Installation unter System → Runtimes. RTX 50 nutzt die von NVIDIA signierte Datei dlss/nvngx_dlssnr.dll. RTX 20/30/40 nutzt die unsignierte openNR-Datei dlss-nr-compat/nvngx_dlssnr.dll mit SHA-256-Prüfung. Senkt die FPS und erhöht den VRAM-Verbrauch.",
+   "Experimental graphics": "Experimentelle Grafikoptionen",
+   "FPS cap": "FPS-Limit",
++  "DittoSR supports 2× only. In the runtime folder, edit dittosr/dittosr.ini: set enabled=1 and frame_gen=1 under [dittosr], then restart.": "DittoSR unterstützt nur 2×. Bearbeite im Laufzeitordner dittosr/dittosr.ini: Setze enabled=1 und frame_gen=1 unter [dittosr] und starte neu.",
++  "DittoSR Frame Generation supports 2× only.": "DittoSR Frame Generation unterstützt nur 2×.",
+   "FSR Frame Generation supports 2× only.": "FSR Frame Generation unterstützt nur 2×.",
+   "FSR Quality + FSR FG 2×": "FSR Qualität + FSR FG 2×",
+   "FSR upscaling and 2× frame generation.": "FSR-Upscaling und 2×-Frame-Generierung.",
+diff --git a/launcher/src/locales/es.ts b/launcher/src/locales/es.ts
+index ed3c5ca58b90d14125ef6e53eff1a09f716ae309..11f60eb3bbc2cadcc7782090e05d1b09bfa4148e 100644
+--- a/launcher/src/locales/es.ts
++++ b/launcher/src/locales/es.ts
+@@ -1134,6 +1134,8 @@ export default {
+   "Experimental DLSS 5 lighting and detail, off by default. Requires native Windows, a current driver and an active upscaler. Get Runtimes under System. RTX 50 uses NVIDIA-signed dlss/nvngx_dlssnr.dll. RTX 20/30/40 uses unsigned openNR dlss-nr-compat/nvngx_dlssnr.dll, verified by SHA-256. Reduces FPS and uses more VRAM.": "Iluminación y detalles experimentales con DLSS 5, desactivados por defecto. Requiere Windows nativo, un controlador actualizado y reescalado activo. Instala los archivos en Sistema → Componentes. Las RTX 50 usan dlss/nvngx_dlssnr.dll con firma de NVIDIA. Las RTX 20/30/40 usan dlss-nr-compat/nvngx_dlssnr.dll de openNR sin firma y con verificación SHA-256. Reduce los FPS y consume más VRAM.",
+   "Experimental graphics": "Opciones gráficas experimentales",
+   "FPS cap": "Límite de FPS",
++  "DittoSR supports 2× only. In the runtime folder, edit dittosr/dittosr.ini: set enabled=1 and frame_gen=1 under [dittosr], then restart.": "DittoSR solo admite 2×. En la carpeta de ejecución, edita dittosr/dittosr.ini: pon enabled=1 y frame_gen=1 en [dittosr] y reinicia.",
++  "DittoSR Frame Generation supports 2× only.": "La generación de fotogramas de DittoSR solo admite 2×.",
+   "FSR Frame Generation supports 2× only.": "La generación de fotogramas de FSR solo admite el modo 2×.",
+   "FSR Quality + FSR FG 2×": "FSR en Calidad + FSR FG 2×",
+   "FSR upscaling and 2× frame generation.": "Reescalado FSR y generación de fotogramas 2×.",
+diff --git a/launcher/src/locales/fr.ts b/launcher/src/locales/fr.ts
+index 699408a9ad650c29b1945804bf555fec8fd686fa..421927effaf39b7e856346df93cd3d0f0dd00491 100644
+--- a/launcher/src/locales/fr.ts
++++ b/launcher/src/locales/fr.ts
+@@ -1180,6 +1180,8 @@ export default {
+   "Experimental. Off: skips heat shimmer distortion while keeping sky and atmosphere intact.": "Expérimental. Désactivé : supprime les ondulations de l’image qui imitent la chaleur, sans modifier le ciel ni l’atmosphère.",
+   "Experimental. Off: the corners of the picture are not darkened (the final pass runs a little slower).": "Expérimental. Désactivé : les coins de l’image ne sont plus assombris. Le traitement final est alors légèrement plus lent.",
+   "FPS cap": "Limite de FPS",
++  "DittoSR supports 2× only. In the runtime folder, edit dittosr/dittosr.ini: set enabled=1 and frame_gen=1 under [dittosr], then restart.": "DittoSR prend uniquement en charge 2×. Dans le dossier du moteur, modifiez dittosr/dittosr.ini : définissez enabled=1 et frame_gen=1 sous [dittosr], puis redémarrez.",
++  "DittoSR Frame Generation supports 2× only.": "La génération d’images DittoSR prend uniquement en charge 2×.",
+   "FSR Frame Generation supports 2× only.": "La génération d’images FSR prend uniquement en charge le mode 2×.",
+   "FSR Quality + FSR FG 2×": "FSR Qualité + Génération d’images FSR 2×",
+   "FSR upscaling and 2× frame generation.": "Mise à l’échelle FSR et génération d’images 2×.",
+diff --git a/launcher/src/locales/it.ts b/launcher/src/locales/it.ts
+index fd927d9cf19c4adcf6cea04fc393de2c778a3bab..c4aa2bde6d3d70d166af11f7b8d0afca1cd1ee8f 100644
+--- a/launcher/src/locales/it.ts
++++ b/launcher/src/locales/it.ts
+@@ -1134,6 +1134,8 @@ export default {
+   "Experimental DLSS 5 lighting and detail, off by default. Requires native Windows, a current driver and an active upscaler. Get Runtimes under System. RTX 50 uses NVIDIA-signed dlss/nvngx_dlssnr.dll. RTX 20/30/40 uses unsigned openNR dlss-nr-compat/nvngx_dlssnr.dll, verified by SHA-256. Reduces FPS and uses more VRAM.": "Illuminazione e dettagli sperimentali con DLSS 5, disattivati per impostazione predefinita. Richiede Windows nativo, un driver aggiornato e l’upscaling attivo. Installa i file da Sistema → Runtime. Le RTX 50 usano dlss/nvngx_dlssnr.dll con firma NVIDIA. Le RTX 20/30/40 usano il file openNR senza firma dlss-nr-compat/nvngx_dlssnr.dll, verificato tramite SHA-256. Riduce gli FPS e usa più VRAM.",
+   "Experimental graphics": "Opzioni grafiche sperimentali",
+   "FPS cap": "Limite FPS",
++  "DittoSR supports 2× only. In the runtime folder, edit dittosr/dittosr.ini: set enabled=1 and frame_gen=1 under [dittosr], then restart.": "DittoSR supporta solo 2×. Nella cartella del runtime, modifica dittosr/dittosr.ini: imposta enabled=1 e frame_gen=1 in [dittosr], quindi riavvia.",
++  "DittoSR Frame Generation supports 2× only.": "DittoSR Frame Generation supporta solo 2×.",
+   "FSR Frame Generation supports 2× only.": "FSR Frame Generation supporta solo la modalità 2×.",
+   "FSR Quality + FSR FG 2×": "FSR Qualità + FSR FG 2×",
+   "FSR upscaling and 2× frame generation.": "Upscaling FSR e generazione di fotogrammi 2×.",
+diff --git a/launcher/src/locales/ja.ts b/launcher/src/locales/ja.ts
+index 2373dbff0bec3dcd25d854d51518f2befb7d2dc6..a371f28a057f3b8c2ae7e66271976fc21a5cb65c 100644
+--- a/launcher/src/locales/ja.ts
++++ b/launcher/src/locales/ja.ts
+@@ -1052,6 +1052,8 @@ export default {
+   "Experimental. Off: the corners of the picture are not darkened (the final pass runs a little slower).": "試験的。オフ: 画面の四隅が暗くなりません (最終パスが少し遅くなります)。",
+   "Extra mods folder": "追加の MOD フォルダー",
+   "FPS cap": "FPS 上限",
++  "DittoSR supports 2× only. In the runtime folder, edit dittosr/dittosr.ini: set enabled=1 and frame_gen=1 under [dittosr], then restart.": "DittoSR は 2× のみ対応します。ランタイムフォルダーの dittosr/dittosr.ini を編集し、[dittosr] に enabled=1 と frame_gen=1 を設定して再起動してください。",
++  "DittoSR Frame Generation supports 2× only.": "DittoSR フレーム生成は 2× のみに対応しています。",
+   "FSR Frame Generation supports 2× only.": "FSR フレーム生成は 2× のみに対応しています。",
+   "FSR Quality + FSR FG 2×": "FSR 品質 + FSR FG 2×",
+   "FSR upscaling and 2× frame generation.": "FSR アップスケーリングと 2× フレーム生成。",
+diff --git a/launcher/src/locales/ko.ts b/launcher/src/locales/ko.ts
+index af4f38aa22fa237640f7abba9a6b89f7aa112bcb..3b37abc7ae4909d751a7785d31667fd32b6d08db 100644
+--- a/launcher/src/locales/ko.ts
++++ b/launcher/src/locales/ko.ts
+@@ -1145,6 +1145,8 @@ export default {
+   "Experimental. Off: the corners of the picture are not darkened (the final pass runs a little slower).": "실험적 기능. 끄기: 화면 모서리가 어두워지지 않습니다 (최종 패스가 약간 느려질 수 있음).",
+   "Extra mods folder": "추가 모드 폴더",
+   "FPS cap": "FPS 제한",
++  "DittoSR supports 2× only. In the runtime folder, edit dittosr/dittosr.ini: set enabled=1 and frame_gen=1 under [dittosr], then restart.": "DittoSR은 2×만 지원합니다. 런타임 폴더의 dittosr/dittosr.ini를 편집해 [dittosr] 아래 enabled=1 및 frame_gen=1을 설정한 뒤 재시작하세요.",
++  "DittoSR Frame Generation supports 2× only.": "DittoSR 프레임 생성은 2×만 지원합니다.",
+   "FSR Frame Generation supports 2× only.": "FSR 프레임 생성은 2×만 지원합니다.",
+   "FSR Quality + FSR FG 2×": "FSR 품질 + FSR FG 2×",
+   "FSR upscaling and 2× frame generation.": "FSR 업스케일링과 2× 프레임 생성을 지원합니다.",
+diff --git a/launcher/src/locales/pl.ts b/launcher/src/locales/pl.ts
+index 5d93c92505a3ddf47f803c069964ed0298acac44..cc9354eaf41fbaa26c4c479c570256765da003c6 100644
+--- a/launcher/src/locales/pl.ts
++++ b/launcher/src/locales/pl.ts
+@@ -1134,6 +1134,8 @@ export default {
+   "Experimental DLSS 5 lighting and detail, off by default. Requires native Windows, a current driver and an active upscaler. Get Runtimes under System. RTX 50 uses NVIDIA-signed dlss/nvngx_dlssnr.dll. RTX 20/30/40 uses unsigned openNR dlss-nr-compat/nvngx_dlssnr.dll, verified by SHA-256. Reduces FPS and uses more VRAM.": "Eksperymentalne oświetlenie i detale DLSS 5, domyślnie wyłączone. Wymaga natywnego systemu Windows, aktualnego sterownika i włączonego skalowania. Instalacja w System → Komponenty. RTX 50 korzysta z pliku dlss/nvngx_dlssnr.dll podpisanego przez NVIDIA. RTX 20/30/40 korzysta z niepodpisanego pliku openNR dlss-nr-compat/nvngx_dlssnr.dll weryfikowanego sumą SHA-256. Obniża FPS i zwiększa zużycie VRAM.",
+   "Experimental graphics": "Eksperymentalne opcje grafiki",
+   "FPS cap": "Limit FPS",
++  "DittoSR supports 2× only. In the runtime folder, edit dittosr/dittosr.ini: set enabled=1 and frame_gen=1 under [dittosr], then restart.": "DittoSR obsługuje tylko 2×. W folderze środowiska uruchomieniowego edytuj dittosr/dittosr.ini: ustaw enabled=1 i frame_gen=1 w [dittosr], a następnie uruchom ponownie.",
++  "DittoSR Frame Generation supports 2× only.": "Generowanie klatek DittoSR obsługuje tylko 2×.",
+   "FSR Frame Generation supports 2× only.": "FSR Frame Generation obsługuje tylko tryb 2×.",
+   "FSR Quality + FSR FG 2×": "FSR Jakość + FSR FG 2×",
+   "FSR upscaling and 2× frame generation.": "Skalowanie FSR i generowanie klatek 2×.",
+diff --git a/launcher/src/locales/pt-BR.ts b/launcher/src/locales/pt-BR.ts
+index e13bde065bdf7df2677817e4a08a1e90c0b10953..3dc2e32895d95e9ae0efd3fe38b75051330ae578 100644
+--- a/launcher/src/locales/pt-BR.ts
++++ b/launcher/src/locales/pt-BR.ts
+@@ -1134,6 +1134,8 @@ export default {
+   "Experimental DLSS 5 lighting and detail, off by default. Requires native Windows, a current driver and an active upscaler. Get Runtimes under System. RTX 50 uses NVIDIA-signed dlss/nvngx_dlssnr.dll. RTX 20/30/40 uses unsigned openNR dlss-nr-compat/nvngx_dlssnr.dll, verified by SHA-256. Reduces FPS and uses more VRAM.": "Iluminação e detalhes experimentais do DLSS 5, desativados por padrão. Requer Windows nativo, driver atualizado e upscaling ativo. Instale os arquivos em Sistema → Runtimes. A série RTX 50 usa dlss/nvngx_dlssnr.dll com assinatura da NVIDIA. As séries RTX 20/30/40 usam o arquivo openNR sem assinatura dlss-nr-compat/nvngx_dlssnr.dll, verificado por SHA-256. Reduz o FPS e usa mais VRAM.",
+   "Experimental graphics": "Opções gráficas experimentais",
+   "FPS cap": "Limite de FPS",
++  "DittoSR supports 2× only. In the runtime folder, edit dittosr/dittosr.ini: set enabled=1 and frame_gen=1 under [dittosr], then restart.": "O DittoSR só oferece 2×. Na pasta de execução, edite dittosr/dittosr.ini: defina enabled=1 e frame_gen=1 em [dittosr] e reinicie.",
++  "DittoSR Frame Generation supports 2× only.": "A geração de quadros DittoSR só aceita 2×.",
+   "FSR Frame Generation supports 2× only.": "A geração de quadros do FSR só aceita o modo 2×.",
+   "FSR Quality + FSR FG 2×": "FSR em Qualidade + FSR FG 2×",
+   "FSR upscaling and 2× frame generation.": "Upscaling com FSR e geração de quadros 2×.",
+diff --git a/launcher/src/locales/ru.ts b/launcher/src/locales/ru.ts
+index 547bcaebfa5a2cb41ed65e22a85f0199770d77c7..d1c76110e220d55275e35c1c50bcbdeeefb7037d 100644
+--- a/launcher/src/locales/ru.ts
++++ b/launcher/src/locales/ru.ts
+@@ -1156,6 +1156,8 @@ export default {
+   "Experimental. Off: the corners of the picture are not darkened (the final pass runs a little slower).": "Экспериментально. При выключении углы кадра остаются светлыми, а финальный проход немного замедляется.",
+   "Extra mods folder": "Дополнительная папка модов",
+   "FPS cap": "Лимит FPS",
++  "DittoSR supports 2× only. In the runtime folder, edit dittosr/dittosr.ini: set enabled=1 and frame_gen=1 under [dittosr], then restart.": "DittoSR поддерживает только 2×. В папке среды выполнения измените dittosr/dittosr.ini: укажите enabled=1 и frame_gen=1 в разделе [dittosr], затем перезапустите игру.",
++  "DittoSR Frame Generation supports 2× only.": "Генерация кадров DittoSR поддерживает только 2×.",
+   "FSR Frame Generation supports 2× only.": "Генерация кадров FSR поддерживает только режим 2×.",
+   "FSR Quality + FSR FG 2×": "FSR «Качество» + генерация кадров FSR 2×",
+   "FSR upscaling and 2× frame generation.": "Масштабирование FSR и генерация кадров 2×.",
+diff --git a/launcher/src/locales/tr.ts b/launcher/src/locales/tr.ts
+index a3cc8a3a100d4197024de759fc976795abb306c3..011a6c56dda3c682af69e5aedf804520163b36a8 100644
+--- a/launcher/src/locales/tr.ts
++++ b/launcher/src/locales/tr.ts
+@@ -1106,6 +1106,8 @@ export default {
+   "Experimental graphics": "Deneysel grafik ayarları",
+   "Extra mods folder": "Ek mod klasörü",
+   "FPS cap": "FPS sınırı",
++  "DittoSR supports 2× only. In the runtime folder, edit dittosr/dittosr.ini: set enabled=1 and frame_gen=1 under [dittosr], then restart.": "DittoSR yalnızca 2× destekler. Çalışma zamanı klasöründe dittosr/dittosr.ini dosyasını düzenleyin: [dittosr] altında enabled=1 ve frame_gen=1 ayarlayıp yeniden başlatın.",
++  "DittoSR Frame Generation supports 2× only.": "DittoSR kare oluşturma yalnızca 2× modunu destekler.",
+   "FSR Frame Generation supports 2× only.": "FSR kare oluşturma yalnızca 2× modunu destekler.",
+   "FSR Quality + FSR FG 2×": "FSR Kalite + FSR FG 2×",
+   "FSR upscaling and 2× frame generation.": "FSR görüntü ölçekleme ve 2× kare oluşturma.",
+diff --git a/launcher/src/locales/vi.ts b/launcher/src/locales/vi.ts
+index 91cec81eec893db27b11b7e3af06e90f2d6d7968..8d5f070c107a1dd1ab33bd85d630519c2ad809c3 100644
+--- a/launcher/src/locales/vi.ts
++++ b/launcher/src/locales/vi.ts
+@@ -1085,6 +1085,8 @@ export default {
+   "Experimental DLSS 5 lighting and detail, off by default. Requires native Windows, a current driver and an active upscaler. Get Runtimes under System. RTX 50 uses NVIDIA-signed dlss/nvngx_dlssnr.dll. RTX 20/30/40 uses unsigned openNR dlss-nr-compat/nvngx_dlssnr.dll, verified by SHA-256. Reduces FPS and uses more VRAM.": "Ánh sáng và chi tiết DLSS 5 thử nghiệm, mặc định tắt. Yêu cầu Windows gốc, driver mới và một bộ nâng độ phân giải đang hoạt động. Tải Runtime trong Hệ thống. RTX 50 dùng dlss/nvngx_dlssnr.dll do NVIDIA ký. RTX 20/30/40 dùng dlss-nr-compat/nvngx_dlssnr.dll openNR chưa ký, được xác minh bằng SHA-256. Làm giảm FPS và dùng nhiều VRAM hơn.",
+   "Experimental graphics": "Đồ họa thử nghiệm",
+   "FPS cap": "Giới hạn FPS",
++  "DittoSR supports 2× only. In the runtime folder, edit dittosr/dittosr.ini: set enabled=1 and frame_gen=1 under [dittosr], then restart.": "DittoSR chỉ hỗ trợ 2×. Trong thư mục runtime, sửa dittosr/dittosr.ini: đặt enabled=1 và frame_gen=1 trong [dittosr], sau đó khởi động lại.",
++  "DittoSR Frame Generation supports 2× only.": "DittoSR Frame Generation chỉ hỗ trợ 2×.",
+   "FSR Frame Generation supports 2× only.": "FSR Frame Generation chỉ hỗ trợ 2×.",
+   "FSR Quality + FSR FG 2×": "FSR Quality + FSR FG 2×",
+   "FSR upscaling and 2× frame generation.": "FSR upscaling và frame generation 2×.",
+diff --git a/launcher/src/locales/zh-CN.ts b/launcher/src/locales/zh-CN.ts
+index 569e04625c8101b572b540e865a5fe99d1e4472c..10b1eae6dc6773b52de04d32fa4b1da6cee6f0df 100644
+--- a/launcher/src/locales/zh-CN.ts
++++ b/launcher/src/locales/zh-CN.ts
+@@ -1141,6 +1141,8 @@ export default {
+   "Experimental. Off: the corners of the picture are not darkened (the final pass runs a little slower).": "实验功能。关闭后画面角落不再变暗，但最终渲染稍慢。",
+   "Extra mods folder": "额外模组文件夹",
+   "FPS cap": "帧率上限",
++  "DittoSR supports 2× only. In the runtime folder, edit dittosr/dittosr.ini: set enabled=1 and frame_gen=1 under [dittosr], then restart.": "DittoSR 仅支持 2×。编辑运行目录中的 dittosr/dittosr.ini：在 [dittosr] 下设置 enabled=1 和 frame_gen=1，然后重启游戏。",
++  "DittoSR Frame Generation supports 2× only.": "DittoSR 帧生成仅支持 2×。",
+   "FSR Frame Generation supports 2× only.": "FSR 帧生成仅支持 2×。",
+   "FSR Quality + FSR FG 2×": "FSR 质量模式 + FSR 2× 帧生成",
+   "FSR upscaling and 2× frame generation.": "FSR 超分辨率和 2× 帧生成。",
+diff --git a/launcher/src/locales/zh-TW.ts b/launcher/src/locales/zh-TW.ts
+index 85bfbbe04ddd9f8c4ead9b8c46dc14e9a1491ac5..041f7ed76d94b720e051a707373e13ef720efb01 100644
+--- a/launcher/src/locales/zh-TW.ts
++++ b/launcher/src/locales/zh-TW.ts
+@@ -1153,6 +1153,8 @@ export default {
+   "Extra mods folder": "額外模組資料夾",
+   "FPS cap": "影格率上限",
+   "FSR 2× Frame Generation": "FSR 2× 影格生成",
++  "DittoSR supports 2× only. In the runtime folder, edit dittosr/dittosr.ini: set enabled=1 and frame_gen=1 under [dittosr], then restart.": "DittoSR 僅支援 2×。編輯執行目錄中的 dittosr/dittosr.ini：在 [dittosr] 下設定 enabled=1 和 frame_gen=1，然後重新啟動遊戲。",
++  "DittoSR Frame Generation supports 2× only.": "DittoSR 影格生成僅支援 2×。",
+   "FSR Frame Generation supports 2× only.": "FSR 影格生成僅支援 2×。",
+   "FSR Quality": "FSR 畫質",
+   "FSR Quality + FSR FG 2×": "FSR 畫質模式 + FSR 2× 影格生成",
+diff --git a/launcher/src/render.ts b/launcher/src/render.ts
+index 64036fc0e3d64559058916233c07ad8f73bc9531..dcad22f4cb5e5aa39deee0aeace4c73a1bb2c5d2 100644
+--- a/launcher/src/render.ts
++++ b/launcher/src/render.ts
+@@ -169,7 +169,9 @@ function frameGenerationOptions(): SegmentedOption[] {
+   const xessNonIntel = gen === 'xess' && !isIntelGpu()
+   const fsrOnly2x = gen === 'fsr' || gen === 'ditto' || (gen === 'default' && vendor(state.hardware) !== 'unknown' && !isNvidiaGpu())
+   if (!xessNonIntel && !fsrOnly2x) return segmentedTitleControls.frame_generation
+-  const reason = fsrOnly2x
++  const reason = gen === 'ditto'
++    ? 'DittoSR Frame Generation supports 2× only.'
++    : fsrOnly2x
+     ? 'FSR Frame Generation supports 2× only.'
+     : 'Intel XeSS Frame Generation runs at 2× on NVIDIA/AMD GPUs (3×/4× require Intel Arc).'
+   return segmentedTitleControls.frame_generation.map(opt =>
+@@ -441,6 +443,7 @@ function getFieldDimState(key: string): { disabled: boolean; offHint?: string }
+     // Resolve Auto at click time so the generator and multiplier share one save.
+     if (state.hardwarePending) return { disabled: true, offHint: t('Detecting…') }
+     if (up === 'off') return { disabled: false, offHint: t('With Game Default (TAAU), choose XeSS Frame Generation and restart the game.') }
++    if (gen === 'ditto') return { disabled: false, offHint: t('DittoSR supports 2× only. In the runtime folder, edit dittosr/dittosr.ini: set enabled=1 and frame_gen=1 under [dittosr], then restart.') }
+   }
+   if (key === 'useMfgUnlocker') {
+     if (unlockerRelevant()) return { disabled: false }
+diff --git a/launcher/tests/localization.test.mjs b/launcher/tests/localization.test.mjs
+index 4dd88d9aee631548f30e8db7540036439ea837e1..5a7e748017985f79442c7a7df52745ab34ee0de3 100644
+--- a/launcher/tests/localization.test.mjs
++++ b/launcher/tests/localization.test.mjs
+@@ -1838,3 +1838,19 @@ test('cache disk-full notice is translated in every language', async () => {
+   }
+   await setLanguage('en', null)
+ })
++
++
++test('DittoSR configuration keeps exact INI tokens in all supported languages', async () => {
++  const hint = "DittoSR supports 2× only. In the runtime folder, edit dittosr/dittosr.ini: set enabled=1 and frame_gen=1 under [dittosr], then restart."
++  const limit = "DittoSR Frame Generation supports 2× only."
++  for (const lang of languages) {
++    await setLanguage(lang, null)
++    assert.notEqual(t(hint), hint, lang)
++    assert.notEqual(t(limit), limit, lang)
++    for (const token of ['dittosr/dittosr.ini', 'enabled=1', 'frame_gen=1', '[dittosr]', '2×']) {
++      assert.ok(t(hint).includes(token), lang + ': ' + token)
++    }
++    assert.ok(t(limit).includes('DittoSR') && t(limit).includes('2×'), lang)
++  }
++  await setLanguage('en', null)
++})
+diff --git a/launcher/tests/setting-save.test.mjs b/launcher/tests/setting-save.test.mjs
+index 432b416cd62afba6b04cf06881b5fb931d999776..cb5303422b20f5766c1c9bf7bd88304f3b1d8454 100644
+--- a/launcher/tests/setting-save.test.mjs
++++ b/launcher/tests/setting-save.test.mjs
+@@ -97,6 +97,32 @@ test('native TAAU leaves XeSS frame generation selectable and explains the resta
+   }
+ })
+ 
++test('DittoSR FG exposes its INI requirements without changing preferences', () => {
++  for (const gpu of [nvidia, amd, intel]) {
++    const app = launcher(gpu, { upscaler: 'dittosr', frame_generator: 'ditto', frame_generation: '2x' })
++    app.config = { launch: {} }
++    app.hardwarePending = false
++    const expected = { ...app.values }
++    const dim = app.getFieldDimState('frame_generator')
++    assert.equal(dim.disabled, false)
++    assert.match(dim.offHint, /dittosr\/dittosr\.ini.*enabled=1.*frame_gen=1.*\[dittosr\].*restart/)
++    for (const value of ['3x', '4x']) {
++      const option = app.frameGenerationOptions().find(opt => opt.value === value)
++      assert.equal(option.disabled, true)
++      assert.match(option.title, /^DittoSR/)
++    }
++    assert.deepEqual(app.values, expected)
++    assert.deepEqual(app.pendingSettingWrites, {})
++    app.values.frame_generator = 'fsr'
++    assert.equal(app.getFieldDimState('frame_generator').offHint, undefined)
++    app.values.frame_generator = 'ditto'
++    app.values.upscaler = 'off'
++    assert.match(app.getFieldDimState('frame_generator').offHint, /TAAU.*XeSS/)
++    app.values.frame_generation = 'off'
++    assert.equal(app.getFieldDimState('frame_generator').disabled, true)
++  }
++})
++
+ test('DLSS model selectors follow RR without losing the SR fallback', () => {
+   const app = launcher(nvidia, { upscaler: 'dlss', ray_reconstruction: 'on' })
+   app.config = { launch: { dlssPreset: 'K', rrPreset: 'F' } }
