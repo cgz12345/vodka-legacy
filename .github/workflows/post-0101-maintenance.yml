@@ -414,9 +414,9 @@ jobs:
             'budget::tests::shared_launcher_cases',
             'budget::tests::iris_xe_without_budget_is_unknown_and_observed_budget_resolves_it',
             'diagnostics::tests::fit_stamp_uses_saved_features_and_is_quiet_with_headroom',
-            'pcsetup::tests::unusable_custom_pack_offers_only_verified_paired_bundled_selection',
+            'pcsetup::shared_tests::unusable_custom_pack_offers_only_verified_paired_bundled_selection',
             'process::tests_contract::launch_and_setup_resolve_the_same_shader_pack',
-            'pcsetup::tests::a_complete_pack_holds_this_release_and_nothing_else'
+            'pcsetup::shared_tests::a_complete_pack_holds_this_release_and_nothing_else'
           )
           foreach ($test in $budgetTests) {
             cargo test --locked --manifest-path src-tauri/Cargo.toml $test -- --exact --test-threads=1 2>&1 | Tee-Object -FilePath ../../one-launcher-budget-test.log
