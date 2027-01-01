@@ -1,0 +1,61 @@
+diff --git a/crates/larp-gpu/src/dlss.rs b/crates/larp-gpu/src/dlss.rs
+index 634e8c32d5459cbd6ac75cfa76fe891f636458b3..a4ae9465968d59854c2c4260b1a8f98c0d064a3f 100644
+--- a/crates/larp-gpu/src/dlss.rs
++++ b/crates/larp-gpu/src/dlss.rs
+@@ -122,12 +122,55 @@ static NOT_USED: OnceLock<String> = OnceLock::new();
+ /// Tile edge used by the title's spatial filters and sixteenth-size targets.
+ const GRID: i32 = 16;
+ 
++/// DittoSR is readied lazily on an explicit request. Preserve its first
++/// real preparation failure just as startup preparation does for the other
++/// upscalers. A call before the host exists says nothing about runtime
++/// availability and must not load the runtime or poison its failure slot.
++fn ditto_ready_with(
++    host_present: bool,
++    prepare: impl FnOnce() -> Result<String, String>,
++    missing: &OnceLock<String>,
++) -> bool {
++    if !host_present {
++        return false;
++    }
++    match prepare() {
++        Ok(_) => true,
++        Err(why) => {
++            let _ = missing.set(why);
++            false
++        }
++    }
++}
++
++#[test]
++fn ditto_readiness_preserves_first_error_and_never_loads_without_host() {
++    let absent = OnceLock::new();
++    assert!(!ditto_ready_with(false, || panic!("no host must not call runtime"), &absent));
++    assert!(absent.get().is_none());
++
++    let success = OnceLock::new();
++    assert!(ditto_ready_with(true, || Ok("available".to_owned()), &success));
++    assert!(success.get().is_none());
++
++    let refused = OnceLock::new();
++    let first = r"no dittosr\amd_fidelityfx_dx12.dll";
++    assert!(!ditto_ready_with(true, || Err(first.to_owned()), &refused));
++    assert_eq!(refused.get().map(String::as_str), Some(first));
++    assert!(!ditto_ready_with(true, || Err("later error".to_owned()), &refused));
++    assert_eq!(refused.get().map(String::as_str), Some(first));
++}
++
+ /// Whether `upscaler` can answer in this run.
+ fn ready(upscaler: u32) -> bool {
+     match upscaler {
+         DLSS => NGX.get().is_some(),
+         FSR => crate::fsr::ready(),
+-        DITTO => crate::host::host().is_some() && crate::fsr::prepare_for(crate::ffx::Library::Ditto).is_ok(),
++        DITTO => ditto_ready_with(
++            crate::host::host().is_some(),
++            || crate::fsr::prepare_for(crate::ffx::Library::Ditto),
++            &MISSING[DITTO as usize - 1],
++        ),
+         XESS => crate::xess::ready(),
+         _ => true,
+     }
