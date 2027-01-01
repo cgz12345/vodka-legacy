@@ -47,6 +47,7 @@ on:
       - 'research/ambient-miss-coverage-18/*.patch'
       - 'research/fg-record-frame-18/*.patch'
       - 'research/focus-1664-18/*.patch'
+      - 'research/nv-wine-cache-735/*.patch'
       - '.github/workflows/post-0101-maintenance.yml'
 permissions:
   contents: read
@@ -108,6 +109,7 @@ jobs:
             research/ambient-miss-coverage-18
             research/fg-record-frame-18
             research/focus-1664-18
+            research/nv-wine-cache-735
             research/release-0100/translation
       - uses: actions/download-artifact@v4
         with:
@@ -185,7 +187,8 @@ jobs:
             @{ Path='research/shader-folder-sky-261/shader-folder-repair.patch'; Sha='dce60de19d94a4e866f13f6f38bffc8e2285eb7286b3a65cd9067e674d667db3'; Tree='0d8b65f7c89ec81aad7c731b69cea3036c5bfe48' },
             @{ Path='research/ambient-miss-coverage-18/ambient-miss-coverage.patch'; Sha='bcc5959901a1527e5c7eac1c51b6c3b708396ae98c496748a5a4ac40d928b715'; Tree='95bdaac37dedcbea7a33d500de6ade24000e6327' },
             @{ Path='research/fg-record-frame-18/fg-record-frame.patch'; Sha='48446169eb4020bbed84a5346a7c22e6981e4c725d67d58fabdbfafb28ab6fb0'; Tree='fc844e8fc3734f877e62781863488b92bcb68730' },
-            @{ Path='research/focus-1664-18/focus-1664.patch'; Sha='79b348617ed5a35657ef077738c8c77baa812210743801296eea02e92c568559'; Tree='fec2c221e199f41e42f81f739bff95ebb70dd129' }
+            @{ Path='research/focus-1664-18/focus-1664.patch'; Sha='79b348617ed5a35657ef077738c8c77baa812210743801296eea02e92c568559'; Tree='fec2c221e199f41e42f81f739bff95ebb70dd129' },
+            @{ Path='research/nv-wine-cache-735/nv-wine-cache.patch'; Sha='bd0c24163ea4746c1ae52c34548ca0e21c39d678e5a2e60ce37b1d84359787b0'; Tree='d8e35456f2249f822059621c4b9d5a4dc02bceb3' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
@@ -303,6 +306,7 @@ jobs:
             'overlay::advisor::tests::pressure_and_recovery_keep_the_last_valid_vram_reading',
             'overlay::advisor::tests::thresholds_sit_where_the_design_puts_them',
             'host::title_buffer_loss_guard_marks_only_confirmed_loss',
+            'host::nvidia_wine_shader_cache_notice_is_scoped_and_distinguishes_unknown_size',
             'host::buffer_allocation_failure_mark_is_thread_local',
             'host::allocation_loss::tests::terminal_allocation_first_receipt_refuses_oom_and_preserves_original',
             'pipeline::manifest::tests::runtime_switches_preserve_blob_and_manifest_identity',
