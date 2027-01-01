@@ -1,0 +1,245 @@
+diff --git a/crates/larp-gpu/src/pipeline/manifest.rs b/crates/larp-gpu/src/pipeline/manifest.rs
+index 6f07d3a..1bbcdd6 100644
+--- a/crates/larp-gpu/src/pipeline/manifest.rs
++++ b/crates/larp-gpu/src/pipeline/manifest.rs
+@@ -418,6 +418,7 @@ const RUNTIME_ONLY: &[&str] = &[
+     "LARP_DS_TRIGGERS",
+     "LARP_DS_TRIGGER_STRENGTH",
+     "LARP_DS_TRIGGER_RUMBLE",
++    "LARP_TRIGGER_RUMBLE_FALLBACK",
+     "LARP_DS_HAPTICS",
+     "LARP_DS_LIGHTBAR",
+     "LARP_DS_TOUCHPAD",
+@@ -455,6 +456,7 @@ const RUNTIME_ONLY: &[&str] = &[
+     "LARP_DS_TRIGGERS",
+     "LARP_DS_TRIGGER_STRENGTH",
+     "LARP_DS_TRIGGER_RUMBLE",
++    "LARP_TRIGGER_RUMBLE_FALLBACK",
+     "LARP_DS_HAPTICS",
+     "LARP_DS_LIGHTBAR",
+     "LARP_DS_TOUCHPAD",
+@@ -1607,7 +1609,7 @@ mod tests {
+             "LARP_LOADED_DETILE", "LARP_SDL", "LARP_HDR_PAPER_WHITE", "LARP_HDR_MAX_NITS", "LARP_HDR_REFRESH",
+             "LARP_DESC_STATS", "LARP_NO_TEARING", "LARP_RESIZABLE_BAR", "LARP_NO_LETTERBOX", "LARP_PERF_OVERLAY", "LARP_PANEL_SCALE", "LARP_PANEL_KEY", "LARP_COLOR_FILTER", "LARP_OVERLAY_THEME", "LARP_DLSS_PRESET", "LARP_RR_PRESET",
+             "LARP_FG_SPIN_US", "LARP_FG_CAR_FIX", "LARP_FG_EDGE_FIX", "LARP_XESS_FG", "Larp_Input_Script", "LARP_PROMPTS", "LARP_MNK_BINDINGS", "LARP_DS_TRIGGERS",
+-            "LARP_DS_TRIGGER_STRENGTH", "LARP_DS_TRIGGER_RUMBLE", "LARP_DS_HAPTICS", "LARP_DS_LIGHTBAR",
++            "LARP_DS_TRIGGER_STRENGTH", "LARP_DS_TRIGGER_RUMBLE", "LARP_TRIGGER_RUMBLE_FALLBACK", "LARP_DS_HAPTICS", "LARP_DS_LIGHTBAR",
+             "LARP_DS_TOUCHPAD", "LARP_DS_SDL", "LARP_OWNED", "LARP_DSTORAGE_CACHE_GB", "LARP_DSTORAGE_PRIORITY",
+             "LARP_DSTORAGE_WORKERS", "LARP_DSTORAGE_BARRIER_PRIO", "LARP_DSTORAGE_LAND_PROTECT", "LARP_DSTORAGE_ECORES",
+             "LARP_DSTORAGE_TOPOLOGY_V2",
+@@ -1728,6 +1730,7 @@ mod tests {
+             "LARP_DISPLAY", "LARP_WINDOW_MEMORY",
+             "LARP_PANEL_POSITION", "LARP_MENU_SCALE", "LARP_OVERLAY_OPACITY",
+             "LARP_FRAME_PACING", "LARP_PSO_ACTIVITY",
++            "LARP_TRIGGER_RUMBLE_FALLBACK",
+             "LARP_FRAME_WAITABLE_TIMER", "LARP_PRESENT_GATE",
+             "LARP_FRAME_FLIP_CAP_ONLY",
+             "LARP_SAFECOPY_COMPACT",
+diff --git a/crates/larp-hle/src/modules/gameinput/feedback.rs b/crates/larp-hle/src/modules/gameinput/feedback.rs
+index 755c9da..93a183b 100644
+--- a/crates/larp-hle/src/modules/gameinput/feedback.rs
++++ b/crates/larp-hle/src/modules/gameinput/feedback.rs
+@@ -103,7 +103,37 @@ pub(super) struct Motors {
+     triggers: (u16, u16),
+ }
+ 
++/// Opt-in fallback only for a backend that knows it has no trigger motors.
++pub(super) fn trigger_mix_enabled() -> bool {
++    static ENABLED: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
++        let enabled = larp_core::switch::word("LARP_TRIGGER_RUMBLE_FALLBACK", &["off", "mix"]) == Some("mix");
++        if enabled {
++            tracing::info!("controller feedback: trigger-to-body fallback enabled for DS4 and SDL pads without trigger motors");
++        }
++        enabled
++    });
++    *ENABLED
++}
++
+ impl Motors {
++    /// Mix at one mute-generation snapshot. No body amplification, double
++    /// counting of existing trigger motors, or overflow. A stale request
++    /// stays silent, even when both trigger channels were nonzero.
++    pub(super) fn fallback_speeds(self, no_trigger_motors: bool, enabled: bool) -> (u16, u16) {
++        self.fallback_at(Feedback::current(), no_trigger_motors, enabled)
++    }
++
++    fn fallback_at(self, now: Feedback, no_trigger_motors: bool, enabled: bool) -> (u16, u16) {
++        let current = self.at(now);
++        let (low, high) = current.body;
++        if no_trigger_motors && enabled {
++            let trigger = current.triggers.0.max(current.triggers.1);
++            (low.saturating_add(trigger), high.saturating_add(trigger))
++        } else {
++            (low, high)
++        }
++    }
++
+     pub(super) fn speeds(self) -> (u16, u16) {
+         self.at(Feedback::current()).body
+     }
+@@ -178,6 +208,24 @@ mod tests {
+         assert_eq!(request.at(muted.with_strength(5)).triggers, (0, 0));
+     }
+ 
++    #[test]
++    fn trigger_fallback_is_bounded_opt_in_and_mute_generation_safe() {
++        let now = Feedback::default();
++        let request = Motors { generation: Some(now), body: (1000, 60000), triggers: (10000, 20000) };
++        assert_eq!(request.fallback_at(now, true, false), (1000, 60000));
++        assert_eq!(request.fallback_at(now, false, true), (1000, 60000));
++        assert_eq!(request.fallback_at(now, true, true), (21000, u16::MAX));
++        let swapped = Motors { triggers: (20000, 10000), ..request };
++        assert_eq!(swapped.fallback_at(now, true, true), (21000, u16::MAX));
++        let only = Motors { body: (0, 0), ..request };
++        assert_eq!(only.fallback_at(now, true, true), (20000, 20000));
++        assert_eq!(now.motors(1, 2).fallback_at(now, true, true), (1, 2));
++        assert_eq!(now.motors(0, 0).fallback_at(now, true, true), (0, 0));
++        let muted = now.with_strength(0);
++        assert_eq!(only.fallback_at(muted, true, true), (0, 0));
++        assert_eq!(only.fallback_at(muted.with_strength(10), true, true), (0, 0));
++    }
++
+     #[test]
+     fn worker_sends_one_stop_even_without_another_title_request() {
+         let mut seen = Feedback::default();
+diff --git a/crates/larp-hle/src/modules/gameinput/playstation.rs b/crates/larp-hle/src/modules/gameinput/playstation.rs
+index 96ae4a4..ab16dad 100644
+--- a/crates/larp-hle/src/modules/gameinput/playstation.rs
++++ b/crates/larp-hle/src/modules/gameinput/playstation.rs
+@@ -1462,6 +1462,11 @@ fn set_audio(pad: Sony, bluetooth: bool, report: &mut [u8], audio: PadAudio) {
+     }
+ }
+ 
++#[cfg(any(windows, test))]
++fn body_output_speeds(pad: Sony, request: super::Motors, mix: bool) -> (u16, u16) {
++    request.fallback_speeds(pad == Sony::DualShock4, mix)
++}
++
+ /// The motors' speeds for `pad` with F10's Vibration Strength at `strength`,
+ /// which is a DualSense's. Which connection it is on makes no difference.
+ #[cfg(any(windows, test))]
+@@ -2635,7 +2640,7 @@ mod host {
+             if event.is_null() {
+                 break 'pad "no event";
+             }
+-            let asked = request.speeds();
++            let asked = super::body_output_speeds(kind, request, super::super::feedback::trigger_mix_enabled());
+             // While this pad plays the haptics its motor bytes are not felt:
+             // the haptics carry the motors.
+             let carried = kind == Sony::DualSense
+@@ -3436,6 +3441,30 @@ mod tests {
+         assert_eq!(crc32(&[b"1234", b"56789"]), 0xCBF4_3926);
+     }
+ 
++    #[test]
++    fn ds4_trigger_fallback_reaches_real_usb_and_bluetooth_motor_fields() {
++        let request = super::super::Feedback::current().rumble([0.0, 0.0, 0.5, 0.25]);
++        for kind in [Sony::DualShock4, Sony::DualSense] {
++            let (low, high) = body_output_speeds(kind, request, true);
++            let plain = body_output_speeds(kind, request, false);
++            assert_eq!(plain, (0, 0));
++            for bluetooth in [false, true] {
++                let length = if bluetooth { 78 } else if kind == Sony::DualShock4 { 32 } else { 48 };
++                let report = rumble_report(kind, bluetooth, length, low, high, Triggers::default());
++                if kind == Sony::DualShock4 {
++                    let offset = if bluetooth { 6 } else { 4 };
++                    assert_eq!(&report[offset..offset + 2], &[127, 127]);
++                } else {
++                    assert_eq!((low, high), (0, 0));
++                }
++                if bluetooth {
++                    let crc = crc32(&[&[0xA2], &report[..74]]);
++                    assert_eq!(&report[74..78], &crc.to_le_bytes());
++                }
++            }
++        }
++    }
++
+     #[test]
+     fn rumble_reports_put_the_motors_where_sony_reads_them() {
+         let r = rumble_report(Sony::DualSense, false, 48, 0xFF00, 0x8000, Triggers::default());
+diff --git a/crates/larp-hle/src/modules/gameinput/sdl.rs b/crates/larp-hle/src/modules/gameinput/sdl.rs
+index 527d404..8133fc8 100644
+--- a/crates/larp-hle/src/modules/gameinput/sdl.rs
++++ b/crates/larp-hle/src/modules/gameinput/sdl.rs
+@@ -418,6 +418,7 @@ struct Pad {
+     triggers: TriggerRumble,
+     /// The speeds being held, and when they were last sent.
+     rumble: Option<(Motors, Instant)>,
++    trigger_mix_eligible: bool,
+ }
+ 
+ /// A pad's state as SDL gives it: our button bits, the axes.
+@@ -497,6 +498,10 @@ enum TriggerRumble {
+ }
+ 
+ impl TriggerRumble {
++    fn body_speeds(self, request: Motors, mix: bool) -> (u16, u16) {
++        request.fallback_speeds(self == Self::Unsupported, mix)
++    }
++
+     fn update(&mut self, levels: (u16, u16), send: impl FnMut(u16, u16, u32) -> bool) -> bool {
+         if *self == Self::Unsupported || (*self == Self::Idle && levels == (0, 0)) {
+             return true;
+@@ -610,16 +615,17 @@ impl Thread<'_> {
+             // SDL_PROP_GAMEPAD_CAP_TRIGGER_RUMBLE_BOOLEAN. Probe each new pad,
+             // including a replacement that reuses the same slot.
+             // SAFETY: an open gamepad and a terminated property name.
+-            let trigger_rumble = unsafe {
++            let (trigger_rumble, trigger_mix_eligible) = unsafe {
+                 let props = (self.api.gamepad_properties)(gamepad);
+-                props != 0
++                let capable = props != 0
+                     && (self.api.boolean_property)(
+                         props,
+                         c"SDL.joystick.cap.trigger_rumble".as_ptr(),
+                         false,
+-                    )
++                    );
++                (capable, props != 0 && !capable)
+             };
+-            tracing::info!(slot, is_playstation, trigger_rumble, "host pads: connected: {name}");
++            tracing::info!(slot, is_playstation, trigger_rumble, trigger_mix_eligible, "host pads: connected: {name}");
+             let raw = Raw::read(&self.api, gamepad);
+             self.pads[slot] = Some(Pad {
+                 id,
+@@ -628,6 +634,7 @@ impl Thread<'_> {
+                 raw,
+                 triggers: if trigger_rumble { TriggerRumble::Idle } else { TriggerRumble::Unsupported },
+                 rumble: None,
++                trigger_mix_eligible,
+             });
+             self.changes[slot] = self.changes[slot].wrapping_add(1);
+             lock(&self.shared.pads)[slot] = Some(Snapshot {
+@@ -688,7 +695,7 @@ impl Thread<'_> {
+             let Some(request) = request_for(pad.id, asked[slot]).or(held) else {
+                 continue;
+             };
+-            let speeds = request.speeds();
++            let speeds = pad.triggers.body_speeds(request, pad.trigger_mix_eligible && super::feedback::trigger_mix_enabled());
+             let stop = speeds == (0, 0);
+             let sent = send_rumble(speeds, |low, high, duration| {
+                 // SAFETY: an open gamepad on the SDL thread.
+@@ -753,6 +760,22 @@ mod tests {
+         assert_eq!(request_for(43, None), None);
+     }
+ 
++    #[test]
++    fn sdl_trigger_fallback_sends_body_only_for_unsupported_pads() {
++        let request = super::super::Feedback::current().rumble([0.0, 0.0, 0.5, 0.25]);
++        for kind in [TriggerRumble::Unsupported, TriggerRumble::Idle, TriggerRumble::Active] {
++            let speeds = kind.body_speeds(request, true);
++            let expected = if kind == TriggerRumble::Unsupported { (32767, 32767) } else { (0, 0) };
++            assert_eq!(speeds, expected);
++            assert!(send_rumble(speeds, |low, high, duration| {
++                assert_eq!((low, high), expected);
++                assert_eq!(duration, if expected == (0, 0) { 0 } else { RUMBLE_HOLD_MS });
++                true
++            }));
++            assert_eq!(kind.body_speeds(request, false), (0, 0));
++        }
++    }
++
+     #[test]
+     fn body_rumble_retries_only_a_refused_stop() {
+         for (levels, failures, expected) in [

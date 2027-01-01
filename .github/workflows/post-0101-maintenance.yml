@@ -54,6 +54,7 @@ on:
       - 'research/sr-lifetime-389/*.patch'
       - 'research/alias-lifetime-389/*.patch'
       - 'research/release-notes-1197/*.patch'
+      - 'research/trigger-rumble-390/*.patch'
       - '.github/workflows/post-0101-maintenance.yml'
 permissions:
   contents: read
@@ -122,6 +123,7 @@ jobs:
             research/sr-lifetime-389
             research/alias-lifetime-389
             research/release-notes-1197
+            research/trigger-rumble-390
             research/release-0100/translation
       - uses: actions/download-artifact@v4
         with:
@@ -206,7 +208,8 @@ jobs:
             @{ Path='research/fixed-page-popover-1201/fixed-page-popover.patch'; Sha='de3a338f23e08c7e3311c2f2a7c39dc17c4c332635c1f69197547600578d2ad7'; Tree='295965d841edc58c911c04729853939bbe3468f9' },
             @{ Path='research/sr-lifetime-389/sr-lifecycle.patch'; Sha='1946e7f60c8d9b6fda38cb148909fec28c62df83cdf9396b13bec591809dd13a'; Tree='42dcd9c1fa4716a093057ef20d9ff96519a1fd92' },
             @{ Path='research/alias-lifetime-389/alias-lifetime.patch'; Sha='a69eabfc581283156540ef01a751f559e01763f36b1114893c4d513559250e40'; Tree='6f1a01eda5fd7a8aaad41161fab53f3c8e7ce066' },
-            @{ Path='research/release-notes-1197/release-notes.patch'; Sha='a2004cdf3b0f3fa4a3a0d758312c3714e5ef2a1f8933adc3022243a8ba80af6d'; Tree='6130ebcbc56d4ef6e6bbb2c5524641f4dee540a2' }
+            @{ Path='research/release-notes-1197/release-notes.patch'; Sha='a2004cdf3b0f3fa4a3a0d758312c3714e5ef2a1f8933adc3022243a8ba80af6d'; Tree='6130ebcbc56d4ef6e6bbb2c5524641f4dee540a2' },
+            @{ Path='research/trigger-rumble-390/trigger-fallback.patch'; Sha='52fbf5101ffa4e36785f828c620a2b93d6a8f033d8006c8456d27d4a2e136741'; Tree='57540e3e6419bc799c7f04fb39740359a883ccea' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
@@ -403,6 +406,9 @@ jobs:
           RUST_TEST_THREADS: 1
         run: |
           $tests = @(
+            'modules::gameinput::feedback::tests::trigger_fallback_is_bounded_opt_in_and_mute_generation_safe',
+            'modules::gameinput::playstation::tests::ds4_trigger_fallback_reaches_real_usb_and_bluetooth_motor_fields',
+            'modules::gameinput::sdl::tests::sdl_trigger_fallback_sends_body_only_for_unsupported_pads',
             'modules::xgamesave::legacy_tests::retirement_requires_a_complete_bounded_match',
             'modules::xgamesave::legacy_tests::retirement_retries_interruptions_and_keeps_uncertain_originals',
             'modules::xgamesave::legacy_tests::migration_retirement_compares_the_whole_large_save',
