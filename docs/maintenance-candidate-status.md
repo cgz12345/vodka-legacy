@@ -19,6 +19,10 @@ The five complete shader-cache profiles, source reconstruction, matching launche
 
 [Native Vega 20 / MI50 66a1 #242](https://github.com/cgz12345/vodka-legacy/issues/242#issuecomment-8273203435) verified the exact official 0.10.2 build on stock defaults: grouped prep is now false without manual override and colored triangles disappeared. Some heads render but others remain absent; no general visual/stability or performance improvement is established. An optional bounded receipt capture is requested on the same published package, which includes the diagnostic. See [evidence and procedure](../research/mi50-indirect-242/README.md).
 
+## Staged integration leaf (50; group with 49 after CI48)
+
+[Safe release-note formatting](../research/release-notes-1197/README.md), motivated by upstream #1197: update review now renders headings/lists/code/tables with escaped network text, strictly bounded input; URLs remain copyable text, no link-opening, remote image, handler, new dependency or installer change. Three targeted frontend tests and ten updater fixtures passed locally; 570/570 full frontend, TypeScript passed; negative control reverting renderer failed as expected. Exact tree `6130ebcbc56d4ef6e6bbb2c5524641f4dee540a2` staged; combine with 49 in one full CI. No GPU change or release.
+
 ## Staged integration leaf (49; after CI48)
 
 [#389 alias heap lifecycle](../research/alias-lifetime-389/README.md): existing AMD evidence shows three explicit ≥10-second retired heap observations, ~1.2 GiB each, with no identified holder in bounded scans. Pair layout retirement and actual accounting-tag final release by non-owning serial, capture age and submission counters in bounded 64-record receipt journal; no extra waits, heap holds, early release or residency policy. Exact tree `6f1a01eda5fd7a8aaad41161fab53f3c8e7ce066` staged only; compile and focused regression pending. No leak fix or immediate residency reclaim claimed.
