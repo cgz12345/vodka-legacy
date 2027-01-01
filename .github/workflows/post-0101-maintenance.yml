@@ -39,6 +39,7 @@ on:
       - 'research/xefg-consistent-present-373/*.patch'
       - 'research/ditto-fg-hint-384/*.patch'
       - 'research/ditto-readiness-384/*.patch'
+      - 'research/fsr-copy-extent-242/*.patch'
       - '.github/workflows/post-0101-maintenance.yml'
 permissions:
   contents: read
@@ -92,6 +93,7 @@ jobs:
             research/xefg-consistent-present-373
             research/ditto-fg-hint-384
             research/ditto-readiness-384
+            research/fsr-copy-extent-242
             research/release-0100/translation
       - uses: actions/download-artifact@v4
         with:
@@ -161,7 +163,8 @@ jobs:
             @{ Path='research/near-textures-466/near-texture.patch'; Sha='71fc4ab1d6c93763fb243d23b1ed317c4d83d73c5c61ab40ab84afb4ae5b067a'; Tree='9a1433f5f3cb1922390c850ca5799dbb799cbcb0' },
             @{ Path='research/xefg-consistent-present-373/present-receipt.patch'; Sha='f34c793f372e41dc8d42c01b4102c1fa942cfac431b8ef0316b6ad53d233faf2'; Tree='23aad1d963bacc478c11e927a6e00e3dd2f655b8' },
             @{ Path='research/ditto-fg-hint-384/ditto-fg-hint.patch'; Sha='96ca365f1da888262a3cc00b05da13715196c6086ba3dc57becd64707dd9aa81'; Tree='967148948c2bf89a77372d65bd4b6dc359b353ef' },
-            @{ Path='research/ditto-readiness-384/ditto-readiness.patch'; Sha='7ca5d0d3f6970c8e1f17887a27682dba1adb64527d366c93e86ec20bb797f9a1'; Tree='bf50928e400836f46026325cb811bf057375a20b' }
+            @{ Path='research/ditto-readiness-384/ditto-readiness.patch'; Sha='7ca5d0d3f6970c8e1f17887a27682dba1adb64527d366c93e86ec20bb797f9a1'; Tree='bf50928e400836f46026325cb811bf057375a20b' },
+            @{ Path='research/fsr-copy-extent-242/copy-fsr-receipts.patch'; Sha='3f564b31f806d774db7344294b5e17e805ce208225ff28517f2bf7064c38f2a3'; Tree='f02d501bd6d1a33596134ea3873cd67a97a6aaf5' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
@@ -279,6 +282,8 @@ jobs:
             'dlssfg::tests::a_submitted_miss_forces_the_next_success_to_reset',
             'dlss::ngx_core_origin_reports_local_candidate_and_unknown_without_loading',
             'dlss::ditto_readiness_preserves_first_error_and_never_loads_without_host',
+            'list::native_full_copy_receipt_distinguishes_self_copy_from_geometry',
+            'fsr::history::tests::balanced_dispatch_capacity_is_not_backing_texture_extent',
             'vendor::user_ngx_sr_route_never_changes_native_or_wine_policy',
             'texevents::texture_arena_pressure_only_gates_speculation_and_unused_reserves',
             'texevents::arena_tests::a_cut_short_of_room_takes_a_spare_then_waits_then_makes',
