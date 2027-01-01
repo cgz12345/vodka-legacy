@@ -45,7 +45,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $patches = @(
             @{ Path='research/upstream-lds-1253/named-writes.patch'; Sha='72ae638d8614fcd2e88ed0605330ab10d6f8f0f2c75904f8b59d87f239501e31'; Tree='038ad76cb55dde4c06eba2562644da10dcaff2ff' },
-            @{ Path='research/upstream-lds-1253/warp-readback.patch'; Sha='3706554dbd2e2894c0e594f6e1f37f5d4bae3e238b7998a3e5c02dda2edbd34b'; Tree='18555108d545df626bc95f2f7eb00ad99f1e0753' }
+            @{ Path='research/upstream-lds-1253/warp-readback.patch'; Sha='eb2ef7b29f9a39e5f199572538516b29c592ae60e0c33f286eb03b0454f18365'; Tree='13b10df141aa8942c1f723687fcb43b75c0687fa' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
@@ -72,6 +72,7 @@ jobs:
         working-directory: source
         env:
           LARP_WARP: '1'
+          LARP_D3D12_DEBUG: '1'
         run: |
           $test='emit::buffer_tests::named_lds_write_meetings_actual_warp_lane_readback'
           cargo test --locked -p larp-shader --features host --lib $test -- --exact --nocapture 2>&1 | Tee-Object -FilePath ../warp-lds.log

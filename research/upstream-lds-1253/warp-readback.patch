@@ -1,8 +1,8 @@
 diff --git a/crates/larp-shader/src/emit/buffer_tests.rs b/crates/larp-shader/src/emit/buffer_tests.rs
-index bdb413f..9654f55 100644
+index bdb413f..5fe6106 100644
 --- a/crates/larp-shader/src/emit/buffer_tests.rs
 +++ b/crates/larp-shader/src/emit/buffer_tests.rs
-@@ -457,3 +457,122 @@ fn single_returning_lds_counter_atomic_keeps_two_host_waves() {
+@@ -457,3 +457,129 @@ fn single_returning_lds_counter_atomic_keeps_two_host_waves() {
      ];
      check_selection(&body, 64, false);
  }
@@ -20,6 +20,11 @@ index bdb413f..9654f55 100644
 +    if std::env::var("LARP_WARP").as_deref()!=Ok("1") { eprintln!("explicit WARP test not requested"); return; }
 +    let host=Host::new().expect("WARP SM6.6");
 +    let device=&host.device;
++    let mut options=D3D12_FEATURE_DATA_D3D12_OPTIONS1::default();
++    unsafe { device.CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS1,(&raw mut options).cast(),
++        std::mem::size_of_val(&options) as u32) }.expect("WARP options1");
++    println!("WARP named LDS adapter: WaveOps {:?}, lane min {}, max {}, total {}",
++        options.WaveOps,options.WaveLaneCountMin,options.WaveLaneCountMax,options.TotalLaneCount);
 +    let buffer=|bytes:u64,heap,state| {
 +        let props=D3D12_HEAP_PROPERTIES{Type:heap,CreationNodeMask:1,VisibleNodeMask:1,..Default::default()};
 +        let desc=D3D12_RESOURCE_DESC{Dimension:D3D12_RESOURCE_DIMENSION_BUFFER,Width:bytes,
@@ -67,7 +72,9 @@ index bdb413f..9654f55 100644
 +            assert_eq!(shader.promoted_table_uavs,vec![(0,1,0,11)]);
 +            let mut validator=Validator::load(Validator::default_path().as_deref()).expect("official SDK validator");
 +            validator.validate(&mut shader.dxil).expect("DXIL signing");
-+            let (root,pso)=host.compute_pipeline(&shader).expect("actual DXIL PSO");
++            let (root,pso)=host.compute_pipeline(&shader)
++                .unwrap_or_else(|e| panic!("actual DXIL PSO: offset {offset}, enabled {on}, wave min {} max {}: {e}",
++                    options.WaveLaneCountMin,options.WaveLaneCountMax));
 +            let target=buffer(256,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
 +            let cases=[(11u32,29u32),(7,13),(0x1234,0x4567)];
 +            let back=buffer((cases.len()*256) as u64,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
