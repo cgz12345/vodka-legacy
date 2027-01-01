@@ -1,0 +1,157 @@
+diff --git a/crates/larp-gpu/src/fsr.rs b/crates/larp-gpu/src/fsr.rs
+index 970e061..e508c16 100644
+--- a/crates/larp-gpu/src/fsr.rs
++++ b/crates/larp-gpu/src/fsr.rs
+@@ -431,6 +431,13 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
+         return ffx::ERROR;
+     };
+     if !valid_dispatch(title.render, title.upscale, runtime.max_render, runtime.max_upscale, title.jitter, title.vectors_scale) {
++        static REPORTED: AtomicU64 = AtomicU64::new(0);
++        if REPORTED.fetch_add(1, Relaxed) < 8 {
++            tracing::warn!(render = ?title.render, upscale = ?title.upscale,
++                max_render = ?runtime.max_render, max_upscale = ?runtime.max_upscale,
++                jitter = ?title.jitter, vectors_scale = ?title.vectors_scale,
++                "FSR: invalid title dispatch extent or parameters; SDK dispatch omitted");
++        }
+         runtime.history.lock().unwrap_or_else(|e| e.into_inner()).invalidate();
+         crate::dlssfg::missing(title_list);
+         SKIPPED.fetch_add(1, Relaxed);
+@@ -508,13 +515,28 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
+                 } else {
+                     runtime.history.lock().unwrap_or_else(|e| e.into_inner()).invalidate();
+                     SKIPPED.fetch_add(1, Relaxed);
+-                    static SAID: AtomicBool = AtomicBool::new(false);
+-                    if !SAID.swap(true, Relaxed) {
+-                        tracing::warn!(
+-                            missing = ?missing,
+-                            "FSR: a dispatch recorded nothing; a resource the title named (by its place: colour 0, depth 1, \
+-                             motion vectors 2, output 6) has no host copy, and the output keeps what it had (said once; counted)"
+-                        );
++                    if !missing.is_empty() {
++                        static SAID: AtomicBool = AtomicBool::new(false);
++                        if !SAID.swap(true, Relaxed) {
++                            tracing::warn!(
++                                missing = ?missing,
++                                "FSR: a dispatch recorded nothing; a resource the title named (by its place: colour 0, depth 1, \
++                                 motion vectors 2, output 6) has no host copy, and the output keeps what it had (said once; counted)"
++                            );
++                        }
++                    } else {
++                        static REPORTED: AtomicU64 = AtomicU64::new(0);
++                        if REPORTED.fetch_add(1, Relaxed) < 8 {
++                            // Query only the bounded failure receipt, never the ordinary path.
++                            let actual = REQUIRED.map(|i| host[i].as_ref().map(|texture| {
++                                // SAFETY: the required host resources are live during recording.
++                                let d = unsafe { texture.GetDesc() };
++                                (d.Width, d.Height, d.DepthOrArraySize, d.Dimension.0,
++                                    d.SampleDesc.Count, d.MipLevels)
++                            }));
++                            tracing::warn!(slots = ?REQUIRED, required = ?sizes, ?actual,
++                                "FSR: host resource does not cover the required dispatch; SDK dispatch omitted");
++                        }
+                     }
+                     None
+                 }
+diff --git a/crates/larp-gpu/src/fsr/history.rs b/crates/larp-gpu/src/fsr/history.rs
+index 68d3150..55de57d 100644
+--- a/crates/larp-gpu/src/fsr/history.rs
++++ b/crates/larp-gpu/src/fsr/history.rs
+@@ -169,6 +169,18 @@ mod tests {
+         assert!(!check(render, output, [0.0; 2], [1.0, f32::INFINITY]));
+     }
+ 
++    #[test]
++    fn balanced_dispatch_capacity_is_not_backing_texture_extent() {
++        let output = [2560, 1440];
++        let limit = [1488, 832];
++        let check = |render| valid_dispatch(render, output, limit, output, [0.0; 2], [1.0; 2]);
++        // A 1504-wide backing allocation can cover 1488 active pixels; only
++        // the active SDK rectangle is compared to the context capacity here.
++        assert!(check([1488, 832]));
++        assert!(!check([1504, 832]));
++        assert!(valid_dispatch([1280, 720], output, [1280, 720], output, [0.0; 2], [1.0; 2]));
++    }
++
+     #[test]
+     fn frame_reset_epoch_and_invalid_frame_times_restart_history() {
+         let mut h = History::default();
+diff --git a/crates/larp-gpu/src/list.rs b/crates/larp-gpu/src/list.rs
+index 0186251..51a2f4b 100644
+--- a/crates/larp-gpu/src/list.rs
++++ b/crates/larp-gpu/src/list.rs
+@@ -1926,6 +1926,41 @@ fn compat_texture_copy_native_geometry_and_bounds() {
+     assert!(!copy_2d_region_in_bounds([8,4],[8,4],[0,0,0],Some([0,0,0,8,4,1]),true));
+ }
+ 
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++enum NativeFullCopyRefusal {
++    SameResource,
++    IncompatibleGeometry,
++}
++
++// The identity check must precede geometry, and neither refusal may reach the
++// native CopyResource call. Keep separate receipts: a self-copy is not a
++// size/format mismatch and must not consume the geometry-warning budget.
++fn native_full_copy_refusal(
++    same_resource: bool,
++    geometry_compatible: impl FnOnce() -> bool,
++) -> Option<NativeFullCopyRefusal> {
++    if same_resource {
++        Some(NativeFullCopyRefusal::SameResource)
++    } else if !geometry_compatible() {
++        Some(NativeFullCopyRefusal::IncompatibleGeometry)
++    } else {
++        None
++    }
++}
++
++#[test]
++fn native_full_copy_receipt_distinguishes_self_copy_from_geometry() {
++    use crate::resource::NativeCopyGeometry as G;
++    use NativeFullCopyRefusal::*;
++    let g = G { width: 1504, height: 832, depth_or_array: 1, dimension: 3,
++        format: 19, samples: 1, sample_quality: 0 };
++    assert_eq!(native_full_copy_refusal(true, || panic!("self-copy must not check geometry")), Some(SameResource));
++    assert_eq!(native_full_copy_refusal(false, || native_full_copy_geometry(g, [1, 1, 1],
++        G { width: 1488, ..g }, [1, 1, 1])), Some(IncompatibleGeometry));
++    assert_eq!(native_full_copy_refusal(false, || native_full_copy_geometry(g, [1, 1, 1],
++        g, [1, 1, 1])), None);
++}
++
+ extern "system" fn copy_resource(this: This, dst: This, src: This) {
+     let _zone = larp_tracy::zone_fine!("list: copy resource");
+     let Some(list) = recording_host(this) else {
+@@ -1937,12 +1972,27 @@ extern "system" fn copy_resource(this: This, dst: This, src: This) {
+     ) {
+         if unlike(dst, src) {return;}
+         use windows::core::Interface;
+-        if to.texture.as_raw()==from.texture.as_raw() ||
+-            !native_full_copy_geometry(to.copy_geometry(),to.shape(),from.copy_geometry(),from.shape()) {
+-            static WARNED:std::sync::atomic::AtomicU32=std::sync::atomic::AtomicU32::new(0);
+-            if WARNED.fetch_add(1,std::sync::atomic::Ordering::Relaxed)<8 {
+-                tracing::warn!(?dst,?src,to=?to.copy_geometry(),from=?from.copy_geometry(),
+-                    "copy resource: incompatible native resource geometry omitted");
++        if let Some(refusal) = native_full_copy_refusal(
++            to.texture.as_raw() == from.texture.as_raw(),
++            || native_full_copy_geometry(to.copy_geometry(), to.shape(), from.copy_geometry(), from.shape()),
++        ) {
++            use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
++            match refusal {
++                NativeFullCopyRefusal::SameResource => {
++                    static WARNED: AtomicU32 = AtomicU32::new(0);
++                    if WARNED.fetch_add(1, Relaxed) < 8 {
++                        tracing::info!(?dst, ?src, same_title_resource = dst == src,
++                            geometry = ?to.copy_geometry(), "copy resource: same native resource omitted");
++                    }
++                }
++                NativeFullCopyRefusal::IncompatibleGeometry => {
++                    static WARNED: AtomicU32 = AtomicU32::new(0);
++                    if WARNED.fetch_add(1, Relaxed) < 8 {
++                        tracing::warn!(?dst, ?src, to = ?to.copy_geometry(), from = ?from.copy_geometry(),
++                            to_shape = ?to.shape(), from_shape = ?from.shape(),
++                            "copy resource: incompatible native resource geometry omitted");
++                    }
++                }
+             }
+             return;
+         }
