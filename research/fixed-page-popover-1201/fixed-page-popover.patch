@@ -1,0 +1,68 @@
+diff --git a/launcher/src/shell.ts b/launcher/src/shell.ts
+index 72b61f6..189ec22 100644
+--- a/launcher/src/shell.ts
++++ b/launcher/src/shell.ts
+@@ -1075,6 +1075,13 @@ function fitShell(): void {
+   positionMenus()
+ }
+ 
++// Play and the bottom bar share the same two popovers. Fixed-page mode
++// hides the whole bottom-bar ancestor on Play, so keep the menus in the
++// frame itself, without cloning them or changing their trigger IDs.
++function mountActionMenus(): void {
++  el('app-frame')!.append(...app.querySelectorAll<HTMLElement>('.action-menu'))
++}
++
+ function mountShell(): void {
+   state.tab = normalizeTab(state.tab)
+   listenForClose()
+@@ -1156,6 +1163,7 @@ function mountShell(): void {
+       </div>
+     </aside>`
+ 
++  mountActionMenus()
+   if (state.coreMismatch) drawCoreMismatch()
+   for (const id of ['play-after', 'home-after']) el<HTMLInputElement>(id)!.onchange = event => {
+     setPlayWhenDone((event.target as HTMLInputElement).checked)
+diff --git a/launcher/tests/system-and-logs.test.mjs b/launcher/tests/system-and-logs.test.mjs
+index ad12d81..0988ea6 100644
+--- a/launcher/tests/system-and-logs.test.mjs
++++ b/launcher/tests/system-and-logs.test.mjs
+@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
+ import test from 'node:test'
+ import { runInNewContext } from 'node:vm'
+ import ts from 'typescript'
+-import { launcherScript, statements } from './launcher-source.mjs'
++import { launcherScript, modules, statements } from './launcher-source.mjs'
+ 
+ function fixture(names, app) {
+   const handlers = statements.filter(node => ts.isFunctionDeclaration(node) && names.includes(node.name?.text))
+@@ -33,6 +33,28 @@ test('Ctrl/Cmd+F and K switch from Logs and focus search before ordinary row sho
+   }
+ })
+ 
++test('shared Play popovers are reparented before mount registers their handlers', () => {
++  const footer = {};
++  const launch = { id: 'launch-menu', parent: footer };
++  const update = { id: 'update-menu', parent: footer };
++  const frame = { append(...nodes) { for (const node of nodes) node.parent = this; this.nodes = nodes } };
++  const app = fixture(['mountActionMenus'], {
++    el(id) { assert.equal(id, 'app-frame'); return frame },
++    app: { querySelectorAll(selector) { assert.equal(selector, '.action-menu'); return [launch, update] } },
++  });
++  app.mountActionMenus();
++  assert.equal(launch.parent, frame);
++  assert.equal(update.parent, frame);
++  assert.equal(frame.nodes[0], launch);
++  assert.equal(frame.nodes[1], update);
++  const shell = modules.find(file => file.fileName === 'shell.ts');
++  const mount = shell.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'mountShell').getText();
++  assert.ok(mount.indexOf('app.innerHTML =') >= 0);
++  assert.ok(mount.indexOf('mountActionMenus()') > mount.indexOf('app.innerHTML ='));
++  assert.ok(mount.indexOf('mountActionMenus()') < mount.indexOf("el('update-menu')!"));
++  assert.match(mount, /for \(const menu of app.querySelectorAll<HTMLElement>\('\.action-menu'\)\)/);
++});
++
+ test('changing or clearing a filter goes back to the start of Settings after the redraw', async () => {
+   const calls = []
+   const app = fixture(['runAction', 'redrawFilteredSettings'], {
