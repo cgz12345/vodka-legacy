@@ -1,0 +1,122 @@
+diff --git a/crates/larp-shader/src/emit/buffer_tests.rs b/crates/larp-shader/src/emit/buffer_tests.rs
+index bdb413f..f91609f 100644
+--- a/crates/larp-shader/src/emit/buffer_tests.rs
++++ b/crates/larp-shader/src/emit/buffer_tests.rs
+@@ -457,3 +457,117 @@ fn single_returning_lds_counter_atomic_keeps_two_host_waves() {
+     ];
+     check_selection(&body, 64, false);
+ }
++
++/// Run the actual translated two-wave shader on WARP, not a replacement
++/// HLSL kernel. The fixture's one UAV must be promoted and its raw shape
++/// known. No guessed root descriptors or game assets.
++#[cfg(all(windows,feature="host"))]
++#[test]
++fn named_lds_write_meetings_actual_warp_lane_readback() {
++    use windows::Win32::Graphics::Direct3D12::*;
++    use windows::Win32::Graphics::Dxgi::Common::*;
++    use windows::core::Interface;
++    use crate::emit::{host::Host,USER_PROMOTED_SRV_SHIFTS,USER_ZERO,USER_GROUP_BASE};
++    if std::env::var("LARP_WARP").as_deref()!=Ok("1") { eprintln!("explicit WARP test not requested"); return; }
++    let host=Host::new().expect("WARP SM6.6");
++    let device=&host.device;
++    let buffer=|bytes:u64,heap,state| {
++        let props=D3D12_HEAP_PROPERTIES{Type:heap,CreationNodeMask:1,VisibleNodeMask:1,..Default::default()};
++        let desc=D3D12_RESOURCE_DESC{Dimension:D3D12_RESOURCE_DIMENSION_BUFFER,Width:bytes,
++            Height:1,DepthOrArraySize:1,MipLevels:1,SampleDesc:DXGI_SAMPLE_DESC{Count:1,Quality:0},
++            Layout:D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
++            Flags:if heap==D3D12_HEAP_TYPE_DEFAULT {D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS} else {D3D12_RESOURCE_FLAG_NONE},
++            ..Default::default()};
++        let mut result:Option<ID3D12Resource>=None;
++        unsafe{device.CreateCommittedResource(&props,D3D12_HEAP_FLAG_NONE,&desc,state,None,&mut result)}.unwrap();
++        result.unwrap()
++    };
++    let transition=|r:&ID3D12Resource,from,to| D3D12_RESOURCE_BARRIER {
++        Type:D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,Flags:D3D12_RESOURCE_BARRIER_FLAG_NONE,
++        Anonymous:D3D12_RESOURCE_BARRIER_0{Transition:std::mem::ManuallyDrop::new(D3D12_RESOURCE_TRANSITION_BARRIER{
++            pResource:unsafe{std::mem::transmute_copy(r)},Subresource:D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
++            StateBefore:from,StateAfter:to
++        })}
++    };
++    for offset in [4u32,0] {
++        let mut native=two_named_writes(offset,false,true);
++        // The fixture computes lane byte offset in v8 before writing v0.
++        // Change only the final output store to 'offen' v8: 64 distinct
++        // output dwords, with no output-address races.
++        let n=native.code.len();
++        assert_eq!(u32::from_le_bytes(native.code[n-12..n-8].try_into().unwrap()),0xE070_0000);
++        native.code[n-12..n-8].copy_from_slice(&0xE070_1000u32.to_le_bytes());
++        native.code[n-8..n-4].copy_from_slice(&0x8002_0008u32.to_le_bytes());
++        let p=ir::build(&native.code,native.wave64,native.vgprs).expect("IR");
++        let st=structure::structure(&p).expect("structure");
++        let res=resource::track(&p,&native.layout,native.stage,Some(&st)).expect("resources");
++        let io=io::raise(&p,&native).expect("IO");
++        for on in [false,true] {
++            let mut shader=with_translation_setting(&lower::TEST_HOST_WAVE32,Some(true),||
++                with_translation_setting(&lower::TEST_NAMED_LDS_WRITES,Some(on),||
++                    super::emit(&EMPTY,&native,&p,&st,&io,&res).expect("emit")));
++            assert_eq!(shader.wave_size,Some(32));
++            assert!(shader.root_cbvs.is_empty() && shader.root_srvs.is_empty() && shader.root_uavs.is_empty(),
++                "unexpected root ABI: cbv {:?} srv {:?} uav {:?}",shader.root_cbvs,shader.root_srvs,shader.root_uavs);
++            assert!(shader.promoted_table_srvs.is_empty() && shader.promoted_samplers.is_empty());
++            assert_eq!(shader.promoted_table_uavs,vec![(0,1,0,11)]);
++            let mut validator=Validator::load(Validator::default_path().as_deref()).expect("official SDK validator");
++            validator.validate(&mut shader.dxil).expect("DXIL signing");
++            let (root,pso)=host.compute_pipeline(&shader).expect("actual DXIL PSO");
++            let target=buffer(256,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
++            let cases=[(11u32,29u32),(7,13),(0x1234,0x4567)];
++            let back=buffer((cases.len()*256) as u64,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
++            unsafe{
++                let heap:ID3D12DescriptorHeap=device.CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC{
++                    Type:D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,NumDescriptors:1,Flags:D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,NodeMask:0
++                }).unwrap();
++                let d=D3D12_UNORDERED_ACCESS_VIEW_DESC{Format:DXGI_FORMAT_R32_TYPELESS,
++                    ViewDimension:D3D12_UAV_DIMENSION_BUFFER,
++                    Anonymous:D3D12_UNORDERED_ACCESS_VIEW_DESC_0{Buffer:D3D12_BUFFER_UAV{
++                        NumElements:64,Flags:D3D12_BUFFER_UAV_FLAG_RAW,..Default::default()}}};
++                device.CreateUnorderedAccessView(&target,None,Some(&d),heap.GetCPUDescriptorHandleForHeapStart());
++                let queue:ID3D12CommandQueue=device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC{Type:D3D12_COMMAND_LIST_TYPE_DIRECT,..Default::default()}).unwrap();
++                let alloc:ID3D12CommandAllocator=device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT).unwrap();
++                let list:ID3D12GraphicsCommandList=device.CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,&alloc,None).unwrap();
++                list.SetDescriptorHeaps(&[Some(heap.clone())]);
++                list.SetComputeRootSignature(&root);
++                list.SetPipelineState(&pso);
++                list.SetComputeRootDescriptorTable(1,heap.GetGPUDescriptorHandleForHeapStart());
++                for (i,(x,y)) in cases.iter().enumerate() {
++                    let mut words=vec![0u32;shader.user_data_dwords().max(1) as usize];
++                    for u in &shader.user_data {
++                        words[u.index as usize]=match u.root {
++                            RootType::Constants if u.slot==0=>[*x,*y,0,0][u.dword as usize],
++                            RootType::Table if u.slot==1=>0,
++                            RootType::Other(k) if matches!(k,USER_PROMOTED_SRV_SHIFTS|USER_ZERO|USER_GROUP_BASE)=>0,
++                            other=>panic!("unexpected fixture user data: {other:?}"),
++                        }
++                    }
++                    list.SetComputeRoot32BitConstants(0,words.len() as u32,words.as_ptr().cast(),0);
++                    list.Dispatch(1,1,1);
++                    list.ResourceBarrier(&[transition(&target,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE)]);
++                    list.CopyBufferRegion(&back,(i*256) as u64,&target,0,256);
++                    list.ResourceBarrier(&[transition(&target,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_UNORDERED_ACCESS)]);
++                }
++                list.Close().unwrap(); queue.ExecuteCommandLists(&[Some(list.cast().unwrap())]);
++                let fence:ID3D12Fence=device.CreateFence(0,D3D12_FENCE_FLAG_NONE).unwrap();
++                queue.Signal(&fence,1).unwrap();
++                let start=std::time::Instant::now();
++                while fence.GetCompletedValue()<1 {
++                    device.GetDeviceRemovedReason().expect("device removed");
++                    assert!(start.elapsed().as_secs()<30,"WARP timeout");
++                    std::thread::yield_now();
++                }
++                let mut ptr=std::ptr::null_mut();
++                back.Map(0,None,Some(&mut ptr)).unwrap();
++                let actual=std::slice::from_raw_parts(ptr.cast::<u32>(),64*cases.len()).to_vec();
++                back.Unmap(0,None);
++                for (i,(x,y)) in cases.iter().enumerate() {
++                    let expected=if offset==0 {2*y} else {x+y};
++                    assert_eq!(&actual[i*64..(i+1)*64],&[expected;64],"offset {offset} enabled {on}");
++                }
++            }
++            println!("named LDS WARP: offset {offset}, enabled {on}, exact 192 lane output dwords");
++        }
++    }
++}
