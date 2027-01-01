@@ -1,0 +1,7 @@
+# Unpublished stock 0.10.2 + #389 SR switch guard only
+
+Separate qualification package for the actual report on stock v0.10.2.
+Exact release archive SHA-256 8b237914d25aefcf44ef7c0eafc6e24d3936a750149442df442d6872a6827ea2, source tree 64254516e68f8eda12054fb2be9fb9eebf2bf8f0.
+The five changed paths are the same narrow guard as cumulative leaf52; the manifest hunk is adapted to stock .2 without the earlier haptics option. Exact guard module bytes match. No deferred alias lifetime journal, resource paging, XeFG, or other cumulative changes mixed in. Focused patch SHA-256 52356a555a859c225c294d94dbf9ff646f0fe782cb69e149824c60304c1c7d80; patched tree 1a9c11239e0285563adfa8b3ebd44f78850d88af; local check/reverse/reapply exact. Full focused Win CI requires actual five-profile cache manifest, matching launcher/runtime identity, nine targeted runtime tests plus frontend and saves.
+
+Source evidence and guard rationale: [#389 full analysis](../sr-switch-gate-389/README.md). Default on only on initialized native 731f low-memory device. Same candidate A/B, stock-vs-focused, same route and settings, no forced repeated OOM or whole-PC hang, check one safe normal selection plus deferred preference if user independently changes again. Never consider DXGI budget pressure relieved just because a tag went away. If one change remains blocked, restart with selected preference. Use the normal package only after verification; no public release or external testing without authorization.
