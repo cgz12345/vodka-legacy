@@ -45,7 +45,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $patches = @(
             @{ Path='research/upstream-lds-1253/named-writes.patch'; Sha='72ae638d8614fcd2e88ed0605330ab10d6f8f0f2c75904f8b59d87f239501e31'; Tree='038ad76cb55dde4c06eba2562644da10dcaff2ff' },
-            @{ Path='research/upstream-lds-1253/warp-readback.patch'; Sha='60fe3e6dae314622dde330e3f4214707ace15bd0569472b07e05dc40497e88b1'; Tree='f4b59708876f15e6796fd4cea05531914114de3a' }
+            @{ Path='research/upstream-lds-1253/warp-readback.patch'; Sha='3706554dbd2e2894c0e594f6e1f37f5d4bae3e238b7998a3e5c02dda2edbd34b'; Tree='18555108d545df626bc95f2f7eb00ad99f1e0753' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
@@ -83,9 +83,10 @@ jobs:
             }
           }
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: internal-legacy-lds-warp-tests-${{ github.sha }}
           path: |
             source-identity.txt
             warp-lds.log
-          if-no-files-found: error
+          if-no-files-found: warn

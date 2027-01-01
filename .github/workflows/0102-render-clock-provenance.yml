@@ -30,6 +30,12 @@ jobs:
           name: continued-112-source-fd5d2b8a13736650fc008ae3c11caf684e479d38
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: audited-artifact
+      - uses: actions/download-artifact@v4
+        with:
+          name: virage-073-pinned-preflight-research-879c52ffcac9f9ea43d384add0fa6d7235020c6b
+          run-id: 51838008063
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: virage-bundle
       - name: Verify exact 0.10.2 release source and ordered maintenance leaves
         env:
           GH_TOKEN: ${{ github.token }}
@@ -108,17 +114,49 @@ jobs:
             if ($rc) { exit $rc }
             if (-not (Select-String -Path ../one-runtime-test.log -SimpleMatch "test $test ... ok") -or -not (Select-String -Path ../one-runtime-test.log -SimpleMatch 'test result: ok. 1 passed; 0 failed; 0 ignored')) { throw "Exact test missing: $test" }
           }
-      - name: Compile actual title hook consumer
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build and test combined launcher on synthetic inputs
+        working-directory: source/launcher
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: |
+          npm install --global pnpm@11.21.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pnpm install --frozen-lockfile
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pnpm test 2>&1 | Tee-Object -FilePath ../../launcher-frontend-tests.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pnpm build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --locked --manifest-path src-tauri/Cargo.toml save_import::tests -- --test-threads=1 2>&1 | Tee-Object -FilePath ../../launcher-save-tests.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Compile ordinary package with complete manifest and matching launcher
         working-directory: source
         run: |
-          cargo check --locked -p larp --bin vodka 2>&1 | Tee-Object -FilePath ../title-hook-check.log
+          npm install --global pnpm@11.21.0
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (git status --porcelain) { throw 'Dirty prepackage source' }
+          .\scripts\build-release.ps1 -SkipInstaller -VirageBundleDir (Resolve-Path ../virage-bundle).ProviderPath
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify actual embedded five-profile manifest
+        run: |
+          $exe = 'source/dist/vodka-continued-win64/vodka-continued.exe'
+          & $exe shader-key --diff (Resolve-Path 'research/release-0100/translation').Path --require-equal 2>&1 | Tee-Object -FilePath shader-key-equality.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -LiteralPath shader-key-equality.log -Pattern '^key manifest [0-9a-f]{16} profiles nvidia,amd,amd-rdna2,amd-rdna4,amd-wine programs 25904$')) { throw 'Expected full five-profile manifest' }
       - uses: actions/upload-artifact@v4
         with:
-          name: internal-0102-render-clock-provenance-tests-${{ github.sha }}
+          name: internal-0102-render-clock-provenance-package-${{ github.sha }}
           path: |
+            source/dist/vodka-continued-win64.zip
+            source/dist/SHA256SUMS.txt
             source-identity.txt
+            shader-key-equality.log
             overlay-tests.log
             runtime-test.log
-            title-hook-check.log
+            launcher-frontend-tests.log
+            launcher-save-tests.log
           if-no-files-found: error

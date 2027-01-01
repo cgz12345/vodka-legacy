@@ -1,8 +1,8 @@
 diff --git a/crates/larp-shader/src/emit/buffer_tests.rs b/crates/larp-shader/src/emit/buffer_tests.rs
-index bdb413f..f91609f 100644
+index bdb413f..9654f55 100644
 --- a/crates/larp-shader/src/emit/buffer_tests.rs
 +++ b/crates/larp-shader/src/emit/buffer_tests.rs
-@@ -457,3 +457,117 @@ fn single_returning_lds_counter_atomic_keeps_two_host_waves() {
+@@ -457,3 +457,122 @@ fn single_returning_lds_counter_atomic_keeps_two_host_waves() {
      ];
      check_selection(&body, 64, false);
  }
@@ -55,7 +55,12 @@ index bdb413f..f91609f 100644
 +            let mut shader=with_translation_setting(&lower::TEST_HOST_WAVE32,Some(true),||
 +                with_translation_setting(&lower::TEST_NAMED_LDS_WRITES,Some(on),||
 +                    super::emit(&EMPTY,&native,&p,&st,&io,&res).expect("emit")));
-+            assert_eq!(shader.wave_size,Some(32));
++            let lowered=with_translation_setting(&lower::TEST_HOST_WAVE32,Some(true),||
++                with_translation_setting(&lower::TEST_NAMED_LDS_WRITES,Some(on),||
++                    lower::lower(&lower::Parts {native:&native,p:&p,st:&st,io:&io,res:&res,
++                       inputs:Vec::new(),outputs:Vec::new(),prims:Vec::new(),mesh_stride:0}).expect("split lowering")));
++            assert_eq!(lowered.wave_size,Some(32));
++            assert_eq!(shader.lds_meetings,lowered.lds_meetings);
 +            assert!(shader.root_cbvs.is_empty() && shader.root_srvs.is_empty() && shader.root_uavs.is_empty(),
 +                "unexpected root ABI: cbv {:?} srv {:?} uav {:?}",shader.root_cbvs,shader.root_srvs,shader.root_uavs);
 +            assert!(shader.promoted_table_srvs.is_empty() && shader.promoted_samplers.is_empty());
