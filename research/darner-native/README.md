@@ -307,3 +307,9 @@ Opt-in provenance now records candidate prior direct dispatch bindings only afte
 The exact WARP test uses two real committed buffers for containment, wrong backing, insufficient range, zero dispatch, bounded journal, stale generation and list reset, plus a real existing tracker global barrier submitted to WARP. This verifies diagnostic mechanics; synthetic candidate input is not a real title dispatch or proof of producer writes. Previous actual native private producer tests still run separately. CI pending; no game or FPS claim.
 
 Exact tree `7fab4957a145c01de36d745b1e75200fa2782359`, raw SHA `df73940d158065e5051fb4552864ca7176c988b960d22da0878fde51423f523d`, gzip SHA `9ca78a54569a473ba10a9713c478f549a9cb9b0477cc8945f4f60c94868a6fca`. Reconstruct with `python research/darner-native/prepare_stage22.py --out darner-source`.
+
+## Stage 23: bounded multi-slot UAV binding observation
+
+Observe actual selected original source slots of small (<=64) contiguous in-place UAV runs, or newly copied fragmented runs only after checking the same source record and candidate before and after the real copy. No observation for reused/cached copies, duplicate/half/unknown entries, or oversized plans. Destination copy slots carry no reliable VA metadata. Report distinct route categories, only after the native direct dispatch, with existing 16 pending/64 recorded limits. Real WARP fragmented descriptor copy and two distinct readbacks exercise the copy and rejecting changed snapshots; no title write/state/ownership proof; private pair remains disabled.
+
+Exact tree 467740e2a9f096164b25baecd757e0478a6b2d77, raw SHA 0e21f2f8cf2e70ee9c932a7d6c911307aec133e1d7df77b7719854fd17d95c80, gzip SHA 5bb22da73223745f40c03881280717cdb028bf06fac32e4db355c7581e5e09ae. Reconstruct with python research/darner-native/prepare_stage23.py --out darner-source.
