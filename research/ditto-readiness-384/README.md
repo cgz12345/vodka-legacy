@@ -10,3 +10,5 @@ The existing lazy `dlss::ready(DITTO)` path discards the result's actual error. 
 - New Rust test `dlss::ditto_readiness_preserves_first_error_and_never_loads_without_host` injects a no-host panic closure, successful preparation, first error and second error into local slots. No real runtime DLL or GPU is involved. Rust toolchain not available on this offline cloud; Windows CI test not yet run. This patch is staged before the existing 34-leaf package completes; do not claim compilation or integrate the ordered workflow until the current package has been verified.
 
 This is a diagnostic correction, not proof that DittoSR will load correctly, a FG fix, or a Focus-mode fix. No physical test or public package distribution. The separate conservative qualification candidate remains untouched.
+
+**Windows CI is now running:** [run 53082680228](https://github.com/cgz12345/vodka-legacy/actions/runs/53082680228), wrapper `9fb9a7f90a54bbd4416f5dcf5dadd3d157f785bd`. The previous 34-leaf package and full manifest were independently verified before integrating this 35th leaf. The workflow requires the exact new Rust test and its nonzero passing count. No Windows result yet.
