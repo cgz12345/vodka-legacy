@@ -128,6 +128,7 @@ jobs:
             research/trigger-rumble-390
             research/sr-switch-gate-389
             research/xess-render-clock-18
+            research/fsr-reset-audit-388
             research/release-0100/translation
       - uses: actions/download-artifact@v4
         with:
@@ -215,7 +216,9 @@ jobs:
             @{ Path='research/release-notes-1197/release-notes.patch'; Sha='a2004cdf3b0f3fa4a3a0d758312c3714e5ef2a1f8933adc3022243a8ba80af6d'; Tree='6130ebcbc56d4ef6e6bbb2c5524641f4dee540a2' },
             @{ Path='research/trigger-rumble-390/trigger-fallback.patch'; Sha='52fbf5101ffa4e36785f828c620a2b93d6a8f033d8006c8456d27d4a2e136741'; Tree='57540e3e6419bc799c7f04fb39740359a883ccea' },
             @{ Path='research/sr-switch-gate-389/sr-switch.patch'; Sha='5574bc10c178acbc2077bd739fa67909ae53e9b01d261764aaf149d0935870bd'; Tree='050bbdd1cf986346f24a3de4e2ff4e49b169779e' },
-            @{ Path='research/xess-render-clock-18/cumulative.patch'; Sha='14069d04229c643bcb9f94f9fd216d33abc9032288be57e11349aa31c9aae953'; Tree='5803c928ea3ce503d11d71f92d98878171e8cea5' }
+            @{ Path='research/xess-render-clock-18/cumulative.patch'; Sha='14069d04229c643bcb9f94f9fd216d33abc9032288be57e11349aa31c9aae953'; Tree='5803c928ea3ce503d11d71f92d98878171e8cea5' },
+            @{ Path='research/xess-render-clock-18/provenance-cumulative.patch'; Sha='0d15a29b35c7f5e68dcc92a2218a6b0bd966cb88a6f5d47cf4b010fdbe790181'; Tree='bab32a970d6639d2ca181aa1d2a8792443703507' },
+            @{ Path='research/fsr-reset-audit-388/reset-audit.patch'; Sha='29f6c958a8dbf9c6f29a3d913862357bfcf92fb3ffb7bc8d0e5b8156c5d78d13'; Tree='4426e5dbd42a1686a186afbd65ad620413efdcc1' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
@@ -247,6 +250,9 @@ jobs:
           cargo test --locked -p larp-overlay 2>&1 | Tee-Object -FilePath ../overlay-tests.log
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $tests = @(
+            'xess::producer::tests::token_class_and_recording_thread_evidence_preserves_render_sequence',
+            'xess::producer::tests::packed_render_stamp_atomicity',
+            'fsr::history::tests::fsr_request_audit_separates_title_latch_time_and_success',
             'xess::producer::tests::delayed_origin_and_worker',
             'xess::producer::tests::skipped_render_survives',
             'xess::producer::tests::stale_and_missing',
