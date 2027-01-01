@@ -56,6 +56,7 @@ on:
       - 'research/release-notes-1197/*.patch'
       - 'research/trigger-rumble-390/*.patch'
       - 'research/sr-switch-gate-389/*.patch'
+      - 'research/xess-render-clock-18/cumulative.patch'
       - '.github/workflows/post-0101-maintenance.yml'
 permissions:
   contents: read
@@ -126,6 +127,7 @@ jobs:
             research/release-notes-1197
             research/trigger-rumble-390
             research/sr-switch-gate-389
+            research/xess-render-clock-18
             research/release-0100/translation
       - uses: actions/download-artifact@v4
         with:
@@ -212,7 +214,8 @@ jobs:
             @{ Path='research/alias-lifetime-389/alias-lifetime.patch'; Sha='a69eabfc581283156540ef01a751f559e01763f36b1114893c4d513559250e40'; Tree='6f1a01eda5fd7a8aaad41161fab53f3c8e7ce066' },
             @{ Path='research/release-notes-1197/release-notes.patch'; Sha='a2004cdf3b0f3fa4a3a0d758312c3714e5ef2a1f8933adc3022243a8ba80af6d'; Tree='6130ebcbc56d4ef6e6bbb2c5524641f4dee540a2' },
             @{ Path='research/trigger-rumble-390/trigger-fallback.patch'; Sha='52fbf5101ffa4e36785f828c620a2b93d6a8f033d8006c8456d27d4a2e136741'; Tree='57540e3e6419bc799c7f04fb39740359a883ccea' },
-            @{ Path='research/sr-switch-gate-389/sr-switch.patch'; Sha='5574bc10c178acbc2077bd739fa67909ae53e9b01d261764aaf149d0935870bd'; Tree='050bbdd1cf986346f24a3de4e2ff4e49b169779e' }
+            @{ Path='research/sr-switch-gate-389/sr-switch.patch'; Sha='5574bc10c178acbc2077bd739fa67909ae53e9b01d261764aaf149d0935870bd'; Tree='050bbdd1cf986346f24a3de4e2ff4e49b169779e' },
+            @{ Path='research/xess-render-clock-18/cumulative.patch'; Sha='14069d04229c643bcb9f94f9fd216d33abc9032288be57e11349aa31c9aae953'; Tree='5803c928ea3ce503d11d71f92d98878171e8cea5' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
@@ -244,6 +247,12 @@ jobs:
           cargo test --locked -p larp-overlay 2>&1 | Tee-Object -FilePath ../overlay-tests.log
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $tests = @(
+            'xess::producer::tests::delayed_origin_and_worker',
+            'xess::producer::tests::skipped_render_survives',
+            'xess::producer::tests::stale_and_missing',
+            'xess::producer::tests::strict_render_clock_preserves_real_gap_and_explicit_reset',
+            'xess::producer::tests::control_modes',
+            'dlssfg::fg_render_clock_does_not_cross_domains_or_epoch',
             'draw::tests::upload_block_bounds_are_half_open_and_ordered',
             'draw::tests::upload_match_preserves_first_overlap_and_checked_boundaries',
             'draw::tests::promoted_cbv_upload_requires_the_whole_aligned_view',

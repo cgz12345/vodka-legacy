@@ -1,0 +1,354 @@
+diff --git a/crates/larp-gpu/src/dlss.rs b/crates/larp-gpu/src/dlss.rs
+index 6f4b321..32c45da 100644
+--- a/crates/larp-gpu/src/dlss.rs
++++ b/crates/larp-gpu/src/dlss.rs
+@@ -477,6 +477,7 @@ fn taken() -> u64 {
+ /// taken it. So is it where raw reflections are to end, which they do in the
+ /// reset ([`crate::rrraw::frame_reset`]).
+ pub fn render_frame_begins() {
++    crate::xess::producer::begin();
+     let request = RESET_REQUEST.load(Relaxed);
+     let taken = TAKEN.load(Relaxed);
+     let can_ask = request != 0 && taken != NOT_TAKEN;
+@@ -2838,6 +2839,7 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
+     let ctx = unsafe { &*shared };
+     let title_list = read::<usize>(desc, 0x10) as This;
+     // The title frame belongs to this dispatch, not to a later host-list drain.
++    let producer = crate::xess::producer::capture();
+     let record_frame = crate::frame::current();
+     let epoch = note_call(desc);
+     if beer_in_order(ctx) && crate::list::is_front(title_list) {
+@@ -2855,7 +2857,7 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
+         let inputs = crate::dlssfg::TitleFrameInputs::capture();
+         if crate::list::defer_rr_evaluate(title_list, &resources, move |back| {
+             if of_now(epoch) {
+-                inputs.replay(|| dispatch_recorded(&owned, kept.as_ptr(), back, epoch, record_frame));
++                inputs.replay(|| dispatch_recorded(&owned, kept.as_ptr(), back, epoch, record_frame, producer));
+             } else {
+                 crate::dlssfg::missed_upscale(Some(back));
+             }
+@@ -2863,7 +2865,7 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
+             return FFX_OK;
+         }
+     }
+-    dispatch_recorded(ctx, desc, title_list, epoch, record_frame)
++    dispatch_recorded(ctx, desc, title_list, epoch, record_frame, producer)
+ }
+ 
+ /// Notes the sizes of a dispatch as the title calls it, in the title's order, and not where it is
+@@ -2941,7 +2943,7 @@ fn note_beer_order(own: Option<&crate::rrraw::hit::Camera>, title: Option<crate:
+ 
+ /// [`dispatch`] on `title_list`, or on the list of ours its calls are made on. `epoch`: the one the
+ /// title called it in ([`note_call`]).
+-fn dispatch_recorded(ctx: &Context, desc: *const u8, title_list: This, epoch: u64, record_frame: u64) -> u32 {
++fn dispatch_recorded(ctx: &Context, desc: *const u8, title_list: This, epoch: u64, record_frame: u64, producer: u64) -> u32 {
+     let _zone = larp_tracy::zone!("upscaler: evaluate");
+     // `FfxApiResource`: the resource first, 0x30 bytes each.
+     let resource = |offset: usize| read::<usize>(desc, offset) as This;
+@@ -3023,10 +3025,11 @@ fn dispatch_recorded(ctx: &Context, desc: *const u8, title_list: This, epoch: u6
+             pre_exposure,
+             reset,
+             record_frame,
++            producer,
+         };
+         crate::list::with_state(title_list, |list, state| {
+             ran = true;
+-            let reset = match crate::xess::dispatch(xess, list, state, &asked) {
++            let (reset, source_frame, render_clock) = match crate::xess::dispatch(xess, list, state, &asked) {
+                 Ok(reset) => {
+                     xess.trace_dispatch(&asked, None);
+                     xess.dispatch_result(true, "", record_frame);
+@@ -3040,7 +3043,8 @@ fn dispatch_recorded(ctx: &Context, desc: *const u8, title_list: This, epoch: u6
+                 }
+             };
+             code = FFX_OK;
+-            crate::dlssfg::dispatched(
++            crate::dlssfg::dispatched_at(
++                source_frame, render_clock,
+                 list,
+                 title_list,
+                 &crate::dlssfg::Dispatched {
+diff --git a/crates/larp-gpu/src/dlssfg.rs b/crates/larp-gpu/src/dlssfg.rs
+index 7828cad..f1c0761 100644
+--- a/crates/larp-gpu/src/dlssfg.rs
++++ b/crates/larp-gpu/src/dlssfg.rs
+@@ -1126,6 +1126,10 @@ fn guide_transitions(
+ /// `title_list`: the frame's depth and motion vectors are copied where the
+ /// dispatch stands, and its camera is read.
+ pub(crate) fn dispatched(list: &HostList, title_list: This, d: &Dispatched) {
++    dispatched_at(None, false, list, title_list, d)
++}
++
++pub(crate) fn dispatched_at(source_frame: Option<u64>, render_clock: bool, list: &HostList, title_list: This, d: &Dispatched) {
+     let native = native_taau_recording();
+     if native && !native_taau_recording_current() {
+         missing(title_list);
+@@ -1208,7 +1212,7 @@ pub(crate) fn dispatched(list: &HostList, title_list: This, d: &Dispatched) {
+         .and_then(|c| View::validated(c, d.planes, d.fov, d.depth_inverted))
+         .map(|v| v.pose());
+     let copy_frame = crate::frame::current();
+-    let frame = fg_history_frame(d.record_frame, copy_frame);
++    let frame = source_frame.unwrap_or_else(|| fg_history_frame(d.record_frame, copy_frame));
+     if d.record_frame != 0 && d.record_frame != copy_frame {
+         static SAID: std::sync::Once = std::sync::Once::new();
+         SAID.call_once(|| tracing::info!(record_frame = d.record_frame, copy_frame,
+@@ -1217,7 +1221,9 @@ pub(crate) fn dispatched(list: &HostList, title_list: This, d: &Dispatched) {
+             FG_RECORD_COPY_CROSSED.fetch_add(1, Relaxed);
+         }
+     }
+-    let before = held(&LAST_DISPATCH).replace((frame, pose));
++    let previous = held(&LAST_DISPATCH).replace((frame, pose, render_clock, temporal_epoch));
++    let (before, source_changed) = fg_clock_boundary(previous, render_clock, temporal_epoch);
++    let asked = d.reset || source_changed;
+     let inputs = Inputs {
+         epoch: temporal_epoch,
+         copies,
+@@ -1226,9 +1232,9 @@ pub(crate) fn dispatched(list: &HostList, title_list: This, d: &Dispatched) {
+         vectors_size,
+         vectors_scale: sanitize_fg_scale(d.vectors_scale),
+         jitter: sanitize_fg_jitter(d.jitter),
+-        reset: kept_reset(d.reset, before, frame, pose),
++        reset: kept_reset(asked, before, frame, pose),
+         reset_causes: if shared_reset_receipts_enabled() {
+-            copied_reset_causes(d.reset, before, frame, pose)
++            copied_reset_causes(asked, before, frame, pose)
+         } else { 0 },
+         planes: d.planes,
+         fov: d.fov,
+@@ -1297,7 +1303,28 @@ static FG_RECORD_COPY_CROSSED: AtomicU64 = AtomicU64::new(0);
+ 
+ /// The title's recording-time origin token and camera at its last
+ /// upscaler dispatch whose inputs were copied ([`kept_reset`]).
+-static LAST_DISPATCH: Mutex<Option<(u64, Option<Pose>)>> = Mutex::new(None);
++static LAST_DISPATCH: Mutex<Option<(u64, Option<Pose>, bool, u64)>> = Mutex::new(None);
++
++// Origin and render counters must never be compared across clock domains.
++// Leave the ordinary path unchanged; only an experimental render boundary
++// forces reset, including return to an ordinary backend or title epoch.
++fn fg_clock_boundary(previous: Option<(u64, Option<Pose>, bool, u64)>, render: bool, epoch: u64) -> (Option<(u64, Option<Pose>)>, bool) {
++    match previous {
++        Some((_, _, old_render, old_epoch)) if old_render != render || (render && epoch != old_epoch) => (None, true),
++        Some((frame, pose, _, _)) => (Some((frame, pose)), false),
++        None => (None, render),
++    }
++}
++
++#[test]
++fn fg_render_clock_does_not_cross_domains_or_epoch() {
++    let old = Some((40, None, true, 7));
++    assert_eq!(fg_clock_boundary(old, true, 7), (Some((40, None)), false));
++    assert_eq!(fg_clock_boundary(old, false, 7), (None, true));
++    assert_eq!(fg_clock_boundary(old, true, 8), (None, true));
++    assert_eq!(fg_clock_boundary(Some((40, None, false, 7)), true, 7), (None, true));
++    assert_eq!(fg_clock_boundary(Some((40, None, false, 7)), false, 8), (Some((40, None)), false));
++}
+ 
+ /// Preserve an explicit title or Legacy temporal reset. Also reset when
+ /// consecutive valid camera receipts prove a discontinuity or frame gap.
+diff --git a/crates/larp-gpu/src/fsr/history.rs b/crates/larp-gpu/src/fsr/history.rs
+index 55de57d..a4f568a 100644
+--- a/crates/larp-gpu/src/fsr/history.rs
++++ b/crates/larp-gpu/src/fsr/history.rs
+@@ -81,6 +81,11 @@ impl History {
+         self.observe_reset_with_policy(backend, render, upscale, frame, requested, enabled)
+     }
+ 
++    /// A separate clock experiment must never combine with the prior gap bypass.
++    pub(crate) fn observe_reset_strict(&mut self, backend: &'static str, render: [u32; 2], upscale: [u32; 2], frame: u64, requested: bool) -> bool {
++        self.observe_reset_with_policy(backend, render, upscale, frame, requested, false)
++    }
++
+     fn observe_reset_with_policy(&mut self, backend: &'static str, render: [u32; 2], upscale: [u32; 2], frame: u64, requested: bool, enabled: bool) -> bool {
+         let mut reason = self.reset_reason(render, upscale, frame, requested);
+         let skip = enabled && backend == "XeSS" && reason == Some(ResetReason::FrameGap)
+diff --git a/crates/larp-gpu/src/xess.rs b/crates/larp-gpu/src/xess.rs
+index 482613e..9e644ef 100644
+--- a/crates/larp-gpu/src/xess.rs
++++ b/crates/larp-gpu/src/xess.rs
+@@ -410,8 +410,11 @@ struct Runtime {
+     state: Mutex<State>,
+ }
+ 
++pub(crate) mod producer;
++
+ #[derive(Default)]
+ struct State {
++    timeline: producer::Timeline,
+     prebuilt: Option<u32>,
+     initialised: Option<u32>,
+     range: Option<([u32; 2], [u32; 2])>,
+@@ -636,6 +639,7 @@ pub(crate) struct Dispatch {
+     pub pre_exposure: f32,
+     pub reset: bool,
+     pub record_frame: u64,
++    pub producer: u64,
+ }
+ 
+ /// Records XeSS into the title's host list where its dispatch stands. Ok:
+@@ -646,7 +650,7 @@ pub(crate) fn dispatch(
+     list: &crate::host::HostList,
+     state: &mut crate::draw::State,
+     d: &Dispatch,
+-) -> Result<bool, &'static str> {
++) -> Result<(bool, Option<u64>, bool), &'static str> {
+     let _zone = larp_tracy::zone!("upscaler: XeSS execute");
+     let (Some(api), Some(runtime)) = (API.get(), ctx.runtime.as_ref()) else {
+         SKIPPED.fetch_add(1, Relaxed);
+@@ -869,9 +873,13 @@ pub(crate) fn dispatch(
+     } else {
+         std::ptr::null_mut()
+     };
+-    let frame = d.record_frame;
+-    s.history.begin_epoch(crate::dlss::temporal_epoch());
+-    let reset = s.history.observe_reset("XeSS", d.render, d.upscale, frame, d.reset);
++    let epoch = crate::dlss::temporal_epoch();
++    let source = s.timeline.select(d.producer, d.record_frame, crate::frame::current(), epoch);
++    let frame = source.frame;
++    s.history.begin_epoch(epoch);
++    let asked = d.reset || source.discontinuity;
++    let reset = if source.strict { s.history.observe_reset_strict("XeSS", d.render, d.upscale, frame, asked) }
++        else { s.history.observe_reset("XeSS", d.render, d.upscale, frame, asked) };
+     let params = ExecuteParams {
+         color: color.as_raw(),
+         velocity: vectors.as_raw(),
+@@ -921,7 +929,7 @@ pub(crate) fn dispatch(
+         return Err("XeSS SDK execution failed");
+     }
+     EVALUATED.fetch_add(1, Relaxed);
+-    Ok(reset)
++    Ok((reset, source.fg, source.render_clock))
+ }
+ 
+ /// The XeSS part of the upscaler's report line (diagnostics builds).
+diff --git a/crates/larp-gpu/src/xess/producer.rs b/crates/larp-gpu/src/xess/producer.rs
+new file mode 100644
+index 0000000..b5e6f8f
+--- /dev/null
++++ b/crates/larp-gpu/src/xess/producer.rs
+@@ -0,0 +1,126 @@
++//! Compare render starts with origin waits. Count all render starts, including
++//! frames without a dispatch. Never synthesize a consecutive ID per upscale.
++use std::sync::{
++    OnceLock,
++    atomic::{AtomicU64, Ordering},
++};
++static START: AtomicU64 = AtomicU64::new(0);
++pub(crate) fn begin() {
++    START.fetch_add(1, Ordering::Release);
++}
++pub(crate) fn capture() -> u64 {
++    START.load(Ordering::Acquire)
++}
++
++#[derive(Default)]
++pub(super) struct Timeline {
++    last: Option<[u64; 3]>,
++    epoch: Option<u64>,
++    gaps: [u32; 3],
++    repeats: [u32; 3],
++    n: u32,
++}
++pub(super) struct Source {
++    pub frame: u64,
++    pub fg: Option<u64>,
++    pub discontinuity: bool,
++    pub render_clock: bool,
++    pub strict: bool,
++}
++fn choose(mode: u8, last: Option<[u64; 3]>, now: [u64; 3]) -> Source {
++    let [render, origin, _] = now;
++    let use_render = mode == 2 && render != 0;
++    let frame = if use_render { render } else { origin };
++    // Fail closed if the producer starts late, regresses or stalls.
++    let discontinuity = mode == 2
++        && last
++            .is_some_and(|old| (old[0] == 0) != (render == 0) || (use_render && render <= old[0]));
++    Source {
++        frame,
++        fg: (mode != 0).then_some(frame),
++        discontinuity,
++        render_clock: use_render,
++        strict: mode != 0,
++    }
++}
++impl Timeline {
++    pub(super) fn select(&mut self, render: u64, origin: u64, worker: u64, epoch: u64) -> Source {
++        static MODE: OnceLock<u8> = OnceLock::new();
++        let mode = *MODE.get_or_init(
++            || match std::env::var("LARP_XESS_SOURCE_CLOCK").as_deref() {
++                Ok("render") => 2,
++                Ok("record") => 1,
++                _ => 0,
++            },
++        );
++        let now = [render, origin, worker];
++        let epoch_changed = self.epoch.replace(epoch) != Some(epoch);
++        let old = self.last.replace(now);
++        let mut source = choose(mode, old, now);
++        if source.strict && epoch_changed { source.discontinuity = true; }
++        if let Some(prev) = old {
++            for i in 0..3 {
++                self.gaps[i] += u32::from(now[i] < prev[i] || now[i].saturating_sub(prev[i]) > 1);
++                self.repeats[i] += u32::from(now[i] == prev[i]);
++            }
++        }
++        self.n += 1;
++        if self.n == 120 || old.is_none() {
++            tracing::info!(mode, render, origin, worker, samples=self.n, gaps=?self.gaps, repeats=?self.repeats,
++                "XeSS clocks [render, origin, worker]");
++            self.gaps = [0; 3];
++            self.repeats = [0; 3];
++            self.n = 0;
++        }
++        source
++    }
++}
++#[cfg(test)]
++mod tests {
++    use super::*;
++    #[test]
++    fn delayed_origin_and_worker() {
++        let old = Some([40, 39, 40]);
++        let s = choose(2, old, [41, 41, 42]);
++        assert_eq!((s.frame, s.fg, s.discontinuity), (41, Some(41), false));
++    }
++    #[test]
++    fn skipped_render_survives() {
++        let s = choose(2, Some([40, 39, 40]), [42, 40, 41]);
++        assert_eq!((s.frame, s.fg), (42, Some(42)));
++    }
++    #[test]
++    fn stale_and_missing() {
++        for r in [39, 40, 0] {
++            assert!(choose(2, Some([40, 39, 40]), [r, 40, 41]).discontinuity);
++        }
++        assert_eq!(choose(2, None, [0, 35, 37]).frame, 35);
++    }
++    #[test]
++    fn strict_render_clock_preserves_real_gap_and_explicit_reset() {
++        use crate::fsr::history::History;
++        let mut h = History::default();
++        let a = [960, 540];
++        let b = [1920, 1080];
++        h.begin_epoch(7);
++        h.record(a, b, 40, true);
++        let next = choose(2, Some([40, 39, 40]), [41, 41, 42]);
++        assert!(!h.observe_reset_strict("XeSS", a, b, next.frame, next.discontinuity));
++        assert!(h.observe_reset_strict("XeSS", a, b, next.frame, true));
++        let gap = choose(2, Some([40, 39, 40]), [42, 40, 41]);
++        assert!(h.observe_reset_strict("XeSS", a, b, gap.frame, gap.discontinuity));
++        let repeat = choose(2, Some([40, 39, 40]), [40, 41, 41]);
++        assert!(h.observe_reset_strict("XeSS", a, b, repeat.frame, repeat.discontinuity));
++        h.begin_epoch(8);
++        assert!(h.observe_reset_strict("XeSS", a, b, 41, false));
++    }
++    #[test]
++    fn control_modes() {
++        let stock = choose(0, None, [40, 39, 41]);
++        assert_eq!(stock.fg, None);
++        assert!(!stock.strict && !stock.render_clock);
++        assert!(choose(2, None, [40, 39, 41]).render_clock);
++        assert!(!choose(2, None, [0, 39, 41]).render_clock);
++        assert_eq!(choose(1, None, [40, 39, 41]).fg, Some(39));
++    }
++}
