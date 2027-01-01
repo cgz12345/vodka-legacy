@@ -1,0 +1,232 @@
+diff --git a/launcher/src-tauri/src/main.rs b/launcher/src-tauri/src/main.rs
+index a326653..b408e2e 100644
+--- a/launcher/src-tauri/src/main.rs
++++ b/launcher/src-tauri/src/main.rs
+@@ -212,8 +212,7 @@ fn is_bundled_shader_dir(larp_exe: PathBuf, path: PathBuf) -> bool {
+ #[tauri::command]
+ async fn check_bundled_shaders(larp_exe: PathBuf) -> Reply<()> {
+     async_runtime::spawn_blocking(move || {
+-        let root = larp_exe.parent().context("Check the VODKA core in Settings → Launcher → Folders.");
+-        reply(root.and_then(pcsetup::shaders::ensure_bundled_shaders))
++        reply(pcsetup::ensure_bundled_selection(&larp_exe))
+     })
+     .await
+     .map_err(|error| error.to_string())?
+diff --git a/launcher/src-tauri/src/pcsetup.rs b/launcher/src-tauri/src/pcsetup.rs
+index e2ad837..ffcfc7e 100644
+--- a/launcher/src-tauri/src/pcsetup.rs
++++ b/launcher/src-tauri/src/pcsetup.rs
+@@ -409,12 +409,76 @@ fn old_custom_shaders(config: &Config, root: &Path, launcher_build: &str) -> Opt
+     (!matches!(SelectedRuntime::of(runtime, launcher_build), SelectedRuntime::Unpaired(Some(_)))).then_some(check)
+ }
+ 
++/// Unlike a generic upstream fallback, the packaged Legacy launcher can
++/// establish the exact adjacent pack identity. Offer an explicit, reversible
++/// selection instead of silently mixing or replacing a user's custom files.
++fn unusable_custom_shaders(
++    config: &Config,
++    root: &Path,
++    launcher_build: &str,
++    expected: Option<&str>,
++    inherited_override: bool,
++) -> Option<Check> {
++    if !cfg!(windows) || launcher_build == "dev" || inherited_override {
++        return None;
++    }
++    let bundled = root.join("shader-replace");
++    let selected = &config.paths.shader_replace;
++    let reason = shaders::unusable_custom_folder(selected, &bundled)?;
++    if SelectedRuntime::of(crate::updater::installed_build_id(&config.paths.larp_exe), launcher_build)
++        != SelectedRuntime::Paired
++    {
++        return None;
++    }
++    let detail = format!(
++        "The selected shader folder {} {reason}. For correct lighting, use the complete shader pack from the matching release; reinstalling does not clear this override.",
++        selected.display()
++    );
++    let check = Check::new("shader-folder", "Shader replacements", Status::Bad, detail);
++    Some(if expected.is_some_and(|pin| unlinked_metadata(&bundled).is_some_and(|m| m.is_dir())
++        && bundled_pack_complete(&bundled, pin)) {
++        check.fix("Use bundled shaders", false, false)
++    } else {
++        check
++    })
++}
++
++fn inherited_shader_override() -> bool {
++    std::env::var_os("LARP_SHADER_REPLACE").is_some_and(|v| !v.is_empty())
++}
++
++fn ensure_paired_bundled_selection(larp_exe: &Path, root: &Path, build: &str, expected: Option<&str>, inherited: bool) -> Result<()> {
++    anyhow::ensure!(!inherited,
++        "Remove the LARP_SHADER_REPLACE environment override and restart the launcher before switching shader packs.");
++    anyhow::ensure!(
++        SelectedRuntime::of(crate::updater::installed_build_id(larp_exe), build) == SelectedRuntime::Paired,
++        "Select the VODKA core from the same release as this launcher before switching shader packs."
++    );
++    let bundled = root.join("shader-replace");
++    anyhow::ensure!(unlinked_metadata(&bundled).is_some_and(|meta| meta.is_dir())
++        && expected.is_some_and(|pin| bundled_pack_complete(&bundled, pin)),
++        "The bundled shaders are not complete. Extract the complete matching release.");
++    Ok(())
++}
++
++pub(crate) fn ensure_bundled_selection(larp_exe: &Path) -> Result<()> {
++    let root = larp_exe.parent().context("Check the VODKA core in Settings → Launcher → Folders.")?;
++    if cfg!(windows) && env!("VODKA_BUILD_ID") != "dev" {
++        return ensure_paired_bundled_selection(larp_exe, root, env!("VODKA_BUILD_ID"),
++            bundled_expected_sha256(), inherited_shader_override());
++    }
++    shaders::ensure_bundled_shaders(root)
++}
++
+ /// Read-only preflight for Play and Prepare Shaders. Health also checks
+ /// integrity on dev launchers, but never pairs them by release stamp.
+ pub(crate) fn shader_pack_warning(config: &Config, root: &Path, launcher_build: &str) -> Option<String> {
+     if let Some(check) = old_custom_shaders(config, root, launcher_build) {
+         return Some(check.detail);
+     }
++    if let Some(check) = unusable_custom_shaders(config, root, launcher_build, bundled_expected_sha256(), inherited_shader_override()) {
++        return Some(check.detail);
++    }
+     let dir = root.join("shader-replace");
+     if launcher_build == "dev"
+         || (!config.paths.shader_replace.as_os_str().is_empty() && config.paths.shader_replace != dir)
+@@ -438,6 +502,9 @@ fn check_shader_replace_with_pin(config: &Config, root: &Path, expected: Option<
+     if let Some(check) = old_custom_shaders(config, root, launcher_build) {
+         return check;
+     }
++    if let Some(check) = unusable_custom_shaders(config, root, launcher_build, expected, inherited_shader_override()) {
++        return check;
++    }
+     if !config.paths.shader_replace.as_os_str().is_empty()
+         && (launcher_build == "dev" || config.paths.shader_replace != dir)
+     {
+@@ -967,6 +1034,85 @@ mod shared_tests {
+         bundled_fingerprint(dir).unwrap()
+     }
+ 
++    #[cfg(windows)]
++    #[test]
++    fn unusable_custom_pack_offers_only_verified_paired_bundled_selection() {
++        let temp = tempfile::tempdir().unwrap();
++        let root = temp.path();
++        let bundled = root.join("shader-replace");
++        let expected = fixture_pack(&bundled);
++        let mut config = Config::default();
++        let build = "123456789abc-20270101120000";
++        config.paths.larp_exe = root.join("vodka-continued.exe");
++        fs::write(&config.paths.larp_exe, format!("MZ\0VODKA-BUILD-ID:{build};")).unwrap();
++        config.paths.shader_replace = root.join("previous release");
++        let selected = config.paths.shader_replace.clone();
++        let check = |c: &Config, pin: Option<&str>, inherited: bool| unusable_custom_shaders(c, root, build, pin, inherited);
++
++        let missing = check(&config, Some(&expected), false).unwrap();
++        assert_eq!((missing.id, missing.status, missing.fix), ("shader-folder", Status::Bad, Some("Use bundled shaders")));
++        assert!(missing.detail.contains("does not exist"));
++        assert!(!selected.exists());
++
++        fs::create_dir(&selected).unwrap();
++        assert!(check(&config, Some(&expected), false).unwrap().detail.contains("no compiled shader programs"));
++        let source = selected.join("0123456789abcdef.compute.hlsl");
++        let decl = selected.join("0123456789abcdef.compute.views");
++        fs::write(&source, "source").unwrap();
++        fs::write(&decl, "declaration").unwrap();
++        fs::write(selected.join("view_heap_layout.hlsli"), "include").unwrap();
++        fs::write(selected.join("README.md"), "docs").unwrap();
++        let source_check = check(&config, Some(&expected), false).unwrap();
++        assert_eq!(source_check.fix, Some("Use bundled shaders"));
++        assert!(source_check.detail.contains("no compiled shader programs"));
++        assert!(ensure_paired_bundled_selection(&config.paths.larp_exe, root, build, Some(&expected), false).is_ok());
++        assert!(ensure_paired_bundled_selection(&config.paths.larp_exe, root, build, Some(&expected), true).is_err());
++        assert_eq!(config.paths.shader_replace, selected);
++        assert_eq!(fs::read_to_string(&source).unwrap(), "source");
++        assert_eq!(fs::read_to_string(&decl).unwrap(), "declaration");
++        assert!(check(&config, None, false).unwrap().fix.is_none());
++        assert!(check(&config, Some("wrong"), false).unwrap().fix.is_none());
++        assert!(check(&config, Some(&expected), true).is_none());
++        assert!(unusable_custom_shaders(&config, root, "dev", Some(&expected), false).is_none());
++
++        // A missing NoRT/Wave64 variant or a foreign member cannot yield the repair.
++        for prefix in ["no-ray/", "no-ray64/"] {
++            let variant = RELEASE_VARIANTS.iter().find(|name| name.starts_with(prefix) && name.ends_with(".dxil")).unwrap();
++            let path = bundled.join(variant);
++            let bytes = fs::read(&path).unwrap();
++            fs::remove_file(&path).unwrap();
++            assert!(check(&config, Some(&expected), false).unwrap().fix.is_none());
++            assert!(ensure_paired_bundled_selection(&config.paths.larp_exe, root, build, Some(&expected), false).is_err());
++            fs::write(&path, bytes).unwrap();
++        }
++        let extra = bundled.join(".shader-pack-version");
++        fs::write(&extra, "foreign").unwrap();
++        assert!(check(&config, Some(&expected), false).unwrap().fix.is_none());
++        assert!(ensure_paired_bundled_selection(&config.paths.larp_exe, root, build, Some(&expected), false).is_err());
++        fs::remove_file(extra).unwrap();
++        assert_eq!(check(&config, Some(&expected), false).unwrap().fix, Some("Use bundled shaders"));
++
++        let compiled = selected.join("0123456789abcdef.compute.dxil");
++        fs::write(&compiled, "custom binary").unwrap();
++        assert!(check(&config, Some(&expected), false).is_none());
++        fs::remove_file(compiled).unwrap();
++        fs::create_dir(selected.join("nested")).unwrap();
++        assert!(check(&config, Some(&expected), false).is_none());
++        fs::remove_dir(selected.join("nested")).unwrap();
++        fs::write(&config.paths.larp_exe, format!("MZ\0VODKA-BUILD-ID:{OLD_RUNTIME};")).unwrap();
++        assert!(check(&config, Some(&expected), false).is_none());
++        assert!(ensure_paired_bundled_selection(&config.paths.larp_exe, root, build, Some(&expected), false).is_err());
++        fs::write(&config.paths.larp_exe, "unstamped").unwrap();
++        assert!(check(&config, Some(&expected), false).is_none());
++
++        // The ordinary path remains the explicit folder unless the user
++        // accepts the repair, after which the common Play/Prepare resolver
++        // selects the adjacent exact pack.
++        assert_eq!(resolve_shader_replace_dir(&config, root), Some(selected));
++        config.paths.shader_replace.clear();
++        assert_eq!(resolve_shader_replace_dir(&config, root), Some(bundled));
++    }
++
+     #[test]
+     fn a_complete_pack_holds_this_release_and_nothing_else() {
+         let temp = tempfile::tempdir().unwrap();
+diff --git a/launcher/src-tauri/src/pcsetup/shaders.rs b/launcher/src-tauri/src/pcsetup/shaders.rs
+index 0e1af6b..7ad0f8a 100644
+--- a/launcher/src-tauri/src/pcsetup/shaders.rs
++++ b/launcher/src-tauri/src/pcsetup/shaders.rs
+@@ -176,6 +176,36 @@ fn old_custom_folder(dir: &Path, root: &Path, known: &KnownFiles, complete: impl
+     })
+ }
+ 
++/// Only classify folders whose lack of compiled replacements can be established
++/// without guessing. Unknown files, nested packs, links and read errors remain
++/// user-controlled. A deliberately compiled partial pack is never replaced.
++pub(super) fn unusable_custom_folder(dir: &Path, bundled: &Path) -> Option<&'static str> {
++    if !dir.is_absolute() || dir == bundled
++        || dir.canonicalize().is_ok_and(|d| bundled.canonicalize().is_ok_and(|b| d == b))
++    {
++        return None;
++    }
++    match fs::symlink_metadata(dir) {
++        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some("does not exist"),
++        Err(_) => return None,
++        Ok(meta) if !meta.is_dir() || super::unlinked_metadata(dir).is_none() => return None,
++        Ok(_) => (),
++    }
++    let mut entries = fs::read_dir(dir).ok()?;
++    let source_only = entries.all(|entry| {
++        let Ok(entry) = entry else { return false };
++        let Some(meta) = super::unlinked_metadata(&entry.path()) else { return false };
++        if !meta.is_file() { return false; }
++        let Some(name) = entry.file_name().into_string().ok() else { return false };
++        // Recognize the source and sidecar names that the runtime cannot load
++        // without a matching compiled program, not arbitrary external files.
++        matches!(name.as_str(), "README.md" | ".gitattributes") || name.ends_with(".hlsli")
++            || shader_extension(&name).is_some_and(|ext|
++                matches!(ext, "hlsl" | "views" | "cbvs" | "srvs" | "tsrvs" | "tuavs" | "interface"))
++    });
++    source_only.then_some("contains no compiled shader programs")
++}
++
+ /// Common filename grammar. Only the updater accepts future sidecar types.
+ pub(crate) fn shader_extension(name: &str) -> Option<&str> {
+     let mut parts = name.split('.');
