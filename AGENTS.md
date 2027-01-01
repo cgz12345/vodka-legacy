@@ -2,15 +2,16 @@
 
 This repository (`cgz12345/vodka-legacy`) is **100% AI-built** and designed so any player or contributor can use an AI coding assistant (Antigravity, Claude Code, Codex, Cursor, etc.) to install, tune, debug GPU crashes, or submit PRs.
 
-## Active development
+## Active development — 0.10.x / Continued 1.1.3
 
-- `vodka-dev` is the sole active Vodka development branch. All new runtime, launcher, compatibility, performance and upstream integration work targets this branch. Do not mix unrelated porting efforts into this branch; the separately authorized experimental `lmb-dev` is not a Vodka development target.
-- `larp-patch` preserves the final LARP-based implementation. Keep it separate from ongoing Vodka work; do not modify it unless the maintainer explicitly requests LARP-specific work.
-- `vodka-patch` is the public/default branch for release documentation and the historical replay path. Do not push unvalidated runtime changes to it or publish without maintainer approval.
-- Follow the [current Vodka 0.9.2 development guide](docs/DEVELOPING_VODKA_092.md) and [Windows validation workflow](.github/workflows/vodka-092-dev.yml). Generate the complete candidate with `tools/prepare-vodka092.py` from the two pinned upstream tags. Edit/test/commit **inside the generated candidate**, then export with `tools/export-vodka092-patch.py` and commit only the verified follow-up patch, manifest and relevant tooling/docs in the wrapper. Keep the ledger identity; verify Windows build and report actual hardware testing separately from CI.
-- Use release tags for exact published versions and the [archive index](https://github.com/cgz12345/vodka-legacy/blob/vodka-dev/docs/branch-archive-20261216.md) for retired branches. Preserve contributor authorship and credits.
+- **New Vodka Legacy contributions target `vodka-continued-dev`.** It is the active Continued 1.1.3 migration and cumulative maintenance branch. Start new runtime, launcher, compatibility, performance and selective upstream-integration changes from this branch.
+- `vodka-dev` is the older 0.9.2 development line; its [0.9.2 guide](docs/DEVELOPING_VODKA_092.md) and replay scripts apply only to that historical line. `larp-patch` preserves the original LARP implementation. `lmb-dev` and `darner-native-dev` are separate porting experiments, not targets for Vodka changes.
+- `vodka-patch` is the public/default branch for release documentation and the historical replay path. Do not target development PRs there or publish without maintainer approval. The `vodka-0102-conservative-dev` qualification branch is a separately pinned release candidate; do not mix ongoing research into it.
+- Read the [current development guide](docs/DEVELOPING_CONTINUED_LEGACY.md) and [cumulative Windows CI workflow](.github/workflows/post-0101-maintenance.yml). Reconstruct the generated candidate using `tools/reconstruct-continued-maintenance.py`, the exact public source archive named in the guide, and the ordered patch SHA/tree identities from the workflow. Stop on an identity mismatch. Edit and test the **generated source tree**, not the historical `larp/` source or the wrapper as if it were a runtime checkout.
+- Export a focused source-only patch with its verified base/result tree and SHA-256, applicable regression tests, and clear attribution; check it in a second clean reconstructed tree. The maintainer will integrate it into the ordered workflow. Do not commit the entire candidate or generated shader cache. Report actual hardware validation separately from synthetic tests and CI; a successful build is not a gameplay claim.
+- See release tags for the exact public versions, [maintenance status](docs/maintenance-candidate-status.md) for unpublished integration progress, and the [archive index](https://github.com/cgz12345/vodka-legacy/blob/vodka-dev/docs/branch-archive-20261216.md) for retired branches. Preserve contributor authorship and credits.
 
-The sections below document the historical LARP source and troubleshooting path. Apply their build, export and runtime instructions only when appropriate to that historical source; check the current Vodka implementation and workflow first.
+**Historical reference only:** The following sections describe the original LARP source and troubleshooting path; their file layout, commands, settings and numeric defaults are not current 0.10.x development instructions. Check the generated candidate and current guide before applying any of them.
 
 ## 1. Repository Layout & Upstream Base
 
