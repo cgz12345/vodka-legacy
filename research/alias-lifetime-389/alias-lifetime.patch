@@ -1,0 +1,159 @@
+diff --git a/crates/larp-gpu/src/hostmem.rs b/crates/larp-gpu/src/hostmem.rs
+index 8044ede..220e279 100644
+--- a/crates/larp-gpu/src/hostmem.rs
++++ b/crates/larp-gpu/src/hostmem.rs
+@@ -292,6 +292,7 @@ pub(crate) fn piece_back(pool: Pool, place: Place, bytes: u64) {
+ struct AliasHeap {
+     heap: usize,
+     tag: usize,
++    serial: u64,
+     bytes: u64,
+     retired: Option<Instant>,
+     layout: u64,
+@@ -301,6 +302,103 @@ struct AliasHeap {
+ 
+ static ALIASES: Mutex<Vec<AliasHeap>> = Mutex::new(Vec::new());
+ 
++// A layout's retirement and its host memory tag's final release are two
++// different observations. Pair them with a process-unique serial (not a host
++// pointer) and report actual submission counters, without waiting for fences.
++// This journal is bounded, non-owning and never logs from a COM release.
++const ALIAS_EVENTS_MOST: usize = 64;
++static NEXT_ALIAS_SERIAL: AtomicU64 = AtomicU64::new(1);
++static ALIAS_EVENTS: Mutex<AliasEvents> = Mutex::new(AliasEvents::EMPTY);
++static ALIAS_EVENTS_MISSED: AtomicU64 = AtomicU64::new(0);
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++struct AliasEvent {
++    serial: u64,
++    layout: u64,
++    bytes: u64,
++    at_ms: u64,
++    started: u64,
++    finished: u64,
++    // None is layout retirement; Some is the tag's last release after retirement.
++    retired_age_ms: Option<u64>,
++}
++
++struct AliasEvents {
++    entries: [Option<AliasEvent>; ALIAS_EVENTS_MOST],
++    len: usize,
++}
++
++impl AliasEvents {
++    const EMPTY: Self = Self { entries: [None; ALIAS_EVENTS_MOST], len: 0 };
++
++    fn push(&mut self, event: AliasEvent) -> bool {
++        if self.len == self.entries.len() {
++            return false;
++        }
++        self.entries[self.len] = Some(event);
++        self.len += 1;
++        true
++    }
++}
++
++fn record_alias_event(alias: &AliasHeap, retired_age_ms: Option<u64>) {
++    let (started, finished) = crate::host::submissions();
++    let event = AliasEvent {
++        serial: alias.serial, layout: alias.layout, bytes: alias.bytes,
++        at_ms: crate::host::now_ms(), started, finished, retired_age_ms,
++    };
++    let recorded = ALIAS_EVENTS.try_lock().ok().is_some_and(|mut events| events.push(event));
++    if !recorded {
++        ALIAS_EVENTS_MISSED.fetch_add(1, Ordering::Relaxed);
++    }
++}
++
++/// Flush observations outside both alias and event-table locks. No host query,
++/// forced drain, resource reference, or residency action is performed here.
++fn report_alias_events() {
++    let Ok(mut events) = ALIAS_EVENTS.try_lock() else { return };
++    let pending = std::mem::replace(&mut *events, AliasEvents::EMPTY);
++    drop(events);
++    let missed = ALIAS_EVENTS_MISSED.swap(0, Ordering::Relaxed);
++    if missed != 0 {
++        tracing::info!(missed, "alias lifetime receipt journal overflow or contention");
++    }
++    for event in pending.entries.into_iter().flatten() {
++        tracing::info!(
++            serial = event.serial, layout = event.layout, heap_bytes = event.bytes,
++            at_ms = event.at_ms, started = event.started, finished = event.finished,
++            retired_age_ms = ?event.retired_age_ms,
++            phase = if event.retired_age_ms.is_some() { "tag-final-release" } else { "layout-retired" },
++            "alias lifetime receipt (tag release is not DXGI residency proof)"
++        );
++    }
++}
++
++#[test]
++fn alias_lifetime_journal_is_bounded_and_keeps_retirement_release_distinct() {
++    let mut events = AliasEvents::EMPTY;
++    let retired = AliasEvent {
++        serial: 7, layout: 2, bytes: 1 << 30, at_ms: 100, started: 90, finished: 80,
++        retired_age_ms: None,
++    };
++    let release = AliasEvent {
++        at_ms: 110, started: 99, finished: 91, retired_age_ms: Some(10), ..retired
++    };
++    assert!(events.push(retired));
++    assert!(events.push(release));
++    assert_eq!(events.entries[..2], [Some(retired), Some(release)]);
++    for _ in 2..ALIAS_EVENTS_MOST {
++        assert!(events.push(retired));
++    }
++    assert!(!events.push(release));
++    let drained = std::mem::replace(&mut events, AliasEvents::EMPTY);
++    assert_eq!(drained.len, ALIAS_EVENTS_MOST);
++    assert_eq!(events.len, 0);
++    assert!(events.push(release));
++    assert_eq!(events.entries[0], Some(release));
++}
++
++
+ pub(crate) fn note_alias(resource: &ID3D12Resource, heap: &ID3D12Heap) {
+     let mut aliases = ALIASES.lock().unwrap_or_else(|e| e.into_inner());
+     if let Some(a) = aliases.iter_mut().find(|a| a.heap == heap.as_raw() as usize)
+@@ -320,6 +418,7 @@ pub(crate) fn alias_layout_gone(layout: u64, heaps: &[ID3D12Heap]) {
+         if heaps.iter().any(|h| h.as_raw() as usize == a.heap) {
+             a.layout = layout;
+             a.retired = Some(now);
++            record_alias_event(a, None);
+         }
+     }
+ }
+@@ -399,7 +498,10 @@ fn retired_alias_mb(now: Instant, aliases: &[AliasHeap]) -> [u64; 3] {
+ fn tag(object: &ID3D12Object, pool: Pool, place: Place, bytes: u64) {
+     let tag = Box::into_raw(Box::new(Tag { methods: &METHODS, refs: AtomicU32::new(1), pool, place, bytes }));
+     if pool == Pool::AliasPool {
+-        let entry = AliasHeap { heap: object.as_raw() as usize, tag: tag as usize, bytes, ..Default::default() };
++        let entry = AliasHeap {
++            heap: object.as_raw() as usize, tag: tag as usize,
++            serial: NEXT_ALIAS_SERIAL.fetch_add(1, Ordering::Relaxed), bytes, ..Default::default()
++        };
+         ALIASES.lock().unwrap_or_else(|e| e.into_inner()).push(entry);
+     }
+     // SAFETY: a COM object of ours, its first field its method table; the
+@@ -471,7 +573,13 @@ impl Tag {
+             // SAFETY: the last reference: made by `Box::into_raw` in `tag`.
+             let tag = unsafe { Box::from_raw(this.cast::<Tag>()) };
+             if tag.pool == Pool::AliasPool {
+-                ALIASES.lock().unwrap_or_else(|e| e.into_inner()).retain(|a| a.tag != this as usize);
++                let mut aliases = ALIASES.lock().unwrap_or_else(|e| e.into_inner());
++                if let Some(alias) = aliases.iter().find(|a| a.tag == this as usize)
++                    && let Some(retired) = alias.retired
++                {
++                    record_alias_event(alias, Some(retired.elapsed().as_millis().min(u128::from(u64::MAX)) as u64));
++                }
++                aliases.retain(|a| a.tag != this as usize);
+             }
+             sub(tag.pool as usize, tag.place as usize, tag.bytes);
+             if tag.place == Place::Card { crate::cardpage_receipts::gone(tag.bytes); }
+@@ -622,6 +730,7 @@ pub(crate) fn snapshot() -> String {
+ /// Once a second (the frame line's): writes the account's line every
+ /// [`EVERY`], and at once when the card's use first passes its budget.
+ pub(crate) fn second() {
++    report_alias_events();
+     inspect_retired();
+     if snapshot_due(&LAST_SNAPSHOT, crate::host::now_ms())
+         && let Some((budget_total, space_total, used, budget)) = crate::pager::pressure_sample()
