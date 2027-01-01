@@ -1,0 +1,140 @@
+diff --git a/crates/larp-gpu/src/fsr.rs b/crates/larp-gpu/src/fsr.rs
+index 970e061..5d54ef0 100644
+--- a/crates/larp-gpu/src/fsr.rs
++++ b/crates/larp-gpu/src/fsr.rs
+@@ -489,12 +489,14 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
+                     let mut history = runtime.history.lock().unwrap_or_else(|e| e.into_inner());
+                     let frame = record_frame;
+                     history.begin_epoch(crate::dlss::temporal_epoch());
+-                    let (frame_ms, invalid_time) = history::frame_time(d.frame_ms);
++                    let raw_ms=d.frame_ms;
++                    let (frame_ms, invalid_time) = history::frame_time(raw_ms);
+                     d.frame_ms = frame_ms;
+                     let reset = history.observe_reset("FSR", title.render, output_size, frame, requested_reset || invalid_time);
+                     d.reset = u8::from(reset);
+                     // SAFETY: the runtime context, an open host list and live host resources.
+                     let status = unsafe { (api.dispatch)(&mut *context, &d.header) };
++                    history.audit_fsr_request(title.reset != 0, requested_reset, raw_ms, reset, status == ffx::OK);
+                     history.record(title.render, output_size, frame, status == ffx::OK);
+                     if status == ffx::OK { ctx.recorded(); }
+                     let result = (status, reset);
+diff --git a/crates/larp-gpu/src/fsr/history.rs b/crates/larp-gpu/src/fsr/history.rs
+index 68d3150..ea55730 100644
+--- a/crates/larp-gpu/src/fsr/history.rs
++++ b/crates/larp-gpu/src/fsr/history.rs
+@@ -17,6 +17,50 @@ pub(crate) fn frame_time(ms: f32) -> (f32, bool) {
+     }
+ }
+ 
++/// Diagnostic of the *inputs* to the existing FSR reset predicate. The
++/// title-request latch and invalid-time check have different remedies; do
++/// not infer frame-clock errors from their merged stock counter.
++#[derive(Default,Debug,PartialEq,Eq)]
++struct FsrRequestAudit {
++    attempts: u32,
++    accepted: u32,
++    title_reset: u32,
++    carried_title_reset: u32,
++    invalid_nonfinite: u32,
++    invalid_nonpositive: u32,
++    invalid_over250: u32,
++    request_and_invalid: u32,
++    raw_time_buckets: [u32;4],
++    applied_reset: u32,
++    accepted_reset: u32,
++    over250_accepted_reset: u32,
++}
++
++impl FsrRequestAudit {
++    fn sample(&mut self, title_asked: bool, requested: bool, raw_ms:f32, reset:bool, accepted:bool) -> Option<Self> {
++        self.attempts+=1;
++        self.accepted+=u32::from(accepted);
++        self.title_reset+=u32::from(title_asked);
++        self.carried_title_reset+=u32::from(requested && !title_asked);
++        // Match frame_time exactly, including NaN and infinities. The
++        // positive finite <=250 bins are mutually exclusive.
++        if !raw_ms.is_finite() { self.invalid_nonfinite+=1; }
++        else if raw_ms<=0.0 { self.invalid_nonpositive+=1; }
++        else if raw_ms>250.0 { self.invalid_over250+=1; }
++        else {
++            let i=if raw_ms<=33.333 {0} else if raw_ms<=66.667 {1}
++                else if raw_ms<=125.0 {2} else {3};
++            self.raw_time_buckets[i]+=1;
++        }
++        let invalid=frame_time(raw_ms).1;
++        self.request_and_invalid+=u32::from(requested && invalid);
++        self.applied_reset+=u32::from(reset);
++        self.accepted_reset+=u32::from(accepted && reset);
++        self.over250_accepted_reset+=u32::from(accepted && reset && raw_ms.is_finite() && raw_ms>250.0);
++        (self.attempts==120).then(||std::mem::take(self))
++    }
++}
++
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+ #[repr(usize)]
+ enum ResetReason {
+@@ -38,6 +82,7 @@ pub(crate) struct History {
+     backwards: u32,
+     max_forward_delta: u64,
+     experimental_xess_gap_skipped: u32,
++    fsr_audit: FsrRequestAudit,
+ }
+ 
+ impl History {
+@@ -141,6 +186,24 @@ impl History {
+         reason.is_some()
+     }
+ 
++    /// Optional separate audit after the SDK returns, so an attempted
++    /// reset and a successful dispatch carrying it are never conflated.
++    /// This cannot change a frame time, a history reset or any FG tags.
++    pub(crate) fn audit_fsr_request(&mut self, title_asked:bool, requested:bool, raw_ms:f32, reset:bool, accepted:bool) {
++        static ENABLED:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
++        if !*ENABLED.get_or_init(||std::env::var_os("LARP_FSR_RESET_AUDIT").is_some_and(|v|v=="1")) { return; }
++        if let Some(a)=self.fsr_audit.sample(title_asked,requested,raw_ms,reset,accepted) {
++            tracing::info!(attempts=a.attempts,accepted=a.accepted,title_reset=a.title_reset,
++                carried_title_reset=a.carried_title_reset,invalid_nonfinite=a.invalid_nonfinite,
++                invalid_nonpositive=a.invalid_nonpositive,invalid_over250=a.invalid_over250,
++                request_and_invalid=a.request_and_invalid,raw_ms_le33_333=a.raw_time_buckets[0],
++                raw_ms_le66_667=a.raw_time_buckets[1],raw_ms_le125=a.raw_time_buckets[2],
++                raw_ms_le250=a.raw_time_buckets[3],applied_reset=a.applied_reset,
++                accepted_reset=a.accepted_reset,over250_accepted_reset=a.over250_accepted_reset,
++                "FSR reset request audit: SDK attempts and accepted resets, not FG presentation counts");
++        }
++    }
++
+     pub(crate) fn record(&mut self, render: [u32; 2], upscale: [u32; 2], frame: u64, succeeded: bool) {
+         self.last = succeeded.then_some((render, upscale, frame));
+     }
+@@ -154,6 +217,31 @@ impl History {
+ mod tests {
+     use super::{History, ResetReason, frame_time, valid_dispatch};
+ 
++    #[test]
++    fn fsr_request_audit_separates_title_latch_time_and_success() {
++        let mut a=super::FsrRequestAudit::default();
++        let cases=[(false,false,f32::NAN,true,false),(true,true,0.0,true,true),
++            (false,true,-1.0,true,true),(false,false,f32::INFINITY,true,true),
++            (false,false,250.0,false,true),(false,false,250.1,true,true),
++            (false,false,200.0,true,false),(true,true,30.0,true,true)];
++        for (title,request,ms,reset,accepted) in cases {
++            assert!(a.sample(title,request,ms,reset,accepted).is_none());
++        }
++        assert_eq!((a.attempts,a.accepted,a.title_reset,a.carried_title_reset),(8,6,2,1));
++        assert_eq!((a.invalid_nonfinite,a.invalid_nonpositive,a.invalid_over250),(2,2,1));
++        assert_eq!((a.request_and_invalid,a.applied_reset,a.accepted_reset,a.over250_accepted_reset),(2,7,5,1));
++        assert_eq!(a.raw_time_buckets,[1,0,0,2]);
++        for _ in 8..119 { assert!(a.sample(false,false,60.0,false,true).is_none()); }
++        let ended=a.sample(false,false,90.0,false,true).unwrap();
++        assert_eq!(ended.attempts,120);
++        assert_eq!(ended.raw_time_buckets,[1,111,1,2]);
++        assert_eq!(a,super::FsrRequestAudit::default());
++        assert!(a.sample(false,true,500.0,true,true).is_none());
++        assert_eq!((a.carried_title_reset,a.invalid_over250,a.request_and_invalid),(1,1,1));
++        assert_eq!(frame_time(250.0),(250.0,false));
++        assert_eq!(frame_time(250.1),(250.0,true));
++    }
++
+     #[test]
+     fn invalid_upscale_dispatch_never_reaches_runtime() {
+         let render = [960, 540];

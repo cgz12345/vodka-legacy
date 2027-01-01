@@ -1,0 +1,78 @@
+{
+  "source_sha256": "ff58a77ecdf0d79cf59e5936adafca263b9ab8adca9f9b950903c42027486efe",
+  "lines": 8000,
+  "sr_printed_reset_windows": {
+    "FSR": {
+      "lines": 29,
+      "dispatches": 3480,
+      "requested_or_invalid_time": 730,
+      "initial_or_invalidated": 1,
+      "frame_gap": 65,
+      "frame_gap_forward_one_skipped": 64,
+      "frame_gap_forward_large": 1,
+      "frame_gap_backwards": 0,
+      "experimental_xess_single_gap_skipped": 0,
+      "render_changed": 0,
+      "output_changed": 0
+    }
+  },
+  "fg_receipts": {
+    "no_submission": 51388,
+    "explicit_missing": 0,
+    "stale_epoch": 0,
+    "output_mismatch": 0,
+    "flags_mismatch": 0,
+    "camera_unavailable": 0,
+    "invalid_guides": 0,
+    "enable_failed": 0,
+    "tag_failed": 0,
+    "accepted": 5426,
+    "history_reset": 813,
+    "sdk_present_failed": 0
+  },
+  "fg_reset_fraction": 0.1498341319572429,
+  "native_5s_intervals_draws_ge1000": {
+    "samples": 180,
+    "median_fps": 5.6,
+    "min_fps": 1.9,
+    "max_fps": 9.6,
+    "mean_interval_over250": 45
+  },
+  "hitches_draws_ge1000_over250": {
+    "count": 692,
+    "dominance": {
+      "gpu_wait_ms": {
+        "median": 276.35,
+        "at_least_half_interval": 523
+      },
+      "thin_wait_ms": {
+        "median": 0.1,
+        "at_least_half_interval": 8
+      },
+      "pso_wait_ms": {
+        "median": 0.0,
+        "at_least_half_interval": 8
+      },
+      "copies_ms": {
+        "median": 5.5,
+        "at_least_half_interval": 0
+      },
+      "residency_ms": {
+        "median": 0.0,
+        "at_least_half_interval": 0
+      },
+      "heapfeed_ms": {
+        "median": 0.0,
+        "at_least_half_interval": 0
+      },
+      "present_ms": {
+        "median": 0.3,
+        "at_least_half_interval": 60
+      },
+      "fg_submit_ms": {
+        "median": 0.0,
+        "at_least_half_interval": 0
+      }
+    }
+  }
+}
