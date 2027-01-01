@@ -1,0 +1,98 @@
+name: "Research: compile explicit physical Wave32 LDS harness"
+on:
+  workflow_dispatch:
+  push:
+    branches: [vodka-continued-dev]
+    paths:
+      - '.github/workflows/legacy-lds-named-writes-physical.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify-and-build:
+    runs-on: windows-2025
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Preserve the exact source bytes
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: research/upstream-lds-1253
+      - name: Verify exact 0.10.2 release source and ordered maintenance leaves
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.10.2 --repo $env:GITHUB_REPOSITORY --pattern vodka-legacy-v0.10.2-source.zip --dir .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $zip = 'vodka-legacy-v0.10.2-source.zip'
+          if ((Get-FileHash $zip).Hash.ToLowerInvariant() -cne '8b237914d25aefcf44ef7c0eafc6e24d3936a750149442df442d6872a6827ea2') { throw 'Release source digest mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath source
+          git -C source init -q
+          git -C source config core.autocrlf false
+          git -C source add -f -- .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $exec = @('linux/build-native.sh','linux/build.sh','linux/common.sh','linux/fetch-ffx.sh','linux/run.sh','linux/setup.sh','linux/tests/fetch-ffx.sh','linux/tests/launcher.sh')
+          git -C source update-index --chmod=+x -- $exec
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((git -C source write-tree) -cne '64254516e68f8eda12054fb2be9fb9eebf2bf8f0') { throw 'Archive tree mismatch' }
+          git -C source config user.name 'Vodka Legacy CI'
+          git -C source config user.email 'ci@example.invalid'
+          git -C source commit --no-gpg-sign -qm 'Exact archived 0.10.2 release source'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $patches = @(
+            @{ Path='research/upstream-lds-1253/named-writes.patch'; Sha='72ae638d8614fcd2e88ed0605330ab10d6f8f0f2c75904f8b59d87f239501e31'; Tree='038ad76cb55dde4c06eba2562644da10dcaff2ff' },
+            @{ Path='research/upstream-lds-1253/warp-readback.patch'; Sha='eb2ef7b29f9a39e5f199572538516b29c592ae60e0c33f286eb03b0454f18365'; Tree='13b10df141aa8942c1f723687fcb43b75c0687fa' },
+            @{ Path='research/upstream-lds-1253/physical-adapter.patch'; Sha='803dfa68ff47e2ba8355fb8db95e28614f044bb9b32f3d17f1a0a95262245883'; Tree='35c659c1fbc27abdf9d3d79034ae588e8f772ab4' }
+          )
+          foreach ($entry in $patches) {
+            $patch = (Resolve-Path $entry.Path).Path
+            if ((Get-FileHash $patch).Hash.ToLowerInvariant() -cne $entry.Sha) { throw 'Patch mismatch' }
+            git -C source apply --index $patch
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            if ((git -C source write-tree) -cne $entry.Tree) { throw 'Patched tree mismatch' }
+          }
+          git -C source diff --cached --check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git -C source commit --no-gpg-sign -qm 'Internal named LDS write research, not published'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git -C source rev-parse HEAD 'HEAD^{tree}' | Set-Content source-identity.txt
+          if (git -C source status --porcelain) { throw 'Dirty candidate' }
+      - name: Require official SDK DXIL validator
+        run: |
+          $kits = "${env:ProgramFiles(x86)}\Windows Kits\10\bin"
+          $dll = Get-ChildItem "$kits\*\x64\dxil.dll" | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $dll) { throw 'SDK DXIL validator unavailable' }
+          $sig = Get-AuthenticodeSignature -LiteralPath $dll.FullName
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch '^CN=Microsoft Corporation(,|$)') { throw 'Unverified SDK validator' }
+          "LARP_DXIL=$($dll.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Compile but do not run explicit physical GPU test
+        working-directory: source
+        run: |
+          cargo test --locked -p larp-shader --features host --lib --no-run --message-format=json > ../compile.json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $matches = @(Get-Content ../compile.json | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.reason -eq 'compiler-artifact' -and $_.target.name -eq 'larp_shader' -and $_.profile.test -and $_.executable })
+          if ($matches.Count -ne 1) { throw 'Expected one exact test executable' }
+          Copy-Item $matches[0].executable ../named-lds-physical-harness.exe
+          & ../named-lds-physical-harness.exe --list | Tee-Object -FilePath ../harness-tests.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path ../harness-tests.log -SimpleMatch 'emit::buffer_tests::named_lds_write_meetings_actual_physical_lane_readback: test')) { throw 'Missing explicit physical test' }
+          $test='emit::buffer_tests::optional_disjoint_named_lds_writes_keep_read_and_alias_meetings'
+          & ../named-lds-physical-harness.exe $test --exact --nocapture | Tee-Object -FilePath ../harness-cpu.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path ../harness-cpu.log -SimpleMatch "test $test ... ok")) { throw 'Missing CPU/validator proof' }
+          (Get-FileHash ../named-lds-physical-harness.exe -Algorithm SHA256).Hash.ToLowerInvariant() + '  named-lds-physical-harness.exe' | Set-Content ../harness.sha256
+          Write-Host 'Physical GPU shader readback was NOT run here.'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: internal-legacy-lds-physical-harness-${{ github.sha }}
+          path: |
+            source-identity.txt
+            named-lds-physical-harness.exe
+            harness.sha256
+            harness-tests.log
+            harness-cpu.log
+          if-no-files-found: error

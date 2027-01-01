@@ -1,0 +1,90 @@
+diff --git a/crates/larp-shader/src/emit/buffer_tests.rs b/crates/larp-shader/src/emit/buffer_tests.rs
+index 5fe6106..0a30c47 100644
+--- a/crates/larp-shader/src/emit/buffer_tests.rs
++++ b/crates/larp-shader/src/emit/buffer_tests.rs
+@@ -464,18 +464,72 @@ fn single_returning_lds_counter_atomic_keeps_two_host_waves() {
+ #[cfg(all(windows,feature="host"))]
+ #[test]
+ fn named_lds_write_meetings_actual_warp_lane_readback() {
++    use crate::emit::host::Host;
++    if std::env::var("LARP_WARP").as_deref()!=Ok("1") {
++        eprintln!("explicit WARP test not requested"); return;
++    }
++    execute_named_lds_readback(Host::new().expect("WARP SM6.6"),"WARP");
++}
++
++/// Physical validation is an explicit opt-in, exact named NVIDIA adapter.
++/// Never fall back to WARP or a display adapter when the requested GPU is
++/// absent, duplicated, software-only, or lacks the required Wave32/SM6.6.
++#[cfg(all(windows,feature="host"))]
++#[test]
++fn named_lds_write_meetings_actual_physical_lane_readback() {
++    use crate::emit::host::{Host,create_pipeline};
++    use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_12_0;
++    use windows::Win32::Graphics::Direct3D12::*;
++    use windows::Win32::Graphics::Dxgi::*;
++    let Ok(wanted)=std::env::var("LARP_LDS_PHYSICAL_ADAPTER") else {
++        eprintln!("explicit physical adapter test not requested"); return;
++    };
++    assert!(!wanted.trim().is_empty());
++    assert_ne!(std::env::var("LARP_WARP").as_deref(),Ok("1"),"conflicting adapter controls");
++    let (host,name,vendor,id)=unsafe {
++        let factory:IDXGIFactory4=CreateDXGIFactory1().expect("DXGI factory");
++        let mut found=Vec::new();
++        for n in 0..64 {
++            let adapter=match factory.EnumAdapters1(n) {
++                Ok(a)=>a,
++                Err(e) if e.code()==DXGI_ERROR_NOT_FOUND=>break,
++                Err(e)=>panic!("enumerate adapter {n}: {e}"),
++            };
++            let desc=adapter.GetDesc1().expect("adapter desc");
++            let end=desc.Description.iter().position(|&c|c==0).unwrap_or(desc.Description.len());
++            let name=String::from_utf16_lossy(&desc.Description[..end]);
++            if name.eq_ignore_ascii_case(&wanted) && desc.Flags&2==0 && desc.VendorId==0x10de {
++                found.push((adapter,name,desc.VendorId,desc.DeviceId));
++            }
++        }
++        assert_eq!(found.len(),1,"exact unique physical NVIDIA adapter required");
++        let (adapter,name,vendor,id)=found.pop().unwrap();
++        let mut dev:Option<ID3D12Device>=None;
++        D3D12CreateDevice(&adapter,D3D_FEATURE_LEVEL_12_0,&mut dev).expect("physical device");
++        let dev=dev.expect("physical D3D12 device");
++        let mut sm=D3D12_FEATURE_DATA_SHADER_MODEL{HighestShaderModel:D3D_SHADER_MODEL_6_6};
++        dev.CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL,(&raw mut sm).cast(),std::mem::size_of_val(&sm) as u32)
++            .expect("physical shader model");
++        assert!(sm.HighestShaderModel.0>=D3D_SHADER_MODEL_6_6.0,"SM6.6 required");
++        (Host::with_creator(dev,create_pipeline),name,vendor,id)
++    };
++    println!("named LDS physical selected adapter: {name}, PCI {vendor:04x}:{id:04x}");
++    execute_named_lds_readback(host,"physical");
++}
++
++#[cfg(all(windows,feature="host"))]
++fn execute_named_lds_readback(host:crate::emit::host::Host,label:&str) {
+     use windows::Win32::Graphics::Direct3D12::*;
+     use windows::Win32::Graphics::Dxgi::Common::*;
+     use windows::core::Interface;
+-    use crate::emit::{host::Host,USER_PROMOTED_SRV_SHIFTS,USER_ZERO,USER_GROUP_BASE};
+-    if std::env::var("LARP_WARP").as_deref()!=Ok("1") { eprintln!("explicit WARP test not requested"); return; }
+-    let host=Host::new().expect("WARP SM6.6");
++    use crate::emit::{USER_PROMOTED_SRV_SHIFTS,USER_ZERO,USER_GROUP_BASE};
+     let device=&host.device;
+     let mut options=D3D12_FEATURE_DATA_D3D12_OPTIONS1::default();
+     unsafe { device.CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS1,(&raw mut options).cast(),
+         std::mem::size_of_val(&options) as u32) }.expect("WARP options1");
+-    println!("WARP named LDS adapter: WaveOps {:?}, lane min {}, max {}, total {}",
++    println!("{label} named LDS adapter: WaveOps {:?}, lane min {}, max {}, total {}",
+         options.WaveOps,options.WaveLaneCountMin,options.WaveLaneCountMax,options.TotalLaneCount);
++    if label=="physical" { assert!(options.WaveOps.as_bool() && options.WaveLaneCountMin<=32 && options.WaveLaneCountMax>=32,"physical Wave32 support required"); }
+     let buffer=|bytes:u64,heap,state| {
+         let props=D3D12_HEAP_PROPERTIES{Type:heap,CreationNodeMask:1,VisibleNodeMask:1,..Default::default()};
+         let desc=D3D12_RESOURCE_DESC{Dimension:D3D12_RESOURCE_DIMENSION_BUFFER,Width:bytes,
+@@ -579,7 +633,7 @@ fn named_lds_write_meetings_actual_warp_lane_readback() {
+                     assert_eq!(&actual[i*64..(i+1)*64],&[expected;64],"offset {offset} enabled {on}");
+                 }
+             }
+-            println!("named LDS WARP: offset {offset}, enabled {on}, exact 192 lane output dwords");
++            println!("named LDS {label}: offset {offset}, enabled {on}, exact 192 lane output dwords");
+         }
+     }
+ }
