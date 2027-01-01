@@ -1,0 +1,210 @@
+diff --git a/apps/larp/src/hooks.rs b/apps/larp/src/hooks.rs
+index 8218ad1..446e57f 100644
+--- a/apps/larp/src/hooks.rs
++++ b/apps/larp/src/hooks.rs
+@@ -1985,7 +1985,7 @@ extern "system" fn frame_token_posting(token: u64) -> u64 {
+     // SAFETY: the function as it was.
+     let original: extern "system" fn(u64) -> u64 = unsafe { std::mem::transmute(POST_FRAME_TOKEN.load(Ordering::Acquire)) };
+     larp_hle::reflex::frame_posted(token);
+-    larp_hle::dlss::render_frame_begins();
++    larp_hle::dlss::render_frame_begins(token != 0);
+     stream_speed::frame();
+     original(token)
+ }
+diff --git a/crates/larp-gpu/src/dlss.rs b/crates/larp-gpu/src/dlss.rs
+index 32c45da..e889ea6 100644
+--- a/crates/larp-gpu/src/dlss.rs
++++ b/crates/larp-gpu/src/dlss.rs
+@@ -476,8 +476,8 @@ fn taken() -> u64 {
+ /// first test (module comment), and at every frame until the reset has
+ /// taken it. So is it where raw reflections are to end, which they do in the
+ /// reset ([`crate::rrraw::frame_reset`]).
+-pub fn render_frame_begins() {
+-    crate::xess::producer::begin();
++pub fn render_frame_begins(replayed_token: bool) {
++    crate::xess::producer::begin(replayed_token);
+     let request = RESET_REQUEST.load(Relaxed);
+     let taken = TAKEN.load(Relaxed);
+     let can_ask = request != 0 && taken != NOT_TAKEN;
+@@ -2943,7 +2943,7 @@ fn note_beer_order(own: Option<&crate::rrraw::hit::Camera>, title: Option<crate:
+ 
+ /// [`dispatch`] on `title_list`, or on the list of ours its calls are made on. `epoch`: the one the
+ /// title called it in ([`note_call`]).
+-fn dispatch_recorded(ctx: &Context, desc: *const u8, title_list: This, epoch: u64, record_frame: u64, producer: u64) -> u32 {
++fn dispatch_recorded(ctx: &Context, desc: *const u8, title_list: This, epoch: u64, record_frame: u64, producer: crate::xess::producer::Capture) -> u32 {
+     let _zone = larp_tracy::zone!("upscaler: evaluate");
+     // `FfxApiResource`: the resource first, 0x30 bytes each.
+     let resource = |offset: usize| read::<usize>(desc, offset) as This;
+diff --git a/crates/larp-gpu/src/xess.rs b/crates/larp-gpu/src/xess.rs
+index 9e644ef..c1278fd 100644
+--- a/crates/larp-gpu/src/xess.rs
++++ b/crates/larp-gpu/src/xess.rs
+@@ -639,7 +639,7 @@ pub(crate) struct Dispatch {
+     pub pre_exposure: f32,
+     pub reset: bool,
+     pub record_frame: u64,
+-    pub producer: u64,
++    pub producer: producer::Capture,
+ }
+ 
+ /// Records XeSS into the title's host list where its dispatch stands. Ok:
+diff --git a/crates/larp-gpu/src/xess/producer.rs b/crates/larp-gpu/src/xess/producer.rs
+index b5e6f8f..fcb5047 100644
+--- a/crates/larp-gpu/src/xess/producer.rs
++++ b/crates/larp-gpu/src/xess/producer.rs
+@@ -4,12 +4,58 @@ use std::sync::{
+     OnceLock,
+     atomic::{AtomicU64, Ordering},
+ };
++// Pair the sequence and token class in one atomic snapshot so a submit
++// thread cannot see a new sequence with the old token class. The sequence
++// still counts every hook invocation, including nonzero-token replays.
+ static START: AtomicU64 = AtomicU64::new(0);
+-pub(crate) fn begin() {
+-    START.fetch_add(1, Ordering::Release);
++thread_local! {
++    static LOCAL_START: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+ }
+-pub(crate) fn capture() -> u64 {
+-    START.load(Ordering::Acquire)
++fn evidence_enabled() -> bool {
++    static ENABLED: OnceLock<bool> = OnceLock::new();
++    *ENABLED.get_or_init(|| std::env::var("LARP_XESS_CLOCK_PROVENANCE").as_deref() == Ok("1"))
++}
++fn next_stamp(old: u64, replayed: bool) -> u64 {
++    ((old >> 1).saturating_add(1).min(u64::MAX >> 1) << 1) | u64::from(replayed)
++}
++fn post_stamp(clock: &AtomicU64, replayed: bool) -> u64 {
++    let old = clock.fetch_update(Ordering::AcqRel, Ordering::Acquire, |v| Some(next_stamp(v,replayed)))
++        .expect("the render clock always supplies a next stamp");
++    next_stamp(old,replayed)
++}
++pub(crate) fn begin(replayed: bool) {
++    let stamp=post_stamp(&START,replayed);
++    if evidence_enabled() {
++        LOCAL_START.with(|v|v.set(stamp));
++    }
++}
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) struct Capture {
++    stamp: u64,
++    local: u64,
++}
++impl Capture {
++    fn frame(self) -> u64 { self.stamp >> 1 }
++    // Count only observations. A token class or a thread match does not
++    // establish ownership of a rendered picture, motion or depth resource.
++    fn provenance(self, worker_stamp: u64) -> [u32; 7] {
++        let frame=self.frame();
++        [
++            u32::from(frame != 0 && self.stamp & 1 == 0),
++            u32::from(frame != 0 && self.stamp & 1 != 0),
++            u32::from(frame == 0),
++            u32::from(frame != 0 && self.local == self.stamp),
++            u32::from(self.local != 0 && self.local != self.stamp),
++            u32::from(self.local == 0),
++            u32::from(frame != 0 && worker_stamp >> 1 > frame),
++        ]
++    }
++}
++pub(crate) fn capture() -> Capture {
++    Capture {
++        stamp: START.load(Ordering::Acquire),
++        local: if evidence_enabled() { LOCAL_START.with(|v|v.get()) } else { 0 },
++    }
+ }
+ 
+ #[derive(Default)]
+@@ -19,6 +65,7 @@ pub(super) struct Timeline {
+     gaps: [u32; 3],
+     repeats: [u32; 3],
+     n: u32,
++    provenance: [u32; 7],
+ }
+ pub(super) struct Source {
+     pub frame: u64,
+@@ -44,7 +91,7 @@ fn choose(mode: u8, last: Option<[u64; 3]>, now: [u64; 3]) -> Source {
+     }
+ }
+ impl Timeline {
+-    pub(super) fn select(&mut self, render: u64, origin: u64, worker: u64, epoch: u64) -> Source {
++    pub(super) fn select(&mut self, capture: Capture, origin: u64, worker: u64, epoch: u64) -> Source {
+         static MODE: OnceLock<u8> = OnceLock::new();
+         let mode = *MODE.get_or_init(
+             || match std::env::var("LARP_XESS_SOURCE_CLOCK").as_deref() {
+@@ -53,6 +100,13 @@ impl Timeline {
+                 _ => 0,
+             },
+         );
++        let render = capture.frame();
++        let evidence = evidence_enabled();
++        if evidence {
++            for (total, sample) in self.provenance.iter_mut().zip(capture.provenance(START.load(Ordering::Acquire))) {
++                *total += sample;
++            }
++        }
+         let now = [render, origin, worker];
+         let epoch_changed = self.epoch.replace(epoch) != Some(epoch);
+         let old = self.last.replace(now);
+@@ -68,6 +122,14 @@ impl Timeline {
+         if self.n == 120 || old.is_none() {
+             tracing::info!(mode, render, origin, worker, samples=self.n, gaps=?self.gaps, repeats=?self.repeats,
+                 "XeSS clocks [render, origin, worker]");
++            if evidence {
++                tracing::info!(samples=self.n, new_token=self.provenance[0], reused_token=self.provenance[1],
++                    unknown_token=self.provenance[2], same_hook_thread=self.provenance[3],
++                    stale_hook_thread=self.provenance[4], thread_without_hook=self.provenance[5],
++                    render_advanced_before_evaluate=self.provenance[6],
++                    "XeSS render-clock provenance observations (not picture ownership)");
++                self.provenance = [0; 7];
++            }
+             self.gaps = [0; 3];
+             self.repeats = [0; 3];
+             self.n = 0;
+@@ -78,6 +140,46 @@ impl Timeline {
+ #[cfg(test)]
+ mod tests {
+     use super::*;
++    #[test]
++    fn token_class_and_recording_thread_evidence_preserves_render_sequence() {
++        let new=next_stamp(0,false);
++        let replay=next_stamp(new,true);
++        let next=next_stamp(replay,false);
++        assert_eq!([new>>1,replay>>1,next>>1],[1,2,3]);
++        let unknown=Capture{stamp:0,local:0};
++        assert_eq!(unknown.provenance(next),[0,0,1,0,0,1,0]);
++        let on_hook=Capture{stamp:new,local:new};
++        assert_eq!(on_hook.provenance(new),[1,0,0,1,0,0,0]);
++        let on_replay=Capture{stamp:replay,local:replay};
++        assert_eq!(on_replay.provenance(next),[0,1,0,1,0,0,1]);
++        let stale=Capture{stamp:replay,local:new};
++        assert_eq!(stale.provenance(replay),[0,1,0,0,1,0,0]);
++        let other=Capture{stamp:replay,local:0};
++        assert_eq!(other.provenance(replay),[0,1,0,0,0,1,0]);
++        assert_eq!(next_stamp(u64::MAX,false)>>1,u64::MAX>>1);
++        // Deferred replay retains the original sequence and token class.
++        let worker_result=std::thread::spawn(move||on_replay.provenance(next)).join().unwrap();
++        assert_eq!(worker_result,[0,1,0,1,0,0,1]);
++    }
++
++    #[test]
++    fn packed_render_stamp_atomicity() {
++        let clock=AtomicU64::new(0);
++        let mut all=std::thread::scope(|s| {
++            let a=s.spawn(|| (0..128).map(|_|post_stamp(&clock,false)).collect::<Vec<_>>());
++            let b=s.spawn(|| (0..128).map(|_|post_stamp(&clock,true)).collect::<Vec<_>>());
++            let mut a=a.join().unwrap();
++            let b=b.join().unwrap();
++            assert!(a.iter().all(|stamp|stamp & 1 == 0));
++            assert!(b.iter().all(|stamp|stamp & 1 == 1));
++            a.extend(b);
++            a
++        });
++        all.sort_unstable_by_key(|v|v>>1);
++        assert_eq!(all.iter().map(|v|v>>1).collect::<Vec<_>>(),(1..=256).collect::<Vec<_>>());
++        assert_eq!(clock.load(Ordering::Acquire)>>1,256);
++    }
++
+     #[test]
+     fn delayed_origin_and_worker() {
+         let old = Some([40, 39, 40]);
