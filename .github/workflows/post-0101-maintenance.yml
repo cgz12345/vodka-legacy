@@ -44,6 +44,8 @@ on:
       - 'research/terminal-buffer-loss-261/*.patch'
       - 'research/pressure-warning-242/*.patch'
       - 'research/shader-folder-sky-261/*.patch'
+      - 'research/ambient-miss-coverage-18/*.patch'
+      - 'research/fg-record-frame-18/*.patch'
       - '.github/workflows/post-0101-maintenance.yml'
 permissions:
   contents: read
@@ -102,6 +104,8 @@ jobs:
             research/terminal-buffer-loss-261
             research/pressure-warning-242
             research/shader-folder-sky-261
+            research/ambient-miss-coverage-18
+            research/fg-record-frame-18
             research/release-0100/translation
       - uses: actions/download-artifact@v4
         with:
@@ -176,7 +180,9 @@ jobs:
             @{ Path='research/mi50-graphics-indirect-242/indirect-graphics-receipts.patch'; Sha='87905a0d1417b76a6f6c2dc0a78ae0a7db807a0fa440d8075c02b6f6eba0711d'; Tree='0e4961d62714e4628cbacd86d2ecf4fd2b1957dc' },
             @{ Path='research/terminal-buffer-loss-261/terminal-buffer-loss.patch'; Sha='b356575c0147e66d882c844731b2203d238cff978de91abf3eda9d8020c125db'; Tree='53d6845b4e057fbeb8c913cee2546870e0c1c6a2' },
             @{ Path='research/pressure-warning-242/pressure-warning.patch'; Sha='b0521e248b43770bfccfb792c9329d161c4cd7798fe552731853b7c2414dedc4'; Tree='bdedc5d7010a155d10403413d182858307aec00c' },
-            @{ Path='research/shader-folder-sky-261/shader-folder-repair.patch'; Sha='dce60de19d94a4e866f13f6f38bffc8e2285eb7286b3a65cd9067e674d667db3'; Tree='0d8b65f7c89ec81aad7c731b69cea3036c5bfe48' }
+            @{ Path='research/shader-folder-sky-261/shader-folder-repair.patch'; Sha='dce60de19d94a4e866f13f6f38bffc8e2285eb7286b3a65cd9067e674d667db3'; Tree='0d8b65f7c89ec81aad7c731b69cea3036c5bfe48' },
+            @{ Path='research/ambient-miss-coverage-18/ambient-miss-coverage.patch'; Sha='bcc5959901a1527e5c7eac1c51b6c3b708396ae98c496748a5a4ac40d928b715'; Tree='95bdaac37dedcbea7a33d500de6ade24000e6327' },
+            @{ Path='research/fg-record-frame-18/fg-record-frame.patch'; Sha='48446169eb4020bbed84a5346a7c22e6981e4c725d67d58fabdbfafb28ab6fb0'; Tree='fc844e8fc3734f877e62781863488b92bcb68730' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
@@ -274,6 +280,12 @@ jobs:
             'barriers::copy_source_layout_tests::split_texture_widening_on_direct_lists',
             'barriers::copy_source_layout_tests::split_texture_widening_on_compute_lists',
             'barriers::copy_source_layout_tests::direct_compute_direct_tracks_emitted_mips_and_folded_batches',
+            'ambient::output_views_match_native_ambient_shader_types',
+            'ambient::verified_ambient_depth_contract_and_odd_half_geometry',
+            'ambient::tests::reflection_confidence_requires_exact_layer_and_camera_receipt',
+            'ambient::ambient_coverage_separates_miss_layers_and_rejection_reasons',
+            'ambient::pending_ambient_pipeline_is_not_a_view_rejection',
+            'dlssfg::fg_history_uses_recorded_frame_not_delayed_copy_counter',
             'dlssfg::native_taau_receipt_does_not_cross_frame_or_temporal_epoch_and_scope_restores',
             'xefg::xefg_meter_counts_actual_present_receipt_not_last_stage_hint',
             'xefg::tests::last_multiplier_clears_on_plain_disabled_and_failed_presents_then_recovers',
