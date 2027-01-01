@@ -41,6 +41,7 @@ on:
       - 'research/ditto-readiness-384/*.patch'
       - 'research/fsr-copy-extent-242/*.patch'
       - 'research/mi50-graphics-indirect-242/*.patch'
+      - 'research/terminal-buffer-loss-261/*.patch'
       - '.github/workflows/post-0101-maintenance.yml'
 permissions:
   contents: read
@@ -96,6 +97,7 @@ jobs:
             research/ditto-readiness-384
             research/fsr-copy-extent-242
             research/mi50-graphics-indirect-242
+            research/terminal-buffer-loss-261
             research/release-0100/translation
       - uses: actions/download-artifact@v4
         with:
@@ -167,7 +169,8 @@ jobs:
             @{ Path='research/ditto-fg-hint-384/ditto-fg-hint.patch'; Sha='96ca365f1da888262a3cc00b05da13715196c6086ba3dc57becd64707dd9aa81'; Tree='967148948c2bf89a77372d65bd4b6dc359b353ef' },
             @{ Path='research/ditto-readiness-384/ditto-readiness.patch'; Sha='7ca5d0d3f6970c8e1f17887a27682dba1adb64527d366c93e86ec20bb797f9a1'; Tree='bf50928e400836f46026325cb811bf057375a20b' },
             @{ Path='research/fsr-copy-extent-242/copy-fsr-receipts.patch'; Sha='3f564b31f806d774db7344294b5e17e805ce208225ff28517f2bf7064c38f2a3'; Tree='f02d501bd6d1a33596134ea3873cd67a97a6aaf5' },
-            @{ Path='research/mi50-graphics-indirect-242/indirect-graphics-receipts.patch'; Sha='87905a0d1417b76a6f6c2dc0a78ae0a7db807a0fa440d8075c02b6f6eba0711d'; Tree='0e4961d62714e4628cbacd86d2ecf4fd2b1957dc' }
+            @{ Path='research/mi50-graphics-indirect-242/indirect-graphics-receipts.patch'; Sha='87905a0d1417b76a6f6c2dc0a78ae0a7db807a0fa440d8075c02b6f6eba0711d'; Tree='0e4961d62714e4628cbacd86d2ecf4fd2b1957dc' },
+            @{ Path='research/terminal-buffer-loss-261/terminal-buffer-loss.patch'; Sha='b356575c0147e66d882c844731b2203d238cff978de91abf3eda9d8020c125db'; Tree='53d6845b4e057fbeb8c913cee2546870e0c1c6a2' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
@@ -273,6 +276,9 @@ jobs:
             'dlssfg::tests::pair_deadline_is_relative_to_actual_entry_even_when_present_blocks',
             'pipeline::indirect_compute_refusal_receipts_are_bounded_and_keep_known_keys',
             'pipeline::indirect_graphics_refusal_receipts_are_bounded_by_separate_kind',
+            'host::title_buffer_loss_guard_marks_only_confirmed_loss',
+            'host::buffer_allocation_failure_mark_is_thread_local',
+            'host::allocation_loss::tests::terminal_allocation_first_receipt_refuses_oom_and_preserves_original',
             'pipeline::manifest::tests::runtime_switches_preserve_blob_and_manifest_identity',
             'pipeline::manifest::tests::runtime_changes_reuse_entries_but_description_inputs_do_not',
             'poolheap::alias_policy_tests::focus_output_targets_are_opt_in_and_disjoint_on_both_packers',
