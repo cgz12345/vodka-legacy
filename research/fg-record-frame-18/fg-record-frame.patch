@@ -1,0 +1,167 @@
+diff --git a/crates/larp-gpu/src/dlss.rs b/crates/larp-gpu/src/dlss.rs
+index a4ae946..8c47784 100644
+--- a/crates/larp-gpu/src/dlss.rs
++++ b/crates/larp-gpu/src/dlss.rs
+@@ -3027,6 +3027,7 @@ fn dispatch_recorded(ctx: &Context, desc: *const u8, title_list: This, epoch: u6
+                 list,
+                 title_list,
+                 &crate::dlssfg::Dispatched {
++                    record_frame,
+                     depth,
+                     vectors,
+                     render,
+@@ -3456,6 +3457,7 @@ fn dispatch_recorded(ctx: &Context, desc: *const u8, title_list: This, epoch: u6
+                 list,
+                 title_list,
+                 &crate::dlssfg::Dispatched {
++                    record_frame,
+                     depth: title_depth,
+                     vectors: title_vectors,
+                     render,
+diff --git a/crates/larp-gpu/src/dlssfg.rs b/crates/larp-gpu/src/dlssfg.rs
+index 70a23aa..7828cad 100644
+--- a/crates/larp-gpu/src/dlssfg.rs
++++ b/crates/larp-gpu/src/dlssfg.rs
+@@ -591,6 +591,11 @@ pub(crate) fn native_taau_recording_current() -> bool {
+     miss.is_none()
+ }
+ 
++/// Use the same origin token as native TAAU's checked recording scope.
++pub(crate) fn native_taau_recorded_frame() -> Option<u64> {
++    TITLE_FRAME_INPUTS.get().and_then(|inputs| inputs.native_stamp.map(|(frame, _)| frame))
++}
++
+ pub(crate) fn take_native_stamp_misses() -> [u32; 4] {
+     NATIVE_STAMP_MISSES.each_ref().map(|count| count.swap(0, Relaxed))
+ }
+@@ -607,8 +612,13 @@ fn native_taau_receipt_does_not_cross_frame_or_temporal_epoch_and_scope_restores
+     let inner = TitleFrameInputs { native_stamp: Some((43,8)), ..outer };
+     {
+         let _outer = outer.enter();
+-        inner.replay(|| assert_eq!(TITLE_FRAME_INPUTS.get().unwrap().native_stamp, Some((43,8))));
++        assert_eq!(native_taau_recorded_frame(), Some(42));
++        inner.replay(|| {
++            assert_eq!(TITLE_FRAME_INPUTS.get().unwrap().native_stamp, Some((43,8)));
++            assert_eq!(native_taau_recorded_frame(), Some(43));
++        });
+         assert_eq!(TITLE_FRAME_INPUTS.get().unwrap().native_stamp, Some((42,7)));
++        assert_eq!(native_taau_recorded_frame(), Some(42));
+     }
+     assert_eq!(TITLE_FRAME_INPUTS.get().and_then(|i| i.native_stamp), original.and_then(|i| i.native_stamp));
+ }
+@@ -719,6 +729,9 @@ fn available_fsr() -> Result<u32, Refusal> {
+ /// What the layer's answer to the title's upscaler dispatch (DLSS's or
+ /// FSR's) knows of the frame.
+ pub(crate) struct Dispatched {
++    /// Origin token captured when the title recorded this upscaler call,
++    /// not when a deferred worker later copied its FG inputs.
++    pub record_frame: u64,
+     /// The title's depth and motion vector textures.
+     pub depth: This,
+     pub vectors: This,
+@@ -1194,7 +1207,16 @@ pub(crate) fn dispatched(list: &HostList, title_list: This, d: &Dispatched) {
+         .as_ref()
+         .and_then(|c| View::validated(c, d.planes, d.fov, d.depth_inverted))
+         .map(|v| v.pose());
+-    let frame = crate::frame::current();
++    let copy_frame = crate::frame::current();
++    let frame = fg_history_frame(d.record_frame, copy_frame);
++    if d.record_frame != 0 && d.record_frame != copy_frame {
++        static SAID: std::sync::Once = std::sync::Once::new();
++        SAID.call_once(|| tracing::info!(record_frame = d.record_frame, copy_frame,
++            "FG guide copy crossed title origin token; history uses recording token (said once)"));
++        if shared_reset_receipts_enabled() {
++            FG_RECORD_COPY_CROSSED.fetch_add(1, Relaxed);
++        }
++    }
+     let before = held(&LAST_DISPATCH).replace((frame, pose));
+     let inputs = Inputs {
+         epoch: temporal_epoch,
+@@ -1263,7 +1285,17 @@ fn is_camera_cut(
+     (cur_fov - prev_fov).abs() > 0.25 * prev_fov
+ }
+ 
+-/// The title's frame ([`crate::frame::current`]) and camera at its last
++/// The external upscalers already use the origin token captured when the
++/// title called them. Carry that same token into the FG history decision;
++/// a later copy-time counter does not describe the motion vector interval.
++/// At startup, a zero token retains the historical copy-time behavior.
++fn fg_history_frame(recorded: u64, copied: u64) -> u64 {
++    if recorded != 0 { recorded } else { copied }
++}
++
++static FG_RECORD_COPY_CROSSED: AtomicU64 = AtomicU64::new(0);
++
++/// The title's recording-time origin token and camera at its last
+ /// upscaler dispatch whose inputs were copied ([`kept_reset`]).
+ static LAST_DISPATCH: Mutex<Option<(u64, Option<Pose>)>> = Mutex::new(None);
+ 
+@@ -1338,12 +1370,38 @@ static SHARED_RESET_RECEIPTS: Mutex<SharedResetReceipts> = Mutex::new(SharedRese
+ pub(crate) fn report_shared_resets() {
+     if !shared_reset_receipts_enabled() { return; }
+     let r = std::mem::take(&mut *held(&SHARED_RESET_RECEIPTS));
+-    if r.consumed == 0 { return; }
++    let recorded_copy_crossed = FG_RECORD_COPY_CROSSED.swap(0, Relaxed);
++    if r.consumed == 0 && recorded_copy_crossed == 0 { return; }
+     let [requested, frame_gap, position, rotation, fov, pending_carry, submitted_carry,
+         no_signature, signature_changed] = r.cause;
+     tracing::info!(consumed = r.consumed, resets = r.resets, unclassified = r.unclassified,
+         requested, frame_gap, position, rotation, fov, pending_carry, submitted_carry,
+-        no_signature, signature_changed, "shared FG/warp input reset receipts (causes overlap)");
++        no_signature, signature_changed, recorded_copy_crossed,
++        "shared FG/warp input reset receipts (causes overlap; crossed copies are producer-side)");
++}
++
++#[test]
++fn fg_history_uses_recorded_frame_not_delayed_copy_counter() {
++    let pose = ([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], 1.0);
++    let before = Some((fg_history_frame(10, 10), Some(pose)));
++    // Worker has advanced by two extra origin tokens while the title's
++    // actual calls were consecutive. Do not reset just for worker delay.
++    let delayed = fg_history_frame(11, 13);
++    assert_eq!(delayed, 11);
++    assert!(!kept_reset(false, before, delayed, Some(pose)));
++    assert_eq!(copied_reset_causes(false, before, delayed, Some(pose)), 0);
++    assert!(kept_reset(false, before, 13, Some(pose)));
++    // An actual forward gap, explicit reset, or camera cut is still honored.
++    let gap = fg_history_frame(12, 13);
++    assert!(kept_reset(false, before, gap, Some(pose)));
++    assert_eq!(copied_reset_causes(false, before, gap, Some(pose)), RESET_FRAME_GAP);
++    assert!(kept_reset(true, before, delayed, Some(pose)));
++    assert_eq!(copied_reset_causes(true, before, delayed, Some(pose)), RESET_REQUEST);
++    let cut = ([50.0, 0.0, 0.0], [0.0, 0.0, 1.0], 1.0);
++    assert!(kept_reset(false, before, delayed, Some(cut)));
++    assert_eq!(copied_reset_causes(false, before, delayed, Some(cut)), RESET_POSITION);
++    assert_eq!(fg_history_frame(0, 13), 13);
++    assert!(kept_reset(false, before, fg_history_frame(0, 13), Some(pose)));
+ }
+ 
+ #[test]
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 77e3e7b..ec1633c 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -14164,8 +14164,10 @@ impl State {
+             || crate::dlssfg::View::validated(&camera, planes, fov, true).is_none() {
+             return Err("native camera or output projection mismatch");
+         }
++        let record_frame = crate::dlssfg::native_taau_recorded_frame()
++            .ok_or("native recording token unavailable")?;
+         Ok(crate::dlssfg::Dispatched {
+-            depth, vectors, render, upscale,
++            record_frame, depth, vectors, render, upscale,
+             // PR #202's verified native resolve: previous minus current
+             // motion in render pixels, without the external upscaler jitter.
+             vectors_scale: [1.0; 2], jitter: [0.0; 2], reset: false,
+diff --git a/crates/larp-gpu/src/fsr.rs b/crates/larp-gpu/src/fsr.rs
+index e508c16..09316d4 100644
+--- a/crates/larp-gpu/src/fsr.rs
++++ b/crates/larp-gpu/src/fsr.rs
+@@ -563,6 +563,7 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
+             list,
+             title_list,
+             &crate::dlssfg::Dispatched {
++                record_frame,
+                 depth: named[1],
+                 vectors: named[2],
+                 render: title.render,
