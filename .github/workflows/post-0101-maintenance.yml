@@ -37,6 +37,7 @@ on:
       - 'research/polaris-67df-arena-374/*.patch'
       - 'research/near-textures-466/*.patch'
       - 'research/xefg-consistent-present-373/*.patch'
+      - 'research/ditto-fg-hint-384/*.patch'
       - '.github/workflows/post-0101-maintenance.yml'
 permissions:
   contents: read
@@ -88,6 +89,7 @@ jobs:
             research/polaris-67df-arena-374
             research/near-textures-466
             research/xefg-consistent-present-373
+            research/ditto-fg-hint-384
             research/release-0100/translation
       - uses: actions/download-artifact@v4
         with:
@@ -155,7 +157,8 @@ jobs:
             @{ Path='research/polaris-67df-374/polaris-67df-8gb-scalar.patch'; Sha='39338dc8a951b89a60c8f1a47b6762a2c799e5e71d251cc09da70cd11e91cde8'; Tree='d972e44fe0407c7146988430082b8fe5d24e3a95' },
             @{ Path='research/polaris-67df-arena-374/same-budget-arena.patch'; Sha='b14542bff6ee4d90e7972c5f244a7fc3fad40b5160e6f9b027540c1f8f9d2217'; Tree='591be4ece2ed19e372444846154037e62a70ee75' },
             @{ Path='research/near-textures-466/near-texture.patch'; Sha='71fc4ab1d6c93763fb243d23b1ed317c4d83d73c5c61ab40ab84afb4ae5b067a'; Tree='9a1433f5f3cb1922390c850ca5799dbb799cbcb0' },
-            @{ Path='research/xefg-consistent-present-373/present-receipt.patch'; Sha='f34c793f372e41dc8d42c01b4102c1fa942cfac431b8ef0316b6ad53d233faf2'; Tree='23aad1d963bacc478c11e927a6e00e3dd2f655b8' }
+            @{ Path='research/xefg-consistent-present-373/present-receipt.patch'; Sha='f34c793f372e41dc8d42c01b4102c1fa942cfac431b8ef0316b6ad53d233faf2'; Tree='23aad1d963bacc478c11e927a6e00e3dd2f655b8' },
+            @{ Path='research/ditto-fg-hint-384/ditto-fg-hint.patch'; Sha='96ca365f1da888262a3cc00b05da13715196c6086ba3dc57becd64707dd9aa81'; Tree='967148948c2bf89a77372d65bd4b6dc359b353ef' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
@@ -358,6 +361,9 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           pnpm test 2>&1 | Tee-Object -FilePath ../../launcher-frontend-tests.log
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($name in @('DittoSR FG exposes its INI requirements without changing preferences', 'DittoSR configuration keeps exact INI tokens in all supported languages')) {
+            if (-not (Select-String -Path ../../launcher-frontend-tests.log -SimpleMatch $name)) { throw 'DittoSR frontend regression missing' }
+          }
           pnpm build
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test --locked --manifest-path src-tauri/Cargo.toml save_import::tests -- --test-threads=1 2>&1 | Tee-Object -FilePath ../../launcher-save-tests.log
