@@ -13,11 +13,15 @@ The 33-leaf integration baseline below is **CI-verified but did not clear physic
 | BUILD-ID | `31f52fbb7c9f-20261231212525` |
 | Portable ZIP SHA-256 | `530f0d82f8d3a1271c2cee03a1c60bfa8c6cf98e9ee8a8b4bc2b223ac50da8dd` |
 
-The five complete shader-cache profiles, source reconstruction, matching launcher/runtime package and Windows tests were verified for this separate build. See its [scope ledger](https://github.com/cgz12345/vodka-legacy/blob/vodka-0102-conservative-dev/research/release-0102/conservative.md): several experimental resource-lifecycle/paging/sparse backing and upload lookup changes are deferred or narrowed, while supported compatibility and safety work remains. The variants are not interchangeable and neither a CI pass nor a source comparison proves the device-removal issue fixed. The official 0.10.2 tag points to the exact conservative wrapper above; 0.10.1 is retained as a rollback. No 33–46-leaf research package distribution is implied. Continue ordinary 0.10.x contributions on `vodka-continued-dev`; do not add research changes to the pinned qualification branch.
+The five complete shader-cache profiles, source reconstruction, matching launcher/runtime package and Windows tests were verified for this separate build. See its [scope ledger](https://github.com/cgz12345/vodka-legacy/blob/vodka-0102-conservative-dev/research/release-0102/conservative.md): several experimental resource-lifecycle/paging/sparse backing and upload lookup changes are deferred or narrowed, while supported compatibility and safety work remains. The variants are not interchangeable and neither a CI pass nor a source comparison proves the device-removal issue fixed. The official 0.10.2 tag points to the exact conservative wrapper above; 0.10.1 is retained as a rollback. No 33–47-leaf research package distribution is implied. Continue ordinary 0.10.x contributions on `vodka-continued-dev`; do not add research changes to the pinned qualification branch.
 
 ## First post-release hardware observation
 
 [Native Vega 20 / MI50 66a1 #242](https://github.com/cgz12345/vodka-legacy/issues/242#issuecomment-8273203435) verified the exact official 0.10.2 build on stock defaults: grouped prep is now false without manual override and colored triangles disappeared. Some heads render but others remain absent; no general visual/stability or performance improvement is established. An optional bounded receipt capture is requested on the same published package, which includes the diagnostic. See [evidence and procedure](../research/mi50-indirect-242/README.md).
+
+## Staged integration leaf (47; after CI45)
+
+[Fixed-page Play and update popovers](../research/fixed-page-popover-1201/README.md), upstream #1201: independently confirmed exact Legacy source hides shared footer popovers in fixed Play mode, although the home triggers remain visible. Move existing two DOM menus to app-frame before handler setup; no cloning or ID/settings change. Local 567/567 frontend and TypeScript check passed; new test fails with relocation call removed. Exact tree `295965d841edc58c911c04729853939bbe3468f9` staged; Windows full package to verify together with 46, with both exact replay trees checked. No game or GPU code change.
 
 ## Staged integration leaf (46; after CI45)
 
