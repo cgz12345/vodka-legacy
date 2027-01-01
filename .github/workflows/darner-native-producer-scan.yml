@@ -1,0 +1,37 @@
+name: Darner offline static UAV store-site scanner
+on:
+  workflow_dispatch:
+  push:
+    branches: [darner-native-dev]
+    paths:
+      - 'research/darner-native/producer-scan/**'
+      - '.github/workflows/darner-native-producer-scan.yml'
+permissions:
+  contents: read
+jobs:
+  scanner:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: research/darner-native/producer-scan
+      - name: Strict parser refusal tests
+        working-directory: research/darner-native/producer-scan
+        run: |
+          python test_scan.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Actual SDK DXIL register and raw store footprint
+        working-directory: research/darner-native/producer-scan
+        run: |
+          $kits = "${env:ProgramFiles(x86)}\Windows Kits\10\bin"
+          $dxc = Get-ChildItem "$kits\*\x64\dxc.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $dxc) { throw 'Missing SDK compiler' }
+          & $dxc.FullName -T cs_6_6 -E main -Fo fixture.dxil -Fc fixture.txt fixture.hlsl
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python check_actual.py fixture.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
