@@ -13,11 +13,15 @@ The 33-leaf integration baseline below is **CI-verified but did not clear physic
 | BUILD-ID | `31f52fbb7c9f-20261231212525` |
 | Portable ZIP SHA-256 | `530f0d82f8d3a1271c2cee03a1c60bfa8c6cf98e9ee8a8b4bc2b223ac50da8dd` |
 
-The five complete shader-cache profiles, source reconstruction, matching launcher/runtime package and Windows tests were verified for this separate build. See its [scope ledger](https://github.com/cgz12345/vodka-legacy/blob/vodka-0102-conservative-dev/research/release-0102/conservative.md): several experimental resource-lifecycle/paging/sparse backing and upload lookup changes are deferred or narrowed, while supported compatibility and safety work remains. The variants are not interchangeable and neither a CI pass nor a source comparison proves the device-removal issue fixed. The official 0.10.2 tag points to the exact conservative wrapper above; 0.10.1 is retained as a rollback. No 33–38-leaf research package distribution is implied. Continue ordinary 0.10.x contributions on `vodka-continued-dev`; do not add research changes to the pinned qualification branch.
+The five complete shader-cache profiles, source reconstruction, matching launcher/runtime package and Windows tests were verified for this separate build. See its [scope ledger](https://github.com/cgz12345/vodka-legacy/blob/vodka-0102-conservative-dev/research/release-0102/conservative.md): several experimental resource-lifecycle/paging/sparse backing and upload lookup changes are deferred or narrowed, while supported compatibility and safety work remains. The variants are not interchangeable and neither a CI pass nor a source comparison proves the device-removal issue fixed. The official 0.10.2 tag points to the exact conservative wrapper above; 0.10.1 is retained as a rollback. No 33–39-leaf research package distribution is implied. Continue ordinary 0.10.x contributions on `vodka-continued-dev`; do not add research changes to the pinned qualification branch.
 
 ## First post-release hardware observation
 
 [Native Vega 20 / MI50 66a1 #242](https://github.com/cgz12345/vodka-legacy/issues/242#issuecomment-8273203435) verified the exact official 0.10.2 build on stock defaults: grouped prep is now false without manual override and colored triangles disappeared. Some heads render but others remain absent; no general visual/stability or performance improvement is established. An optional bounded receipt capture is requested on the same published package, which includes the diagnostic. See [evidence and procedure](../research/mi50-indirect-242/README.md).
+
+## Pending integration leaf (39)
+
+[#242 GPU memory pressure warning](../research/pressure-warning-242/README.md): real screenshot shows 9.9/15.2 GB (~65% DXGI local budget). Existing internal streaming pressure independently triggers that banner; distinguish pressure from near-full/at/over-budget measured occupation, log raw DXGI budget and current pressure level on existing alert. No change to warning policy or rendering, no implied cause of broken faces/overexposure. Exact tree `bdedc5d7010a155d10403413d182858307aec00c`, independent patch replay passed, [CI 53135833798](https://github.com/cgz12345/vodka-legacy/actions/runs/53135833798) running.
 
 ## Latest verified integration leaf (38)
 
