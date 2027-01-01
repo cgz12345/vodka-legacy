@@ -49,6 +49,8 @@ on:
       - 'research/focus-1664-18/*.patch'
       - 'research/nv-wine-cache-735/*.patch'
       - 'research/launch-budget-min-1174/*.patch'
+      - 'research/xefg-092-0102-18/*.patch'
+      - 'research/fixed-page-popover-1201/*.patch'
       - '.github/workflows/post-0101-maintenance.yml'
 permissions:
   contents: read
@@ -112,6 +114,8 @@ jobs:
             research/focus-1664-18
             research/nv-wine-cache-735
             research/launch-budget-min-1174
+            research/xefg-092-0102-18
+            research/fixed-page-popover-1201
             research/release-0100/translation
       - uses: actions/download-artifact@v4
         with:
@@ -191,7 +195,9 @@ jobs:
             @{ Path='research/fg-record-frame-18/fg-record-frame.patch'; Sha='48446169eb4020bbed84a5346a7c22e6981e4c725d67d58fabdbfafb28ab6fb0'; Tree='fc844e8fc3734f877e62781863488b92bcb68730' },
             @{ Path='research/focus-1664-18/focus-1664.patch'; Sha='79b348617ed5a35657ef077738c8c77baa812210743801296eea02e92c568559'; Tree='fec2c221e199f41e42f81f739bff95ebb70dd129' },
             @{ Path='research/nv-wine-cache-735/nv-wine-cache.patch'; Sha='bd0c24163ea4746c1ae52c34548ca0e21c39d678e5a2e60ce37b1d84359787b0'; Tree='d8e35456f2249f822059621c4b9d5a4dc02bceb3' },
-            @{ Path='research/launch-budget-min-1174/launch-budget-min.patch'; Sha='80e24efb7ced344912f49a1f4fc0fabae2672619056a548551b77049b4912888'; Tree='e569e37ddd995c21548093b1d8a62c856bf90584' }
+            @{ Path='research/launch-budget-min-1174/launch-budget-min.patch'; Sha='80e24efb7ced344912f49a1f4fc0fabae2672619056a548551b77049b4912888'; Tree='e569e37ddd995c21548093b1d8a62c856bf90584' },
+            @{ Path='research/xefg-092-0102-18/xefg-paired.patch'; Sha='66c5594c62040bd09e6a8faeed623ca038141cebfc6e5045f7794cc3d7be8615'; Tree='e23f12d08a4990025410be62e925fb47b5879d13' },
+            @{ Path='research/fixed-page-popover-1201/fixed-page-popover.patch'; Sha='de3a338f23e08c7e3311c2f2a7c39dc17c4c332635c1f69197547600578d2ad7'; Tree='295965d841edc58c911c04729853939bbe3468f9' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
@@ -297,6 +303,7 @@ jobs:
             'dlssfg::fg_history_uses_recorded_frame_not_delayed_copy_counter',
             'dlssfg::native_taau_receipt_does_not_cross_frame_or_temporal_epoch_and_scope_restores',
             'xefg::xefg_meter_counts_actual_present_receipt_not_last_stage_hint',
+            'xefg::xefg_paired_tag_outcomes_do_not_infer_picture_from_requested_reset',
             'xefg::tests::last_multiplier_clears_on_plain_disabled_and_failed_presents_then_recovers',
             'xefg::input_tests::rejects_incomplete_or_out_of_bounds_inputs',
             'dlssfg::private_fg_drop_classes_partition_the_original_total',
@@ -413,8 +420,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           pnpm test 2>&1 | Tee-Object -FilePath ../../launcher-frontend-tests.log
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          foreach ($name in @('DittoSR FG exposes its INI requirements without changing preferences', 'DittoSR configuration keeps exact INI tokens in all supported languages')) {
-            if (-not (Select-String -Path ../../launcher-frontend-tests.log -SimpleMatch $name)) { throw 'DittoSR frontend regression missing' }
+          foreach ($name in @('DittoSR FG exposes its INI requirements without changing preferences', 'DittoSR configuration keeps exact INI tokens in all supported languages', 'shared Play popovers are reparented before mount registers their handlers')) {
+            if (-not (Select-String -Path ../../launcher-frontend-tests.log -SimpleMatch $name)) { throw "Required frontend regression missing: $name" }
           }
           pnpm build
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
