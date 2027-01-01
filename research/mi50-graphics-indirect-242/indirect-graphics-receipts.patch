@@ -1,0 +1,196 @@
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 1ea426b..6e6b255 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -18633,13 +18633,13 @@ impl State {
+         if max == 0 { return true; }
+         // Skip before the argument clamp can mutate the indirect buffer.
+         if crate::pipeline::is_skipped(self.pipeline as This) {
+-            crate::pipeline::note_indirect_compute_refusal(self.pipeline as This, kind, "pipeline intentionally skipped");
++            crate::pipeline::note_indirect_refusal(self.pipeline as This, kind, "pipeline intentionally skipped");
+             #[cfg(feature = "diagnostics")]
+             crate::pipeline::note_drop(self.pipeline as This);
+             return false;
+         }
+         if crate::pipeline::is_builder(self.pipeline as This) {
+-            crate::pipeline::note_indirect_compute_refusal(self.pipeline as This, kind, "title structure builder");
++            crate::pipeline::note_indirect_refusal(self.pipeline as This, kind, "title structure builder");
+             return false;
+         }
+         const DRAW: u32 = 0;
+@@ -18652,7 +18652,7 @@ impl State {
+         }
+         let pipeline_id = self.pipeline;
+         let why = |what: &str| {
+-            crate::pipeline::note_indirect_compute_refusal(pipeline_id as This, kind, what);
++            crate::pipeline::note_indirect_refusal(pipeline_id as This, kind, what);
+             #[cfg(feature = "diagnostics")]
+             crate::pipeline::note_why(format!("indirect kind {kind}: {what}"));
+             #[cfg(not(feature = "diagnostics"))]
+@@ -18664,7 +18664,7 @@ impl State {
+             why(what);
+         };
+         let Some(p) = crate::pipeline::host_pipeline(self.pipeline as This) else {
+-            crate::pipeline::note_indirect_compute_refusal(self.pipeline as This, kind, "host pipeline unavailable");
++            crate::pipeline::note_indirect_refusal(self.pipeline as This, kind, "host pipeline unavailable");
+             #[cfg(feature = "diagnostics")]
+             {
+                 my_counter_shard().failed(PrepPath::Indirect, PrepFailure::Pipeline);
+@@ -18712,7 +18712,10 @@ impl State {
+             self.note_hair_tables(p.indirect.hair_views);
+         }
+         let (arguments, len, count) = (records.address, records.bytes, records.counter);
+-        if kind == INDEXED && !valid_index_view(self.index) { return false; }
++        if kind == INDEXED && !valid_index_view(self.index) {
++            crate::pipeline::note_indirect_refusal(pipeline_id as This, kind, "invalid index view");
++            return false;
++        }
+         let Some(args) = self.memo.take_indirect(&mut self.indirect_args_pin, arguments, len, Asker::Indirect) else {
+             setup_failed("arguments outside title buffers");
+             return false;
+@@ -18767,7 +18770,7 @@ impl State {
+         const MESH: u32 = 10;
+         let pipeline_id = self.pipeline;
+         let why = |what: &str| {
+-            crate::pipeline::note_indirect_compute_refusal(pipeline_id as This, kind, what);
++            crate::pipeline::note_indirect_refusal(pipeline_id as This, kind, what);
+             #[cfg(feature = "diagnostics")]
+             crate::pipeline::note_why(format!("indirect kind {kind}: {what}"));
+         };
+@@ -18787,9 +18790,13 @@ impl State {
+                 self.mesh_quad_scissors(list, hidden);
+                 list.note_gpu_work();
+                 list.bump_indirect_epoch();
+-                return self.execute_indirect_mesh_emulated(
++                let recorded = self.execute_indirect_mesh_emulated(
+                     list, p, stride, max, args, arguments, counter.map(|(s, at)| (Arc::clone(s), at)),
+                 );
++                if !recorded {
++                    crate::pipeline::note_indirect_refusal(pipeline_id as This, kind, "emulated mesh did not complete recording");
++                }
++                return recorded;
+             }
+         }
+         if len < u64::from(stride) * u64::from(max) {
+diff --git a/crates/larp-gpu/src/list.rs b/crates/larp-gpu/src/list.rs
+index 51a2f4b..9285bd9 100644
+--- a/crates/larp-gpu/src/list.rs
++++ b/crates/larp-gpu/src/list.rs
+@@ -3760,12 +3760,17 @@ fn execute_indirect_back(
+                 }
+                 ran = match records {
+                     Some(r) => s.execute_indirect(list, spec, r, rr_frame),
+-                    None if kind == 10 && s.indirect_mesh_emulated() => source
++                    None if kind == 10 && s.indirect_mesh_emulated() => match source
+                         .filter(|_| count.is_null() || counter.is_some())
+-                        .and_then(|src| crate::indirect::emulated_mesh_records(stride, max, src, counter))
+-                        .is_some_and(|(r, n)| s.execute_indirect(list, (kind, stride, n), r, rr_frame)),
++                        .and_then(|src| crate::indirect::emulated_mesh_records(stride, max, src, counter)) {
++                            Some((r, n)) => s.execute_indirect(list, (kind, stride, n), r, rr_frame),
++                            None => {
++                                crate::pipeline::note_indirect_refusal(s.indirect_binding().0 as This, kind, "invalid partial emulated mesh argument or counter range");
++                                false
++                            },
++                        },
+                     None => {
+-                        crate::pipeline::note_indirect_compute_refusal(s.indirect_binding().0 as This, kind, "invalid indirect argument or counter range");
++                        crate::pipeline::note_indirect_refusal(s.indirect_binding().0 as This, kind, "invalid indirect argument or counter range");
+                         false
+                     },
+                 };
+@@ -3774,7 +3779,7 @@ fn execute_indirect_back(
+                 }
+             });
+         } else {
+-            crate::pipeline::note_indirect_compute_refusal(std::ptr::null_mut(), kind, "no recorded host list");
++            crate::pipeline::note_indirect_refusal(std::ptr::null_mut(), kind, "no recorded host list");
+         }
+     }
+     if !ran {
+diff --git a/crates/larp-gpu/src/pipeline.rs b/crates/larp-gpu/src/pipeline.rs
+index 9241190..929aba7 100644
+--- a/crates/larp-gpu/src/pipeline.rs
++++ b/crates/larp-gpu/src/pipeline.rs
+@@ -2783,8 +2783,22 @@ impl IndirectRefusals {
+     }
+ }
+ 
+-pub(crate) fn note_indirect_compute_refusal(this: This, kind: u32, reason: &str) {
+-    if kind != 2 { return; }
++// Graphics receipts use their own bounded meters so a missing mesh pipeline
++// cannot exhaust the compute receipt budget (or vice versa). Kind 105 is
++// normalized to compute by the caller; unsupported/multi-argument signatures
++// remain outside this diagnostic.
++fn indirect_graphics_refusal_slot(kind: u32) -> Option<usize> {
++    match kind {
++        0 => Some(0),
++        1 => Some(1),
++        10 => Some(2),
++        _ => None,
++    }
++}
++
++pub(crate) fn note_indirect_refusal(this: This, kind: u32, reason: &str) {
++    let graphics = indirect_graphics_refusal_slot(kind);
++    if kind != 2 && graphics.is_none() { return; }
+     static ENABLED: OnceLock<bool> = OnceLock::new();
+     if !*ENABLED.get_or_init(|| std::env::var_os("LARP_INDIRECT_DROP_RECEIPTS").is_some_and(|v| v == "1")) {
+         return;
+@@ -2803,16 +2817,51 @@ pub(crate) fn note_indirect_compute_refusal(this: This, kind: u32, reason: &str)
+     } else {
+         reason
+     };
+-    static METER: OnceLock<Mutex<IndirectRefusals>> = OnceLock::new();
+-    let receipt = METER.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
++    static COMPUTE: OnceLock<Mutex<IndirectRefusals>> = OnceLock::new();
++    static GRAPHICS: [OnceLock<Mutex<IndirectRefusals>>; 3] = [const { OnceLock::new() }; 3];
++    let meter = graphics.map_or(&COMPUTE, |slot| &GRAPHICS[slot]);
++    let receipt = meter.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+         .record(&shaders, reason);
+-    match receipt {
+-        IndirectReceipt::Count(count) => tracing::info!(%shaders, reason, count, "indirect compute refusal receipt"),
+-        IndirectReceipt::Saturated => tracing::info!("indirect compute refusal receipts: distinct key limit reached; subsequent new keys not reported"),
+-        IndirectReceipt::Quiet => {}
++    if graphics.is_some() {
++        match receipt {
++            IndirectReceipt::Count(count) => tracing::info!(kind, %shaders, reason, count, "indirect graphics refusal receipt"),
++            IndirectReceipt::Saturated => tracing::info!(kind, "indirect graphics refusal receipts: distinct key limit reached; subsequent new keys not reported"),
++            IndirectReceipt::Quiet => {}
++        }
++    } else {
++        // Preserve the existing compute log string and independent budget.
++        match receipt {
++            IndirectReceipt::Count(count) => tracing::info!(%shaders, reason, count, "indirect compute refusal receipt"),
++            IndirectReceipt::Saturated => tracing::info!("indirect compute refusal receipts: distinct key limit reached; subsequent new keys not reported"),
++            IndirectReceipt::Quiet => {}
++        }
+     }
+ }
+ 
++#[test]
++fn indirect_graphics_refusal_receipts_are_bounded_by_separate_kind() {
++    assert_eq!(indirect_graphics_refusal_slot(0), Some(0));
++    assert_eq!(indirect_graphics_refusal_slot(1), Some(1));
++    assert_eq!(indirect_graphics_refusal_slot(10), Some(2));
++    for kind in [2, 3, 105, u32::MAX] {
++        assert_eq!(indirect_graphics_refusal_slot(kind), None);
++    }
++    let mut graphics: [IndirectRefusals; 3] = std::array::from_fn(|_| Default::default());
++    let mut compute = IndirectRefusals::default();
++    let mesh = indirect_graphics_refusal_slot(10).unwrap();
++    for i in 0..INDIRECT_REFUSAL_KEYS {
++        assert_eq!(graphics[mesh].record(&format!("mesh {i:016x}"), "prepare failed"), IndirectReceipt::Count(1));
++    }
++    assert_eq!(graphics[mesh].record("new", "prepare failed"), IndirectReceipt::Saturated);
++    assert_eq!(graphics[mesh].record("mesh 0000000000000000", "prepare failed"), IndirectReceipt::Count(2));
++    for kind in [0, 1] {
++        let slot = indirect_graphics_refusal_slot(kind).unwrap();
++        assert_eq!(graphics[slot].record("same shader", "prepare failed"), IndirectReceipt::Count(1));
++        assert_eq!(graphics[slot].record("same shader", "prepare failed"), IndirectReceipt::Count(2));
++    }
++    assert_eq!(compute.record("same shader", "prepare failed"), IndirectReceipt::Count(1));
++}
++
+ #[test]
+ fn indirect_compute_refusal_receipts_are_bounded_and_keep_known_keys() {
+     let mut m = IndirectRefusals::default();
