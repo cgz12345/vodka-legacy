@@ -1,0 +1,174 @@
+diff --git a/crates/larp-gpu/src/ambient.rs b/crates/larp-gpu/src/ambient.rs
+index da989dd..7f6d2c0 100644
+--- a/crates/larp-gpu/src/ambient.rs
++++ b/crates/larp-gpu/src/ambient.rs
+@@ -2843,15 +2843,6 @@ pub(crate) fn reflection_fill(list: &HostList, views: &Views, world_depth: bool)
+     let Some(bound) = &pass.bound else {
+         return false;
+     };
+-    static SAID: std::sync::Once = std::sync::Once::new();
+-    SAID.call_once(|| {
+-        tracing::info!(
+-            size = ?views.size,
+-            share,
+-            sky,
+-            "a stand-in for reflections without the scene's depth (LARP_AMBIENT_SPECULAR_BOUND=1)"
+-        );
+-    });
+     crate::cardzones::own(list, "layer: ambient reflection miss fill");
+     list.ambient_used();
+     list.keep(&pass.cells);
+@@ -2868,6 +2859,18 @@ pub(crate) fn reflection_fill(list: &HostList, views: &Views, world_depth: bool)
+         recorded_camera_words(&mut words, size, true);
+     }
+     let world = pass.world.as_ref().filter(|_| world_depth && words[17] != 0 && words[38] != 0);
++    static SAID: std::sync::Once = std::sync::Once::new();
++    SAID.call_once(|| {
++        tracing::info!(
++            size = ?views.size,
++            share,
++            sky,
++            explicit_bound = bound_asked(),
++            fill = fill_asked(),
++            uses_world_depth = world.is_some(),
++            "ambient reflection miss fill recorded (first dispatch, not GPU completion)"
++        );
++    });
+     if world.is_some() {
+         static WORLD_SAID: std::sync::Once = std::sync::Once::new();
+         WORLD_SAID.call_once(|| tracing::info!("world lighting cache: validated opaque depth and camera; directional miss fill enabled"));
+@@ -2963,27 +2966,51 @@ fn camera_words_at(words: &mut [u32; WORDS], size: [u32; 2], frame: u64, time: u
+ /// if it recorded nothing.
+ static DIFFUSE_DEPTH_FREE: AtomicU64 = AtomicU64::new(0);
+ 
+-pub(crate) fn note_diffuse(role: Role, attempt: Attempt) {
++/// Only the established, single root constant distinguishes opaque and alpha.
++/// Do not infer water or any other material from dispatch ordering.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) enum MissLayer { Opaque, Alpha, Unknown }
++
++pub(crate) fn miss_layer(mut constants: impl Iterator<Item=u32>) -> MissLayer {
++    match (constants.next(), constants.next()) {
++        (Some(MISS_OPAQUE), None) => MissLayer::Opaque,
++        (Some(MISS_ALPHA), None) => MissLayer::Alpha,
++        _ => MissLayer::Unknown,
++    }
++}
++
++fn coverage_slot(role: Role, attempt: Attempt, miss: MissLayer) -> Option<(usize, Option<usize>)> {
++    let base = match role {
++        Role::Radiance => 0,
++        Role::Resolve => 2,
++        Role::Miss => match miss { MissLayer::Opaque => 4, MissLayer::Alpha => 6, MissLayer::Unknown => 8 },
++        _ => return None,
++    };
++    let reason = match attempt {
++        Attempt::Recorded => None,
++        Attempt::ViewsRejected(_) => Some(0),
++        Attempt::PipelinePending => Some(1),
++        Attempt::PipelineFailed => Some(2),
++        Attempt::PrerequisiteUnavailable => Some(3),
++    };
++    Some((base + usize::from(reason.is_some()), reason.map(|i| i + if role == Role::Miss { 4 } else { 0 })))
++}
++
++pub(crate) fn note_ambient(role: Role, attempt: Attempt, layer: impl FnOnce() -> MissLayer) {
+     use AtomicOrdering::Relaxed;
+-    // The black-ground reports also concern Pascal, not just AMD. Count the
+-    // actual diffuse/radiance coverage on every intentional NoRT NoMesh host.
++    // Keep the original NoRT NoMesh scope and ten-second report. Separate
++    // recorded miss attempts from diffuse/radiance and do not treat them as
++    // GPU completion or successful per-pixel lighting.
+     if crate::rt::on() || !larp_shader::emit::mesh_emulation()
+-        || !matches!(role, Role::Resolve | Role::Radiance) { return; }
+-    static COUNTS: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+-    static REASONS: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
++        || !matches!(role, Role::Resolve | Role::Radiance | Role::Miss) { return; }
++    let miss = if role == Role::Miss { layer() } else { MissLayer::Unknown };
++    let Some((slot, reason)) = coverage_slot(role, attempt, miss) else { return; };
++    static COUNTS: [AtomicU64; 10] = [const { AtomicU64::new(0) }; 10];
++    static REASONS: [AtomicU64; 8] = [const { AtomicU64::new(0) }; 8];
+     static LAST: AtomicU64 = AtomicU64::new(0);
+-    let recorded = attempt == Attempt::Recorded;
+-    let i = usize::from(role == Role::Resolve) * 2 + usize::from(!recorded);
+-    COUNTS[i].fetch_add(1, Relaxed);
+-    if !recorded {
+-        let i = match attempt {
+-            Attempt::ViewsRejected(_) => 0,
+-            Attempt::PipelinePending => 1,
+-            Attempt::PipelineFailed => 2,
+-            Attempt::PrerequisiteUnavailable => 3,
+-            Attempt::Recorded => unreachable!(),
+-        };
+-        REASONS[i].fetch_add(1, Relaxed);
++    COUNTS[slot].fetch_add(1, Relaxed);
++    if let Some(reason) = reason {
++        REASONS[reason].fetch_add(1, Relaxed);
+     }
+     let now = crate::host::now_ms();
+     let last = LAST.load(Relaxed);
+@@ -2999,10 +3026,46 @@ pub(crate) fn note_diffuse(role: Role, attempt: Attempt) {
+         pipeline_failed = REASONS[2].swap(0, Relaxed),
+         prerequisite_unavailable = REASONS[3].swap(0, Relaxed),
+         depth_free_recorded = DIFFUSE_DEPTH_FREE.swap(0, Relaxed),
++        miss_opaque_recorded = COUNTS[4].swap(0, Relaxed),
++        miss_opaque_skipped = COUNTS[5].swap(0, Relaxed),
++        miss_alpha_recorded = COUNTS[6].swap(0, Relaxed),
++        miss_alpha_skipped = COUNTS[7].swap(0, Relaxed),
++        miss_unknown_recorded = COUNTS[8].swap(0, Relaxed),
++        miss_unknown_skipped = COUNTS[9].swap(0, Relaxed),
++        miss_view_rejected = REASONS[4].swap(0, Relaxed),
++        miss_pipeline_pending = REASONS[5].swap(0, Relaxed),
++        miss_pipeline_failed = REASONS[6].swap(0, Relaxed),
++        miss_prerequisite_unavailable = REASONS[7].swap(0, Relaxed),
+         "NoMesh ambient dispatch coverage"
+     );
+ }
+ 
++#[cfg(test)]
++#[test]
++fn ambient_coverage_separates_miss_layers_and_rejection_reasons() {
++    use Attempt::*;
++    assert_eq!(miss_layer([MISS_OPAQUE].into_iter()), MissLayer::Opaque);
++    assert_eq!(miss_layer([MISS_ALPHA].into_iter()), MissLayer::Alpha);
++    for constants in [&[][..], &[2], &[MISS_OPAQUE, MISS_ALPHA], &[MISS_OPAQUE, MISS_OPAQUE]] {
++        assert_eq!(miss_layer(constants.iter().copied()), MissLayer::Unknown);
++    }
++    let attempts = [Recorded, ViewsRejected("bad view"), PipelinePending, PipelineFailed, PrerequisiteUnavailable];
++    for (role, layer, base, reason_base) in [
++        (Role::Radiance, MissLayer::Unknown, 0, 0),
++        (Role::Resolve, MissLayer::Unknown, 2, 0),
++        (Role::Miss, MissLayer::Opaque, 4, 4),
++        (Role::Miss, MissLayer::Alpha, 6, 4),
++        (Role::Miss, MissLayer::Unknown, 8, 4),
++    ] {
++        for (i, attempt) in attempts.into_iter().enumerate() {
++            let expected = if i == 0 { (base, None) } else { (base + 1, Some(reason_base + i - 1)) };
++            assert_eq!(coverage_slot(role, attempt, layer), Some(expected));
++        }
++    }
++    assert_eq!(coverage_slot(Role::Air, Recorded, MissLayer::Unknown), None);
++    assert_eq!(coverage_slot(Role::Alpha, Recorded, MissLayer::Unknown), None);
++}
++
+ pub(crate) fn resolve_without_depth(list: &HostList, image: D3D12_GPU_DESCRIPTOR_HANDLE, size: [u32; 2]) -> bool {
+     if crate::rt::on() || !larp_shader::emit::host_is_amd() || !larp_shader::emit::mesh_emulation() {
+         return false;
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 6e6b255..77e3e7b 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -11506,7 +11506,12 @@ impl State {
+             return false;
+         }
+         let attempt = crate::ambient::describe_attempt(self.ambient(list, p, role), crate::ambient::pass_readiness());
+-        crate::ambient::note_diffuse(role, attempt);
++        crate::ambient::note_ambient(role, attempt, || {
++            crate::ambient::miss_layer(self.roots_ref(true).iter().filter_map(|root| match root {
++                Root::Constants(values) => values.first().copied(),
++                _ => None,
++            }))
++        });
+         use crate::ambient::Attempt;
+         match attempt {
+             Attempt::Recorded => {
