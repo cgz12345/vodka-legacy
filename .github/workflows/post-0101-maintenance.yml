@@ -46,6 +46,7 @@ on:
       - 'research/shader-folder-sky-261/*.patch'
       - 'research/ambient-miss-coverage-18/*.patch'
       - 'research/fg-record-frame-18/*.patch'
+      - 'research/focus-1664-18/*.patch'
       - '.github/workflows/post-0101-maintenance.yml'
 permissions:
   contents: read
@@ -106,6 +107,7 @@ jobs:
             research/shader-folder-sky-261
             research/ambient-miss-coverage-18
             research/fg-record-frame-18
+            research/focus-1664-18
             research/release-0100/translation
       - uses: actions/download-artifact@v4
         with:
@@ -182,7 +184,8 @@ jobs:
             @{ Path='research/pressure-warning-242/pressure-warning.patch'; Sha='b0521e248b43770bfccfb792c9329d161c4cd7798fe552731853b7c2414dedc4'; Tree='bdedc5d7010a155d10403413d182858307aec00c' },
             @{ Path='research/shader-folder-sky-261/shader-folder-repair.patch'; Sha='dce60de19d94a4e866f13f6f38bffc8e2285eb7286b3a65cd9067e674d667db3'; Tree='0d8b65f7c89ec81aad7c731b69cea3036c5bfe48' },
             @{ Path='research/ambient-miss-coverage-18/ambient-miss-coverage.patch'; Sha='bcc5959901a1527e5c7eac1c51b6c3b708396ae98c496748a5a4ac40d928b715'; Tree='95bdaac37dedcbea7a33d500de6ade24000e6327' },
-            @{ Path='research/fg-record-frame-18/fg-record-frame.patch'; Sha='48446169eb4020bbed84a5346a7c22e6981e4c725d67d58fabdbfafb28ab6fb0'; Tree='fc844e8fc3734f877e62781863488b92bcb68730' }
+            @{ Path='research/fg-record-frame-18/fg-record-frame.patch'; Sha='48446169eb4020bbed84a5346a7c22e6981e4c725d67d58fabdbfafb28ab6fb0'; Tree='fc844e8fc3734f877e62781863488b92bcb68730' },
+            @{ Path='research/focus-1664-18/focus-1664.patch'; Sha='79b348617ed5a35657ef077738c8c77baa812210743801296eea02e92c568559'; Tree='fec2c221e199f41e42f81f739bff95ebb70dd129' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
