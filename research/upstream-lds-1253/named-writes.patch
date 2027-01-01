@@ -1,0 +1,231 @@
+diff --git a/crates/larp-shader/src/emit/buffer_tests.rs b/crates/larp-shader/src/emit/buffer_tests.rs
+index 85ab3c0..bdb413f 100644
+--- a/crates/larp-shader/src/emit/buffer_tests.rs
++++ b/crates/larp-shader/src/emit/buffer_tests.rs
+@@ -137,6 +137,83 @@ const HEAD: [u32; 4] = [
+     0x87FE_0C00, // s_and_b64 exec, s[0:1], s[12:13]
+ ];
+ 
++/// Named writes use the same existing Wave32 lowering and actual IR.
++fn two_named_writes(second_offset:u32, dynamic:bool, repeat_first:bool) -> NativeProgram {
++    let body=[
++        0x7E0A_0280, // v_mov_b32 v5,0
++        0xD834_0000,0x0000_0105, // ds_write_b32 v5,v1
++        0x3410_0082, // v_lshlrev_b32 v8,2,v0 (dynamic comparison)
++        0xD834_0000|second_offset,if dynamic {0x0000_0208} else {0x0000_0205},
++        // Read both constant addresses. The first read still needs its
++        // ordinary meeting; the second retains its stock decision.
++        0xD8D8_0000|if repeat_first{0}else{second_offset},0x0600_0005,
++        0xD8D8_0000|second_offset,0x0700_0005,
++        0xBF8C_C07F,
++        0x4A00_0F06, // v_add_nc_u32 v0,v6,v7
++    ];
++    compute(&body,512)
++}
++
++#[test]
++fn optional_disjoint_named_lds_writes_keep_read_and_alias_meetings() {
++    for (native,removed) in [(two_named_writes(4,false,true),1u32),
++        (two_named_writes(0,false,true),0),(two_named_writes(4,true,true),0)] {
++        let p=ir::build(&native.code,native.wave64,native.vgprs).expect("IR");
++        let st=structure::structure(&p).expect("structure");
++        let res=resource::track(&p,&native.layout,native.stage,Some(&st)).expect("resources");
++        let io=io::raise(&p,&native).expect("IO");
++        let make=|on|with_translation_setting(&lower::TEST_HOST_WAVE32,Some(true),||
++            with_translation_setting(&lower::TEST_NAMED_LDS_WRITES,Some(on),||
++                lower::lower(&lower::Parts {native:&native,p:&p,st:&st,io:&io,res:&res,
++                    inputs:Vec::new(),outputs:Vec::new(),prims:Vec::new(),mesh_stride:0}).expect("split lowering")));
++        let stock=make(false);
++        let named=make(true);
++        assert_eq!(stock.wave_size,Some(32));
++        assert_eq!(stock.lds_meetings[0]-named.lds_meetings[0],removed,
++            "stock {:?} candidate {:?}",stock.lds_meetings,named.lds_meetings);
++        assert_eq!(named.lds_meetings[1]-stock.lds_meetings[1],removed);
++        if removed==0 { assert_eq!(stock.dxil,named.dxil); }
++        else { assert_ne!(stock.dxil,named.dxil); }
++        let emit=|on|with_translation_setting(&lower::TEST_HOST_WAVE32,Some(true),||
++            with_translation_setting(&lower::TEST_NAMED_LDS_WRITES,Some(on),||
++                super::emit(&EMPTY,&native,&p,&st,&io,&res).expect("emit")));
++        let control=emit(false);
++        let candidate=emit(true);
++        assert_eq!(control.lds_meetings,stock.lds_meetings);
++        assert_eq!(candidate.lds_meetings,named.lds_meetings);
++        validate(&control); validate(&candidate);
++        if removed==0 { assert_eq!(control.dxil,candidate.dxil); }
++
++    }
++}
++
++#[test]
++fn named_lds_dword_proof_refuses_guarded_dynamic_unaligned_and_overbound() {
++    use crate::structure::Bool;
++    let native=two_named_writes(4,false,true);
++    let p=ir::build(&native.code,native.wave64,native.vgprs).expect("IR");
++    let st=structure::structure(&p).expect("structure");
++    let (b,i)=p.blocks.iter().enumerate().find_map(|(b,block)| {
++        block.insts.iter().enumerate().filter(|(_,ins)|ins.name()=="ds_write_b32").nth(1).map(|(i,_)|(b,i))
++    }).expect("second write");
++    assert_eq!(lower::named_lds_dword(&p,&st,b,i,128),Some(1));
++    assert_eq!(lower::named_lds_dword(&p,&st,b,i,1),None);
++    let mut masked=st.clone();
++    masked.guards[b][i]=Some(Bool::TRUE);
++    assert_eq!(lower::named_lds_dword(&p,&masked,b,i,128),None);
++    let set=p.blocks[b].insts[..i].iter().enumerate().find(|(_,ins)|ins.name()=="v_mov_b32"
++        && ins.write(crate::ir::Reg::V(5)).is_some()).expect("definition").0;
++    let mut masked=st.clone(); masked.guards[b][set]=Some(Bool::TRUE);
++    assert_eq!(lower::named_lds_dword(&p,&masked,b,i,128),None);
++    for n in [two_named_writes(2,false,true),two_named_writes(4,true,true)] {
++        let r=ir::build(&n.code,n.wave64,n.vgprs).expect("IR");
++        let t=structure::structure(&r).expect("structure");
++        let (b,i)=r.blocks.iter().enumerate().find_map(|(b,block)| {
++            block.insts.iter().enumerate().filter(|(_,ins)|ins.name()=="ds_write_b32").nth(1).map(|(i,_)|(b,i))
++        }).expect("second write");
++        assert_eq!(lower::named_lds_dword(&r,&t,b,i,128),None);
++    }
++}
+ /// Slot ring in ae0deeafe219c15c. Each lane leaves when its read is
+ /// smaller than the value returned by its atomic add.
+ #[test]
+diff --git a/crates/larp-shader/src/emit/lower.rs b/crates/larp-shader/src/emit/lower.rs
+index ef3a912..a94a0db 100644
+--- a/crates/larp-shader/src/emit/lower.rs
++++ b/crates/larp-shader/src/emit/lower.rs
+@@ -3133,7 +3133,7 @@ struct Meetings {
+ /// ([`lds_left_out`]).
+ #[derive(Default)]
+ struct LdsLeft {
+-    /// LDS reads in blocks every lane runs, by (IR block, instruction).
++    /// Elided automatic LDS meetings in blocks every lane runs, by (IR block, instruction).
+     reads: HashSet<(usize, usize)>,
+     /// Per IR block: the meetings of [`lds_meetings`] at its start and before its exit.
+     start: Vec<bool>,
+@@ -3164,6 +3164,91 @@ fn lds_use(inst: &Inst) -> LdsUse {
+     }
+ }
+ 
++// Inspired by Suspect #70 patch 1 / Continued Native #1253. Unlike the
++// upstream dataflow, this opt-in prototype does not change cross-block
++// meetings or any read-barrier decision. It only elides a plain write's
++// barrier when the current block has an already-kept automatic LDS meeting
++// and every LDS access since it is a disjoint, in-bounds named dword.
++pub(super) fn named_lds_dword(p: &Program, st: &Structured, b: usize, i: usize, dwords: u32) -> Option<u32> {
++    let insts = &p.blocks.get(b)?.insts;
++    let inst = insts.get(i)?;
++    if !matches!(inst.name(), "ds_write_b32" | "ds_read_b32") { return None; }
++    let Fields::Ds { addr: Some(Operand::Vector { reg, .. }), offset0, offset1, gds: false, .. } = &inst.fields else {
++        return None;
++    };
++    // A guarded read can load the previous address or dword zero even
++    // for lanes whose result is dropped, so refuse all guarded accesses
++    // and guarded definitions, not merely different guard expressions.
++    let unguarded = |n:usize| st.guards.get(b).and_then(|g|g.get(n)).copied() == Some(None);
++    if !unguarded(i) { return None; }
++    let at=inst.read(Reg::V(*reg))?;
++    let (set,by)=insts[..i].iter().enumerate().find(|(_,d)|d.write(Reg::V(*reg))==Some(at))?;
++    let Fields::Valu(v)=&by.fields else { return None; };
++    if !unguarded(set) || by.name()!="v_mov_b32" || v.src.len()!=1
++        || v.sdwa.is_some() || v.dpp.is_some() || v.neg!=0 || v.abs!=0
++        || v.neg_hi!=0 || v.opsel!=0 || v.opsel_hi!=0 || v.clamp || v.omod!=0
++        || v.carry.is_some() || !matches!(v.dst,Some(Operand::Vector{reg:r,..}) if r==*reg) {
++        return None;
++    }
++    let base=match v.src[0] {
++        Operand::Const(c)=>crate::resource::inline(c)?,
++        Operand::Literal(x)=>x,
++        _=>return None,
++    };
++    let byte=base.checked_add(u32::from(*offset0) | u32::from(*offset1)<<8)?;
++    (byte%4==0 && byte/4<dwords).then_some(byte/4)
++}
++
++#[cfg(test)]
++thread_local! {
++    pub(super) static TEST_NAMED_LDS_WRITES: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
++}
++
++fn named_lds_writes_enabled() -> bool {
++    #[cfg(test)]
++    if let Some(value)=TEST_NAMED_LDS_WRITES.get() { return value; }
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(||std::env::var("LARP_LDS_NAMED_WRITES").is_ok_and(|v|v=="1"))
++}
++
++/// None is unknown, including at entry into every block. Only a barrier
++/// that the existing lowering actually emits before a DS instruction
++/// establishes an empty set. An elided write never clears the set.
++fn observe_named_lds(pending: &mut Option<HashSet<u32>>, named: Option<u32>, retained: bool) {
++    if retained { *pending=Some(HashSet::new()); }
++    if let (Some(set),Some(dword))=(pending.as_mut(),named) {
++        if set.len()<32 || set.contains(&dword) { set.insert(dword); return; }
++    }
++    *pending=None;
++}
++
++fn prune_named_writes(p:&Program,st:&Structured,all:&[bool],inside:&[HashSet<usize>],dwords:u32,left:&mut LdsLeft) {
++    for b in 0..p.blocks.len().min(all.len()).min(inside.len()) {
++        // Do not infer anything within a partly executed wave section or
++        // across any control-flow edge, explicit barrier or unknown access.
++        if !all[b] || !inside[b].is_empty() { continue; }
++        let mut pending: Option<HashSet<u32>>=None;
++        for (i,inst) in p.blocks[b].insts.iter().enumerate() {
++            let used=lds_use(inst);
++            if used==LdsUse::None { continue; }
++            if used==LdsUse::Barrier || !matches!(inst.fields,Fields::Ds{..}) {
++                pending=None;
++                continue;
++            }
++            let named=named_lds_dword(p,st,b,i,dwords);
++            let mut retained=!left.reads.contains(&(b,i));
++            if retained && used==LdsUse::Write
++                && let (Some(set),Some(dword))=(&pending,named)
++                && !set.contains(&dword)
++                && set.len()<32 {
++                left.reads.insert((b,i));
++                retained=false;
++            }
++            observe_named_lds(&mut pending,named,retained);
++        }
++    }
++}
++
+ /// The LDS meetings of a split program left out:
+ /// a meeting not before a write, where no LDS write lies after the last meeting kept on any way
+ /// from the program's entry. The two host waves met there, or since the entry neither wrote; no
+@@ -3175,7 +3260,7 @@ fn lds_use(inst: &Inst) -> LdsUse {
+ /// every block, which then holds all the accesses). `meet`: [`lds_meetings`]. The program's
+ /// `s_barrier` in such a block counts as a meeting kept; the barriers the lowering adds for its
+ /// own dwords (`group_sync`) do not count.
+-fn lds_left_out(p: &Program, st: &Structured, all: &[bool], meet: Option<&[Meetings]>) -> LdsLeft {
++fn lds_left_out(p: &Program, st: &Structured, all: &[bool], meet: Option<&[Meetings]>, dwords: u32) -> LdsLeft {
+     let n = p.blocks.len().min(st.exits.len()).min(all.len());
+     let none = Meetings::default();
+     let meet_at = |b: usize| meet.map_or(none, |m| m.get(b).copied().unwrap_or(none));
+@@ -3250,6 +3335,7 @@ fn lds_left_out(p: &Program, st: &Structured, all: &[bool], meet: Option<&[Meeti
+     for b in 0..n {
+         walk(b, dirty_in[b], Some(&mut left));
+     }
++    if named_lds_writes_enabled() { prune_named_writes(p,st,all,&inside,dwords,&mut left); }
+     left
+ }
+ 
+@@ -4375,7 +4461,7 @@ impl<'a> Lower<'a> {
+                                     Some((blocks, meet)) => (&blocks[..], Some(&meet[..])),
+                                     None => (&all[..], None),
+                                 };
+-                                lds_left = lds_left_out(p, x.st, blocks, meet);
++                                lds_left = lds_left_out(p, x.st, blocks, meet, s.lds_dwords);
+                             }
+                             if crosses {
+                                 // lanes 32..63 are the other host wave: masks, lane reads and lane
+diff --git a/crates/larp-shader/src/lib.rs b/crates/larp-shader/src/lib.rs
+index f786ffd..7d563d1 100644
+--- a/crates/larp-shader/src/lib.rs
++++ b/crates/larp-shader/src/lib.rs
+@@ -158,6 +158,7 @@ pub const SWITCHES: &[&str] = &[
+     "LARP_INTERP_HIGH_HALF",
+     "LARP_JOINED_TABLES",
+     "LARP_JOIN_EDGES",
++    "LARP_LDS_NAMED_WRITES",
+     "LARP_LIGHTING_GATES",
+     "LARP_LOCAL_INPUTS",
+     "LARP_LOCAL_LANE_READS",
