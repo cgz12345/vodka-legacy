@@ -1,0 +1,140 @@
+diff --git a/crates/larp-gpu/examples/mesh_fast_preflight.rs b/crates/larp-gpu/examples/mesh_fast_preflight.rs
+new file mode 100644
+index 0000000..1829782
+--- /dev/null
++++ b/crates/larp-gpu/examples/mesh_fast_preflight.rs
+@@ -0,0 +1,134 @@
++//! Offline inspection of an explicitly supplied local title shader container.
++//! Never starts a D3D12 device, game, or shader cache, and never exports DXIL.
++use anyhow::{Context,Result,bail,ensure};
++use larp_gpu::TranslationProfile;
++use larp_shader::{ShaderError,HwStage};
++use larp_shader::emit::{self,HostShader};
++use serde_json::{json,Value};
++use std::path::{Path,PathBuf};
++use std::io::Read;
++
++const MAX_BYTES:u64=64*1024*1024;
++
++fn hash_is_valid(s:&str)->bool {
++    matches!(s.len(),16|64) && s.bytes().all(|c|c.is_ascii_hexdigit())
++}
++
++fn checked_file(path:&Path,expected:&str)->Result<(Vec<u8>,String)> {
++    ensure!(hash_is_valid(expected),"expected a 16- or 64-character BLAKE3 shader hash");
++    let meta=std::fs::metadata(path).context("explicit input file unavailable")?;
++    ensure!(meta.is_file() && meta.len()<=MAX_BYTES,"single file of at most 64 MiB required");
++    let mut bytes=Vec::new();
++    std::fs::File::open(path).context("open explicit shader file")?.take(MAX_BYTES+1)
++        .read_to_end(&mut bytes).context("read bounded shader file")?;
++    ensure!(bytes.len() as u64<=MAX_BYTES,"input grew beyond limit");
++    let got=blake3::hash(&bytes).to_hex().to_string();
++    ensure!(got.starts_with(&expected.to_ascii_lowercase()),"shader hash mismatch");
++    Ok((bytes,got))
++}
++
++fn error(e:&ShaderError)->Value {
++    match e {
++        ShaderError::Unsupported{offset,what}=>{
++            json!({"status":"refused","effective_isa_offset":offset,"reason":what})
++        },
++        _=>json!({"status":"failed","reason":e.to_string()}),
++    }
++}
++
++// Match the currently published fast-pair metadata contract of
++// pipeline/host.rs, but do not pretend it proves any PSO or draw admission.
++fn first_difference(a:&HostShader,b:&HostShader)->Option<&'static str>{
++    macro_rules! field{
++        ($($name:ident),* $(,)?)=>{$(if a.$name!=b.$name{return Some(stringify!($name));})*}
++    }
++    field!(user_data,root_cbvs,root_srvs,root_uavs,samplers,static_samplers,
++        root_indexed_views,half_views,slot_views,constant_reads,promoted_cbvs,
++        promoted_srvs,promoted_table_srvs,promoted_bundle,promoted_samplers,
++        promoted_table_uavs,raw_uav_shift_base,packed_shifts);
++    None
++}
++
++fn result(result:&std::result::Result<HostShader,ShaderError>,base:&HostShader,check:&mut Option<emit::validator::Validator>)->Value {
++    match result {
++        Ok(v)=>{
++            let validation=match check {
++                Some(check)=>{let mut dxil=v.dxil.clone();match check.validate(&mut dxil){
++                    Ok(())=>json!("passed"),Err(e)=>json!({"failed":e}),
++                }},
++                None=>json!("not requested"),
++            };
++            json!({"status":"translated","first_metadata_difference":first_difference(base,v),
++                "layout_matches":v.mesh_emu==base.mesh_emu,"validation":validation})
++        },
++        Err(e)=>error(e),
++    }
++}
++
++fn audit(mesh:&[u8],pixel:Option<&[u8]>,validate:bool)->Result<Value> {
++    let base=emit::translate(mesh).map_err(anyhow::Error::new)?;
++    ensure!(base.stage==HwStage::Ms,"input is not a mesh shader");
++    let layout=base.mesh_emu.as_ref().context("NoMesh baseline has no mesh layout")?;
++    let pixel_host=pixel.map(emit::translate).transpose().map_err(anyhow::Error::new)?;
++    if let Some(p)=&pixel_host {ensure!(p.stage==HwStage::Ps,"linked input is not a pixel shader");}
++    let ps=pixel_host.as_ref().map(|p|p.dxil.as_slice());
++    let vs=emit::translate_mesh_vertex_indexed(mesh,layout,ps);
++    let cs=emit::translate_mesh_indices_indexed(mesh);
++    let mut validator=if validate {
++        Some(emit::validator::Validator::load(emit::validator::Validator::default_path().as_deref())
++            .map_err(anyhow::Error::msg)?)
++    } else {None};
++    let vertex=result(&vs,&base,&mut validator);
++    let index=result(&cs,&base,&mut validator);
++    Ok(json!({"baseline_mesh":{"threads":layout.threads,"max_vertices":layout.max_vertices,
++        "max_primitives":layout.max_primitives,"vertex_dwords":layout.vertex_dwords,"primitive_dwords":layout.prim_dwords},
++        "linked_original_pixel":ps.is_some(),
++        "indexed_vertex":vertex,"indexed_compute":index,
++        "limits":"original containers, offline fixture facts, no runtime replacements/pruning or driver PSO; no claims of actual fast-path admission, picture correctness or FPS"}))
++}
++
++fn main()->Result<()> {
++    let a:Vec<_>=std::env::args_os().skip(1).collect();
++    if a.len()<3||a.len()>6 {bail!("usage: mesh_fast_preflight <nvidia|amd> <mesh-file> <BLAKE3 prefix or full> [<pixel-file> <BLAKE3>] [--validate]");}
++    let profile=a[0].to_str().and_then(TranslationProfile::parse).context("unknown offline profile")?;
++    ensure!(matches!(profile,TranslationProfile::Nvidia|TranslationProfile::Amd),"only nvidia or amd fixtures accepted");
++    let (mesh,mesh_id)=checked_file(&PathBuf::from(&a[1]),a[2].to_str().context("bad mesh hash")?)?;
++    let remain=&a[3..];
++    let validate=remain.last().is_some_and(|s|s=="--validate");
++    let remain=if validate{&remain[..remain.len()-1]}else{remain};
++    let (pixel,pixel_id)=match remain{
++        []=>(None,None),
++        [path,hash]=>{let (b,id)=checked_file(&PathBuf::from(path),hash.to_str().context("bad pixel hash")?)?;(Some(b),Some(id))},
++        _=>bail!("unexpected arguments; expected optional pixel path and exact hash, optionally --validate"),
++    };
++    // Device-free profile, explicit fixed-width assumption for the old
++    // NVIDIA/GCN target. The AMD fixture is not the exact 67df driver.
++    larp_gpu::stand_in_for(profile).map_err(anyhow::Error::msg)?;
++    let width=profile.fixture().max_wave;
++    emit::set_host_wave_range(width,width);
++    emit::set_mesh_emulation(true);
++    emit::set_no_barycentrics(true);
++    let r=audit(&mesh,pixel.as_deref(),validate)?;
++    println!("{}",serde_json::to_string_pretty(&json!({"mesh_container_blake3":mesh_id,
++        "pixel_container_blake3":pixel_id,"fixture":profile.name(),"assumed_fixed_wave_width":width,"audit":r}))?);
++    Ok(())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    #[test]
++    fn invalid_hash_and_file_mismatch_refuse_without_translation() {
++        assert!(hash_is_valid("1e13959d3994867d"));
++        assert!(hash_is_valid(&"ab".repeat(32)));
++        assert!(!hash_is_valid("1e13959d3994867"));assert!(!hash_is_valid("zzzzzzzzzzzzzzzz"));
++        let path=std::env::temp_dir().join(format!("mesh-fast-preflight-fixture-{}.dxbc",std::process::id()));
++        let bytes=b"not a game shader; identity guard fixture";
++        std::fs::write(&path,bytes).unwrap();
++        assert!(checked_file(&path,"0").unwrap_err().to_string().contains("BLAKE3"));
++        assert!(checked_file(&path,"0000000000000000").unwrap_err().to_string().contains("hash mismatch"));
++        let want=blake3::hash(bytes).to_hex().to_string();
++        assert_eq!(checked_file(&path,&want[..16]).unwrap(),(bytes.to_vec(),want));
++        std::fs::remove_file(path).unwrap();
++    }
++}
