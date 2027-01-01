@@ -1,0 +1,273 @@
+diff --git a/crates/larp-gpu/src/dlss.rs b/crates/larp-gpu/src/dlss.rs
+index 8c47784..34ec0f6 100644
+--- a/crates/larp-gpu/src/dlss.rs
++++ b/crates/larp-gpu/src/dlss.rs
+@@ -1595,6 +1595,10 @@ pub extern "system" fn create_context(context: *mut *mut c_void, desc: *const u8
+     );
+     // SAFETY: the title's slot for the context.
+     unsafe { context.write(Arc::into_raw(Arc::new(ctx)).cast_mut().cast()) };
++    use crate::sr_lifecycle::{self, Backend, Event};
++    if let Some(backend) = match upscaler {
++        FSR => Some(Backend::Fsr), DITTO => Some(Backend::Ditto), XESS => Some(Backend::Xess), _ => None,
++    } { sr_lifecycle::note(backend, Event::TitleMade); }
+     code
+ }
+ 
+@@ -1610,6 +1614,12 @@ pub extern "system" fn destroy_context(context: *mut *mut c_void, _alloc: *const
+     }
+     // SAFETY: made by `create_context`; the title destroys it once.
+     let ctx = unsafe { Arc::from_raw(ctx.cast::<Context>().cast_const()) };
++    use crate::sr_lifecycle::{self, Backend, Event};
++    if let Some(backend) = ctx.fsr.as_ref().map(|f| {
++        if f.name() == "DittoSR" { Backend::Ditto } else { Backend::Fsr }
++    }).or_else(|| ctx.xess.as_ref().map(|_| Backend::Xess)) {
++        sr_lifecycle::note(backend, Event::TitleReleased);
++    }
+     if ctx.fsr.is_none() && ctx.xess.is_none() {
+         crate::rr::hit::release();
+         crate::rrraw::clear();
+diff --git a/crates/larp-gpu/src/fsr.rs b/crates/larp-gpu/src/fsr.rs
+index 09316d4..daf3b3d 100644
+--- a/crates/larp-gpu/src/fsr.rs
++++ b/crates/larp-gpu/src/fsr.rs
+@@ -165,14 +165,23 @@ unsafe impl Sync for Runtime {}
+ 
+ impl Drop for Runtime {
+     fn drop(&mut self) {
+-        let Some(api) = ffx::api_for(self.library) else { return };
++        use crate::sr_lifecycle::{self, Backend, Event};
++        let backend = Backend::ffx(self.library);
++        sr_lifecycle::note(backend, Event::DropStarted);
++        let Some(api) = ffx::api_for(self.library) else {
++            sr_lifecycle::note(backend, Event::DestroyUnavailable);
++            return;
++        };
+         let context = self.context.get_mut().unwrap_or_else(|e| e.into_inner());
+         // SAFETY: a context the runtime made, used by nothing still to run.
+         let result = unsafe { (api.destroy)(&mut *context, std::ptr::null()) };
+         if result != ffx::OK {
++            sr_lifecycle::note(backend, Event::DestroyFailed);
+             tracing::warn!(result, "FSR: a context could not be destroyed");
++        } else {
++            sr_lifecycle::note(backend, Event::DestroyOk);
++            DESTROYED.fetch_add(1, Relaxed);
+         }
+-        DESTROYED.fetch_add(1, Relaxed);
+     }
+ }
+ 
+@@ -308,6 +317,7 @@ pub(crate) fn create(library: ffx::Library, desc: *const u8) -> (Context, u32) {
+         return refused("the runtime refused it", result);
+     }
+     CREATED.fetch_add(1, Relaxed);
++    crate::sr_lifecycle::note(crate::sr_lifecycle::Backend::ffx(library), crate::sr_lifecycle::Event::SdkMade);
+     let running = ffx::provider_for(library, &mut context);
+     tracing::info!(
+         flags = format_args!("{:#x}", title.flags),
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 5af0b34..f227538 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -25444,6 +25444,7 @@ impl Meter {
+             self.logged = std::time::Instant::now();
+             self.intervals_line();
+             crate::benchmark::report_presents();
++            crate::sr_lifecycle::report();
+             #[cfg(not(feature = "diagnostics"))]
+             crate::dlssfg::report_release_interval();
+             crate::submitahead::line(frames);
+diff --git a/crates/larp-gpu/src/lib.rs b/crates/larp-gpu/src/lib.rs
+index 703133a..6f4df0b 100644
+--- a/crates/larp-gpu/src/lib.rs
++++ b/crates/larp-gpu/src/lib.rs
+@@ -68,6 +68,7 @@ pub(crate) mod mip_bias;
+ pub mod ffx;
+ pub mod fsr;
+ pub mod xess;
++mod sr_lifecycle;
+ pub mod xefg;
+ mod mvfg;
+ mod fsrfg;
+diff --git a/crates/larp-gpu/src/xess.rs b/crates/larp-gpu/src/xess.rs
+index 24fdd9f..482613e 100644
+--- a/crates/larp-gpu/src/xess.rs
++++ b/crates/larp-gpu/src/xess.rs
+@@ -436,15 +436,33 @@ unsafe impl Sync for Runtime {}
+ 
+ impl Drop for Runtime {
+     fn drop(&mut self) {
+-        if let Some(api) = API.get() {
+-            // SAFETY: a context the runtime made; no list that recorded
+-            // with it is still to run (each held a share).
+-            unsafe { (api.destroy)(self.handle) };
++        if destroy_runtime_handle(self.handle) {
+             DESTROYED.fetch_add(1, Relaxed);
+         }
+     }
+ }
+ 
++/// A validated created handle, not used by any remaining list (or still
++/// private during prebuild). Observe the SDK result; never retry destruction.
++fn destroy_runtime_handle(handle: Handle) -> bool {
++    use crate::sr_lifecycle::{self, Backend::Xess, Event};
++    sr_lifecycle::note(Xess, Event::DropStarted);
++    let Some(api) = API.get() else {
++        sr_lifecycle::note(Xess, Event::DestroyUnavailable);
++        return false;
++    };
++    // SAFETY: callers own a live handle exactly once, with no remaining GPU users.
++    let result = unsafe { (api.destroy)(handle) };
++    if result < SUCCESS {
++        sr_lifecycle::note(Xess, Event::DestroyFailed);
++        tracing::warn!(result, "XeSS: a context could not be destroyed");
++        false
++    } else {
++        sr_lifecycle::note(Xess, Event::DestroyOk);
++        true
++    }
++}
++
+ /// The XeSS side of a context the title made: none where the runtime
+ /// refused it.
+ pub(crate) struct Context {
+@@ -568,6 +586,7 @@ pub(crate) fn create(desc: *const u8) -> (Context, u32) {
+         disable("XeSS context creation failed");
+         return (ctx, FFX_ERROR);
+     }
++    crate::sr_lifecycle::note(crate::sr_lifecycle::Backend::Xess, crate::sr_lifecycle::Event::SdkMade);
+     // SAFETY: the context just made; a callback that lives for the program.
+     unsafe { (api.logging)(handle, 2, Some(log)) };
+     let mut state = State::default();
+@@ -575,7 +594,7 @@ pub(crate) fn create(desc: *const u8) -> (Context, u32) {
+         let result = unsafe { (api.build)(handle, std::ptr::null_mut(), false, flags) };
+         if result < SUCCESS {
+             once_failed("starting asynchronous pipeline build", result);
+-            unsafe { (api.destroy)(handle) };
++            destroy_runtime_handle(handle);
+             disable("XeSS pipeline creation failed");
+             return (ctx, FFX_ERROR);
+         }
+diff --git a/crates/larp-gpu/src/sr_lifecycle.rs b/crates/larp-gpu/src/sr_lifecycle.rs
+new file mode 100644
+index 0000000..2e3993b
+--- /dev/null
++++ b/crates/larp-gpu/src/sr_lifecycle.rs
+@@ -0,0 +1,118 @@
++//! Ordinary-release SR ownership receipts. A title context can be gone while
++//! a submitted list retains the SDK runtime. An SDK destroy result is not
++//! proof of how much memory a driver released.
++use std::sync::Mutex;
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) enum Backend { Fsr, Ditto, Xess }
++
++impl Backend {
++    pub(crate) fn ffx(library: crate::ffx::Library) -> Self {
++        match library {
++            crate::ffx::Library::Amd => Self::Fsr,
++            crate::ffx::Library::Ditto => Self::Ditto,
++        }
++    }
++}
++
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
++struct Counts {
++    title_made: u64,
++    title_released: u64,
++    sdk_made: u64,
++    sdk_drop_started: u64,
++    sdk_destroy_ok: u64,
++    sdk_destroy_failed: u64,
++    sdk_destroy_unavailable: u64,
++}
++
++impl Counts {
++    const ZERO: Self = Self { title_made: 0, title_released: 0, sdk_made: 0, sdk_drop_started: 0,
++        sdk_destroy_ok: 0, sdk_destroy_failed: 0, sdk_destroy_unavailable: 0 };
++
++    // No process-global memory attribution: only handle lifetime accounting.
++    fn sdk_owned(&self) -> u64 { self.sdk_made.saturating_sub(self.sdk_drop_started) }
++    fn destroy_pending(&self) -> u64 {
++        self.sdk_drop_started.saturating_sub(self.sdk_destroy_ok)
++            .saturating_sub(self.sdk_destroy_failed).saturating_sub(self.sdk_destroy_unavailable)
++    }
++}
++
++#[derive(Clone, Copy)]
++pub(crate) enum Event { TitleMade, TitleReleased, SdkMade, DropStarted, DestroyOk, DestroyFailed, DestroyUnavailable }
++
++#[derive(Default)]
++struct Receipts {
++    now: [Counts;3],
++    reported: [Counts;3],
++}
++
++impl Receipts {
++    fn note(&mut self, backend: Backend, event: Event) {
++        let c = &mut self.now[backend as usize];
++        let n = match event {
++            Event::TitleMade => &mut c.title_made,
++            Event::TitleReleased => &mut c.title_released,
++            Event::SdkMade => &mut c.sdk_made,
++            Event::DropStarted => &mut c.sdk_drop_started,
++            Event::DestroyOk => &mut c.sdk_destroy_ok,
++            Event::DestroyFailed => &mut c.sdk_destroy_failed,
++            Event::DestroyUnavailable => &mut c.sdk_destroy_unavailable,
++        };
++        *n = n.saturating_add(1);
++    }
++    fn changed(&mut self) -> Option<[Counts;3]> {
++        if self.now == self.reported { return None; }
++        self.reported = self.now;
++        Some(self.now)
++    }
++}
++
++static RECEIPTS: Mutex<Receipts> = Mutex::new(Receipts {
++    now: [Counts::ZERO;3], reported: [Counts::ZERO;3],
++});
++
++pub(crate) fn note(backend: Backend, event: Event) {
++    // Never hold this lock across an SDK call or a video memory query.
++    RECEIPTS.lock().unwrap_or_else(|e| e.into_inner()).note(backend,event);
++}
++
++/// On the existing five-second host meter only, if a lifetime actually
++/// changed. Local/non-local DXGI usage is process-wide, not attributed to
++/// any particular SR context. Missing queries remain unknown.
++pub(crate) fn report() {
++    let changed = RECEIPTS.lock().unwrap_or_else(|e| e.into_inner()).changed();
++    let Some([fsr,ditto,xess]) = changed else { return; };
++    let memory = crate::host::host().and_then(|h| h.video_memory_groups())
++        .map(|[local,shared]| [local[1]>>20, local[0]>>20, shared[1]>>20, shared[0]>>20]);
++    tracing::info!(fsr=?fsr, ditto=?ditto, xess=?xess,
++        sdk_owned=?[fsr.sdk_owned(),ditto.sdk_owned(),xess.sdk_owned()],
++        sdk_destroy_pending=?[fsr.destroy_pending(),ditto.destroy_pending(),xess.destroy_pending()],
++        local_used_budget_shared_used_budget_mib=?memory,
++        "SR context lifetime receipts (FSR, Ditto, XeSS; process memory is not SDK allocation)");
++}
++
++#[test]
++fn sr_context_receipts_separate_title_release_sdk_ownership_and_destroy_failure() {
++    use Backend::*;
++    use Event::*;
++    let mut r = Receipts::default();
++    assert_eq!(r.changed(),None);
++    for e in [TitleMade,SdkMade,TitleReleased] { r.note(Fsr,e); }
++    let [a,b,c] = r.changed().unwrap();
++    assert_eq!(a.title_released,1);
++    assert_eq!(a.sdk_owned(),1); // still retained by a recorded list
++    assert_eq!(b,Counts::ZERO);
++    assert_eq!(c,Counts::ZERO);
++    assert_eq!(r.changed(),None);
++    r.note(Fsr,DropStarted);
++    assert_eq!(r.changed().unwrap()[0].destroy_pending(),1);
++    r.note(Fsr,DestroyFailed);
++    for e in [SdkMade,DropStarted,DestroyOk] { r.note(Xess,e); }
++    for e in [SdkMade,DropStarted,DestroyUnavailable] { r.note(Ditto,e); }
++    let [a,b,c] = r.changed().unwrap();
++    assert_eq!((a.sdk_owned(),a.destroy_pending(),a.sdk_destroy_ok,a.sdk_destroy_failed),(0,0,0,1));
++    assert_eq!((b.sdk_owned(),b.sdk_destroy_unavailable,b.sdk_destroy_ok),(0,1,0));
++    assert_eq!((c.sdk_owned(),c.sdk_destroy_ok,c.sdk_destroy_failed),(0,1,0));
++    assert_eq!(r.changed(),None);
++}
