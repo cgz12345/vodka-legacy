@@ -1,0 +1,56 @@
+name: "Phone #385 isolated guarded shader experiment"
+on:
+  push:
+    branches: ['research/phone-385-review']
+    paths:
+      - 'research/phone-385-review/phone-experiment.patch'
+      - '.github/workflows/phone-385-guarded.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  exact-shader-source:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: research/phone-385-review
+      - name: Rebuild exact published 0.10.2 source plus isolated patch
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $patch = (Resolve-Path 'research/phone-385-review/phone-experiment.patch').Path
+          if ((Get-FileHash $patch).Hash.ToLowerInvariant() -cne '258f1f76d0a8ca882dccf8685b5cb5e4815134be6cfd2d46ed234d115ecb884e') { throw 'Patch digest' }
+          Invoke-WebRequest 'https://github.com/cgz12345/vodka-legacy/releases/download/v0.10.2/vodka-legacy-v0.10.2-source.zip' -OutFile source.zip
+          if ((Get-FileHash source.zip).Hash.ToLowerInvariant() -cne '8b237914d25aefcf44ef7c0eafc6e24d3936a750149442df442d6872a6827ea2') { throw 'Source digest' }
+          Expand-Archive source.zip -DestinationPath source
+          git -C source init -q
+          git -C source config core.autocrlf false
+          git -C source add -f .
+          git -C source update-index --chmod=+x linux/build-native.sh linux/build.sh linux/common.sh linux/fetch-ffx.sh linux/run.sh linux/setup.sh linux/tests/fetch-ffx.sh linux/tests/launcher.sh
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((git -C source write-tree) -cne '64254516e68f8eda12054fb2be9fb9eebf2bf8f0') { throw 'Exact baseline tree mismatch' }
+          git -C source apply --index --whitespace=error-all $patch
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((git -C source write-tree) -cne 'd66ca5bde8093471672fe478c6b2e7f68a074575') { throw 'Exact patched tree mismatch' }
+      - name: Exact guarded decoder, IR, reference math and stock rule regressions
+        working-directory: source
+        run: |
+          foreach ($test in @(
+            'emit::by_hash::phone_experiment::tests::phone_experiment_requires_exact_layout_order_and_liveness',
+            'emit::by_hash::phone_experiment::tests::phone_experiment_reference_finite_commit_is_all_or_nothing',
+            'emit::by_hash::phone_experiment::tests::phone_experiment_extended_trampoline_decodes_and_guards_all_channels',
+            'emit::by_hash::loops_open_tests::phone_lux_only_on_clean_miss_path',
+            'sources_completeness_tests::sources_includes_emit_abi_and_every_non_table_translator_file'
+          )) {
+            cargo test --locked -p larp-shader --lib $test -- --exact --nocapture 2>&1 | Tee-Object -FilePath one-test.log
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if (-not (Select-String -Path one-test.log -SimpleMatch "test $test ... ok") -or -not (Select-String -Path one-test.log -SimpleMatch 'test result: ok. 1 passed; 0 failed; 0 ignored')) { throw "Exact test missing: $test" }
+          }
+          cargo check --locked -p larp-shader --tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -1,0 +1,327 @@
+diff --git a/crates/larp-shader/src/emit/by_hash.rs b/crates/larp-shader/src/emit/by_hash.rs
+index f19a84b..506eeb5 100644
+--- a/crates/larp-shader/src/emit/by_hash.rs
++++ b/crates/larp-shader/src/emit/by_hash.rs
+@@ -167,6 +167,8 @@ fn wide_tile_rules(len: usize, fnv: u64) -> impl Iterator<Item = &'static Code>
+ 
+ const S_NOP: u32 = 0xBF80_0000;
+ const PHONE_LUX_FNV: u64 = 0x9d88_3fda_e7bb_eed0;
++#[path = "by_hash/phone_experiment.rs"]
++mod phone_experiment;
+ 
+ /// The rules for a program's GFX10 code as stored, on this host, in the table's
+ /// order: a program may have several, each a stretch of its own.
+@@ -207,6 +209,10 @@ pub(crate) fn replace_code(code: &mut [u8]) {
+     apply_code_rules(code, rules);
+ }
+ 
++pub(crate) fn experimental_phone_code(program:&crate::native::NativeProgram,code:&mut Vec<u8>){
++    if let Some(plan)=phone_experiment::plan(program){plan.apply(code);}
++}
++
+ fn apply_code_rules(code: &mut [u8], rules: impl IntoIterator<Item = &'static Code>) {
+     for rule in rules {
+         let words = rule.words.iter().copied().chain(std::iter::repeat(S_NOP));
+@@ -1103,7 +1109,11 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
+     let h = hash(&c);
+     let mut f = Feed(blake3::Hasher::new());
+     let mut any = super::translated_program(&c)
+-        .is_ok_and(|p| feed_code(&mut f, p.code.len(), code_key(&p.code)));
++        .is_ok_and(|p| {
++            let mut any=feed_code(&mut f,p.code.len(),code_key(&p.code));
++            if let Some(plan)=phone_experiment::plan(&p){plan.feed(&mut f);any=true;}
++            any
++        });
+     // [`TABLE`], by the code's key
+     let r = rules(&c);
+     if r != Rules::default() {
+diff --git a/crates/larp-shader/src/emit/by_hash/phone_experiment.rs b/crates/larp-shader/src/emit/by_hash/phone_experiment.rs
+new file mode 100644
+index 0000000..1ca1189
+--- /dev/null
++++ b/crates/larp-shader/src/emit/by_hash/phone_experiment.rs
+@@ -0,0 +1,248 @@
++//! #385, independent opt-in adaptation of AkaiPandaTV's posted words.
++//! No original title program is bundled. Fail closed on original layout or
++//! liveness discrepancies; extend only the translation's private code Vec.
++use crate::{gfx10::{self,Flow},ir::{self,Reg},native::{HwStage,NativeProgram,StageIo}};
++use std::collections::{HashMap,HashSet};
++
++const LEN:usize=7040;
++const FNV:u64=0x9d88_3fda_e7bb_eed0;
++const FIRST:usize=0x89c;
++const SECOND:usize=0xf28;
++const END:usize=0x1ae8;
++const FIRST_ORIGINAL:u32=0x87ea_007e;
++const SECOND_ORIGINAL:u32=0x0a4a_184c;
++
++fn requested(raw:Option<&str>,no_rt:bool,missed:bool)->bool {
++    raw==Some("1") && no_rt && missed
++}
++fn word(code:&[u8],at:usize)->Option<u32>{
++    Some(u32::from_le_bytes(code.get(at..at.checked_add(4)?)?.try_into().ok()?))
++}
++fn layout(code:&[u8])->bool{
++    code.len()==LEN && word(code,FIRST)==Some(FIRST_ORIGINAL)
++        && word(code,SECOND)==Some(SECOND_ORIGINAL)
++        && word(code,END)==Some(0xbf81_0000)
++        && ((END+4)..LEN).step_by(4).all(|at|word(code,at).is_some_and(|w|w>>16==0xbf9f))
++}
++
++// All reachable paths pass both hooks in order, with no path from the first
++// into later code skipping the second. Reject any indirect or padding target.
++fn ordered(code:&[u8])->bool{
++    let Ok(insts)=gfx10::decode(code)else{return false;};
++    let index:HashMap<_,_>=insts.iter().enumerate().map(|(i,inst)|(inst.offset,i)).collect();
++    let mut visited=HashSet::new();let mut pending=vec![(0,0u8)];
++    let mut terminal=false;
++    while let Some((at,mut phase))=pending.pop(){
++        if !visited.insert((at,phase)){continue;}
++        if at>END{return false;}
++        if at==FIRST{
++            if phase!=0{return false;}phase=1;
++        }else if at==SECOND{
++            if phase!=1{return false;}phase=2;
++        }else if (phase==0&&at>FIRST)||(phase==1&&!(FIRST<at&&at<SECOND))
++            ||(phase==2&&at<SECOND){return false;}
++        let Some(&i)=index.get(&at)else{return false;};
++        let inst=&insts[i];
++        if inst.name().is_none_or(|n|n.contains("movrel")||n.contains("swaprel")||n.contains("set_gpr_idx")){
++            return false;
++        }
++        let next=at+4*inst.words.len();
++        let Ok(flow)=gfx10::control(inst,code.len(),|a|insts[..insts.partition_point(|v|v.offset<a)].last())else{return false;};
++        match flow{
++            Flow::Next=>pending.push((next,phase)),
++            Flow::Jump(t)=>pending.push((t,phase)),
++            Flow::Branch(t)=>{pending.push((t,phase));pending.push((next,phase));}
++            Flow::Stop=>{
++                if at!=END||phase!=2||inst.name()!=Some("s_endpgm"){return false;}
++                terminal=true;
++            }
++        }
++    }
++    terminal
++}
++
++fn liveness(code:&[u8],wave64:bool,vgprs:u16)->bool{
++    // Do not use the host-wave32 scalar-parking rewrite as evidence of
++    // original physical register use.
++    let Ok(p)=ir::build_on(code,wave64,vgprs,false)else{return false;};
++    let high=|r:Reg|matches!(r,Reg::V(62..=255));
++    if p.inputs.iter().any(|(r,_)|high(*r)){return false;}
++    let mut start=None;
++    for (b,block) in p.blocks.iter().enumerate(){
++        if block.phis.iter().any(|phi|high(phi.reg)){return false;}
++        for (i,inst) in block.insts.iter().enumerate(){
++            if inst.reads.iter().chain(&inst.writes).any(|(r,_)|high(*r)){return false;}
++            let at=inst.machine.offset;
++            if FIRST<at&&at<SECOND&&inst.writes.iter().any(|(r,_)|matches!(r,Reg::S(126|127))){
++                return false;
++            }
++            if at==SECOND{
++                if start.replace((b,i+1)).is_some(){return false;}
++            }
++        }
++    }
++    let Some((b,i))=start else{return false;};
++    // s[0:2] are clobbered in the second trampoline. Every path must
++    // overwrite each before a read. Check reads before writes in an inst.
++    let bit=|r:Reg|match r{Reg::S(n @ 0..=2)=>1u8<<n,_=>0};
++    let mut seen=HashSet::new();let mut pending=vec![(b,i,0u8)];
++    while let Some((b,from,mut killed))=pending.pop(){
++        if !seen.insert((b,from,killed)){continue;}
++        let Some(block)=p.blocks.get(b)else{return false;};
++        if from==0&&block.phis.iter().any(|phi|bit(phi.reg)&!killed!=0){return false;}
++        for inst in &block.insts[from..]{
++            if inst.reads.iter().any(|(r,_)|bit(*r)&!killed!=0){return false;}
++            for (r,_) in &inst.writes{killed|=bit(*r);}
++        }
++        for next in block.exit.successors(){pending.push((next,0,killed));}
++    }
++    true
++}
++
++fn branch(at:usize,to:usize)->u32{
++    let delta=(to as i64-at as i64-4)/4;
++    assert!((i16::MIN as i64..=i16::MAX as i64).contains(&delta));
++    0xbf82_0000|u32::from(delta as i16 as u16)
++}
++fn mov(dst:u32,src:u32)->u32{0x7e00_0200|(dst<<17)|src}
++fn mul(dst:u32,a:u32,b:u32)->u32{0x1000_0000|(dst<<17)|(b<<9)|a}
++fn cmp(op:u32,a:u32,b:u32)->u32{0x7c00_0000|(op<<17)|(b<<9)|a}
++
++pub(super) struct Plan{
++    hooks:[u32;2],
++    trailer:Vec<u32>,
++}
++impl Plan{
++    fn new()->Self{
++        // Original contributor's first trampoline except the final branch
++        // address. Preserve raw texel/exponents prior to the original tint.
++        let mut trailer=vec![
++            0x7e7c_0280,0xf038_0b08,0x0009_3e3e,0xbf8c_3f70,0xd76f_003e,0x04f9_213f,
++            0x7e7e_4f2f,0x107e_7e1c,0x7e7e_4b3f,0x7e82_4f30,0x1082_821d,0x7e82_4b41,
++            0x7e84_4f31,0x1084_841e,0x7e84_4b42,FIRST_ORIGINAL,
++        ];
++        trailer.push(branch(LEN+4*trailer.len(),FIRST+4));
++        let second=LEN+4*trailer.len();
++        trailer.extend([
++            0xf420_009c,0xfa00_0000,0xbf8c_c07f,0xbe80_047e,0x7da4_7cff,0x0400_0200,
++            0x7da4_8081,0x0680_2913,0x0680_8116,0x7c22_8080,0x7e7c_0202,
++            // The contributor saw lux 254-255 only. Limit the experiment
++            // to a small enclosing interval; NaN also fails these compares.
++            cmp(0x13,255,62),240.0f32.to_bits(), // 240 <= lux
++            cmp(0x16,255,62),272.0f32.to_bits(), // 272 >= lux
++            0x107c_7cff,0x4020_0000,
++            // Calculate all three candidates in private VGPRs, not outputs.
++            mul(63,256+62,63),mul(65,256+62,65),mul(66,256+62,66),
++            // Finite classes 3..8 only; if ANY channel is nonfinite, leave
++            // all original emissive outputs alone. Preserve the saved EXEC.
++            mov(64,255),0x1f8,
++            cmp(0x98,256+63,64),cmp(0x98,256+65,64),cmp(0x98,256+66,64),
++            mov(19,256+63),mov(20,256+65),mov(22,256+66),
++            0xbefe_0400,SECOND_ORIGINAL,
++        ]);
++        trailer.push(branch(LEN+4*trailer.len(),SECOND+4));
++        Self{hooks:[branch(FIRST,LEN),branch(SECOND,second)],trailer}
++    }
++    pub(super) fn apply(&self,code:&mut Vec<u8>){
++        assert_eq!(code.len(),LEN);
++        for (at,w) in [FIRST,SECOND].into_iter().zip(self.hooks){
++            code[at..at+4].copy_from_slice(&w.to_le_bytes());
++        }
++        code.extend(self.trailer.iter().flat_map(|w|w.to_le_bytes()));
++    }
++    pub(super) fn feed(&self,f:&mut super::Feed){
++        f.u64(18);
++        f.list(&self.hooks,|f,&w|f.u32(w));
++        f.list(&self.trailer,|f,&w|f.u32(w));
++    }
++}
++pub(super) fn plan(p:&NativeProgram)->Option<Plan>{
++    if p.code.len()!=LEN||super::code_key(&p.code)!=FNV
++        ||!requested(std::env::var("LARP_PHONE_SCREEN_EXPERIMENT").ok().as_deref(),
++            crate::emit::sites::host_no_rt(),crate::emit::sites::missed())
++        ||p.stage!=HwStage::Ps||p.vgprs!=62{return None;}
++    let StageIo::Ps{patches,..}=&p.io else{return None;};
++    if patches.iter().any(|e|{
++        let start=e.offset as usize*4;
++        let Some(end)=start.checked_add(e.code.len()*4)else{return true;};
++        end>END||[FIRST,SECOND].iter().any(|&at|start<at+4&&at<end)
++    }){return None;}
++    if !layout(&p.code)||!ordered(&p.code)||!liveness(&p.code,p.wave64,p.vgprs){return None;}
++    let plan=Plan::new();
++    // Gate on the actual translator accepting the rewritten graph before
++    // enabling either the cache receipt or the patch itself.
++    let mut probe=p.code.clone();super::replace_code(&mut probe);
++    if !ordered(&probe)||!liveness(&probe,p.wave64,p.vgprs){return None;}
++    plan.apply(&mut probe);
++    for host in [false,true]{
++        let Ok(ir)=ir::build_on(&probe,p.wave64,p.vgprs,host)else{return None;};
++        // The second trampoline must never touch the original scalar carry
++        // or VCC. Prove this against the translator's decoded effects.
++        let start=LEN+4*17;
++        if ir.blocks.iter().flat_map(|b|&b.insts).filter(|i|i.machine.offset>=start)
++            .any(|i|i.writes.iter().any(|(r,_)|matches!(r,Reg::Scc|Reg::S(106|107)))){return None;}
++    }
++    Some(plan)
++}
++
++#[cfg(test)]
++mod tests{
++    use super::*;
++    fn synthetic()->Vec<u8>{
++        let mut words=vec![0xbf80_0000u32;LEN/4];
++        words[FIRST/4]=FIRST_ORIGINAL;words[SECOND/4]=SECOND_ORIGINAL;
++        words[END/4]=0xbf81_0000;words[END/4+1..].fill(0xbf9f_0000);
++        words.into_iter().flat_map(u32::to_le_bytes).collect()
++    }
++    fn put(c:&mut[u8],at:usize,w:u32){c[at..at+4].copy_from_slice(&w.to_le_bytes());}
++    #[test]
++    fn phone_experiment_requires_exact_layout_order_and_liveness(){
++        assert!(!requested(None,true,true));assert!(!requested(Some("1"),false,true));
++        assert!(!requested(Some("1"),true,false));assert!(requested(Some("1"),true,true));
++        let c=synthetic();assert!(layout(&c));assert!(ordered(&c));assert!(liveness(&c,true,62));
++        let mut bad=c.clone();put(&mut bad,FIRST,0xbf80_0000);assert!(!layout(&bad));
++        let mut bad=c.clone();put(&mut bad,END+4,0xbf80_0000);assert!(!layout(&bad));
++        let mut bad=c.clone();put(&mut bad,0,branch(0,FIRST+4));assert!(!ordered(&bad));
++        let mut bad=c.clone();put(&mut bad,FIRST+4,branch(FIRST+4,SECOND+4));assert!(!ordered(&bad));
++        let mut bad=c.clone();put(&mut bad,FIRST+4,0xbefe_0400);assert!(!liveness(&bad,true,62));
++        let mut bad=c.clone();put(&mut bad,0,mov(62,128));assert!(!liveness(&bad,true,62));
++        let mut bad=c.clone();put(&mut bad,SECOND+4,mov(1,0));assert!(!liveness(&bad,true,62));
++    }
++    #[test]
++    fn phone_experiment_reference_finite_commit_is_all_or_nothing(){
++        fn output(shape:(u32,u32,u32),lux:f32,old:[f32;3],raw:[f32;3],power:[f32;3])->[f32;3]{
++            if shape!=(512,1024,1)||!(240.0..=272.0).contains(&lux)||!(old.iter().sum::<f32>()>0.0){return old;}
++            let next=std::array::from_fn(|i|(raw[i].log2()*power[i]).exp2()*(lux*2.5));
++            if next.iter().all(|x|x.is_finite()){next}else{old}
++        }
++        let shape=(512,1024,1);let old=[1.0,2.0,3.0];
++        assert_eq!(output(shape,256.0,old,[0.5;3],[2.0;3]),[160.0;3]);
++        for (shape,lux,raw,power) in [
++            ((1920,1088,1),256.0,[0.5;3],[2.0;3]),
++            ((512,1024,2),256.0,[0.5;3],[2.0;3]),
++            (shape,12.0,[0.5;3],[2.0;3]),
++            (shape,f32::NAN,[0.5;3],[2.0;3]),
++            (shape,256.0,[0.0,0.5,0.5],[0.0,2.0,2.0]),
++            (shape,256.0,[0.0,0.5,0.5],[-1.0,2.0,2.0]),
++            (shape,256.0,[f32::NAN,0.5,0.5],[2.0;3]),
++        ]{assert_eq!(output(shape,lux,old,raw,power),old);}
++    }
++    #[test]
++    fn phone_experiment_extended_trampoline_decodes_and_guards_all_channels(){
++        let mut c=synthetic();let plan=Plan::new();plan.apply(&mut c);
++        assert!(c.len()>LEN);
++        let decoded=gfx10::decode(&c).unwrap();
++        let trailer:Vec<_>=decoded.iter().filter(|i|i.offset>=LEN).collect();
++        assert_eq!(trailer.iter().filter(|i|i.name()==Some("v_cmpx_class_f32")).count(),3);
++        let class_last=trailer.iter().rposition(|i|i.name()==Some("v_cmpx_class_f32")).unwrap();
++        for (i,src) in [63,65,66].into_iter().enumerate(){
++            assert_eq!(trailer[class_last-2+i].words,[cmp(0x98,256+src,64)]);
++        }
++        for (i,(dst,src)) in [(19,63),(20,65),(22,66)].into_iter().enumerate(){
++            assert_eq!(trailer[class_last+1+i].words,[mov(dst,256+src)]);
++        }
++        assert_eq!(trailer.last().unwrap().words,[branch(c.len()-4,SECOND+4)]);
++        for host in [false,true]{ir::build_on(&c,true,62,host).expect("synthetic extended CFG/IR");}
++        println!("phone experiment: synthetic extended CFG/IR, three finite masks before any RGB commit, both host wave policies");
++    }
++}
+diff --git a/crates/larp-shader/src/emit/key.rs b/crates/larp-shader/src/emit/key.rs
+index a47550d..93376c9 100644
+--- a/crates/larp-shader/src/emit/key.rs
++++ b/crates/larp-shader/src/emit/key.rs
+@@ -62,6 +62,7 @@ pub const LATER_SWITCHES: &[&str] = &[
+     "LARP_SUBMERGED_VOLUME_COLUMNS",
+     "LARP_SUN_TILE_PACK",
+     "LARP_WATER_TAPS",
++    "LARP_PHONE_SCREEN_EXPERIMENT",
+     "LARP_PLACE_VALUES",
+ ];
+ pub const EMULATION: &[&str] = &[
+diff --git a/crates/larp-shader/src/lib.rs b/crates/larp-shader/src/lib.rs
+index f786ffd..4dee989 100644
+--- a/crates/larp-shader/src/lib.rs
++++ b/crates/larp-shader/src/lib.rs
+@@ -86,6 +86,7 @@ pub fn sources() -> &'static [&'static str] {
+         // lane pairs even without an entry in the rules by hash.
+         include_str!("emit/bitcode/pairs.rs"),
+         include_str!("emit/by_hash.rs"),
++        include_str!("emit/by_hash/phone_experiment.rs"),
+         include_str!("emit/container.rs"),
+         include_str!("emit/counted.rs"),
+         include_str!("emit/f16native.rs"),
+diff --git a/crates/larp-shader/src/native.rs b/crates/larp-shader/src/native.rs
+index 48217ee..45cbe6b 100644
+--- a/crates/larp-shader/src/native.rs
++++ b/crates/larp-shader/src/native.rs
+@@ -175,6 +175,7 @@ impl NativeProgram {
+     pub fn patched_code(&self) -> Vec<u8> {
+         let mut code = self.code.clone();
+         crate::emit::by_hash::replace_code(&mut code);
++        crate::emit::by_hash::experimental_phone_code(self,&mut code);
+         if let StageIo::Ps { patches, .. } = &self.io {
+             for p in patches {
+                 let at = p.offset as usize * 4;
