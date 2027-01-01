@@ -1,6 +1,6 @@
 # Update notes formatting (upstream #1197)
 
-Independent, narrower adaptation of [upstream #1197](https://git.gtahub.st/ClemEsBot1/vodka-continued/pulls/1197) head 4f? (see source attribution below). Exact Legacy release 0.10.2 displays escaped raw Markdown in the forward update dialog, so headings, bullets, tables and code show punctuation rather than structure. The update review now formats a small subset and uses width 580px bounded by 90vw; rollback dialog and installer are unchanged.
+Independent, narrower adaptation of [upstream #1197](https://git.gtahub.st/ClemEsBot1/vodka-continued/pulls/1197) Konungsbok, head `004dda0b6d9897b271cac17c5283dbc24d1adc22`. Exact Legacy release 0.10.2 displays escaped raw Markdown in the forward update dialog, so headings, bullets, tables and code show punctuation rather than structure. The update review now formats a small subset and uses width 580px bounded by 90vw; rollback dialog and installer are unchanged.
 
 Security boundary: every text segment is escaped with the existing `esc`; links/images become copyable plain text, not live links, image requests, data attributes or navigation. No Tauri command, new dependency, remote markup, click handlers or URL-opening capability. Non-recursive inline parser, 65,536-character input cap with visible ellipsis, per-line inline cap 8,192. Unsupported markup remains text; malformed or unfinished code blocks remain escaped. This deliberately does not port the upstream optional external-link feature.
 
