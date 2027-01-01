@@ -1,8 +1,21 @@
 # Maintenance candidate status — 0.10.1 follow-up
 
-Updated 2026-12-31 UTC. The public version remains [0.10.1](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.10.1), based on Continued 1.1.3. This branch contains ordered source-only maintenance changes, not an additional release. Experimental software BVH has not been reintroduced.
+Updated 2027-01-01 UTC. The public version remains [0.10.1](https://github.com/cgz12345/vodka-legacy/releases/tag/v0.10.1), based on Continued 1.1.3. This branch contains ordered source-only maintenance changes, not an additional release. Experimental software BVH has not been reintroduced.
 
-## Exact verified baseline
+## Qualification branch (unpublished 0.10.2)
+
+The 33-leaf integration baseline below is **CI-verified but did not clear physical qualification**. It is a development replay reference, not a player recommendation. A separate, more conservative qualification branch, [`vodka-0102-conservative-dev`](https://github.com/cgz12345/vodka-legacy/tree/vodka-0102-conservative-dev), has passed full Windows CI ([run 53038460691](https://github.com/cgz12345/vodka-legacy/actions/runs/53038460691)). It has not yet passed ordinary physical gameplay acceptance.
+
+| Identity | Conservative qualification build |
+| --- | --- |
+| Wrapper commit | `2bc2a506c6fce97f769b4a6994b7593564436ae6` |
+| Source tree | `64254516e68f8eda12054fb2be9fb9eebf2bf8f0` |
+| BUILD-ID | `31f52fbb7c9f-20261231212525` |
+| Portable ZIP SHA-256 | `530f0d82f8d3a1271c2cee03a1c60bfa8c6cf98e9ee8a8b4bc2b223ac50da8dd` |
+
+The five complete shader-cache profiles, source reconstruction, matching launcher/runtime package and Windows tests were verified for this separate build. See its [scope ledger](https://github.com/cgz12345/vodka-legacy/blob/vodka-0102-conservative-dev/research/release-0102/conservative.md): several experimental resource-lifecycle/paging/sparse backing and upload lookup changes are deferred or narrowed, while supported compatibility and safety work remains. The variants are not interchangeable and neither a CI pass nor a source comparison proves the device-removal issue fixed. No public 0.10.2 release or experimental package distribution is implied. Continue ordinary 0.10.x contributions on `vodka-continued-dev`; do not add research changes to the pinned qualification branch.
+
+## Exact verified integration baseline
 
 The 33-leaf candidate at [workflow run 52973886686](https://github.com/cgz12345/vodka-legacy/actions/runs/52973886686) passed every mandatory Windows build and regression stage, including the exact XeSS failed/plain-to-recovered presentation receipt test, 564 launcher frontend tests (zero failures), complete five-profile 25,904-key manifests, exact source reconstruction and portable package checks. Verified source tree `23aad1d963bacc478c11e927a6e00e3dd2f655b8`, package BUILD-ID `b01dd4316234-20261231135126`, portable ZIP SHA-256 `61d975ac13e8e7c637ce53f8103aa60889fc428daf2619236c1d70f724867875`. Runtime and launcher identities match; both ZIP CRCs and the outer digest independently verified.
 
@@ -24,7 +37,7 @@ The verified 33rd leaf adds [consistent XeSS presentation observations](../resea
 
 ## Physical verification priorities
 
-[Exact 33-leaf physical qualification plan](maintenance-physical-qualification.md) defines the matched build identities, smoke/route/visual checks, optional single-variable tests and report criteria. It is not a dispatched task or a shared trial package.
+[Historical 33-leaf physical qualification plan](maintenance-physical-qualification.md) defines the matched build identities, smoke/route/visual checks, optional single-variable tests and report criteria. It is not a dispatched task or a shared trial package. Its identities are not the conservative qualification build above; use the exact conservative package for its own separate acceptance.
 
 1. **Visuals:** the known bed brightness and local reflection/flicker defects need matched screenshots with the current normal non-RT path at the same scene/camera/settings. No generic lighting fix is claimed. For selfie reports [#346](https://github.com/cgz12345/vodka-legacy/issues/346), [#18](https://github.com/cgz12345/vodka-legacy/issues/18), compare the actual default and working filters, preview freshness and saved gallery images in one matched session. Separate whole-PC freeze reports require existing fault evidence, not deliberate crash repetition.
 2. **Adapter stability:** review actual native AMD 731f/7340/66a1/6fdf/67df (8 GiB class) and Pascal/Volta reports separately. Specific grouped-preparation-off evidence supports the scoped workaround, not every older card. MI50 heads remain unresolved; the two known water shader refusals do not prove a head failure. Radeon VII 66af Wine/RADV ring remains a bounded opt-in candidate, not a verified speedup.
