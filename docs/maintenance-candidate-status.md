@@ -15,7 +15,11 @@ The 33-leaf integration baseline below is **CI-verified but did not clear physic
 
 The five complete shader-cache profiles, source reconstruction, matching launcher/runtime package and Windows tests were verified for this separate build. See its [scope ledger](https://github.com/cgz12345/vodka-legacy/blob/vodka-0102-conservative-dev/research/release-0102/conservative.md): several experimental resource-lifecycle/paging/sparse backing and upload lookup changes are deferred or narrowed, while supported compatibility and safety work remains. The variants are not interchangeable and neither a CI pass nor a source comparison proves the device-removal issue fixed. No public 0.10.2 release or experimental package distribution is implied. Continue ordinary 0.10.x contributions on `vodka-continued-dev`; do not add research changes to the pinned qualification branch.
 
-## Exact verified integration baseline
+## Latest verified integration leaf (34)
+
+[Windows CI run 53077062732](https://github.com/cgz12345/vodka-legacy/actions/runs/53077062732) passed all stages for the cumulative 34-leaf source tree `967148948c2bf89a77372d65bd4b6dc359b353ef`, portable BUILD-ID `73bfb41de270-20270101025641`, portable ZIP SHA256 `49bddbf3f41f78db1e1859779d6102549dceb20c539966ca87925e7e135d7fe9` and five complete 25,904-key cache profiles. [#384 DittoSR configuration hint](../research/ditto-fg-hint-384/README.md) fixes launcher guidance and the 2× tooltip; both actual new frontend tests passed within 566/566. It does not change runtime backend decisions or prove DittoSR FG compatibility. The new screenshot confirms actual TAAU fallback and unavailable FG, despite selected DittoSR, with Focus corruption still present. This is not a release qualification or a change to the pinned conservative candidate.
+
+## Prior verified integration baseline (33)
 
 The 33-leaf candidate at [workflow run 52973886686](https://github.com/cgz12345/vodka-legacy/actions/runs/52973886686) passed every mandatory Windows build and regression stage, including the exact XeSS failed/plain-to-recovered presentation receipt test, 564 launcher frontend tests (zero failures), complete five-profile 25,904-key manifests, exact source reconstruction and portable package checks. Verified source tree `23aad1d963bacc478c11e927a6e00e3dd2f655b8`, package BUILD-ID `b01dd4316234-20261231135126`, portable ZIP SHA-256 `61d975ac13e8e7c637ce53f8103aa60889fc428daf2619236c1d70f724867875`. Runtime and launcher identities match; both ZIP CRCs and the outer digest independently verified.
 
