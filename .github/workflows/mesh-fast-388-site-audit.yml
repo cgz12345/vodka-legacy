@@ -1,0 +1,94 @@
+name: "Research: mesh fast vertex refusal ISA site"
+on:
+  workflow_dispatch:
+  push:
+    branches: [vodka-continued-dev]
+    paths:
+      - '.github/workflows/mesh-fast-388-site-audit.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify-and-build:
+    runs-on: windows-2025
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Preserve the exact source bytes
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: research/mesh-fast-388
+      - name: Verify exact 0.10.2 release source and ordered maintenance leaves
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.10.2 --repo $env:GITHUB_REPOSITORY --pattern vodka-legacy-v0.10.2-source.zip --dir .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $zip = 'vodka-legacy-v0.10.2-source.zip'
+          if ((Get-FileHash $zip).Hash.ToLowerInvariant() -cne '8b237914d25aefcf44ef7c0eafc6e24d3936a750149442df442d6872a6827ea2') { throw 'Release source digest mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath source
+          git -C source init -q
+          git -C source config core.autocrlf false
+          git -C source add -f -- .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $exec = @('linux/build-native.sh','linux/build.sh','linux/common.sh','linux/fetch-ffx.sh','linux/run.sh','linux/setup.sh','linux/tests/fetch-ffx.sh','linux/tests/launcher.sh')
+          git -C source update-index --chmod=+x -- $exec
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((git -C source write-tree) -cne '64254516e68f8eda12054fb2be9fb9eebf2bf8f0') { throw 'Archive tree mismatch' }
+          git -C source config user.name 'Vodka Legacy CI'
+          git -C source config user.email 'ci@example.invalid'
+          git -C source commit --no-gpg-sign -qm 'Exact archived 0.10.2 release source'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $patches = @(
+            @{ Path='research/mesh-fast-388/source-site.patch'; Sha='0cc9e081e65b5cfa0e289d449ebf718a7d85614b0bcf2148427ec1a1c5776790'; Tree='fc3cf4e85c4ed2c6af5463ba47bc9d4ec161afd1' }
+          )
+          foreach ($entry in $patches) {
+            $patch = (Resolve-Path $entry.Path).Path
+            if ((Get-FileHash $patch).Hash.ToLowerInvariant() -cne $entry.Sha) { throw 'Patch mismatch' }
+            git -C source apply --index $patch
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            if ((git -C source write-tree) -cne $entry.Tree) { throw 'Patched tree mismatch' }
+          }
+          git -C source diff --cached --check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git -C source commit --no-gpg-sign -qm 'Internal mesh refusal site audit, not published'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git -C source rev-parse HEAD 'HEAD^{tree}' | Set-Content source-identity.txt
+          if (git -C source status --porcelain) { throw 'Dirty candidate' }
+      - name: Require official SDK DXIL validator
+        run: |
+          $kits = "${env:ProgramFiles(x86)}\Windows Kits\10\bin"
+          $dll = Get-ChildItem "$kits\*\x64\dxil.dll" | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $dll) { throw 'SDK DXIL validator unavailable' }
+          $sig = Get-AuthenticodeSignature -LiteralPath $dll.FullName
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch '^CN=Microsoft Corporation(,|$)') { throw 'Unverified SDK validator' }
+          "LARP_DXIL=$($dll.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Real GFX10 translation and validator checks
+        working-directory: source
+        run: |
+          $tests=@(
+            'emit::shader::vertex_wave_refusal_keeps_first_actual_isa_site_and_family',
+            'emit::shader::vertex_wave_refusal_names_intrinsic_without_relaxing_guard',
+            'emit::mesh_emu::tests::fast_mesh_fixture_emits_index_and_vertex_shaders',
+            'emit::mesh_emu::tests::fast_mesh_refuses_shared_memory_and_restores_translation_scope',
+            'emit::shader::tests::heap_handle_first_lane_pixel_only',
+            'sources_completeness_tests::sources_includes_emit_abi_and_every_non_table_translator_file'
+          )
+          foreach ($test in $tests) {
+            cargo test --locked -p larp-shader --lib $test -- --exact --nocapture 2>&1 | Tee-Object -FilePath ../one-test.log
+            $rc=$LASTEXITCODE
+            Get-Content ../one-test.log | Add-Content ../shader-tests.log
+            if ($rc) { exit $rc }
+            if (-not (Select-String -Path ../one-test.log -SimpleMatch "test $test ... ok") -or -not (Select-String -Path ../one-test.log -SimpleMatch 'test result: ok. 1 passed; 0 failed; 0 ignored')) { throw "Exact test missing: $test" }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: internal-mesh-fast-388-site-tests-${{ github.sha }}
+          path: |
+            source-identity.txt
+            shader-tests.log
+          if-no-files-found: error

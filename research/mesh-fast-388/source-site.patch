@@ -1,0 +1,120 @@
+diff --git a/crates/larp-shader/src/emit/lower.rs b/crates/larp-shader/src/emit/lower.rs
+index ef3a912..065fc90 100644
+--- a/crates/larp-shader/src/emit/lower.rs
++++ b/crates/larp-shader/src/emit/lower.rs
+@@ -5722,7 +5722,7 @@ impl<'a> Lower<'a> {
+         let root_uavs = self.s.root_uavs.iter().map(|r| r.0).collect();
+         let cmp_samplers = self.s.cmp_samplers;
+         if let Some(vs) = &self.vs {
+-            if let Some(why) = self.s.refused { return Err(unsupported(0, why)); }
++            if let Some(why) = self.s.refused { return Err(unsupported(self.s.refused_offset, why)); }
+             if self.s.lds_dwords != 0 || self.s.uses_lds() { return Err(unsupported(0, "mesh vertex mode: thread-group shared memory")); }
+             if self.writes_uavs { return Err(unsupported(0, "mesh vertex mode: UAV writes")); }
+             self.s.threads = None;
+@@ -10390,6 +10390,15 @@ impl<'a> Lower<'a> {
+     // ---- instructions ----
+ 
+     fn inst(&mut self, b: usize, i: usize) -> Result<(), Stop> {
++        if !self.s.vertex_lanes { return self.inst_body(b,i); }
++        let inst=&self.x.p.blocks[b].insts[i];
++        let previous=self.s.vertex_site.replace((inst.machine.offset,inst.name()));
++        let result=self.inst_body(b,i);
++        self.s.vertex_site=previous;
++        result
++    }
++
++    fn inst_body(&mut self, b: usize, i: usize) -> Result<(), Stop> {
+         let inst: &'a Inst = &self.x.p.blocks[b].insts[i];
+         let offset = inst.machine.offset;
+         self.cur_inst = i;
+diff --git a/crates/larp-shader/src/emit/shader.rs b/crates/larp-shader/src/emit/shader.rs
+index 8cd4811..40a21c4 100644
+--- a/crates/larp-shader/src/emit/shader.rs
++++ b/crates/larp-shader/src/emit/shader.rs
+@@ -435,6 +435,10 @@ pub(crate) struct Shader {
+     emu_uav1: Option<V>,
+     pub vertex_lanes: bool,
+     pub refused: Option<&'static str>,
++    /// Original machine instruction currently lowered as a vertex. A
++    /// synthetic operation outside one has no source site.
++    pub vertex_site: Option<(usize,&'static str)>,
++    pub refused_offset: usize,
+ }
+ 
+ impl Shader {
+@@ -541,6 +545,8 @@ impl Shader {
+             emu_uav1: None,
+             vertex_lanes: false,
+             refused: None,
++            vertex_site: None,
++            refused_offset: 0,
+         }
+     }
+ 
+@@ -722,7 +728,11 @@ impl Shader {
+     ) -> V {
+         #[cfg(test)]
+         record(|| name.to_owned());
+-        if self.vertex_lanes && self.refused.is_none() { self.refused = vertex_refusal(name); }
++        if self.vertex_lanes && self.refused.is_none()
++            && let Some(why)=vertex_refusal(name) {
++            self.refused_offset=self.vertex_site.map_or(0,|(offset,_)|offset);
++            self.refused=Some(vertex_refusal_context(why,name,self.vertex_site.map(|(_,opcode)|opcode)));
++        }
+         // A buffer offset or element index stays below 2 GiB of bytes.
+         // Offsets the title computes from data wrap to near 2^32 (a record
+         // before the first, `(x - 1) * stride`); the console reads zeros
+@@ -2630,6 +2640,19 @@ pub(crate) fn recording<T>(f: impl FnOnce() -> T) -> (T, Vec<String>) {
+ // Keep the entire previous wave refusal surface. Report the precise DXIL
+ // intrinsic family so future source-backed work can distinguish lane-layout
+ // queries, uniform broadcasts, and genuine cross-lane reductions.
++/// Only improves the existing refusal receipt. No operation previously
++/// refused is accepted. Distinguish an original lane read from a scalar
++/// load or a lowering-generated broadcast at a different instruction.
++fn vertex_refusal_context(why:&'static str, intrinsic:&str, original:Option<&'static str>)->&'static str {
++    if !intrinsic.starts_with("waveReadLaneFirst") { return why; }
++    match original {
++        Some("v_readfirstlane_b32")=>"mesh vertex mode: a wave operation (waveReadLaneFirst), original v_readfirstlane_b32",
++        Some(op) if op.starts_with("s_load_dword")=>"mesh vertex mode: a wave operation (waveReadLaneFirst), scalar load address",
++        Some(_)=>"mesh vertex mode: a wave operation (waveReadLaneFirst), lowered at another ISA instruction",
++        None=>"mesh vertex mode: a wave operation (waveReadLaneFirst), no active ISA site",
++    }
++}
++
+ fn vertex_refusal(name: &str) -> Option<&'static str> {
+     if name.starts_with("wave") {
+         let family = name.split('.').next().unwrap_or(name);
+@@ -2689,3 +2712,33 @@ fn vertex_wave_refusal_names_intrinsic_without_relaxing_guard() {
+         assert_eq!(vertex_refusal(name),None);
+     }
+ }
++
++
++#[test]
++fn vertex_wave_refusal_keeps_first_actual_isa_site_and_family() {
++    for (site,expected,offset) in [
++        (Some((0x120,"v_readfirstlane_b32")),"original v_readfirstlane_b32",0x120),
++        (Some((0x240,"s_load_dwordx4")),"scalar load address",0x240),
++        (Some((0x380,"buffer_load_dword")),"lowered at another ISA instruction",0x380),
++        (None,"no active ISA site",0),
++    ] {
++        let mut sh=Shader::new(false);
++        sh.vertex_lanes=true;
++        sh.vertex_site=site;
++        let x=sh.m.i32(3);
++        sh.op(sh.entry,"waveReadLaneFirst.i32",Attr::NoUnwind,sh.t.i32,118,&[x]);
++        assert!(sh.refused.unwrap().contains(expected));
++        assert_eq!(sh.refused_offset,offset);
++        let first=sh.refused;
++        sh.vertex_site=Some((0x444,"v_readlane_b32"));
++        let lane=sh.m.i32(0);
++        sh.op(sh.entry,"waveReadLaneAt.i32",Attr::NoUnwind,sh.t.i32,117,&[x,lane]);
++        assert_eq!(sh.refused,first);
++        assert_eq!(sh.refused_offset,offset);
++    }
++    let mut ordinary=Shader::new(false);
++    ordinary.vertex_site=Some((0x38,"v_readfirstlane_b32"));
++    let x=ordinary.m.i32(1);
++    ordinary.op(ordinary.entry,"waveReadLaneFirst.i32",Attr::NoUnwind,ordinary.t.i32,118,&[x]);
++    assert!(ordinary.refused.is_none());
++}

@@ -1,0 +1,140 @@
+{
+  "source_sha256": "ff58a77ecdf0d79cf59e5936adafca263b9ab8adca9f9b950903c42027486efe",
+  "mesh_windows": 181,
+  "per_frame": {
+    "direct": {
+      "median": 2465.0,
+      "min": 135.0,
+      "max": 7214.0
+    },
+    "indirect": {
+      "median": 15442.0,
+      "min": 1327.0,
+      "max": 31195.0
+    },
+    "flushes": {
+      "median": 846.0,
+      "min": 59.0,
+      "max": 1592.0
+    },
+    "avg_batch": {
+      "median": 20.5,
+      "min": 14.8,
+      "max": 25.1
+    },
+    "arena_ovf": {
+      "median": 315.0,
+      "min": 8.0,
+      "max": 605.0
+    },
+    "fast_direct": {
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "fast_indirect": {
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "global_barriers": {
+      "median": 923.0,
+      "min": 61.0,
+      "max": 1954.0
+    },
+    "scoped_barriers": {
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "imm_global": {
+      "median": 232.0,
+      "min": 0.0,
+      "max": 747.0
+    },
+    "indexed_unpack": {
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "prep_skipped": {
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    }
+  },
+  "windows_with_any_fast": 0,
+  "flush_reason_windows": 181,
+  "flush_reasons_per_frame": {
+    "slot_reuse": {
+      "median": 355.0,
+      "min": 35.28,
+      "max": 983.6
+    },
+    "item_limit": {
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "arena_full": {
+      "median": 314.56,
+      "min": 7.65,
+      "max": 605.0
+    },
+    "ordering": {
+      "median": 187.33,
+      "min": 16.48,
+      "max": 386.5
+    }
+  },
+  "sampled_compiler_refusals": [
+    {
+      "shader_id": "1e13959d3994867d",
+      "reason": "vertex translation",
+      "detail": "GFX10 code at 0x0: mesh vertex mode: a wave operation (waveReadLaneFirst) is not supported",
+      "reported_count": 128
+    },
+    {
+      "shader_id": "db902ac0ed75b2da",
+      "reason": "vertex translation",
+      "detail": "GFX10 code at 0x0: mesh vertex mode: a wave operation (waveReadLaneFirst) is not supported",
+      "reported_count": 256
+    },
+    {
+      "shader_id": "cf106b04abd3cc46",
+      "reason": "vertex translation",
+      "detail": "GFX10 code at 0x0: mesh vertex mode: a wave operation (waveReadLaneFirst) is not supported",
+      "reported_count": 512
+    },
+    {
+      "shader_id": "d06e7bde0d8047d9",
+      "reason": "vertex translation",
+      "detail": "GFX10 code at 0x0: mesh vertex mode: a wave operation (waveReadLaneFirst) is not supported",
+      "reported_count": 1024
+    },
+    {
+      "shader_id": "65e06b3804772d75",
+      "reason": "vertex translation",
+      "detail": "GFX10 code at 0x0: mesh vertex mode: a wave operation (waveReadLaneFirst) is not supported",
+      "reported_count": 2048
+    },
+    {
+      "shader_id": "bfaaaea8b4941b47",
+      "reason": "vertex translation",
+      "detail": "GFX10 code at 0x0: mesh vertex mode: a wave operation (waveReadLaneFirst) is not supported",
+      "reported_count": 4096
+    },
+    {
+      "shader_id": "7010bdcf354a0691",
+      "reason": "vertex translation",
+      "detail": "GFX10 code at 0x0: mesh vertex mode: a wave operation (waveReadLaneFirst) is not supported",
+      "reported_count": 8192
+    },
+    {
+      "shader_id": "9963616517ea7bab",
+      "reason": "title eligibility",
+      "detail": "replacement, writes, root UAV, or quad stage",
+      "reported_count": 1
+    }
+  ]
+}
