@@ -1,0 +1,80 @@
+diff --git a/apps/larp/src/main.rs b/apps/larp/src/main.rs
+index e3209f7..efad560 100644
+--- a/apps/larp/src/main.rs
++++ b/apps/larp/src/main.rs
+@@ -263,7 +263,8 @@ enum Command {
+         stream_budget: Option<u64>,
+         /// The budget of the card's memory the layer goes by, in MB, in
+         /// place of the system's where it is lower: for a card other
+-        /// programs share, or to run as a smaller card.
++        /// programs share, or to run as a smaller card. Values below 512 MB
++        /// are ignored (use LARP_PRETEND_BUDGET_MB for diagnostic caps).
+         #[arg(long, value_name = "MB")]
+         card_budget: Option<u64>,
+         /// Arguments for the title, after `--` (it reads the whole command
+diff --git a/crates/larp-gpu/src/cardmem.rs b/crates/larp-gpu/src/cardmem.rs
+index b72b648..43d462b 100644
+--- a/crates/larp-gpu/src/cardmem.rs
++++ b/crates/larp-gpu/src/cardmem.rs
+@@ -102,7 +102,7 @@ static ASKED: AtomicU64 = AtomicU64::new(0);
+ 
+ // Continued #1020: a launch cap may come from either supported environment
+ // override or the existing CLI option. It is always a cap, never a synthetic
+-// DXGI budget. Keep the smallest positive representable explicit value.
++// DXGI budget. Keep the smallest valid representable explicit value.
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+ #[repr(u8)]
+ pub enum LaunchBudgetSource { Cli = 1, CardEnv = 2, PretendEnv = 3 }
+@@ -135,13 +135,23 @@ fn env_budget_bytes(raw: &str) -> Option<u64> {
+     valid_budget_bytes(raw.trim().parse().ok()?)
+ }
+ 
++// Match the launcher’s ordinary Card budget minimum. A deliberately
++// constrained diagnostic PRETEND_BUDGET_MB remains a separate policy.
++const MIN_LAUNCH_BUDGET_MB: u64 = 512;
++
++fn launch_budget_bytes(mb: u64) -> Option<u64> {
++    (mb >= MIN_LAUNCH_BUDGET_MB).then_some(mb).and_then(valid_budget_bytes)
++}
++
+ /// Resolve explicit launch caps in bytes, before the first budget sample.
+ /// Ties keep CLI, then CardEnv, then PretendEnv for reproducible receipts.
++/// Ordinary caps below 512 MiB are ignored; the diagnostic cap may be smaller.
+ pub fn resolve_launch_budget(cli: Option<u64>, card_env: Option<&str>, pretend_env: Option<&str>)
+     -> Option<(u64, LaunchBudgetSource)> {
+     [
+-        cli.and_then(valid_budget_bytes).map(|b| (b, LaunchBudgetSource::Cli)),
+-        card_env.and_then(env_budget_bytes).map(|b| (b, LaunchBudgetSource::CardEnv)),
++        cli.and_then(launch_budget_bytes).map(|b| (b, LaunchBudgetSource::Cli)),
++        card_env.and_then(|raw| launch_budget_bytes(raw.trim().parse().ok()?))
++            .map(|b| (b, LaunchBudgetSource::CardEnv)),
+         pretend_env.and_then(env_budget_bytes).map(|b| (b, LaunchBudgetSource::PretendEnv)),
+     ].into_iter().flatten().min_by_key(|&(b, _)| b)
+ }
+@@ -1523,6 +1533,26 @@ mod tests {
+         assert_eq!(governor.update(8192*mib, 4096*mib, explicit, Instant::now()), explicit);
+     }
+ 
++    #[test]
++    fn ordinary_launch_caps_reject_below_launcher_minimum_but_keep_diagnostic_caps() {
++        use LaunchBudgetSource::*;
++        let mib = 1u64 << 20;
++        for mb in [1, 128, 511] {
++            let raw = mb.to_string();
++            assert_eq!(resolve_launch_budget(Some(mb), Some(&raw), None), None);
++            assert_eq!(resolve_launch_budget(Some(6144), Some(&raw), None), Some((6144*mib, Cli)));
++            assert_eq!(resolve_launch_budget(Some(mb), Some("512"), None), Some((512*mib, CardEnv)));
++            assert_eq!(resolve_launch_budget(None, None, Some(&raw)), Some((mb*mib, PretendEnv)));
++            assert_eq!(resolve_launch_budget(Some(512), Some("512"), Some(&raw)), Some((mb*mib, PretendEnv)));
++        }
++        assert_eq!(resolve_launch_budget(Some(512), Some("512"), None), Some((512*mib, Cli)));
++        assert_eq!(resolve_launch_budget(None, Some(" 512 "), None), Some((512*mib, CardEnv)));
++        assert_eq!(resolve_launch_budget(None, Some("17592186044416"), None), None);
++        assert_eq!(resolve_launch_budget(None, Some("511"), Some("0")), None);
++        assert_eq!(capped_budget(0, 512*mib), 0);
++        assert_eq!(capped_budget(256*mib, 512*mib), 256*mib);
++    }
++
+     #[test]
+     fn launch_cap_can_only_lower_a_known_budget() {
+         assert_eq!(capped_budget(0, 7 * GIB), 0);
