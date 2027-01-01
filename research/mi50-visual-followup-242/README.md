@@ -51,3 +51,8 @@ Windows warning reports only 1 GB of commit remaining; 21 GB **process** commit,
 ## 12:07 UTC: phone display missing
 
 [Mac1-ma’s ordinary-play screenshot](https://github.com/cgz12345/vodka-legacy/issues/242#issuecomment-8280635280) (PNG 3838×2158, SHA-256 `f6df1c8e8a2902beb6f41edfed6e9cc9a9d8b1f1b77a818ccbb30e43ee7f774f`) visually shows a dark phone display with faint reflected scene highlights, while the phone body, hand, environment, and external interaction prompts are drawn. No fresh log or exact new configuration supplied; prior reported installation was stock 0.10.2. The phone content is not visible. This corroborates an existing symptom class ([#385](https://github.com/cgz12345/vodka-legacy/issues/385)); it does not establish the same shader/material cause or that an emissive correction alone restores UI content. No further player test needed. Material-specific proposal remains under separate source review; do not indiscriminately brighten all emissive surfaces or change the geometry path on this evidence.
+
+
+## 13:25 UTC: ghosting observation
+
+[Mac1-ma](https://github.com/cgz12345/vodka-legacy/issues/242#issuecomment-8281996600) reports ghosting during ordinary play without new video or screenshot, suggests GCN5.1 compatibility. No actual FG setting, temporal stage or scene in this report. Track separately from facial fractures/phone content; temporal accumulation, motion vectors and FG are different possible causes. [Reply](https://github.com/cgz12345/vodka-legacy/issues/242#issuecomment-8282133328) asks only if already known whether FG was enabled, no new test or video. GCN-wide cause not established, no patch from this observation alone.
