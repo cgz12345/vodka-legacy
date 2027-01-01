@@ -1,0 +1,71 @@
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index ddd41cb..60c5b48 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -5287,6 +5287,7 @@ fn create(
+         if usage == HostUse::Gameplay {
+             crate::cardmem::select_vega_budget(desc.VendorId, desc.DeviceId,
+                 desc.DedicatedVideoMemory as u64, crate::barriers::legacy::enabled(), crate::vendor::runs_under_wine());
++            nv_wine_cache_notice(desc.VendorId, on_wine());
+         }
+         // Gameplay can initialize Streamline below. Prime before any SDK
+         // has a chance to compile a pipeline, just as in offline preparation.
+@@ -24303,6 +24304,58 @@ unsafe extern "system" {
+     ) -> i32;
+ }
+ 
++// Continued #735 (adapted from Darner fb45ca62cf by jensmonne):
++// an explicitly small Linux driver disk cache may cause repeat pipeline
++// compilation despite a warm application cache. This is a diagnostic,
++// not a measurement of driver cache contents, capacity, or eviction.
++const NV_CACHE_NOTICE_BYTES: u64 = 3_000_000_000;
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++enum NvWineCacheNotice { Disabled, Unspecified, Invalid, Small(u64) }
++
++fn nv_wine_cache_status(vendor: u32, wine: bool, enabled: Option<&str>, size: Option<&str>) -> Option<NvWineCacheNotice> {
++    if vendor != crate::vendor::NVIDIA || !wine { return None; }
++    if enabled.is_some_and(|v| v.trim() == "0") {
++        return Some(NvWineCacheNotice::Disabled);
++    }
++    let Some(size) = size else { return Some(NvWineCacheNotice::Unspecified); };
++    match size.trim().parse::<u64>() {
++        Ok(bytes) if bytes < NV_CACHE_NOTICE_BYTES => Some(NvWineCacheNotice::Small(bytes)),
++        Ok(_) => None,
++        Err(_) => Some(NvWineCacheNotice::Invalid),
++    }
++}
++
++fn nv_wine_cache_notice(vendor: u32, wine: bool) {
++    if vendor != crate::vendor::NVIDIA || !wine { return; }
++    let enabled = std::env::var("__GL_SHADER_DISK_CACHE").ok();
++    let size = std::env::var("__GL_SHADER_DISK_CACHE_SIZE").ok();
++    static SAID: std::sync::Once = std::sync::Once::new();
++    if let Some(notice) = nv_wine_cache_status(vendor, wine, enabled.as_deref(), size.as_deref()) {
++        SAID.call_once(|| tracing::info!(?notice, suggested_bytes = 4026531840u64,
++            "NVIDIA Wine/Proton driver shader disk cache may be disabled or small; repeated pipeline compilation is possible. Check the driver cache configuration and available disk space before adjusting launch options (unchanged by Legacy)"));
++    }
++}
++
++#[test]
++fn nvidia_wine_shader_cache_notice_is_scoped_and_distinguishes_unknown_size() {
++    use NvWineCacheNotice::*;
++    let nv = crate::vendor::NVIDIA;
++    let st = |enabled, size| nv_wine_cache_status(nv, true, enabled, size);
++    assert_eq!(st(None, None), Some(Unspecified));
++    assert_eq!(st(None, Some("not-a-number")), Some(Invalid));
++    assert_eq!(st(None, Some("18446744073709551616")), Some(Invalid));
++    assert_eq!(st(None, Some("0")), Some(Small(0)));
++    assert_eq!(st(None, Some("1073741824")), Some(Small(1073741824)));
++    assert_eq!(st(Some("0"), Some("4026531840")), Some(Disabled));
++    assert_eq!(st(Some("1"), Some("2999999999")), Some(Small(2999999999)));
++    assert_eq!(st(None, Some("3000000000")), None);
++    assert_eq!(st(None, Some(" 4026531840 ")), None);
++    assert_eq!(nv_wine_cache_status(nv, false, Some("0"), None), None);
++    assert_eq!(nv_wine_cache_status(crate::vendor::AMD, true, Some("0"), None), None);
++    assert_eq!(nv_wine_cache_status(0x8086, true, None, None), None);
++}
++
+ static WINE: OnceLock<bool> = OnceLock::new();
+ 
+ /// Device selection probes Wine before publishing the device. Recording
