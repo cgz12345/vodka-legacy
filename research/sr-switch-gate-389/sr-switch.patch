@@ -1,0 +1,302 @@
+diff --git a/crates/larp-gpu/src/cardmem.rs b/crates/larp-gpu/src/cardmem.rs
+index 43d462b..b462093 100644
+--- a/crates/larp-gpu/src/cardmem.rs
++++ b/crates/larp-gpu/src/cardmem.rs
+@@ -420,6 +420,14 @@ pub(crate) fn figures() -> Option<Figures> {
+     look().figures
+ }
+ 
++/// A recent existing frame sample for optional settings admission. Never
++/// starts a fresh DXGI query or advances placement/sample bookkeeping.
++pub(crate) fn recent_switch_figures() -> Option<Figures> {
++    let look = LOOK.try_lock().ok()?;
++    if look.at?.elapsed() > Duration::from_millis(500) { return None; }
++    look.figures
++}
++
+ /// The texture detail the player asked for (`larp_game` `settings.rs`
+ /// `Target::TextureDetail`): how many levels below the title's choice every
+ /// streamed texture is asked for, 0 to 2. The title's own band choice is
+diff --git a/crates/larp-gpu/src/dlss.rs b/crates/larp-gpu/src/dlss.rs
+index 34ec0f6..6f4b321 100644
+--- a/crates/larp-gpu/src/dlss.rs
++++ b/crates/larp-gpu/src/dlss.rs
+@@ -55,6 +55,7 @@ use crate::console::Console;
+ use crate::object::This;
+ 
+ mod bias_mask;
++mod live_switch;
+ pub mod nr;
+ 
+ /// The title's upscaler is answered by DLSS or FSR where the host has one
+@@ -439,7 +440,7 @@ pub fn status() -> String {
+     }
+     match TAKEN.load(Relaxed) {
+         taken if taken != NOT_TAKEN && taken != asked_for() => {
+-            said.push(if live() { "Waits for the title's frame reset." } else { "Taken at the next start." }.to_owned());
++            said.push(if live() { live_switch::waiting().unwrap_or("Waits for the title's frame reset.") } else { "Taken at the next start." }.to_owned());
+         }
+         taken if taken != NOT_TAKEN && native_fallback(taken) => {
+             said.push("Series S native mode unavailable. Using Quality.".to_owned());
+@@ -481,7 +482,10 @@ pub fn render_frame_begins() {
+     let can_ask = request != 0 && taken != NOT_TAKEN;
+     let end_raw = crate::rrraw::state::frame_begins(can_ask);
+     let scale_waits = own_scale_waits(upscaler_of(taken), OWN_SCALE.load(Relaxed), OWN_TAKEN.load(Relaxed));
+-    if can_ask && (end_raw || taken != asked_for() || scale_waits) {
++    if !can_ask { return; }
++    let asked = asked_for();
++    let admitted = live_switch::allowed(taken, asked, end_raw);
++    if end_raw || (taken != asked && admitted) || scale_waits {
+         // SAFETY: the title's global in its mapped image, a byte its own
+         // code sets to 1 (`frame_reset_request`) and reads on its update
+         // and render threads.
+@@ -530,10 +534,12 @@ pub fn resetting() {
+     TEMPORAL_EPOCH.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+     SIZES.store(0, Relaxed);
+     crate::slotfree::frame_reset();
+-    crate::rrraw::frame_reset();
++    let raw_ended = crate::rrraw::frame_reset();
+     crate::rr::reset_guides(None);
+     OWN_TAKEN.store(OWN_SCALE.load(Relaxed), Relaxed);
+-    let asked = asked_for();
++    let requested = asked_for();
++    let current = TAKEN.load(Relaxed);
++    let asked = if live_switch::allowed(current, requested, raw_ended) { requested } else { current };
+     let active = wanted() && NOT_USED.get().is_none() && upscaler_of(asked) != OWN;
+     crate::mip_bias::set_scale(active.then(|| f32::from_bits(asked as u32)));
+     let was = TAKEN.swap(asked, Relaxed);
+@@ -542,6 +548,7 @@ pub fn resetting() {
+         crate::rr::release_guides();
+     }
+     if was != asked {
++        live_switch::applied(was, asked);
+         tracing::info!(
+             upscaler = name(upscaler_of(asked)),
+             scale = f32::from_bits(asked as u32),
+diff --git a/crates/larp-gpu/src/dlss/live_switch.rs b/crates/larp-gpu/src/dlss/live_switch.rs
+new file mode 100644
+index 0000000..e3cb809
+--- /dev/null
++++ b/crates/larp-gpu/src/dlss/live_switch.rs
+@@ -0,0 +1,167 @@
++//! #389: admission of optional live external-upscaler selection changes on
++//! the observed low-memory native RX5600XT path. Never delays an actual
++//! title-required reset or frees GPU resources. Keep the latest preference.
++use std::sync::{Mutex,OnceLock};
++use std::sync::atomic::{AtomicBool,AtomicU8,Ordering::Relaxed};
++use std::time::{Duration,Instant};
++
++const MIB:u64=1<<20;
++const SETTLE:Duration=Duration::from_millis(350);
++const AFTER_CHANGE:Duration=Duration::from_secs(2);
++const RETIRED_LIMIT:u64=256*MIB;
++const EXCESS_LIMIT:u64=1024*MIB;
++
++#[derive(Clone,Copy,Debug,PartialEq,Eq)]
++#[repr(u8)]
++enum Hold{Settle=1,Recent=2,Retired=3,Unknown=4,Pressure=5}
++
++#[derive(Default)]
++struct Gate{
++    desired:Option<(u64,Instant)>,
++    changed:Option<Instant>,
++}
++impl Gate{
++    fn decide(&mut self,taken:u64,asked:u64,now:Instant,retired:Option<u64>,memory:Option<(u64,u64)>)->Result<(),Hold>{
++        if taken==asked{self.desired=None;return Ok(());}
++        if self.desired.is_none_or(|(value,_)|value!=asked){self.desired=Some((asked,now));}
++        let (_,since)=self.desired.expect("pending selection");
++        if now.saturating_duration_since(since)<SETTLE{return Err(Hold::Settle);}
++        if self.changed.is_some_and(|at|now.saturating_duration_since(at)<AFTER_CHANGE){
++            return Err(Hold::Recent);
++        }
++        match retired{
++            Some(bytes) if bytes>=RETIRED_LIMIT=>return Err(Hold::Retired),
++            None=>return Err(Hold::Unknown),
++            _=>{}
++        }
++        // The observed card can already exceed its soft budget in a
++        // playable scene. Do not equate ordinary over-budget usage with
++        // failure; defer only extreme excess or unknown recent evidence.
++        // A released tag is not proof that DXGI reclaimed residency.
++        match memory{
++            Some((budget,used)) if budget!=0=>{
++                if used>budget.saturating_add(EXCESS_LIMIT){return Err(Hold::Pressure);}
++            }
++            _=>return Err(Hold::Unknown),
++        }
++        Ok(())
++    }
++    fn applied(&mut self,now:Instant){self.changed=Some(now);self.desired=None;}
++}
++
++static GATE:Mutex<Gate>=Mutex::new(Gate{desired:None,changed:None});
++static TRACKED:AtomicBool=AtomicBool::new(false);
++static WAIT:AtomicU8=AtomicU8::new(0);
++
++fn scope_for(native_731f:bool,dedicated:u64,off:bool)->bool{
++    native_731f&&!off&&(5*1024*MIB..=6656*MIB).contains(&dedicated)
++}
++fn scoped()->bool{
++    static OFF:OnceLock<bool>=OnceLock::new();
++    let off=*OFF.get_or_init(||larp_core::switch::is_off(std::env::var("LARP_SR_SWITCH_GUARD").ok().as_deref()));
++    let native=crate::vendor::rdna1_731f_arena_candidate();
++    if !native||off{return false;}
++    scope_for(native,crate::host::host_if_initialized().map_or(0,|h|h.adapter_memory()),off)
++}
++
++fn external_change(taken:u64,asked:u64)->bool{
++    taken!=super::NOT_TAKEN && taken!=asked
++        && super::upscaler_of(taken)!=super::OWN
++        && super::upscaler_of(asked)!=super::OWN
++}
++
++// The normal path, including a user switching back to the active
++// selection, does not take this mutex every frame.
++fn clear(){
++    WAIT.store(0,Relaxed);
++    if TRACKED.swap(false,Relaxed){
++        GATE.lock().unwrap_or_else(|e|e.into_inner()).desired=None;
++    }
++}
++
++/// Called before raising our own render-thread reset request AND at the
++/// actual title reset, so an unrelated reset cannot take a blocked preference.
++/// Essential native reset, raw reflection shutdown, OWN and initial startup
++/// keep their ordinary semantics.
++pub(super) fn allowed(taken:u64,asked:u64,force:bool)->bool{
++    if force||!external_change(taken,asked)||!scoped(){
++        clear();return true;
++    }
++    TRACKED.store(true,Relaxed);
++    // No nested locks or new driver query. The alias tag table is sampled
++    // via try_lock; unknown is temporary, never treated as zero.
++    let retired=crate::hostmem::retired_alias_bytes();
++    let memory=crate::cardmem::recent_switch_figures().map(|f|(f.budget,f.used));
++    let result={
++        let mut gate=GATE.lock().unwrap_or_else(|e|e.into_inner());
++        gate.decide(taken,asked,Instant::now(),retired,memory)
++    };
++    let reason=result.err();
++    let previous=WAIT.swap(reason.map_or(0,|r|r as u8),Relaxed);
++    if let Some(reason)=reason{
++        if previous==0{
++            tracing::info!(?reason,?retired,?memory,
++                "upscaler: optional live selection deferred by render-target lifetime guard");
++        }
++        false
++    }else{true}
++}
++pub(super) fn applied(taken:u64,asked:u64){
++    if external_change(taken,asked)&&scoped(){
++        GATE.lock().unwrap_or_else(|e|e.into_inner()).applied(Instant::now());
++    }
++    clear();
++}
++pub(super) fn waiting()->Option<&'static str>{
++    match WAIT.load(Relaxed){
++        1=>Some("Waiting briefly for your final choice."),
++        2=>Some("Waiting for the previous render-size change to settle."),
++        3|4|5=>Some("Waiting for earlier render targets and video memory. Restart to apply if this persists."),
++        _=>None
++    }
++}
++
++#[cfg(test)]
++mod tests{
++    use super::*;
++    #[test]
++    fn rdna1_live_switch_admission_coalesces_and_defers_retired_alias_pressure(){
++        let t=Instant::now();let at=|ms|t+Duration::from_millis(ms);
++        let mut g=Gate::default();
++        let budget=5134*MIB;let ordinary=Some((budget,6069*MIB));
++        assert_eq!(g.decide(1,2,at(0),Some(0),ordinary),Err(Hold::Settle));
++        assert_eq!(g.decide(1,3,at(200),Some(0),ordinary),Err(Hold::Settle));
++        assert_eq!(g.decide(1,3,at(549),Some(0),ordinary),Err(Hold::Settle));
++        assert_eq!(g.decide(1,3,at(550),Some(0),ordinary),Ok(()));
++        g.applied(at(550));
++        assert_eq!(g.decide(3,4,at(600),Some(0),ordinary),Err(Hold::Settle));
++        assert_eq!(g.decide(3,4,at(1000),Some(0),ordinary),Err(Hold::Recent));
++        assert_eq!(g.decide(3,4,at(7000),Some(1372*MIB),ordinary),Err(Hold::Retired));
++        assert_eq!(g.decide(3,5,at(17000),Some(2918*MIB),Some((budget,9719*MIB))),Err(Hold::Settle));
++        assert_eq!(g.decide(3,5,at(18000),Some(2918*MIB),Some((budget,9719*MIB))),Err(Hold::Retired));
++        assert_eq!(g.decide(3,6,at(29500),Some(2918*MIB),Some((budget,10760*MIB))),Err(Hold::Settle));
++        assert_eq!(g.decide(3,6,at(38000),Some(0),Some((budget,10760*MIB))),Err(Hold::Pressure));
++        assert_eq!(g.decide(3,6,at(39000),None,ordinary),Err(Hold::Unknown));
++        assert_eq!(g.decide(3,6,at(40000),Some(0),None),Err(Hold::Unknown));
++        assert_eq!(g.decide(3,6,at(41000),Some(0),ordinary),Ok(()));
++        g.applied(at(41000));
++        assert_eq!(g.decide(6,7,at(45000),Some(0),ordinary),Err(Hold::Settle));
++        assert_eq!(g.decide(6,6,at(45400),Some(0),ordinary),Ok(()));
++        assert_eq!(g.decide(6,7,at(46000),Some(0),ordinary),Err(Hold::Settle));
++        assert_eq!(g.decide(6,7,at(46350),Some(0),ordinary),Ok(()));
++    }
++    #[test]
++    fn rdna1_live_switch_scope_and_essential_selection_paths(){
++        for (native,mb,off,want) in [(true,6103,false,true),(true,8192,false,false),
++            (true,0,false,false),(false,6103,false,false),(true,6103,true,false)]{
++            assert_eq!(scope_for(native,mb*MIB,off),want);
++        }
++        let selection=|u:u32,s:f32|u64::from(u)<<super::super::UPSCALER_SHIFT|u64::from(s.to_bits());
++        let fsr=selection(super::super::FSR,0.58);let ultra=selection(super::super::FSR,1.);
++        assert!(external_change(fsr,ultra));
++        assert!(!external_change(fsr,fsr));
++        assert!(!external_change(super::super::NOT_TAKEN,fsr));
++        assert!(!external_change(selection(super::super::OWN,1.),fsr));
++        assert!(!external_change(fsr,selection(super::super::OWN,1.)));
++    }
++}
+diff --git a/crates/larp-gpu/src/hostmem.rs b/crates/larp-gpu/src/hostmem.rs
+index 220e279..4a11f84 100644
+--- a/crates/larp-gpu/src/hostmem.rs
++++ b/crates/larp-gpu/src/hostmem.rs
+@@ -490,6 +490,12 @@ pub(crate) fn held_mb(now: Instant, holds: impl Iterator<Item = (Instant, u64)>)
+     buckets.map(|b| b >> 20)
+ }
+ 
++/// Non-owning snapshot of retired layouts whose heap tags still exist.
++pub(crate) fn retired_alias_bytes() -> Option<u64> {
++    let aliases = ALIASES.try_lock().ok()?;
++    Some(aliases.iter().filter(|a| a.retired.is_some()).fold(0u64, |sum, a| sum.saturating_add(a.bytes)))
++}
++
+ fn retired_alias_mb(now: Instant, aliases: &[AliasHeap]) -> [u64; 3] {
+     held_mb(now, aliases.iter().filter_map(|a| Some((a.retired?, a.bytes))))
+ }
+diff --git a/crates/larp-gpu/src/pipeline/manifest.rs b/crates/larp-gpu/src/pipeline/manifest.rs
+index 1bbcdd6..a8dbff5 100644
+--- a/crates/larp-gpu/src/pipeline/manifest.rs
++++ b/crates/larp-gpu/src/pipeline/manifest.rs
+@@ -419,6 +419,7 @@ const RUNTIME_ONLY: &[&str] = &[
+     "LARP_DS_TRIGGER_STRENGTH",
+     "LARP_DS_TRIGGER_RUMBLE",
+     "LARP_TRIGGER_RUMBLE_FALLBACK",
++    "LARP_SR_SWITCH_GUARD",
+     "LARP_DS_HAPTICS",
+     "LARP_DS_LIGHTBAR",
+     "LARP_DS_TOUCHPAD",
+@@ -457,6 +458,7 @@ const RUNTIME_ONLY: &[&str] = &[
+     "LARP_DS_TRIGGER_STRENGTH",
+     "LARP_DS_TRIGGER_RUMBLE",
+     "LARP_TRIGGER_RUMBLE_FALLBACK",
++    "LARP_SR_SWITCH_GUARD",
+     "LARP_DS_HAPTICS",
+     "LARP_DS_LIGHTBAR",
+     "LARP_DS_TOUCHPAD",
+@@ -1609,7 +1611,7 @@ mod tests {
+             "LARP_LOADED_DETILE", "LARP_SDL", "LARP_HDR_PAPER_WHITE", "LARP_HDR_MAX_NITS", "LARP_HDR_REFRESH",
+             "LARP_DESC_STATS", "LARP_NO_TEARING", "LARP_RESIZABLE_BAR", "LARP_NO_LETTERBOX", "LARP_PERF_OVERLAY", "LARP_PANEL_SCALE", "LARP_PANEL_KEY", "LARP_COLOR_FILTER", "LARP_OVERLAY_THEME", "LARP_DLSS_PRESET", "LARP_RR_PRESET",
+             "LARP_FG_SPIN_US", "LARP_FG_CAR_FIX", "LARP_FG_EDGE_FIX", "LARP_XESS_FG", "Larp_Input_Script", "LARP_PROMPTS", "LARP_MNK_BINDINGS", "LARP_DS_TRIGGERS",
+-            "LARP_DS_TRIGGER_STRENGTH", "LARP_DS_TRIGGER_RUMBLE", "LARP_TRIGGER_RUMBLE_FALLBACK", "LARP_DS_HAPTICS", "LARP_DS_LIGHTBAR",
++            "LARP_DS_TRIGGER_STRENGTH", "LARP_DS_TRIGGER_RUMBLE", "LARP_TRIGGER_RUMBLE_FALLBACK", "LARP_SR_SWITCH_GUARD", "LARP_DS_HAPTICS", "LARP_DS_LIGHTBAR",
+             "LARP_DS_TOUCHPAD", "LARP_DS_SDL", "LARP_OWNED", "LARP_DSTORAGE_CACHE_GB", "LARP_DSTORAGE_PRIORITY",
+             "LARP_DSTORAGE_WORKERS", "LARP_DSTORAGE_BARRIER_PRIO", "LARP_DSTORAGE_LAND_PROTECT", "LARP_DSTORAGE_ECORES",
+             "LARP_DSTORAGE_TOPOLOGY_V2",
+@@ -1731,6 +1733,7 @@ mod tests {
+             "LARP_PANEL_POSITION", "LARP_MENU_SCALE", "LARP_OVERLAY_OPACITY",
+             "LARP_FRAME_PACING", "LARP_PSO_ACTIVITY",
+             "LARP_TRIGGER_RUMBLE_FALLBACK",
++            "LARP_SR_SWITCH_GUARD",
+             "LARP_FRAME_WAITABLE_TIMER", "LARP_PRESENT_GATE",
+             "LARP_FRAME_FLIP_CAP_ONLY",
+             "LARP_SAFECOPY_COMPACT",

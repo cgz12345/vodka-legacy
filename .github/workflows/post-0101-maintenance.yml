@@ -55,6 +55,7 @@ on:
       - 'research/alias-lifetime-389/*.patch'
       - 'research/release-notes-1197/*.patch'
       - 'research/trigger-rumble-390/*.patch'
+      - 'research/sr-switch-gate-389/*.patch'
       - '.github/workflows/post-0101-maintenance.yml'
 permissions:
   contents: read
@@ -124,6 +125,7 @@ jobs:
             research/alias-lifetime-389
             research/release-notes-1197
             research/trigger-rumble-390
+            research/sr-switch-gate-389
             research/release-0100/translation
       - uses: actions/download-artifact@v4
         with:
@@ -209,7 +211,8 @@ jobs:
             @{ Path='research/sr-lifetime-389/sr-lifecycle.patch'; Sha='1946e7f60c8d9b6fda38cb148909fec28c62df83cdf9396b13bec591809dd13a'; Tree='42dcd9c1fa4716a093057ef20d9ff96519a1fd92' },
             @{ Path='research/alias-lifetime-389/alias-lifetime.patch'; Sha='a69eabfc581283156540ef01a751f559e01763f36b1114893c4d513559250e40'; Tree='6f1a01eda5fd7a8aaad41161fab53f3c8e7ce066' },
             @{ Path='research/release-notes-1197/release-notes.patch'; Sha='a2004cdf3b0f3fa4a3a0d758312c3714e5ef2a1f8933adc3022243a8ba80af6d'; Tree='6130ebcbc56d4ef6e6bbb2c5524641f4dee540a2' },
-            @{ Path='research/trigger-rumble-390/trigger-fallback.patch'; Sha='52fbf5101ffa4e36785f828c620a2b93d6a8f033d8006c8456d27d4a2e136741'; Tree='57540e3e6419bc799c7f04fb39740359a883ccea' }
+            @{ Path='research/trigger-rumble-390/trigger-fallback.patch'; Sha='52fbf5101ffa4e36785f828c620a2b93d6a8f033d8006c8456d27d4a2e136741'; Tree='57540e3e6419bc799c7f04fb39740359a883ccea' },
+            @{ Path='research/sr-switch-gate-389/sr-switch.patch'; Sha='5574bc10c178acbc2077bd739fa67909ae53e9b01d261764aaf149d0935870bd'; Tree='050bbdd1cf986346f24a3de4e2ff4e49b169779e' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
@@ -319,6 +322,8 @@ jobs:
             'xefg::tests::last_multiplier_clears_on_plain_disabled_and_failed_presents_then_recovers',
             'xefg::input_tests::rejects_incomplete_or_out_of_bounds_inputs',
             'sr_lifecycle::sr_context_receipts_separate_title_release_sdk_ownership_and_destroy_failure',
+            'dlss::live_switch::tests::rdna1_live_switch_admission_coalesces_and_defers_retired_alias_pressure',
+            'dlss::live_switch::tests::rdna1_live_switch_scope_and_essential_selection_paths',
             'hostmem::alias_lifetime_journal_is_bounded_and_keeps_retirement_release_distinct',
             'dlssfg::private_fg_drop_classes_partition_the_original_total',
             'dlssfg::tests::pair_deadline_is_relative_to_actual_entry_even_when_present_blocks',
