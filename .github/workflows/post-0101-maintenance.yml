@@ -51,6 +51,7 @@ on:
       - 'research/launch-budget-min-1174/*.patch'
       - 'research/xefg-092-0102-18/*.patch'
       - 'research/fixed-page-popover-1201/*.patch'
+      - 'research/sr-lifetime-389/*.patch'
       - '.github/workflows/post-0101-maintenance.yml'
 permissions:
   contents: read
@@ -116,6 +117,7 @@ jobs:
             research/launch-budget-min-1174
             research/xefg-092-0102-18
             research/fixed-page-popover-1201
+            research/sr-lifetime-389
             research/release-0100/translation
       - uses: actions/download-artifact@v4
         with:
@@ -197,7 +199,8 @@ jobs:
             @{ Path='research/nv-wine-cache-735/nv-wine-cache.patch'; Sha='bd0c24163ea4746c1ae52c34548ca0e21c39d678e5a2e60ce37b1d84359787b0'; Tree='d8e35456f2249f822059621c4b9d5a4dc02bceb3' },
             @{ Path='research/launch-budget-min-1174/launch-budget-min.patch'; Sha='80e24efb7ced344912f49a1f4fc0fabae2672619056a548551b77049b4912888'; Tree='e569e37ddd995c21548093b1d8a62c856bf90584' },
             @{ Path='research/xefg-092-0102-18/xefg-paired.patch'; Sha='66c5594c62040bd09e6a8faeed623ca038141cebfc6e5045f7794cc3d7be8615'; Tree='e23f12d08a4990025410be62e925fb47b5879d13' },
-            @{ Path='research/fixed-page-popover-1201/fixed-page-popover.patch'; Sha='de3a338f23e08c7e3311c2f2a7c39dc17c4c332635c1f69197547600578d2ad7'; Tree='295965d841edc58c911c04729853939bbe3468f9' }
+            @{ Path='research/fixed-page-popover-1201/fixed-page-popover.patch'; Sha='de3a338f23e08c7e3311c2f2a7c39dc17c4c332635c1f69197547600578d2ad7'; Tree='295965d841edc58c911c04729853939bbe3468f9' },
+            @{ Path='research/sr-lifetime-389/sr-lifecycle.patch'; Sha='1946e7f60c8d9b6fda38cb148909fec28c62df83cdf9396b13bec591809dd13a'; Tree='42dcd9c1fa4716a093057ef20d9ff96519a1fd92' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
@@ -306,6 +309,7 @@ jobs:
             'xefg::xefg_paired_tag_outcomes_do_not_infer_picture_from_requested_reset',
             'xefg::tests::last_multiplier_clears_on_plain_disabled_and_failed_presents_then_recovers',
             'xefg::input_tests::rejects_incomplete_or_out_of_bounds_inputs',
+            'sr_lifecycle::sr_context_receipts_separate_title_release_sdk_ownership_and_destroy_failure',
             'dlssfg::private_fg_drop_classes_partition_the_original_total',
             'dlssfg::tests::pair_deadline_is_relative_to_actual_entry_even_when_present_blocks',
             'pipeline::indirect_compute_refusal_receipts_are_bounded_and_keep_known_keys',
