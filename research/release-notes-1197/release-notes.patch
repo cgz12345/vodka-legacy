@@ -1,0 +1,204 @@
+diff --git a/launcher/src/release-notes.ts b/launcher/src/release-notes.ts
+new file mode 100644
+index 0000000..7bcd49c
+--- /dev/null
++++ b/launcher/src/release-notes.ts
+@@ -0,0 +1,83 @@
++// Update notes are network text, not trusted HTML. Render a small, bounded
++// Markdown subset; every user-controlled character is escaped. URLs remain
++// copyable text, never anchors, image sources, handlers, or navigation.
++import { esc } from './ui'
++
++const MAX_NOTE_CHARS = 65_536
++const MAX_INLINE_CHARS = 8_192
++const listLine = /^ {0,3}(?:([-+*])|(\d{1,9})[.)])\s+(.*)$/
++const headingLine = /^ {0,3}(#{1,6})\s+(.*)$/
++const fenceLine = /^ {0,3}```/
++const tableLine = /^\s*\|.*\|\s*$/
++const tableRule = /^\s*\|(?:\s*:?-{3,}:?\s*\|)+\s*$/
++
++function noteInline(raw: string): string {
++  if (raw.length > MAX_INLINE_CHARS) return esc(raw)
++  // Deliberately non-recursive. Unmatched Markdown is harmless literal text.
++  const tokens = /`([^`\n]+)`|\*\*([^*\n]+)\*\*|\*([^*\n]+)\*|(!?)\[([^\]\n]*)\]\(([^()\s]+)\)/g
++  let result = '', end = 0
++  for (const m of raw.matchAll(tokens)) {
++    result += esc(raw.slice(end, m.index))
++    if (m[1] !== undefined) result += '<code>' + esc(m[1]) + '</code>'
++    else if (m[2] !== undefined) result += '<strong>' + esc(m[2]) + '</strong>'
++    else if (m[3] !== undefined) result += '<em>' + esc(m[3]) + '</em>'
++    else result += esc(m[5]) + ' (' + esc(m[6]) + ')'
++    end = m.index + m[0].length
++  }
++  return result + esc(raw.slice(end))
++}
++
++function tableRow(line: string, tag: 'th' | 'td'): string {
++  return '<tr>' + line.trim().slice(1, -1).split('|')
++    .map(cell => '<' + tag + '>' + noteInline(cell.trim()) + '</' + tag + '>').join('') + '</tr>'
++}
++
++export function renderReleaseNotes(markdown: string): string {
++  const truncated = markdown.length > MAX_NOTE_CHARS
++  const lines = markdown.slice(0, MAX_NOTE_CHARS).split(/\r?\n/)
++  const isTable = (at: number): boolean => tableLine.test(lines[at] ?? '') && tableRule.test(lines[at + 1] ?? '')
++  const startsBlock = (at: number): boolean => headingLine.test(lines[at]) || fenceLine.test(lines[at]) ||
++    listLine.test(lines[at]) || isTable(at)
++  const blocks: string[] = []
++  let i = 0
++  while (i < lines.length) {
++    const line = lines[i]
++    const heading = line.match(headingLine)
++    const item = line.match(listLine)
++    if (!line.trim()) { i++; continue }
++    if (heading) {
++      const tag = heading[1].length < 3 ? 'h3' : 'h4'
++      blocks.push('<' + tag + '>' + noteInline(heading[2]) + '</' + tag + '>')
++      i++
++    } else if (fenceLine.test(line)) {
++      const code: string[] = []
++      i++
++      while (i < lines.length && !/^ {0,3}```\s*$/.test(lines[i])) code.push(lines[i++])
++      if (i < lines.length) i++
++      blocks.push('<pre><code>' + esc(code.join('\n')) + '</code></pre>')
++    } else if (isTable(i)) {
++      let html = '<table><thead>' + tableRow(line, 'th') + '</thead><tbody>'
++      i += 2
++      while (i < lines.length && tableLine.test(lines[i])) html += tableRow(lines[i++], 'td')
++      blocks.push(html + '</tbody></table>')
++    } else if (item) {
++      const ordered = item[2] !== undefined
++      const tag = ordered ? 'ol' : 'ul'
++      let html = ordered ? '<ol start="' + Number(item[2]) + '">' : '<ul>'
++      while (i < lines.length) {
++        const next = lines[i].match(listLine)
++        if (!next || (next[2] !== undefined) !== ordered) break
++        html += '<li>' + noteInline(next[3]) + '</li>'
++        i++
++      }
++      blocks.push(html + '</' + tag + '>')
++    } else {
++      const paragraph = [noteInline(line)]
++      i++
++      while (i < lines.length && lines[i].trim() && !startsBlock(i)) paragraph.push(noteInline(lines[i++]))
++      blocks.push('<p>' + paragraph.join('<br>') + '</p>')
++    }
++  }
++  if (truncated) blocks.push('<p>…</p>')
++  return blocks.join('')
++}
+diff --git a/launcher/src/shell.css b/launcher/src/shell.css
+index e76f9d5..85788d6 100644
+--- a/launcher/src/shell.css
++++ b/launcher/src/shell.css
+@@ -1578,10 +1578,19 @@ html[dir="rtl"] .select-native[data-option="resolution"]:has(option:checked:not(
+   background: var(--well);
+   font-size: 14px;
+   line-height: 1.55;
+-  white-space: pre-wrap;
++  white-space: normal;
+   overflow-wrap: anywhere;
+ }
+ 
++
++.version-picker.update-review { width: min(580px, 90vw); }
++.version-picker .release-notes p { margin: 6px 0; color: inherit; }
++.release-notes h3, .release-notes h4 { margin: 10px 0 4px; }
++.release-notes ul, .release-notes ol { margin: 6px 0; padding-inline-start: 22px; }
++.release-notes pre { white-space: pre-wrap; overflow-wrap: anywhere; }
++.release-notes table { border-collapse: collapse; width: 100%; }
++.release-notes th, .release-notes td { border: 1px solid var(--line); padding: 4px; text-align: start; }
++
+ #update-progress {
+   position: fixed;
+   inset-inline: 10%;
+diff --git a/launcher/src/updates.ts b/launcher/src/updates.ts
+index 6296cc0..a61ea04 100644
+--- a/launcher/src/updates.ts
++++ b/launcher/src/updates.ts
+@@ -8,6 +8,7 @@ import { el, formatBytes, isBusyProcess, tx } from './render'
+ import { state } from './state'
+ import { type UpdateInfo } from './types'
+ import { esc } from './ui'
++import { renderReleaseNotes } from './release-notes'
+ import { views } from './views'
+ import { invoke } from '@tauri-apps/api/core'
+ 
+@@ -196,14 +197,14 @@ function showUpdate(): void {
+   const info = state.updateInfo
+   if (!info?.updateAvailable || state.updateChecking || updateBusy() || document.querySelector('dialog.version-picker')) return
+   const dialog = document.createElement('dialog')
+-  dialog.className = 'version-picker'
++  dialog.className = 'version-picker update-review'
+   dialog.setAttribute('aria-labelledby', 'version-title')
+   const size = info.assetSize ? ` · ${formatBytes(info.assetSize)}` : ''
+   dialog.innerHTML = `
+     <h2 id="version-title">${tx('Vodka Continued {0} is available', info.latestVersion)}${esc(size)}</h2>
+     <p>${tx('Installed v{0}', info.currentVersion)}</p>
+     <p>${tx('VODKA will verify the download against the SHA-256 checksum from {0}.', info.source ?? 'git.gtahub.st')}</p>
+-    <div class="release-notes" tabindex="0" dir="auto">${esc(info.notes.trim() || info.releaseName)}</div>
++    <div class="release-notes" tabindex="0" dir="auto">${renderReleaseNotes(info.notes.trim() || info.releaseName)}</div>
+     <p>${tx('Your settings, saves and shader cache are kept.')}</p>
+     <div class="version-actions">
+       <button class="btn" type="button" autofocus>${tx('Cancel')}</button>
+diff --git a/launcher/tests/release-notes-format.test.mjs b/launcher/tests/release-notes-format.test.mjs
+new file mode 100644
+index 0000000..9e570fb
+--- /dev/null
++++ b/launcher/tests/release-notes-format.test.mjs
+@@ -0,0 +1,43 @@
++import assert from 'node:assert/strict'
++import test from 'node:test'
++import { Script } from 'node:vm'
++import ts from 'typescript'
++import { launcherScript, statements } from './launcher-source.mjs'
++
++const code = statements.filter(node => {
++  const name = node.getSourceFile().fileName
++  return name === 'release-notes.ts' && !ts.isImportDeclaration(node) ||
++    name === 'ui.ts' && ts.isFunctionDeclaration(node) && node.name?.text === 'esc'
++}).map(node => node.getText().replace(/^export /, '')).join('\n')
++const render = new Script(launcherScript(code + '\nrenderReleaseNotes')).runInNewContext({})
++
++test('release notes format headings, lists, code and tables without navigation', () => {
++  const html = render('## Changes\n- **Fix** shader cache\n- [Issue #1](https://github.com/example/repo/issues/1)\n\n2. Next\n\n```\n<code>\n```\n\n| GPU | Result |\n| --- | --- |\n| 1070 | OK |')
++  assert.match(html, /<h3>Changes<\/h3>/)
++  assert.match(html, /<ul><li><strong>Fix<\/strong> shader cache<\/li><li>Issue #1 \(https:\/\/github.com\/example\/repo\/issues\/1\)<\/li><\/ul>/)
++  assert.match(html, /<ol start="2"><li>Next<\/li><\/ol>/)
++  assert.match(html, /<pre><code>&lt;code&gt;<\/code><\/pre>/)
++  assert.match(html, /<table><thead><tr><th>GPU<\/th><th>Result<\/th><\/tr><\/thead><tbody><tr><td>1070<\/td><td>OK<\/td><\/tr><\/tbody><\/table>/)
++  assert.doesNotMatch(html, /<(?:a|img)\b|href=|src=/)
++})
++
++test('release notes preserve untrusted markup as escaped text and bound input', () => {
++  const html = render('<button onclick="steal()">bad</button>\n![logo](https://evil.test/a)\n[click](javascript:evil)\n**<script>**\n<details open>')
++  assert.match(html, /&lt;button onclick=&quot;steal\(\)&quot;&gt;/)
++  assert.match(html, /logo \(https:\/\/evil.test\/a\)/)
++  assert.match(html, /click \(javascript:evil\)/)
++  assert.match(html, /<strong>&lt;script&gt;<\/strong>/)
++  assert.match(html, /&lt;details open&gt;/)
++  assert.doesNotMatch(html, /<(?:button|img|script|details|a)\b/)
++  const bounded = render('x'.repeat(70_000))
++  assert.equal(bounded, '<p>' + 'x'.repeat(65_536) + '</p><p>…</p>')
++  assert.equal(render('```\n<iframe>'), '<pre><code>&lt;iframe&gt;</code></pre>')
++})
++
++test('only the forward update review renders release notes with the formatter', () => {
++  const f = statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'showUpdate')
++  assert.ok(f)
++  assert.match(f.getText(), /renderReleaseNotes\(info\.notes\.trim\(\) \|\| info\.releaseName\)/)
++  assert.match(f.getText(), /version-picker update-review/)
++  assert.doesNotMatch(f.getText(), /open_note_link|window\.open/)
++})
+diff --git a/launcher/tests/rollback.test.mjs b/launcher/tests/rollback.test.mjs
+index 072c05d..4be6067 100644
+--- a/launcher/tests/rollback.test.mjs
++++ b/launcher/tests/rollback.test.mjs
+@@ -24,6 +24,7 @@ function fixture(renderMenu = false) {
+     pathFields: [], cacheEdit: undefined, el: () => null, esc: String, backendText: String,
+     starting: false, process: undefined, runtimeBusy: false, updateInstalling: false, updateChecking: false,
+     config: { paths: { larpExe: core } }, notices, requests, icons: { chevron: '' },
++    renderReleaseNotes: String,
+     t: (text, arg) => text.replace('{0}', arg), tx: text => text, formatBytes: String,
+     setNotice: error => notices.push(String(error)),
+     updateChrome() {}, refreshDisplays() {}, menuOpener: (_, usual) => state.el(usual), boot: {}, updateInfo: null, colorSaveTimer: undefined, bindingsSaveTimer: undefined,
