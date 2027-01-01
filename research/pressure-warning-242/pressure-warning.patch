@@ -1,0 +1,116 @@
+diff --git a/crates/larp-gpu/src/overlay/advisor.rs b/crates/larp-gpu/src/overlay/advisor.rs
+index d39a2f8..f63f75b 100644
+--- a/crates/larp-gpu/src/overlay/advisor.rs
++++ b/crates/larp-gpu/src/overlay/advisor.rs
+@@ -267,6 +267,18 @@ fn vram_full(s: &AdvisorSample) -> bool {
+             }))
+ }
+ 
++// Streaming pressure can be real without the current DXGI local segment
++// being nearly full (e.g. pool/arena shortages or a lower launch cap).
++// Keep the alert and its advice; label only the measured occupation.
++fn vram_headline(usage: Option<Usage>) -> &'static str {
++    match usage.filter(|u| u.budget != 0) {
++        Some(u) if u.used > u.budget => "VRAM over budget",
++        Some(u) if u.used == u.budget => "VRAM at budget",
++        Some(u) if u.share_at_least(VRAM_PRESSURE_SHARE) => "VRAM nearly full",
++        _ => "GPU memory pressure",
++    }
++}
++
+ fn low_commit(s: &AdvisorSample) -> Option<u64> {
+     s.commit_left.filter(|&left| left < LOW_COMMIT)
+ }
+@@ -605,7 +617,7 @@ impl Diagnosis {
+     pub fn limiter(&self) -> Option<Limiter> {
+         let (headline, figure, tip) = match *self {
+             Self::Measuring => return None,
+-            Self::VramFull { usage, fix } => ("VRAM is full".into(), usage.map(Usage::figure), fix.advice()),
++            Self::VramFull { usage, fix } => (vram_headline(usage).into(), usage.map(Usage::figure), fix.advice()),
+             Self::LowMemory { left, shared } => {
+                 // The limit is for RAM and pagefile together: RAM alone can have plenty of room.
+                 let (what, tip) = if shared {
+@@ -863,8 +875,8 @@ impl Cause {
+         let (headline, detail) = match self {
+             Self::Vram { usage, fix } => {
+                 let headline = match usage {
+-                    Some(u) => format!("VRAM nearly full, {}", u.figure()),
+-                    None => "VRAM nearly full".into(),
++                    Some(u) => format!("{}, {}", vram_headline(usage), u.figure()),
++                    None => vram_headline(None).into(),
+                 };
+                 let detail = format!("FPS drops, stutters and blurry textures are likely. {}.", fix.advice());
+                 (headline, detail)
+@@ -1158,14 +1170,18 @@ fn tick(now: Instant, fps: Option<f32>) {
+             // Apply the same launch cap as startup without resampling the card
+             // or changing the alert threshold and shared-memory accounting.
+             if let Some(mut usage) = sample.vram {
+-                usage.budget = crate::cardmem::effective_budget(usage.budget);
++                let dxgi_budget = usage.budget;
++                usage.budget = crate::cardmem::effective_budget(dxgi_budget);
+                 let FitFields { config_fit, observed_fit, budget_gb, used_gb } =
+                     fit_fields(Config::current().as_ref(), usage, current_arch());
+                 tracing::info!(?kind, %config_fit, %observed_fit,
+                     budget_gb = format_args!("{budget_gb:.2}"), used_gb = format_args!("{used_gb:.2}"),
++                    dxgi_budget_gb = format_args!("{:.2}", gb(dxgi_budget)),
++                    pressure_level = sample.pressure_level,
+                     %summary, "performance advisor: alert shown");
+             } else {
+                 tracing::info!(?kind, config_fit = "unknown", observed_fit = "unknown",
++                    pressure_level = sample.pressure_level,
+                     %summary, "performance advisor: alert shown");
+             }
+         } else {
+@@ -1691,6 +1707,34 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn pressure_warning_distinguishes_usage_from_streaming_pressure() {
++        let report = usage(99 * GB / 10, 152 * GB / 10);
++        let cases = [
++            (report, "GPU memory pressure"),
++            (None, "GPU memory pressure"),
++            (usage(95 * GB - 1, 100 * GB), "GPU memory pressure"),
++            (usage(95 * GB, 100 * GB), "VRAM nearly full"),
++            (usage(100 * GB, 100 * GB), "VRAM at budget"),
++            (usage(100 * GB + 1, 100 * GB), "VRAM over budget"),
++        ];
++        for (vram, expected) in cases {
++            let s = AdvisorSample { vram, pressure_level: 2, ..healthy() };
++            assert!(vram_full(&s));
++            let limiter = diagnose(&s).limiter().expect("pressure limiter");
++            assert_eq!(limiter.headline, expected);
++            assert_eq!(limiter.figure, vram.map(Usage::figure));
++            assert!(limiter.urgent);
++            let Notice::Warning { headline, detail, .. } =
++                conditions(&s)[0].expect("pressure banner").warning()
++            else { panic!("expected a pressure warning") };
++            let full = vram.map_or_else(|| expected.to_owned(), |u| format!("{expected}, {}", u.figure()));
++            assert_eq!(headline, full);
++            assert_eq!(detail, "FPS drops, stutters and blurry textures are likely. Lower the texture quality or upscaling mode.");
++        }
++        assert!(!vram_full(&AdvisorSample { vram: report, ..healthy() }));
++    }
++
+     #[test]
+     fn figures_dxgi_did_not_give_are_not_made_up() {
+         let s = AdvisorSample { vram: None, shared: None, pressure_level: 2, ..healthy() };
+@@ -1703,7 +1747,7 @@ mod tests {
+         assert_eq!(limiter.figure, None);
+         assert!(limiter.urgent);
+         let Notice::Warning { headline, .. } = vram.unwrap().warning() else { panic!("missing VRAM warning") };
+-        assert_eq!(headline, "VRAM nearly full");
++        assert_eq!(headline, "GPU memory pressure");
+         // Without figures and without pressure nothing is full.
+         let quiet = AdvisorSample { vram: None, shared: None, fps: Some(10.0), ..healthy() };
+         assert_eq!(on(&quiet), [false; KINDS.len()]);
+@@ -1804,7 +1848,7 @@ mod tests {
+         assert_eq!(alerts.step(t0 + TICK * 20, conditions(&full), Mode::Always), Some(AlertKind::Vram));
+         let banner = alerts.banner(Mode::Always, &diagnose(&full)).unwrap();
+         let Notice::Warning { headline, detail, keys } = banner else { panic!("expected a warning") };
+-        assert_eq!(headline, "VRAM nearly full, 9.0 of 15.0 GB");
++        assert_eq!(headline, "GPU memory pressure, 9.0 of 15.0 GB");
+         assert_eq!(
+             detail,
+             "FPS drops, stutters and blurry textures are likely. Lower the texture quality or upscaling mode."
