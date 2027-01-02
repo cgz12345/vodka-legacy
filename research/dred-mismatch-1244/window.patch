@@ -1,0 +1,160 @@
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 6125c9a..1dfc9a5 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -20050,7 +20050,7 @@ impl Host {
+         struct ListSnapshot {
+             raw: usize,
+             label: String,
+-            notes: Vec<Note>,
++            notes: Option<Vec<Note>>,
+             pipelines: Option<Names>,
+         }
+         let mut snapshots: Vec<ListSnapshot> = Vec::new();
+@@ -20063,7 +20063,7 @@ impl Host {
+                 raw,
+                 label,
+                 notes: r.notes.try_lock().ok().filter(|n| n.len() <= DRED_MAX_HISTORY)
+-                    .map(|n| n.clone()).unwrap_or_default(),
++                    .map(|n| n.clone()),
+                 pipelines: r.record.try_pipelines(),
+             });
+         };
+@@ -20153,7 +20153,7 @@ impl Host {
+             // Every list's progress (commands done of those recorded), in
+             // the runtime's order, by its place in `runs`.
+             let mut progress = Vec::new();
+-            let mut stopped = 0;
++            let mut mismatch_windows = DredMismatchWindows::default();
+             let mut node = crumbs.pHeadAutoBreadcrumbNode;
+             while !node.is_null() && progress.len() < DRED_MAX_NODES {
+                 let Some(p) = dred_read(node) else {
+@@ -20190,15 +20190,22 @@ impl Host {
+                     let mut markers = Vec::new();
+                     if let Some(r) = run {
+                         text.push_str(&format!(", {}, pipelines {}", r.label, describe_pipelines(r.pipelines.as_ref())));
+-                        match pair_dred_markers(&history, &r.notes, fault_va) {
+-                            Ok(paired) => markers = paired,
+-                            Err(count) => {
+-                                text.push_str(&format!(", marker count mismatch ({count} runtime, {} recorded)", r.notes.len()));
+-
++                        match r.notes.as_deref() {
++                            Some(notes) => match pair_dred_markers(&history, notes, fault_va) {
++                                Ok(paired) => markers = paired,
++                                Err(count) => {
++                                    text.push_str(&format!(", marker count mismatch ({count} runtime, {} recorded)", notes.len()));
++                                    mismatch_windows.append(&mut text, &history, Some(notes), done as usize);
++                                }
+                             },
++                            None => {
++                                text.push_str(", recorded marker table unavailable");
++                                mismatch_windows.append(&mut text, &history, None, done as usize);
++                            }
+                         }
+                     } else {
+                         text.push_str(", no matching command list metadata");
++                        mismatch_windows.append(&mut text, &history, None, done as usize);
+                     }
+                     if done > 0 {
+                         text.push_str(&in_flight(&history, &markers, done as usize));
+@@ -20206,6 +20213,7 @@ impl Host {
+                 }
+                 plain = p.pNext;
+             }
++            mismatch_windows.finish(&mut text);
+         }
+         text
+     }
+@@ -27513,6 +27521,92 @@ fn pair_dred_markers(
+         }).collect())
+ }
+ 
++// Continued Native PR #1244 motivates a bounded loss-of-attribution
++// receipt. This is strictly crash-time evidence from already copied history,
++// not a new marker match or a report that any listed operation executed.
++#[derive(Default)]
++struct DredMismatchWindows {
++    emitted: usize,
++    omitted: usize,
++}
++
++impl DredMismatchWindows {
++    const LIMIT: usize = 8;
++
++    fn append(&mut self, text: &mut String, history: &[D3D12_AUTO_BREADCRUMB_OP], notes: Option<&[Note]>, done: usize) {
++        if done >= history.len() {
++            return;
++        }
++        if self.emitted == Self::LIMIT {
++            self.omitted = self.omitted.saturating_add(1);
++            return;
++        }
++        self.emitted += 1;
++        let from = done.saturating_sub(8);
++        let to = done.saturating_add(6).min(history.len());
++        let ops: Vec<_> = history[from..to].iter().enumerate()
++            .map(|(i, op)| (from + i, op.0)).collect();
++        let through_next = history[..=done].iter().filter(|&&op| op == D3D12_AUTO_BREADCRUMB_OP_SETMARKER).count();
++        text.push_str(&format!("; DRED unpaired runtime op window (recorded only, execution/marker association unconfirmed): done={done}, len={}, markers through next op={through_next}, ops={ops:?}", history.len()));
++        // Never select a putative faulting name from a mismatched table. A
++        // bounded table excerpt is only useful to identify stale/reused
++        // recordings, and is intentionally not interleaved with the ops.
++        if let Some(notes) = notes {
++            let start = through_next.saturating_sub(4).min(notes.len().saturating_sub(4));
++            let end = start.saturating_add(6).min(notes.len());
++            let nearby: Vec<_> = if done == 0 { Vec::new() } else {
++                notes[start..end].iter().enumerate().map(|(i, note)| {
++                    let mut chars = note.0.chars();
++                    let mut bounded: String = chars.by_ref().take(96)
++                        .map(|c| if c.is_control() { ' ' } else { c }).collect();
++                    if chars.next().is_some() { bounded.push('…'); }
++                    (start + i, bounded)
++                }).collect()
++            };
++            text.push_str(&format!("; unpaired recorded table only (ordinal, unverified, not command labels): len={}, excerpt={nearby:?}", notes.len()));
++        }
++    }
++
++    fn finish(&self, text: &mut String) {
++        if self.omitted != 0 {
++            text.push_str(&format!("; {} additional unpaired DRED windows omitted", self.omitted));
++        }
++    }
++}
++
++#[test]
++fn dred_mismatch_windows_are_bounded_and_never_assign_unpaired_markers() {
++    let op = D3D12_AUTO_BREADCRUMB_OP;
++    let history: Vec<_> = (0..40).map(|i| if i % 2 == 0 { op(0) } else { op(5) }).collect();
++    let notes: Vec<Note> = (0..31).map(|i| (format!("marker {i}: \n{}", "界".repeat(140)), Some((0x5000, 256)))).collect();
++    let mut receipt = DredMismatchWindows::default();
++    let mut text = String::new();
++    assert!(pair_dred_markers(&history, &notes, Some(0x5010)).is_err());
++    receipt.append(&mut text, &history, Some(&notes), 20);
++    assert!(text.contains("(12, 0)") && text.contains("(25, 5)"));
++    assert!(!text.contains("(26, 0)"));
++    assert!(text.contains("unverified, not command labels") && text.contains('…'));
++    assert!(!text.contains("fault at source") && !text.contains('\n'));
++    assert!(!text.contains(&"界".repeat(97)));
++    assert_eq!(text.matches("marker ").count(), 7); // six note entries + the disclaimer
++    assert!(!in_flight(&history, &[], 20).contains("marker 7:"));
++    let before = text.len();
++    receipt.append(&mut text, &history, None, usize::MAX);
++    assert_eq!(text.len(), before);
++    let mut zero = String::new();
++    receipt.append(&mut zero, &history, Some(&notes), 0);
++    assert!(zero.contains("execution/marker association unconfirmed") && zero.contains("excerpt=[]"));
++    assert!(!zero.contains("marker 0:"));
++    let mut unavailable = String::new();
++    receipt.append(&mut unavailable, &history, None, 39);
++    assert!(unavailable.contains("(39, 5)") && !unavailable.contains("excerpt="));
++    for _ in 0..9 { receipt.append(&mut text, &history, Some(&notes), 20); }
++    receipt.finish(&mut text);
++    assert_eq!(receipt.emitted, 8);
++    assert_eq!(receipt.omitted, 4);
++    assert!(text.contains("4 additional unpaired DRED windows omitted"));
++}
++
+ #[test]
+ fn dred_markers_never_attribute_a_truncated_history_to_another_shader() {
+     let history = [
