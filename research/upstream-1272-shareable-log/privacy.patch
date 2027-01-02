@@ -1,0 +1,223 @@
+diff --git a/launcher/src-tauri/src/diagnostics.rs b/launcher/src-tauri/src/diagnostics.rs
+index 448c9cb..8f46659 100644
+--- a/launcher/src-tauri/src/diagnostics.rs
++++ b/launcher/src-tauri/src/diagnostics.rs
+@@ -11,6 +11,7 @@ use crate::{
+     runtimes, settings, updater,
+ };
+ use redact::Redactor;
++pub(crate) use redact::without_user;
+ use serde::Serialize;
+ use std::{
+     collections::VecDeque,
+diff --git a/launcher/src-tauri/src/diagnostics/redact.rs b/launcher/src-tauri/src/diagnostics/redact.rs
+index 4c740b3..bf5d755 100644
+--- a/launcher/src-tauri/src/diagnostics/redact.rs
++++ b/launcher/src-tauri/src/diagnostics/redact.rs
+@@ -7,6 +7,104 @@ use std::{borrow::Cow, net::Ipv6Addr, path::Path, sync::LazyLock};
+ static SEPARATORS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"/+").unwrap());
+ static EXTENDED: LazyLock<Regex> =
+     LazyLock::new(|| Regex::new(r"(?i)/{2,}\?/+(?:unc/+)?").unwrap());
++/// Where a path holds the folders of users. Fedora's image-based systems keep
++/// /home in /var, and desktops mount drives below /run/media/<user>.
++const USER_FOLDERS: [&[&str]; 5] = [
++    &["users"], &["home"], &["var", "home"], &["run", "media"], &["documents and settings"],
++];
++
++static USER_NAMES: LazyLock<Vec<String>> = LazyLock::new(|| {
++    let mut names: Vec<_> = ["USERNAME", "USER"].into_iter()
++        .filter_map(|key| std::env::var(key).ok()).collect();
++    for key in ["HOME", "USERPROFILE"] {
++        if let Some(path) = std::env::var_os(key) {
++            if let Some(name) = Path::new(&path).file_name() {
++                names.push(name.to_string_lossy().into_owned());
++            }
++        }
++    }
++    names.retain(|name| !name.is_empty() && name.len() <= 1024);
++    names.sort_by_key(|name| std::cmp::Reverse(name.len()));
++    names.dedup();
++    names
++});
++
++/// Redact account directory names at the launcher's shareable log boundary.
++/// Adapted from Continued PR #1272; the opt-in report has its separate scrubber.
++pub(crate) fn without_user(line: &str) -> Cow<'_, str> {
++    without_user_with_names(line, &USER_NAMES)
++}
++
++fn without_user_with_names<'a>(line: &'a str, names: &[String]) -> Cow<'a, str> {
++    // Every position below is next to an ASCII character, never inside another.
++    let bytes = line.as_bytes();
++    let separator = |b: &u8| matches!(b, b'/' | b'\\');
++    let separators = |from: usize| from + bytes[from..].iter().take_while(|b| separator(b)).count();
++    let mut out = String::new();
++    let mut done = 0;
++    let mut at = 0;
++    while let Some(slash) = bytes[at..].iter().position(separator).map(|i| at + i) {
++        at = separators(slash);
++        // Only at the start of a path: after a drive, a space or a quote. Or in
++        // a Wine prefix, which names the user a second time.
++        let wine = slash.checked_sub(7).is_some_and(|from| bytes[from..slash].eq_ignore_ascii_case(b"drive_c"));
++        if slash > 0 && !wine && (bytes[slash - 1].is_ascii_alphanumeric() || matches!(bytes[slash - 1], b'.' | b'_' | b'-' | b')' | b'>')) {
++            continue;
++        }
++        let Some((start, windows_public)) = USER_FOLDERS.iter().find_map(|folders| {
++            folders.iter().try_fold(at, |from, folder| {
++                let end = from + folder.len();
++                let found = bytes.get(from..end).is_some_and(|part| part.eq_ignore_ascii_case(folder.as_bytes()));
++                (found && bytes.get(end).is_some_and(|b| separator(b))).then(|| separators(end))
++            }).map(|start| (start, *folders == ["users"]))
++        }) else {
++            continue;
++        };
++        let rest = &bytes[start..];
++        // Apostrophes are valid inside a folder name. A closing quote also
++        // delimits a multiword name when the path ends at the profile root.
++        let path = if slash >= 2 && bytes[slash - 1] == b':' { slash - 2 } else { slash };
++        let quote = bytes[..path].last().copied();
++        let end = rest
++            .iter()
++            .position(|b| separator(b) || matches!(b, b'"' | b'<' | b'>' | b'|' | b':' | b'*' | b'?' | b'\r' | b'\n'))
++            .unwrap_or(rest.len());
++        let end = if rest.get(end).is_some_and(|b| separator(b)) || (quote == Some(b'"') && rest.get(end) == Some(&b'"')) {
++            end
++        } else if quote == Some(b'\'')
++            && let Some(close) = rest[..end].iter().rposition(|&b| b == b'\'')
++        {
++            close
++        } else {
++            // A bare profile root is ambiguous if it contains spaces. Prefer
++            // a known account name with a real delimiter; otherwise redact
++            // the whole ambiguous segment rather than leaking its second word.
++            let known = names.iter().find_map(|name| {
++                let n = name.len();
++                let candidate = line.get(start..start.checked_add(n)?)?;
++                let boundary = rest.get(n).is_none_or(|b| b.is_ascii_whitespace()
++                    || matches!(b, b',' | b';' | b')' | b']'));
++                (n <= end && boundary && candidate.eq_ignore_ascii_case(name)).then_some(n)
++            });
++            known.unwrap_or_else(|| rest[..end].iter()
++                .position(|b| matches!(b, b',' | b';' | b')' | b']')).unwrap_or(end))
++        };
++        at = start + end;
++        if end == 0 || (windows_public && rest[..end].eq_ignore_ascii_case(b"public")) {
++            continue;
++        }
++        out.push_str(&line[done..start]);
++        out.push_str("<user>");
++        done = at;
++    }
++    if done == 0 {
++        return Cow::Borrowed(line);
++    }
++    out.push_str(&line[done..]);
++    Cow::Owned(out)
++}
++
++
+ static OTHER_PATH: LazyLock<Regex> = LazyLock::new(|| {
+     // A masked address inside a path must not expose the rest of it.
+     Regex::new(r#"(?i)(?:[a-z]:/+|//+|(?:^|[\s=:(\["'])/(?:<ADDRESS>|[^/\s])|(?:^|[\s=:(\["'])~/)(?:<ADDRESS>|[^"<>\r\n])*"#)
+@@ -215,6 +313,32 @@ mod tests {
+         )
+     }
+ 
++    #[test]
++    fn shareable_log_account_paths_are_scrubbed_in_native_and_wine_forms() {
++        let names = vec!["Two Words".to_owned(), "jane".to_owned()];
++        for (raw, expected) in [
++            (r"C:\Users\jane not found", r"C:\Users\<user> not found"),
++            (r"C:\Users\Two Words not found", r"C:\Users\<user> not found"),
++            (r"C:\Users\Other Person", r"C:\Users\<user>"),
++            (r"C:\Users\Public\x D:\Games\Users\save assets/home/menu", r"C:\Users\Public\x D:\Games\Users\save assets/home/menu"),
++            (r"dir=Z:\Users\A'B\logs", r"dir=Z:\Users\<user>\logs"),
++            (r#"root="Z:\\Users\\Two Words" ok"#, r#"root="Z:\\Users\\<user>" ok"#),
++            (r"dir='/home/Two Words' ok", r"dir='/home/<user>' ok"),
++            (r"Z:\Users\Public's\logs", r"Z:\Users\<user>\logs"),
++            ("/home/jänë O'Brien/x and /home/李", "/home/<user>/x and /home/<user>"),
++            ("at /home/jane/.wine/drive_c/users/jane/AppData", "at /home/<user>/.wine/drive_c/users/<user>/AppData"),
++            ("/mnt/prefix/drive_c/users/Public/x", "/mnt/prefix/drive_c/users/Public/x"),
++            ("at /var/home/jane/Games", "at /var/home/<user>/Games"),
++            ("/home/public/x", "/home/<user>/x"),
++            (r"Z:\run\media\jane\Disk\game", r"Z:\run\media\<user>\Disk\game"),
++            (r"C:\Documents and Settings\Name Here\game", r"C:\Documents and Settings\<user>\game"),
++            ("/var/log/x /run/user/1000 /media/disk /run/media", "/var/log/x /run/user/1000 /media/disk /run/media"),
++            ("ordinary shader_misses=0", "ordinary shader_misses=0"),
++        ] {
++            assert_eq!(without_user_with_names(raw, &names), expected, "{raw}");
++        }
++    }
++
+     #[test]
+     fn longest_match_mixed_case_verbatim_unc_and_unicode() {
+         let s = scrubber();
+diff --git a/launcher/src-tauri/src/process/output.rs b/launcher/src-tauri/src/process/output.rs
+index 49fd3ea..d753fb2 100644
+--- a/launcher/src-tauri/src/process/output.rs
++++ b/launcher/src-tauri/src/process/output.rs
+@@ -25,6 +25,18 @@ fn plain_logs(lines: &[Line]) -> Cow<'_, [Line]> {
+     plain
+ }
+ 
++/// Keep original evidence in the local diagnostic history, but redact
++/// the lines exported to launcher.log and to the copyable Logs page.
++fn shareable_logs(lines: &[Line]) -> Cow<'_, [Line]> {
++    let mut shown = Cow::Borrowed(lines);
++    for (i, line) in lines.iter().enumerate() {
++        if let Cow::Owned(text) = crate::diagnostics::without_user(&line.text) {
++            shown.to_mut()[i].text = text;
++        }
++    }
++    shown
++}
++
+ pub(super) fn read_lines(stream: impl Read, source: &'static str, output: mpsc::SyncSender<Line>) {
+     let mut reader = BufReader::new(stream);
+     let mut bytes = Vec::new();
+@@ -77,7 +89,8 @@ impl Output {
+ 
+     pub(super) fn lines(&mut self, lines: &[Line]) {
+         let lines = plain_logs(lines);
+-        for line in lines.iter() {
++        let shown = shareable_logs(&lines);
++        for line in shown.iter() {
+             let _ = writeln!(self.log, "[{}] {}", line.source, line.text);
+         }
+         let events: Vec<_> = lines
+@@ -90,7 +103,10 @@ impl Output {
+             .lock()
+             .unwrap()
+             .record(self.attempt, &events, self.status.crash.as_ref());
+-        let _ = self.app.emit("process-log", &events);
++        let shown: Vec<_> = shown.iter().map(|line|
++            crate::diagnostics::LogEvent::new(line, self.status.kind, self.status.failed)
++        ).collect();
++        let _ = self.app.emit("process-log", &shown);
+     }
+ 
+     pub(crate) fn note(&mut self, text: impl Into<String>) {
+@@ -112,6 +128,23 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn shareable_logs_drop_account_names_but_preserve_raw_history() {
++        let original = [
++            line(r"Play • C:\Users\Miles O'Brien\VODKA\vodka-continued.exe"),
++            line("Mod sky loaded (/var/home/jane/mods/sky.dll)"),
++            line("frame 12"),
++        ];
++        let shown = shareable_logs(&original);
++        assert_eq!(shown[0].text, r"Play • C:\Users\<user>\VODKA\vodka-continued.exe");
++        assert_eq!(shown[1].text, "Mod sky loaded (/var/home/<user>/mods/sky.dll)");
++        assert_eq!(shown[2].text, original[2].text);
++        assert_eq!(shown[0].source, original[0].source);
++        assert!(original[0].text.contains("Miles O'Brien"));
++        assert!(original[1].text.contains("jane"));
++        assert!(matches!(shareable_logs(&shown), Cow::Borrowed(_)));
++    }
++
+     #[test]
+     fn colored_logs_match_plain_queries_without_changing_evidence() {
+         let lines = [
