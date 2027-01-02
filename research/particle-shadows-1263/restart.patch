@@ -1,0 +1,175 @@
+diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
+index 4eba170..c879f95 100644
+--- a/crates/larp-game/src/settings.rs
++++ b/crates/larp-game/src/settings.rs
+@@ -1855,7 +1855,7 @@ pub const SETTINGS: &[Setting] = &[
+     untested("shadow_alpha_tinted_shadows", "Tinted see-through shadows", "Tinted shadows of see-through surfaces.", 0x5a0, Kind::Bool, SWITCH, When::Now),
+     untested("shadow_grass_shadows", "Grass shadows", "Quality of grass shadows.", 0x5a4, Kind::I32, QUALITY, When::Now),
+     untested("shadow_long_shadows", "Long shadows", "Long shadows.", 0x5a8, Kind::Bool, SWITCH, When::Now),
+-    untested("shadow_particle_shadows", "Particle shadows", "Shadows of particles.", 0x5a9, Kind::Bool, SWITCH, When::Now),
++    untested("shadow_particle_shadows", "Particle shadows", "Shadows of particles.", 0x5a9, Kind::Bool, SWITCH, When::Start("a crash was reported after changing particle shadows during play")),
+     untested("shadow_soft_shadows", "Soft shadows", "Soft shadows.", 0x5ac, Kind::I32, QUALITY, When::Reset),
+     untested("sharpen_intensity", "Sharpening strength (adv.)", "A second sharpening strength, of the advanced part; no reader of it was found.", 0x5b4, Kind::F32, &[c("0", 0.0), c("0.25", 0.25), c("0.5", 0.5), c("0.75", 0.75), c("1", 1.0), c("1.25", 1.25), c("1.5", 1.5), c("2", 2.0)], When::Now),
+     untested("ssro_sample_count", "Screen-space samples", "Samples of the screen-space reflection and occlusion.", 0x5b8, Kind::I32, &[c("1", 1.0), c("2", 2.0), c("4", 4.0), c("8", 8.0)], When::Now),
+@@ -3086,6 +3086,16 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn particle_shadows_catalog_requires_restart_without_changing_choices() {
++        let def = SETTINGS.iter().find(|s| s.key == "shadow_particle_shadows").unwrap();
++        assert_eq!(def.target, Target::Field { at: 0x5a9, kind: Kind::Bool });
++        assert!(def.at_launch());
++        assert!(matches!(def.when, When::Start(_)));
++        assert_eq!(def.choices.iter().map(|c| (c.text, c.value)).collect::<Vec<_>>(),
++            [("off", 0.0), ("on", 1.0)]);
++    }
++
+     #[test]
+     fn resolution_offers_listed_and_patched_sizes_in_descending_order() {
+         let def = SETTINGS.iter().find(|s| s.key == "resolution").unwrap();
+diff --git a/crates/larp-hle/src/settings/menu/tests.rs b/crates/larp-hle/src/settings/menu/tests.rs
+index f8576f0..b573979 100644
+--- a/crates/larp-hle/src/settings/menu/tests.rs
++++ b/crates/larp-hle/src/settings/menu/tests.rs
+@@ -341,6 +341,54 @@ fn reflection_quality_waits_for_restart_in_both_directions() {
+     waits_for_restart("reflection_quality", 0x4c4);
+ }
+ 
++// Adapted from Sinkleberg's Continued PR #1263 (b97818dbce).
++#[test]
++fn shadow_particle_shadows_waits_for_restart_in_both_directions() {
++    use crate::settings::{BLOCK_SIZE, applying, load};
++    use std::sync::atomic::Ordering;
++    if !isolated(&[]) { return }
++    let key = "shadow_particle_shadows";
++    let at = 0x5a9;
++    let root = std::env::temp_dir().join(format!("larp-{key}-{}", std::process::id()));
++    std::fs::create_dir(&root).unwrap();
++    let path = root.join("settings.ini");
++    std::fs::write(&path, format!("[untested]\n{key} = default\n")).unwrap();
++    let apply = |title: u8| {
++        let mut block = [0u8; BLOCK_SIZE];
++        block[at] = title;
++        // SAFETY: this test owns a complete writable settings block.
++        unsafe { applying(block.as_mut_ptr()) };
++        block[at]
++    };
++    load(path.clone());
++    assert_eq!(apply(0), 0);
++    for (choice, saved, title, current, next) in [
++        (Some(1), "on", 0u8, 0u8, 1u8),
++        (Some(0), "off", 1u8, 1u8, 0u8),
++        (None, "default", 1u8, 0u8, 1u8),
++    ] {
++        {
++            let mut guard = state();
++            let s = guard.as_mut().unwrap();
++            s.live = true;
++            let i = s.opts.iter().position(|o| o.def.key == key).unwrap();
++            change(s, i, choice);
++            let opt = &s.opts[i];
++            assert!(matches!(opt.when(s.live), When::Start(_)));
++            assert_ne!(opt.wanted, opt.running);
++            assert_eq!(opt.queued, None);
++            assert!(!QUEUED.load(Ordering::Acquire));
++        }
++        assert_eq!(apply(title), current);
++        assert_eq!(std::fs::read_to_string(&path).unwrap(),
++            format!("[untested]\n{key} = {saved}\n"));
++        load(path.clone());
++        assert_eq!(apply(1), next);
++    }
++    std::fs::remove_file(path).unwrap();
++    std::fs::remove_dir(root).unwrap();
++}
++
+ /// Live, or at any frame reset, a change across Low breaks the title's own lists.
+ #[test]
+ fn ray_traced_local_shadows_wait_for_restart_in_both_directions() {
+diff --git a/launcher/src/graphics-presets.ts b/launcher/src/graphics-presets.ts
+index 54b9fc6..a293c79 100644
+--- a/launcher/src/graphics-presets.ts
++++ b/launcher/src/graphics-presets.ts
+@@ -62,7 +62,6 @@ const proDetail: Values = {
+   shadow_alpha_tinted_shadows: 'on',
+   shadow_grass_shadows: 'high',
+   shadow_long_shadows: 'on',
+-  shadow_particle_shadows: 'on',
+   tree_tessellation_enabled: 'off',
+   vehicle_max_texture_quality: 'ultra',
+   vehicle_hd_count: '2',
+diff --git a/launcher/src/pages/settings/sections.ts b/launcher/src/pages/settings/sections.ts
+index d5b50c6..0ce64a2 100644
+--- a/launcher/src/pages/settings/sections.ts
++++ b/launcher/src/pages/settings/sections.ts
+@@ -71,6 +71,6 @@ export function settingsSections(definitions: Iterable<Definition>, overrides: r
+ // settings can also take effect when the game recreates its renderer.
+ export const startOnly = new Set([
+   'resolution', 'hdr', 'hdr_peak_nits', 'depth_of_field', 'vignette', 'aim_vignette', 'dark_edges',
+-  'heat_haze', 'reflection_quality', 'rt_local_shadows', 'enabled', 'prompts', 'texture_sharpness',
++  'heat_haze', 'reflection_quality', 'rt_local_shadows', 'shadow_particle_shadows', 'enabled', 'prompts', 'texture_sharpness',
+   'anisotropic_filtering', 'full_reflections', 'raw_reflections', 'shadow_smoothing',
+ ])
+diff --git a/launcher/tests/graphics-presets.test.mjs b/launcher/tests/graphics-presets.test.mjs
+index 51861b9..066ff86 100644
+--- a/launcher/tests/graphics-presets.test.mjs
++++ b/launcher/tests/graphics-presets.test.mjs
+@@ -112,6 +112,19 @@ test('hovering Custom previews the saved mix without applying it', async () => {
+   assert.equal(app.values.draw_scale, '80%')
+ })
+ 
++test('Pro never owns or clears the restart-only particle shadow choice', () => {
++  for (const value of ['on', 'off', 'default']) {
++    const app = fixture('blackwell')
++    app.values.shadow_particle_shadows = value
++    app.applyConsoleProfile('ps5-pro')
++    assert.ok(!('shadow_particle_shadows' in app.writes.at(-1)))
++    assert.equal(app.settingValue('shadow_particle_shadows'), value)
++    app.applyConsoleProfile('series-x')
++    assert.ok(!('shadow_particle_shadows' in app.writes.at(-1)))
++    assert.equal(app.settingValue('shadow_particle_shadows'), value)
++  }
++})
++
+ test('all four graphics tiers preserve the console profile and personal choices on both vendors', () => {
+   for (const arch of ['blackwell', 'rdna3']) {
+     const app = fixture(arch)
+@@ -125,6 +138,7 @@ test('all four graphics tiers preserve the console profile and personal choices
+     const pro = app.writes[0]
+     assert.equal(pro.tree_tessellation_enabled, 'off')
+     assert.equal(pro.bvh_quality, 'ultra')
++    assert.ok(!('shadow_particle_shadows' in pro))
+     assert.equal(pro.ray_reconstruction, nvidia ? 'on' : 'default')
+     assert.equal(pro.reflex, nvidia ? 'boost' : 'default')
+     assert.equal(app.experimentalOverrides().length, 0)
+diff --git a/native/crates/larp-game/src/settings.rs b/native/crates/larp-game/src/settings.rs
+index 26a69cf..438eafa 100644
+--- a/native/crates/larp-game/src/settings.rs
++++ b/native/crates/larp-game/src/settings.rs
+@@ -944,7 +944,7 @@ pub const SETTINGS: &[Setting] = &[
+     untested("shadow_alpha_tinted_shadows", "Tinted see-through shadows", "Tinted shadows of see-through surfaces.", 0x5a0, Kind::Bool, SWITCH, When::Now),
+     untested("shadow_grass_shadows", "Grass shadows", "Quality of grass shadows.", 0x5a4, Kind::I32, QUALITY, When::Now),
+     untested("shadow_long_shadows", "Long shadows", "Long shadows.", 0x5a8, Kind::Bool, SWITCH, When::Now),
+-    untested("shadow_particle_shadows", "Particle shadows", "Shadows of particles.", 0x5a9, Kind::Bool, SWITCH, When::Now),
++    untested("shadow_particle_shadows", "Particle shadows", "Shadows of particles.", 0x5a9, Kind::Bool, SWITCH, When::Start("a crash was reported after changing particle shadows during play")),
+     untested("shadow_soft_shadows", "Soft shadows", "Soft shadows.", 0x5ac, Kind::I32, QUALITY, When::Reset),
+     untested("sharpen_intensity", "Sharpening strength (adv.)", "A second sharpening strength, of the advanced part; no reader of it was found.", 0x5b4, Kind::F32, &[c("0", 0.0), c("0.25", 0.25), c("0.5", 0.5), c("0.75", 0.75), c("1", 1.0), c("1.25", 1.25), c("1.5", 1.5), c("2", 2.0)], When::Now),
+     untested("ssro_sample_count", "Screen-space samples", "Samples of the screen-space reflection and occlusion.", 0x5b8, Kind::I32, &[c("1", 1.0), c("2", 2.0), c("4", 4.0), c("8", 8.0)], When::Now),
+@@ -993,6 +993,16 @@ mod tests {
+         lines
+     }
+ 
++    #[test]
++    fn particle_shadows_catalog_requires_restart_without_changing_choices() {
++        let def = SETTINGS.iter().find(|s| s.key == "shadow_particle_shadows").unwrap();
++        assert_eq!(def.target, Target::Field { at: 0x5a9, kind: Kind::Bool });
++        assert!(def.at_launch());
++        assert!(matches!(def.when, When::Start(_)));
++        assert_eq!(def.choices.iter().map(|c| (c.text, c.value)).collect::<Vec<_>>(),
++            [("off", 0.0), ("on", 1.0)]);
++    }
++
+     #[test]
+     fn resolution_offers_listed_and_patched_sizes_in_descending_order() {
+         let def = SETTINGS.iter().find(|s| s.key == "resolution").unwrap();
