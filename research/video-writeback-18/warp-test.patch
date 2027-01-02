@@ -1,0 +1,110 @@
+diff --git a/crates/larp-gpu/src/resource.rs b/crates/larp-gpu/src/resource.rs
+index 36b22f2f0eb244403b3e7f61f8d6532e55baa3d8..f4e633a68742c34605ecf58894b878344f564259 100644
+--- a/crates/larp-gpu/src/resource.rs
++++ b/crates/larp-gpu/src/resource.rs
+@@ -4682,6 +4682,105 @@ pub(crate) mod placed_unmap_tests {
+         }
+     }
+ 
++    /// The real event path must copy every decoded set, including repeated
++    /// set numbers whose memory contains new video bytes. Inspect the actual
++    /// mapped WARP staging bytes before submitting any GPU work.
++    #[test]
++    fn video_reused_set_uploads_fresh_bytes_to_both_objects_with_audit_on_or_off() {
++        use crate::texevents::{ObjectUpload, take_objects, video_written};
++        use windows::Win32::Graphics::Direct3D12::D3D12_RANGE;
++        if crate::descriptor::stage::run_isolated(
++            "resource::placed_unmap_tests::video_reused_set_uploads_fresh_bytes_to_both_objects_with_audit_on_or_off",
++        ) {
++            return;
++        }
++        crate::host::isolated_resource_test_host();
++
++        // A real title-style R8G8B8A8 4x4 texture, in an owned CPU allocation.
++        // Register a synthetic addressed resource exactly as the normal
++        // create_at_address event does, without invoking title/pool callbacks.
++        let mut memory = vec![0x11_u8; 64 * 1024].into_boxed_slice();
++        let address = memory.as_ptr() as u64;
++        let owner = anchor(address);
++        let desc = resource(owner.get()).desc;
++        let layout = texture_layout(&desc).expect("valid title layout");
++        assert!(layout.planes[0].layout.size <= memory.len() as u64);
++        ADDRESSED.lock().unwrap_or_else(|e| e.into_inner()).entry(address)
++            .or_default().push(owner.get() as usize);
++        evented_from_creation(owner.get(), Creation::Address);
++        let title = host_side(owner.get()).expect("title host texture").0;
++        let placed_entry = texture_at_table(address, &DESC).expect("placed view");
++        let placed = placed_entry.get().expect("placed resource");
++        assert!(evented(placed));
++        let view = host_side(placed).expect("view host texture").0;
++        assert!(!Arc::ptr_eq(&title, &view));
++        // Their initial fills are unrelated to the following video events.
++        drop(take_objects());
++
++        let windows = crate::streamed::Windows { cpu: 0x1_0000, size: memory.len(), gpu: address as usize };
++        let calls = [(0, windows.cpu), (1, windows.cpu + 32 * 1024)];
++        let check = |uploads: &[ObjectUpload], byte: u8| {
++            assert_eq!(uploads.len(), 2, "one upload for each host texture");
++            assert_eq!(uploads.iter().filter(|u| Arc::ptr_eq(&u.host, &title)).count(), 1);
++            assert_eq!(uploads.iter().filter(|u| Arc::ptr_eq(&u.host, &view)).count(), 1);
++            for upload in uploads {
++                assert_eq!(upload.copies.len(), 1);
++                let (sub, layout) = upload.copies[0];
++                assert_eq!(sub, 0);
++                let fp = layout.Footprint;
++                assert_eq!((fp.Width, fp.Height, fp.Depth), (4, 4, 1));
++                let from = usize::try_from(layout.Offset).unwrap();
++                let pitch = fp.RowPitch as usize;
++                assert!(pitch >= 16);
++                let end = from + 3 * pitch + 16;
++                let range = D3D12_RANGE { Begin: from, End: end };
++                let mut data = std::ptr::null_mut();
++                // SAFETY: both resources are live real mapped upload buffers,
++                // the declared range is bounds-checked, no GPU uses them,
++                // and the additional mapping is balanced.
++                unsafe {
++                    assert!(end as u64 <= upload.buffer.GetDesc().Width);
++                    upload.buffer.Map(0, Some(&range), Some(&mut data)).unwrap();
++                    assert!(!data.is_null());
++                    for row in 0..4 {
++                        assert_eq!(
++                            std::slice::from_raw_parts(data.cast::<u8>().add(from + row * pitch), 16),
++                            &[byte; 16],
++                        );
++                    }
++                    upload.buffer.Unmap(0, Some(&D3D12_RANGE::default()));
++                }
++            }
++        };
++        memory.fill(0x3A);
++        let first_receipt = video_written(windows, 7, 0, &calls, true);
++        assert_eq!((first_receipt.planes, first_receipt.no_texture,
++            first_receipt.immediate_planes, first_receipt.immediate_textures, first_receipt.same_set_as_last),
++            (2, 1, 1, 2, false));
++        let first = take_objects();
++        check(&first, 0x3A);
++
++        memory.fill(0xB7);
++        let second_receipt = video_written(windows, 7, 0, &calls, true);
++        assert_eq!((second_receipt.planes, second_receipt.no_texture,
++            second_receipt.immediate_planes, second_receipt.immediate_textures, second_receipt.same_set_as_last),
++            (2, 1, 1, 2, true));
++        let second = take_objects();
++        check(&first, 0x3A);
++        check(&second, 0xB7);
++
++        // Disabling collection must not disable or coalesce actual uploads.
++        memory.fill(0xC9);
++        let off = video_written(windows, 7, 0, &calls[..1], false);
++        assert_eq!((off.planes, off.immediate_textures), (0, 0));
++        let third = take_objects();
++        check(&first, 0x3A);
++        check(&second, 0xB7);
++        check(&third, 0xC9);
++        drop((first, second, third, title, view, placed_entry, owner));
++        cleanup(address);
++    }
++
+     #[test]
+     fn feed_pins_placed_objects_until_the_callback_returns() {
+         let memory = Box::new([0u8; 256]);
