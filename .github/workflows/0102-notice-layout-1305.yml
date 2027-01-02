@@ -1,0 +1,82 @@
+name: Unpublished launcher notice layout 1305
+on:
+  workflow_dispatch:
+  push:
+    branches: [vodka-continued-dev]
+    paths: ['.github/workflows/0102-notice-layout-1305.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify-layout:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: research/upstream-1305-notice-layout
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Exact archive and stock negative control
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.10.2 --repo $env:GITHUB_REPOSITORY --pattern vodka-legacy-v0.10.2-source.zip --dir .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $zip = 'vodka-legacy-v0.10.2-source.zip'
+          if ((Get-FileHash $zip).Hash.ToLowerInvariant() -cne '8b237914d25aefcf44ef7c0eafc6e24d3936a750149442df442d6872a6827ea2') { throw 'Archive digest mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath source
+          git -C source init -q
+          git -C source config core.autocrlf false
+          git -C source add -f -- .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $exec = @('linux/build-native.sh','linux/build.sh','linux/common.sh','linux/fetch-ffx.sh','linux/run.sh','linux/setup.sh','linux/tests/fetch-ffx.sh','linux/tests/launcher.sh')
+          git -C source update-index --chmod=+x -- $exec
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((git -C source write-tree) -cne '64254516e68f8eda12054fb2be9fb9eebf2bf8f0') { throw 'Archive tree mismatch' }
+          git -C source config user.name 'Vodka Legacy CI'
+          git -C source config user.email 'ci@example.invalid'
+          git -C source commit --no-gpg-sign -qm 'Exact 0.10.2 stock'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node research/upstream-1305-notice-layout/check-layout.mjs source stock 2>&1 | Tee-Object -FilePath browser-layout.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $patch = (Resolve-Path 'research/upstream-1305-notice-layout/notice-layout.patch').Path
+          if ((Get-FileHash $patch).Hash.ToLowerInvariant() -cne '5cf7a2ee37ddf8bfc34910e0f53ec72623576826205cb9ce68c7fe5967232a39') { throw 'Patch digest mismatch' }
+          git -C source apply --index --whitespace=error-all $patch
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((git -C source write-tree) -cne '8fba320dda4d1a49210f6b6828706cd41d545eff') { throw 'Patched tree mismatch' }
+          git -C source diff --cached --check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git -C source commit --no-gpg-sign -qm 'Internal notice layout patch'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git -C source rev-parse HEAD 'HEAD^{tree}' | Set-Content source-identity.txt
+      - name: Browser layout and frontend regression
+        run: |
+          node research/upstream-1305-notice-layout/check-layout.mjs source patched 2>&1 | Tee-Object -FilePath browser-layout.log -Append
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path browser-layout.log -SimpleMatch 'patched pass Notice layout receipts:')) { throw 'Browser layout pass missing' }
+          Push-Location source/launcher
+          npm install --global pnpm@11.21.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pnpm install --frozen-lockfile
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pnpm build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pnpm test 2>&1 | Tee-Object -FilePath ../../frontend-tests.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Pop-Location
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: internal-notice-layout-1305-${{ github.sha }}
+          path: |
+            source-identity.txt
+            browser-layout.log
+            frontend-tests.log
+          if-no-files-found: error
