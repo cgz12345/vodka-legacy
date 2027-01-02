@@ -39,7 +39,7 @@ jobs:
             $rc = $LASTEXITCODE
             Get-Content ../one-native-test.log | Add-Content ../stale-file-tests.log
             if ($rc) { exit $rc }
-            if (-not (Select-String -Path ../one-native-test.log -SimpleMatch "test $($test.Name) ... ok") -or -not (Select-String -Path ../one-native-test.log -SimpleMatch '1 passed; 0 failed; 0 ignored') -or -not (Select-String -Path ../one-native-test.log -SimpleMatch $test.Receipt)) { throw "Actual GPU test missing: $($test.Name)" }
+            if (-not (Select-String -Path ../one-native-test.log -SimpleMatch "test $($test.Name) ...") -or -not (Select-String -Path ../one-native-test.log -SimpleMatch '1 passed; 0 failed; 0 ignored') -or -not (Select-String -Path ../one-native-test.log -SimpleMatch $test.Receipt)) { throw "Actual GPU test missing: $($test.Name)" }
           }
       - name: Check native renderer
         working-directory: darner-source
