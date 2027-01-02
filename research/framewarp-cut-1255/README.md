@@ -46,3 +46,15 @@ tests distinct feature state, skipped cuts, failed and delayed acceptance,
 recreated feature and disabled mode, existing missed-present and FG/margin
 safety, then typechecks the actual application. Actual NGX device/hardware
 test is still required; no public package or release.
+
+### Independent Windows CI receipt
+
+Run 53220852021 succeeded. The exact source archive-to-tree reconstruction,
+all seven individually selected GPU-library tests (one actual test executed
+per selection; no failures or ignores), overlay suite and ordinary title
+application `cargo check --locked -p larp --bin vodka` passed.
+Artifact 18434206986 SHA-256 `3d9d7241dcbbf00b157be061b1e3a3a8cdfc10a06be3fb5252e89755810c4b1e`
+was downloaded independently; all four ZIP entries had valid CRCs; source
+commit `92e00cf8b79d2788898cd4a1200b0777ae06de08`, exact tree
+`3d7f683e9ae2f76e4f8a00efeb626169401bf7a9` matched. This is log-only,
+not a package or actual NGX-device run. No release or hardware claims.
