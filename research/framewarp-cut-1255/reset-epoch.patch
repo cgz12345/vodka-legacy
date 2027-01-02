@@ -1,0 +1,182 @@
+diff --git a/crates/larp-gpu/src/dlssfg.rs b/crates/larp-gpu/src/dlssfg.rs
+index 70a23aa..06efbfc 100644
+--- a/crates/larp-gpu/src/dlssfg.rs
++++ b/crates/larp-gpu/src/dlssfg.rs
+@@ -902,6 +902,11 @@ fn take_current_inputs_checked() -> Result<Inputs, InputUnavailable> {
+     }
+     i.reset |= signature_reset;
+     *last = Some(signature);
++    // Consume only the actual submitted input. A camera cut may skip the
++    // warp itself or fail later camera/plane admission, but must not be lost.
++    if i.reset && crate::framewarp::active() {
++        crate::framewarp::note_history_reset();
++    }
+     if shared_reset_receipts_enabled() {
+         held(&SHARED_RESET_RECEIPTS).note(i.reset, i.reset_causes);
+     }
+diff --git a/crates/larp-gpu/src/framewarp.rs b/crates/larp-gpu/src/framewarp.rs
+index e802fee..0f56054 100644
+--- a/crates/larp-gpu/src/framewarp.rs
++++ b/crates/larp-gpu/src/framewarp.rs
+@@ -39,6 +39,50 @@ mod margin;
+ /// NVIDIA NGX Feature ID 15 (`NVSDK_NGX_Feature_Reserved15` = Reflex 2 Latewarp).
+ const NGX_FEATURE_LATEWARP: i32 = 15;
+ 
++// Opt-in Legacy adaptation of Continued Native PR #1255. A reset is
++// published independently of whether that present has a warpable picture.
++// Each direct or margin feature acknowledges its own captured epoch only
++// after NGX accepts its next evaluation. No engine/feature is created here.
++static WARP_HISTORY_EPOCH: AtomicU64 = AtomicU64::new(1);
++
++fn reset_epoch_enabled() -> bool {
++    static ENABLED: OnceLock<bool> = OnceLock::new();
++    *ENABLED.get_or_init(|| {
++        larp_core::switch::is_on(std::env::var("LARP_FRAME_WARP_RESET_EPOCH").ok().as_deref())
++    })
++}
++
++pub(crate) fn note_history_reset() {
++    if reset_epoch_enabled() {
++        WARP_HISTORY_EPOCH.fetch_add(1, Ordering::AcqRel);
++    }
++}
++
++fn history_epoch() -> Option<u64> {
++    reset_epoch_enabled().then(|| WARP_HISTORY_EPOCH.load(Ordering::Acquire))
++}
++
++#[derive(Default)]
++struct WarpHistory {
++    accepted_epoch: Option<u64>,
++}
++
++impl WarpHistory {
++    fn reset_request(&self, epoch: u64) -> bool {
++        self.accepted_epoch != Some(epoch)
++    }
++
++    fn recreated(&mut self) {
++        self.accepted_epoch = None;
++    }
++
++    fn evaluation_finished(&mut self, epoch: Option<u64>, succeeded: bool) {
++        if succeeded && epoch.is_some() {
++            self.accepted_epoch = epoch;
++        }
++    }
++}
++
+ /// Selection mode (`settings.ini` `frame_warp`).
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ #[repr(u8)]
+@@ -336,6 +380,7 @@ pub fn set_mode(mode: Mode) {
+     let prev = MODE.swap(mode as u8, Ordering::AcqRel);
+     if prev != mode as u8 {
+         GENERATION.fetch_add(1, Ordering::AcqRel);
++        note_history_reset();
+         tracing::info!(mode = mode.label(), "frame warp: mode changed");
+         // Each frame states its own reason again; sticky failures stay.
+         STATE.store(WarpState::Ready as u8, Ordering::Relaxed);
+@@ -1170,6 +1215,7 @@ impl ConsumedInput {
+ }
+ 
+ pub(crate) fn clear_view() {
++    note_history_reset();
+     POSE.lock().unwrap_or_else(|e| e.into_inner()).latest = None;
+ }
+ 
+@@ -1181,6 +1227,7 @@ pub(crate) fn publish_view(view: Option<View>, c: ConsumedInput) {
+ /// A submitted miss reached presentation. An abandoned recording or an
+ /// earlier miss superseded on the same present does not take this path.
+ pub(crate) fn missed_present() {
++    note_history_reset();
+     POSE.lock().unwrap_or_else(|e| e.into_inner()).missed_present();
+ }
+ 
+@@ -1486,6 +1533,7 @@ struct NgxLatewarpState {
+     width: u32,
+     height: u32,
+     frame_id: u32,
++    history: WarpHistory,
+     /// Stable storage for the 4 camera matrices passed by pointer to NGX Evaluate.
+     mats: [[f32; 16]; 4],
+     failed: bool,
+@@ -1536,6 +1584,7 @@ impl NgxLatewarpState {
+             width: 0,
+             height: 0,
+             frame_id: 0,
++            history: WarpHistory::default(),
+             mats: [[0.0; 16]; 4],
+             failed: false,
+         })
+@@ -1604,6 +1653,7 @@ impl NgxLatewarpState {
+                 return false;
+             }
+             self.handle = handle;
++            self.history.recreated();
+             self.width = out_size[0];
+             self.height = out_size[1];
+             tracing::info!(
+@@ -1677,6 +1727,13 @@ impl NgxLatewarpState {
+             depth_size[1],
+         );
+ 
++        // Capture once. A concurrent later reset is not acknowledged by
++        // completion of this earlier evaluation. Preserve stock parameters
++        // entirely when the experiment is disabled.
++        let epoch = history_epoch();
++        if let Some(epoch) = epoch {
++            map.set_i32(c"Reset", i32::from(self.history.reset_request(epoch)));
++        }
+         map.set_i32(c"Latewarp.DepthInverted", i32::from(depth_inverted));
+         map.set_i32(c"Latewarp.IsRenderedFrame", 0);
+         map.set_u32(c"Latewarp.EvalFlags", 0);
+@@ -1687,7 +1744,9 @@ impl NgxLatewarpState {
+         // SAFETY: inputs in NON_PIXEL_SHADER_RESOURCE, output in UNORDERED_ACCESS,
+         // `self.mats` lives throughout the evaluate call.
+         let r = unsafe { (ngx.evaluate)(list.as_raw(), self.handle, self.params, std::ptr::null()) };
+-        if !crate::dlss::succeeded(r) {
++        let succeeded = crate::dlss::succeeded(r);
++        self.history.evaluation_finished(epoch, succeeded);
++        if !succeeded {
+             tracing::warn!(
+                 result = format_args!("{r:#x}"),
+                 "frame warp (Reflex 2): EvaluateFeature failed"
+@@ -2323,6 +2382,37 @@ mod camera_tests;
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn independent_warp_features_acknowledge_only_their_own_successful_epoch() {
++        let mut direct = WarpHistory::default();
++        let mut margins = [WarpHistory::default(), WarpHistory::default()];
++        for feature in std::iter::once(&mut direct).chain(margins.iter_mut()) {
++            assert!(feature.reset_request(1));
++            feature.evaluation_finished(Some(1), true);
++            assert!(!feature.reset_request(1));
++        }
++        // A cut then another cut with no evaluation on either present.
++        let epoch = 3;
++        assert!(direct.reset_request(epoch));
++        direct.evaluation_finished(Some(epoch), false);
++        assert!(direct.reset_request(epoch));
++        // Even a successful older evaluation cannot acknowledge a newer cut.
++        direct.evaluation_finished(Some(2), true);
++        assert!(direct.reset_request(epoch));
++        direct.evaluation_finished(Some(epoch), true);
++        assert!(!direct.reset_request(epoch));
++        assert!(margins[0].reset_request(epoch));
++        margins[0].evaluation_finished(Some(epoch), true);
++        assert!(!margins[0].reset_request(epoch));
++        assert!(margins[1].reset_request(epoch));
++        margins[1].evaluation_finished(Some(epoch), true);
++        margins[1].recreated();
++        assert!(margins[1].reset_request(epoch));
++        margins[1].evaluation_finished(None, true);
++        assert!(margins[1].reset_request(epoch));
++        assert!(!direct.reset_request(epoch));
++    }
++
+     #[test]
+     fn disabling_before_the_first_warp_does_not_initialize_the_engine() {
+         // As in the telemetry tests, leave the process-wide mode off.
