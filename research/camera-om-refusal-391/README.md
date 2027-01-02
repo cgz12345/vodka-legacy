@@ -153,3 +153,39 @@ This tests legal packed colour conversion by the hardware API, not the
 actual title shader, runtime route or camera visual effect. New isolated
 CI is pending; no candidate issued. Physical front/back/filter comparisons
 and performance/compatibility remain mandatory before any ordinary default.
+
+## Third matching refusal and separate late hang (Astinix #18)
+
+[New log attachment at 02:01 UTC](https://github.com/cgz12345/vodka-legacy/issues/18#issuecomment-8296312301)
+from the session in which the camera briefly recovered. Outer outputs.zip
+SHA-256 `a408cc46173718d4b90eb4276c7c81f6831785e9e4e87647c34de9d127f3848a`, CRCs
+passed. Full log 27,693 lines SHA-256
+`7c76eb22e1b65087cdbd8461a7868916603cb6f5ec206c443f02ad6db6305bd8`;
+focused 10,164-line excerpt 22:28:00–22:32:59 UTC SHA-256
+`841c2b5b30068bf5330d843325f8ff40b288cc627a7c0bb8b6a82ed29436880e`.
+Actual **modified** build `0102-source-clock-test1`, not official
+0.10.2 artifact. GTX1070 driver 582.78; XeSS 960x544→1664x936,
+actual XeSS 2x FG after initial FG-off configuration. Identical typed
+OM refusal at 22:29:49.110, frame camera-lock toggles 22:31:22–46
+and scene breaks 22:30:58 / 22:32:08. This demonstrates the same pair on
+third session/card, not whether rejection stopped or persisted at actual
+camera recovery (once-only warning, no exact scene timestamp or shader
+attribution). Full log 16 world-minute FPS samples 8.5–16.7, median 12.35;
+SR 21 reporting windows, 2,520 dispatches, 48 requested/invalid time,
+1 initial, 11 large forward gaps, zero one-frame and backwards gaps;
+FG 241 windows, 6,390 accepted, 71 resets, 19,059 no submission, no
+explicit missing/SDK failure. Includes menus/scene breaks; not a
+matched performance or physical clock/timing acceptance result.
+
+At 22:43:44.993 first allocation observation CreatePlacedResource(buffer),
+readbacks heap kind2, 256 bytes, HRESULT 0x887a0005; terminal
+DEVICE_HUNG 0x887a0006, earliest pending graphics submission158370,
+fence175848/completed175847, 26 historical list labels, no DRED/debug
+messages. Last prior camera-format warning ~14 min before. 28 native
+memory samples usage max 6,418/7,292 MiB budget, zero above target/budget;
+system commit headroom min18,585 MiB, physical RAM free min690 MiB.
+Does not identify faulting shader, prove readback caused device removal,
+implicate camera or demonstrate an official-stock failure. Already
+addressed via [maintainer reply](https://github.com/cgz12345/vodka-legacy/issues/18#issuecomment-8296544663).
+No new repeated player tests, no forced crash; keep camera and terminal
+hang investigations separate.
