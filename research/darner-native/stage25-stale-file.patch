@@ -1,0 +1,105 @@
+diff --git a/native/crates/darner-pc/src/render/files.rs b/native/crates/darner-pc/src/render/files.rs
+index 4f9650d..b8f8896 100644
+--- a/native/crates/darner-pc/src/render/files.rs
++++ b/native/crates/darner-pc/src/render/files.rs
+@@ -114,7 +114,10 @@ pub(crate) enum Seen {
+     Here { what: Option<FileTexture>, coming: bool },
+     /// Nothing yet, but the card is about to have it.
+     Coming,
++    /// A live handle without a ready texture or pending transfer.
+     Nothing,
++    /// The handle no longer names a record; do not retain a slot note for it.
++    Stale,
+ }
+ 
+ /// Blocks of memory reads go into, by size.
+@@ -1244,7 +1247,7 @@ impl Files {
+             let Some(r) = books.get(handle) else {
+                 drop(books);
+                 self.stale("a view", handle);
+-                return Seen::Nothing;
++                return Seen::Stale;
+             };
+             if r.slots.len() >= r.look_at {
+                 if let Some(who) = self.tell.get().and_then(Weak::upgrade) {
+@@ -1267,7 +1270,7 @@ impl Files {
+                     None if r.flying > 0 => return Seen::Coming,
+                     None => return Seen::Nothing,
+                 },
+-                None => return Seen::Nothing,
++                None => return Seen::Stale,
+             }
+         };
+         Seen::Here { what: shown(&tex, words), coming }
+diff --git a/native/crates/darner-pc/src/render/files_tests.rs b/native/crates/darner-pc/src/render/files_tests.rs
+index 2adf84c..1f355c4 100644
+--- a/native/crates/darner-pc/src/render/files_tests.rs
++++ b/native/crates/darner-pc/src/render/files_tests.rs
+@@ -30,7 +30,7 @@ impl Shows for Slots {
+         let (what, coming) = match now() {
+             Seen::Here { what, coming } => (what, coming),
+             Seen::Coming => (None, true),
+-            Seen::Nothing => (None, false),
++            Seen::Nothing | Seen::Stale => (None, false),
+         };
+         lock(&self.said).push((slot, turn, what.map(|t| (t.words[4], t.words[5])), coming));
+     }
+@@ -151,6 +151,7 @@ fn a_texture_is_shown_when_its_last_byte_is_there() {
+     assert!(is_handle(handle) && p.wants_reads(handle) && !p.reads_pending(handle));
+     // Its view is written before anything is there.
+     assert!(matches!(f.view(handle, 40, 3, Some(&view_from(2))), Seen::Nothing));
++    println!("Darner file registry: live unready texture retains its slot registration");
+     let bytes = &file.tiled[..file.layout.bytes_from(2) as usize];
+     let at = p.read_into(handle, 0, bytes.len() as u64) as usize;
+     p.issued(handle);
+@@ -217,7 +218,8 @@ fn a_texture_gets_finer_and_coarser_in_its_place() {
+     // Given up, both: its last frames over, the slot is told, and the memory is free as soon as nobody keeps the texture for later.
+     p.release(handle);
+     p.release(other);
+-    assert!(matches!(f.view(handle, 9, 2, None), Seen::Nothing));
++    assert!(matches!(f.view(handle, 9, 2, None), Seen::Stale));
++    println!("Darner file registry: released handle distinguished from a live unready texture");
+     (0..FRAMES).for_each(|_| f.frame());
+     assert_eq!(*lock(&b.slots.left), [(9, 1)]);
+     drop(fine);
+@@ -471,7 +473,7 @@ impl Shows for Last {
+         match now() {
+             Seen::Here { what, coming } => *its = (what.map(|t| t.resource().clone()), coming),
+             Seen::Coming => its.1 = true,
+-            Seen::Nothing => *its = (None, false),
++            Seen::Nothing | Seen::Stale => *its = (None, false),
+         }
+     }
+     fn left(&self, _: u32, _: u32) {}
+diff --git a/native/crates/darner-pc/src/render/views.rs b/native/crates/darner-pc/src/render/views.rs
+index f2c56b6..150a0ef 100644
+--- a/native/crates/darner-pc/src/render/views.rs
++++ b/native/crates/darner-pc/src/render/views.rs
+@@ -1495,6 +1495,13 @@ impl Views {
+             // (Until then it shows what it did: as a rule the same texture with fewer levels.)
+             Seen::Coming => self.waits_for(slot, true),
+             Seen::Nothing => self.show(slot, None, false),
++            Seen::Stale => {
++                // The earlier note matches the current turn even though the
++                // handle expired. Invalidate it before staging the null view.
++                // Do not do this for a live handle with no ready texture.
++                self.turn(slot, None);
++                self.show(slot, None, false);
++            },
+         }
+     }
+ 
+@@ -2277,9 +2284,13 @@ mod tests {
+         assert_eq!((v.is_coming(51), reads(51), reads(Views::ring_slot(0, 0))), (false, row(2), row(1)));
+         // One that is not there, nor on its way, and one without memory.
+         port.release(coarse);
++        let before_stale = v.turns[52].load(Relaxed);
+         v.describe(52, &record(coarse, 3));
++        assert_eq!(v.turns[52].load(Relaxed), before_stale.wrapping_add(2));
++        assert_eq!(v.became_ours(0, coarse), 0, "a stale handle must not leave a slot for a later copy");
+         v.describe(53, &record(0, 0));
+         assert_eq!((v.is_coming(52), v.is_coming(53), reads(52), reads(53)), (false, false, vec![0; 16], vec![0; 16]));
++        println!("Darner stale file handle: expired registration refused; actual GPU reads null for both slots");
+         // Given up: the frames that may still read it have it.
+         port.release(fine);
+         (0..FRAMES - 1).for_each(|_| v.frame());
