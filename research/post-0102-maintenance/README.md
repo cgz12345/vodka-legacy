@@ -53,7 +53,7 @@ The older **0.10.1-based** research workflow [53218745808](https://github.com/cg
 
 [Run 53220539656](https://github.com/cgz12345/vodka-legacy/actions/runs/53220539656) succeeded. Independent artifact 18435487793 download: outer SHA-256 `1b6de59e54a2920ed54d3a4714e01df01f6513901f49aad886672cf3b0d5f676`, inner SHA-256 `9229e2eec778749a3de423457d33649193bfcee5d1ab22b74a65e83919ac4c95` matching included SHA256SUMS; 11 outer and 372 inner entries independently CRC-verified. Exact source commit `a294dcf07302a9b15baf03b1e40cf8ccd48c38b3`, tree `879b907e19f07ff872e457576b998805e3e6a134`; both runtime and launcher embed `a294dcf07302-20270102002410` and match BUILD-ID.txt. Runtime SHA-256 `1055d89db1d23ff9d2bcdbc6f0734df3287278d3a21e46e7cbb032ec86e7e774`; launcher `b5e2292d31d466a3e885251d3c92f37ecd39619df4535ae53f6e281f1a131b89`. Actual five-profile manifest `d498d82f64163aa6`, NVIDIA, AMD, AMD-rdna2, AMD-rdna4, AMD-Wine 25,904 programs each. 157 exact GPU tests, two stock app tests, eight HLE, 54 overlay, 570/570 frontend, 36 launcher save tests and mandatory launcher backend checks passed. This is the preferred conservative internal candidate, not a release, actual hardware test or FPS/lighting claim. Deferred early research changes remain excluded.
 
-### 23rd maintenance leaf, qualification in progress
+### 23rd maintenance leaf, fully qualified
 
 After the 22-leaf official-based package passed and the independent DRED
 crash-time diagnostics passed all seven exact tests and app check, appended
@@ -63,5 +63,34 @@ independently replayed on tree `879b907e19f07ff872e457576b998805e3e6a134` to
 `2dc84b91c6e58f88cc3da1b8c7a59ac75d06c056`. It records mismatch evidence
 only at crash time, never guesses an executing shader. Includes 164 exact GPU
 regressions (all previous plus seven DRED), [CI 53224683176](https://github.com/cgz12345/vodka-legacy/actions/runs/53224683176).
-The released-based 22-leaf package above remains the last fully qualified
-candidate pending this run. No release or external distribution.
+The previous 22-leaf candidate remains archived for rollback. No release or external distribution.
+
+
+**Verified 23-leaf package:** run 53224683176 succeeded; artifact 18436214161
+outer SHA-256 `4040f3d184e26ac5377d14c8209a512ee24e25e630414de5d53000c45e47ae7f`,
+inner SHA-256 `a76c00a152480c9ed06660fed22e42d29904d7b2f8c3c61c792772b30d699718`,
+matching SHA256SUMS. All 11 outer and 372 inner CRCs verified. Exact source
+`706ec6a8c87160c3c63d479190f8e137408cd42d`, tree
+`2dc84b91c6e58f88cc3da1b8c7a59ac75d06c056`; runtime and launcher embed
+`706ec6a8c871-20270102010629`, matching BUILD-ID.txt. Runtime SHA-256
+`5205cde01d4df61af0c506992d17245b563e7562be1dcc51b92237da7e39d523`,
+launcher `af77624b8eead847bdb3989e6f8908d000d8830cb40fdb5d335d3c4b0abaa3b2`.
+Actual five-profile manifest `d498d82f64163aa6`, 25,904 programs each;
+164 exact GPU tests, 54 overlay, two app, eight HLE, 570 frontend, 36 launcher
+save and mandatory backend checks passed. This is the latest fully verified
+internal conservative candidate, not a hardware acceptance or public release.
+
+### 24th and 25th maintenance leaves, qualification in progress
+
+After both independent #347 opt-in diagnostics passed (see individual
+research directories), appended only the exact thin-submission and
+subrender-context patches. Ordered source trees:
+`2dc84b91c6e58f88cc3da1b8c7a59ac75d06c056` →
+`2ac7a509a814ab55caafaab35252ffecb2dc6dc4` →
+`135400109e19bea78d32843ebce58a6160c29b0f`.
+They add evidence, not new scheduling, synchronization, or performance
+claims. [Integrated run 53229991682](https://github.com/cgz12345/vodka-legacy/actions/runs/53229991682)
+requires 169 exact GPU tests, five app, three loader, all prior HLE/overlay
+and launcher tests, complete ordinary build and full embedded manifest.
+Do not publish, distribute, or substitute this in-progress candidate for the
+verified 23-leaf package above before independent artifact verification.
