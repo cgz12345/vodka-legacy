@@ -1,0 +1,118 @@
+diff --git a/crates/larp-gpu/src/rt.rs b/crates/larp-gpu/src/rt.rs
+index 57d41d6..2c249b1 100644
+--- a/crates/larp-gpu/src/rt.rs
++++ b/crates/larp-gpu/src/rt.rs
+@@ -4154,11 +4154,35 @@ static UNBUILT: Mutex<Vec<(String, u64)>> = Mutex::new(Vec::new());
+ 
+ // ---- the hooks ----
+ 
++/// Arithmetic-only validation of the byte interval used by descriptor walks.
++/// A valid interval still needs the existing guarded reads; this is not a
++/// page-access or ownership proof. Keep existing per-call count caps.
++fn descriptor_span_fits(base: u64, count: u64, stride: u64) -> bool {
++    count == 0 || (base != 0 && stride != 0
++        && count.checked_mul(stride).and_then(|bytes| base.checked_add(bytes)).is_some())
++}
++
++#[test]
++fn rt_descriptor_span_rejects_null_and_wrapping_nonempty_ranges() {
++    for stride in [16, 24, 48, 56, 64, 80] {
++        assert!(descriptor_span_fits(0, 0, stride));
++        assert!(descriptor_span_fits(0x1000, 4096, stride));
++        assert!(descriptor_span_fits(u64::MAX - stride, 1, stride));
++        assert!(!descriptor_span_fits(0, 1, stride));
++        assert!(!descriptor_span_fits(u64::MAX - stride + 1, 1, stride));
++        assert!(!descriptor_span_fits(u64::MAX - stride, 2, stride));
++        assert!(!descriptor_span_fits(1, u64::MAX, stride));
++    }
++    assert!(!descriptor_span_fits(1, 1, 0));
++    assert!(read::<u64>(u64::MAX - 3).is_none());
++    assert!(read::<u32>(0).is_none());
++}
++
+ /// Reads a `T` of title memory (VEH-guarded in-place copy first to avoid
+ /// `ReadProcessMemory` kernel transitions in hot RT build jobs).
+ #[inline]
+ fn read<T: Copy + Default>(at: u64) -> Option<T> {
+-    if at == 0 {
++    if at == 0 || at.checked_add(size_of::<T>() as u64).is_none() {
+         return None;
+     }
+     let mut v = T::default();
+@@ -4231,10 +4255,16 @@ pub(crate) fn built(list: usize, count: u32, descs: *const u8) {
+     let count = u64::from(count.min(4096));
+     if off() {
+         ready();
+-        answer_off(list, count, descs as u64);
++        if descriptor_span_fits(descs as u64, count, 80) {
++            answer_off(list, count, descs as u64);
++        }
+         return;
+     }
+     let Some(ready) = ready() else { return };
++    if !descriptor_span_fits(descs as u64, count, 80) {
++        Refusal::Unreadable.count();
++        return;
++    }
+     if count != 0 {
+         FIRST_REQUEST.get_or_init(std::time::Instant::now);
+     }
+@@ -4480,8 +4510,12 @@ fn scratch_range(sorted: &[u64], index: usize, at: u64, left: u64) -> u64 {
+ /// type said once).
+ fn post_asks(d: u64) -> Vec<u64> {
+     let (Some(n), Some(at)) = (read::<u32>(d + 0x30), read::<u64>(d + 0x38)) else { return Vec::new() };
++    let count = u64::from(n.min(16));
++    if !descriptor_span_fits(at, count, 16) {
++        return Vec::new();
++    }
+     let mut asks = Vec::new();
+-    for p in 0..u64::from(n.min(16)) {
++    for p in 0..count {
+         let (Some(dest), Some(kind)) = (read::<u64>(at + p * 16), read::<u32>(at + p * 16 + 8)) else { continue };
+         if dest == 0 {
+             continue;
+@@ -4551,11 +4585,16 @@ pub(crate) fn rehydrated(list: usize, count: u32, descs: *const u8, cpu: *const
+         FIRST_REQUEST.get_or_init(std::time::Instant::now);
+     }
+     C[C_CALL_REHYDRATES].fetch_add(1, Ordering::Relaxed);
++    let count = u64::from(count.min(4096));
++    if !descriptor_span_fits(descs as u64, count, 48) {
++        Refusal::Unreadable.count();
++        return;
++    }
+     #[cfg(not(feature = "diagnostics"))]
+     let _ = cpu;
+     let mut jobs = Vec::new();
+     // (the description's index, its address, its destination)
+-    let dests: Vec<(u64, u64, u64)> = (0..u64::from(count.min(4096)))
++    let dests: Vec<(u64, u64, u64)> = (0..count)
+         .filter_map(|i| {
+             let d = descs as u64 + i * 48;
+             read::<u64>(d).filter(|&a| a != 0).map(|dest| (i, d, dest))
+@@ -5216,8 +5255,12 @@ fn job(dest: u64, inputs: u64) -> Option<Job> {
+     }
+     // Two input buffers per indexed geometry. Keep short BLAS batches
+     // local until all geometries pass validation.
++    let geom_count = u64::from(count.min(MOST_GEOMETRIES));
++    if !descriptor_span_fits(at, geom_count, 56) {
++        return refuse(Refusal::Unreadable);
++    }
+     let mut copies = GeometryCopies::new();
+-    for i in 0..u64::from(count.min(MOST_GEOMETRIES)) {
++    for i in 0..geom_count {
+         match geometry(at + i * 56, &mut copies) {
+             Ok((g, decode, positions, transform, seen)) => {
+                 if let Some((source, triangles, swap, ib_bytes)) = decode {
+@@ -5879,7 +5922,11 @@ pub(crate) fn prebuild(inputs: u64, stream: u64) -> Option<[u64; 3]> {
+     let sized = header(inputs).and_then(|h| {
+         let mut geometries = Vec::new();
+         if !h.top {
+-            for i in 0..u64::from(h.count.min(MOST_GEOMETRIES)) {
++            let geom_count = u64::from(h.count.min(MOST_GEOMETRIES));
++            if !descriptor_span_fits(h.descs, geom_count, 56) {
++                return Err(Refusal::Unreadable);
++            }
++            for i in 0..geom_count {
+                 geometries.push(describe(h.descs + i * 56, stand_in)?.desc);
+             }
+         }
