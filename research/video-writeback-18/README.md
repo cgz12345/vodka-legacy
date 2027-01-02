@@ -127,3 +127,22 @@ also describes an unrelated stale/random camera image rather than ordinary
 TV playback. Together with the new death-transition report, this keeps
 camera-state/resource ownership as a separate lead; it does not identify
 a specific unsafe reset or shader fix.
+
+
+## Real mapped WARP staging regression (test-only follow-up)
+
+An additional test-only patch, `warp-test.patch` SHA-256
+`68075775131158f6c0ab9d1e15325af22fd77b1a433ac141759f0f5861a518a1`,
+applies after the isolated audit tree to independently replayed
+`637ca4651c072b43d24f5638699ff1767459cccc`. It invokes
+the actual video write-back implementation with a synthetic 4x4 RGBA
+title-style memory object and a separately created placed view, using
+a real WARP device and real mapped upload buffers. The controlled title
+window maps one actual texture plane and one missing plane, writes three
+distinct contents to the same legal set number, and checks each host
+texture's actual staging bytes including the held earlier events after
+later writes. The third event disables receipt collection to verify it
+does not disable/coalesce the uploads. No game assets, title execution,
+GPU submission, decoder/audio or display proof in this test.
+[Independent exact WARP run 53231109198](https://github.com/cgz12345/vodka-legacy/actions/runs/53231109198)
+is in progress; do not imply passage until the real output is confirmed.
