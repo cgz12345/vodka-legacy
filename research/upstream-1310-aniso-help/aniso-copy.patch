@@ -1,0 +1,286 @@
+diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
+index 4eba170..a3367fe 100644
+--- a/crates/larp-game/src/settings.rs
++++ b/crates/larp-game/src/settings.rs
+@@ -1420,7 +1420,7 @@ pub const SETTINGS: &[Setting] = &[
+         key: "anisotropic_filtering",
+         page: Page::Picture,
+         label: "16x anisotropic filtering",
+-        about: "Keeps roads, floors and walls sharp when seen at a low angle. Off uses the title's own, lower levels. A change prepares some pipelines again.",
++        about: "Raises eligible anisotropic texture filtering to 16x. Linear and point filters stay unchanged. Off keeps the title's own filtering. A change prepares some pipelines again.",
+         target: Target::AnisotropicFiltering,
+         choices: &[c("off", 0.0), c("on", 1.0)],
+         when: When::Start("the title's samplers and pipelines are made with it"),
+diff --git a/crates/larp-hle/src/settings/menu/catalog.rs b/crates/larp-hle/src/settings/menu/catalog.rs
+index 71f281d..5dbc7b3 100644
+--- a/crates/larp-hle/src/settings/menu/catalog.rs
++++ b/crates/larp-hle/src/settings/menu/catalog.rs
+@@ -441,8 +441,8 @@ options! {
+              after a restart.")
+             .reverse(),
+         "anisotropic_filtering" => row("16x anisotropic filtering",
+-            "Keeps roads, floors and walls sharp when seen at a low angle. Off uses the game's own, lower levels. Applies \
+-             after a restart, which prepares some shaders again."),
++            "Raises eligible anisotropic texture filtering to 16x. Linear and point filters stay unchanged. Off keeps the game's own \
++             filtering. Applies after a restart, which prepares some shaders again."),
+         "shadow_smoothing" => row("Smooth lamp shadows",
+             "Softens the grainy edges of ray-traced lamp shadows. Only works with Ray-traced local shadows on Medium or \
+              higher. Costs some FPS. Applies after a restart."),
+diff --git a/launcher/src/controls.ts b/launcher/src/controls.ts
+index 66c2bf3..d58bb74 100644
+--- a/launcher/src/controls.ts
++++ b/launcher/src/controls.ts
+@@ -847,7 +847,7 @@ export const friendlyDescriptions: Record<string, string> = {
+   texture_detail: 'Lower this if you run out of VRAM.',
+   texture_sharpness: 'Sharp keeps fine detail when upscaling. Choose Soft if metal grating or fabric shimmers. Off looks blurrier.',
+   shadow_smoothing: 'Softens the grainy edges of ray-traced lamp shadows. Costs some FPS.',
+-  anisotropic_filtering: 'Keeps roads, floors and walls sharp when seen at a low angle. Off uses the game’s own, lower levels. After a change, the next start prepares some shaders again.',
++  anisotropic_filtering: 'Raises eligible anisotropic texture filtering to 16x. Linear and point filters stay unchanged. Off keeps the game’s own filtering. Restarting prepares some shaders again.',
+   full_reflections: 'Reflections in water and glass look sharper. Costs some FPS.',
+   decoration_resolution_shift: 'Controls tattoo and decal sharpness (0 = full, 3 = 1/8). Restart required.',
+   motion_blur: '',
+diff --git a/launcher/src/locales/ar.ts b/launcher/src/locales/ar.ts
+index c75ce86..3a6282f 100644
+--- a/launcher/src/locales/ar.ts
++++ b/launcher/src/locales/ar.ts
+@@ -203,7 +203,8 @@ export default {
+   "Soft": "ناعم",
+   "Sharp keeps fine detail when upscaling. Choose Soft if metal grating or fabric shimmers. Off looks blurrier.": "يحافظ «حاد» على التفاصيل الدقيقة عند رفع الدقة. اختر «ناعم» إذا ظهر وميض على الشبكات المعدنية أو الأقمشة. يبدو «معطّل» أكثر ضبابية.",
+   "16x anisotropic filtering": "ترشيح متباين الخواص 16x",
+-  "Keeps roads, floors and walls sharp when seen at a low angle. Off uses the game’s own, lower levels. After a change, the next start prepares some shaders again.": "يحافظ على وضوح الطرق والأرضيات والجدران عند النظر إليها بزاوية مائلة. يستخدم «معطّل» مستويات اللعبة نفسها، وهي أقل. بعد التغيير، يُعاد تحضير بعض المظللات عند التشغيل التالي.",
++  "Raises eligible anisotropic texture filtering to 16x. Linear and point filters stay unchanged. Off keeps the game’s own filtering. Restarting prepares some shaders again.": "يرفع الترشيح متباين الخواص المؤهل إلى 16x. يبقى الترشيح الخطي والنقطي دون تغيير. يحافظ الإيقاف على ترشيح اللعبة الأصلي. تُعاد تهيئة بعض المظللات عند إعادة التشغيل.",
++  "Raises eligible anisotropic texture filtering to 16x. Linear and point filters stay unchanged. Off keeps the title's own filtering. A change prepares some pipelines again.": "يرفع الترشيح متباين الخواص المؤهل إلى 16x. يبقى الترشيح الخطي والنقطي دون تغيير. يحافظ الإيقاف على ترشيح اللعبة الأصلي. تُعاد تهيئة بعض المظللات عند إعادة التشغيل.",
+   "Full-detail reflections": "انعكاسات بكامل التفاصيل",
+   "Reflections in water and glass look sharper. Costs some FPS.": "تبدو الانعكاسات في الماء والزجاج أكثر حدة. تخفض معدل الإطارات قليلًا.",
+   "Raw reflections": "انعكاسات خام",
+diff --git a/launcher/src/locales/de.ts b/launcher/src/locales/de.ts
+index 9640aed..d9275ca 100644
+--- a/launcher/src/locales/de.ts
++++ b/launcher/src/locales/de.ts
+@@ -203,7 +203,8 @@ export default {
+   "Soft": "Weich",
+   "Sharp keeps fine detail when upscaling. Choose Soft if metal grating or fabric shimmers. Off looks blurrier.": "„Scharf“ erhält beim Upscaling feine Details. Wähle „Weich“, wenn Metallgitter oder Stoffe flimmern. „Aus“ wirkt unschärfer.",
+   "16x anisotropic filtering": "16x anisotrope Filterung",
+-  "Keeps roads, floors and walls sharp when seen at a low angle. Off uses the game’s own, lower levels. After a change, the next start prepares some shaders again.": "Hält Straßen, Böden und Wände bei flachem Blickwinkel scharf. „Aus“ nutzt die niedrigeren Stufen des Spiels. Nach einer Änderung werden beim nächsten Start einige Shader neu vorbereitet.",
++  "Raises eligible anisotropic texture filtering to 16x. Linear and point filters stay unchanged. Off keeps the game’s own filtering. Restarting prepares some shaders again.": "Erhöht die geeignete anisotrope Texturfilterung auf 16x. Lineare und Punktfilter bleiben unverändert. Aus behält die spieleigene Filterung bei. Beim Neustart werden einige Shader erneut vorbereitet.",
++  "Raises eligible anisotropic texture filtering to 16x. Linear and point filters stay unchanged. Off keeps the title's own filtering. A change prepares some pipelines again.": "Erhöht die geeignete anisotrope Texturfilterung auf 16x. Lineare und Punktfilter bleiben unverändert. Aus behält die spieleigene Filterung bei. Beim Neustart werden einige Shader erneut vorbereitet.",
+   "Full-detail reflections": "Reflexionen mit vollen Details",
+   "Reflections in water and glass look sharper. Costs some FPS.": "Spiegelungen in Wasser und Glas wirken schärfer. Kostet etwas FPS.",
+   "Raw reflections": "Rohe Reflexionen",
+diff --git a/launcher/src/locales/es.ts b/launcher/src/locales/es.ts
+index 851c2e5..bc3ba7a 100644
+--- a/launcher/src/locales/es.ts
++++ b/launcher/src/locales/es.ts
+@@ -203,7 +203,8 @@ export default {
+   "Soft": "Suave",
+   "Sharp keeps fine detail when upscaling. Choose Soft if metal grating or fabric shimmers. Off looks blurrier.": "«Nítida» conserva los detalles finos al reescalar. Elige «Suave» si las rejillas metálicas o las telas parpadean. «Desactivado» se ve más borroso.",
+   "16x anisotropic filtering": "Filtrado anisotrópico 16x",
+-  "Keeps roads, floors and walls sharp when seen at a low angle. Off uses the game’s own, lower levels. After a change, the next start prepares some shaders again.": "Mantiene nítidos las carreteras, los suelos y las paredes vistos en ángulo rasante. «Desactivado» usa los niveles del propio juego, más bajos. Tras un cambio, algunos shaders se vuelven a preparar en el siguiente inicio.",
++  "Raises eligible anisotropic texture filtering to 16x. Linear and point filters stay unchanged. Off keeps the game’s own filtering. Restarting prepares some shaders again.": "Eleva a 16x el filtrado anisotrópico de texturas compatible. Los filtros lineales y de punto no cambian. Desactivado conserva el filtrado propio del juego. Al reiniciar se preparan de nuevo algunos sombreadores.",
++  "Raises eligible anisotropic texture filtering to 16x. Linear and point filters stay unchanged. Off keeps the title's own filtering. A change prepares some pipelines again.": "Eleva a 16x el filtrado anisotrópico de texturas compatible. Los filtros lineales y de punto no cambian. Desactivado conserva el filtrado propio del juego. Al reiniciar se preparan de nuevo algunos sombreadores.",
+   "Full-detail reflections": "Reflejos a todo detalle",
+   "Reflections in water and glass look sharper. Costs some FPS.": "Los reflejos en el agua y el cristal se ven más nítidos. Cuesta algunos FPS.",
+   "Raw reflections": "Reflejos sin filtrar",
+diff --git a/launcher/src/locales/fr.ts b/launcher/src/locales/fr.ts
+index b2fee4e..4d5c801 100644
+--- a/launcher/src/locales/fr.ts
++++ b/launcher/src/locales/fr.ts
+@@ -204,7 +204,8 @@ export default {
+   "Soft": "Douce",
+   "Sharp keeps fine detail when upscaling. Choose Soft if metal grating or fabric shimmers. Off looks blurrier.": "« Nette » conserve les détails fins avec l’upscaling. Choisissez « Douce » si les grilles métalliques ou les tissus scintillent. « Désactivé » est plus flou.",
+   "16x anisotropic filtering": "Filtrage anisotrope 16x",
+-  "Keeps roads, floors and walls sharp when seen at a low angle. Off uses the game’s own, lower levels. After a change, the next start prepares some shaders again.": "Garde les routes, les sols et les murs nets en vue rasante. « Désactivé » utilise les niveaux du jeu, plus bas. Après un changement, certains shaders sont préparés à nouveau au prochain démarrage.",
++  "Raises eligible anisotropic texture filtering to 16x. Linear and point filters stay unchanged. Off keeps the game’s own filtering. Restarting prepares some shaders again.": "Porte à 16x le filtrage anisotrope des textures compatibles. Les filtres linéaires et ponctuels restent inchangés. Désactivé conserve le filtrage du jeu. Certains shaders sont préparés de nouveau au redémarrage.",
++  "Raises eligible anisotropic texture filtering to 16x. Linear and point filters stay unchanged. Off keeps the title's own filtering. A change prepares some pipelines again.": "Porte à 16x le filtrage anisotrope des textures compatibles. Les filtres linéaires et ponctuels restent inchangés. Désactivé conserve le filtrage du jeu. Certains shaders sont préparés de nouveau au redémarrage.",
+   "Full-detail reflections": "Reflets en détail maximal",
+   "Reflections in water and glass look sharper. Costs some FPS.": "Les reflets dans l’eau et le verre sont plus nets. Coûte quelques FPS.",
+   "Raw reflections": "Reflets bruts",
+diff --git a/launcher/src/locales/it.ts b/launcher/src/locales/it.ts
+index 073c6ef..2c08515 100644
+--- a/launcher/src/locales/it.ts
++++ b/launcher/src/locales/it.ts
+@@ -203,7 +203,8 @@ export default {
+   "Soft": "Morbida",
+   "Sharp keeps fine detail when upscaling. Choose Soft if metal grating or fabric shimmers. Off looks blurrier.": "«Nitida» conserva i dettagli fini con l’upscaling. Scegli «Morbida» se griglie metalliche o tessuti sfarfallano. «Disattivato» è più sfocato.",
+   "16x anisotropic filtering": "Filtro anisotropico 16x",
+-  "Keeps roads, floors and walls sharp when seen at a low angle. Off uses the game’s own, lower levels. After a change, the next start prepares some shaders again.": "Mantiene nitidi strade, pavimenti e muri visti di scorcio. «Disattivato» usa i livelli del gioco, più bassi. Dopo una modifica, all’avvio successivo alcuni shader vengono preparati di nuovo.",
++  "Raises eligible anisotropic texture filtering to 16x. Linear and point filters stay unchanged. Off keeps the game’s own filtering. Restarting prepares some shaders again.": "Porta a 16x il filtro anisotropico delle texture compatibili. I filtri lineari e puntuali restano invariati. Disattivato mantiene il filtro originale del gioco. Al riavvio verranno preparati di nuovo alcuni shader.",
++  "Raises eligible anisotropic texture filtering to 16x. Linear and point filters stay unchanged. Off keeps the title's own filtering. A change prepares some pipelines again.": "Porta a 16x il filtro anisotropico delle texture compatibili. I filtri lineari e puntuali restano invariati. Disattivato mantiene il filtro originale del gioco. Al riavvio verranno preparati di nuovo alcuni shader.",
+   "Full-detail reflections": "Riflessi a pieno dettaglio",
+   "Reflections in water and glass look sharper. Costs some FPS.": "I riflessi nell’acqua e nel vetro sono più nitidi. Costa qualche FPS.",
+   "Raw reflections": "Riflessi grezzi",
+diff --git a/launcher/src/locales/ja.ts b/launcher/src/locales/ja.ts
+index cb18220..ee29599 100644
+--- a/launcher/src/locales/ja.ts
++++ b/launcher/src/locales/ja.ts
+@@ -205,7 +205,8 @@ export default {
+   "Soft": "ソフト",
+   "Sharp keeps fine detail when upscaling. Choose Soft if metal grating or fabric shimmers. Off looks blurrier.": "「シャープ」はアップスケーリング時も細部を保ちます。金網や布がちらつく場合は「ソフト」を選んでください。「オフ」はぼやけて見えます。",
+   "16x anisotropic filtering": "異方性フィルタリング 16x",
+-  "Keeps roads, floors and walls sharp when seen at a low angle. Off uses the game’s own, lower levels. After a change, the next start prepares some shaders again.": "斜めから見た道路、床、壁を鮮明に保ちます。「オフ」ではゲーム側の低い設定を使います。変更後の次回起動時に、一部のシェーダーが再度準備されます。",
++  "Raises eligible anisotropic texture filtering to 16x. Linear and point filters stay unchanged. Off keeps the game’s own filtering. Restarting prepares some shaders again.": "対応する異方性テクスチャフィルタリングを16xに引き上げます。リニアフィルターとポイントフィルターは変更しません。オフではゲーム本来のフィルタリングを使用します。再起動時に一部のシェーダーを再準備します。",
++  "Raises eligible anisotropic texture filtering to 16x. Linear and point filters stay unchanged. Off keeps the title's own filtering. A change prepares some pipelines again.": "対応する異方性テクスチャフィルタリングを16xに引き上げます。リニアフィルターとポイントフィルターは変更しません。オフではゲーム本来のフィルタリングを使用します。再起動時に一部のシェーダーを再準備します。",
+   "Full-detail reflections": "フルディテールの反射",
+   "Reflections in water and glass look sharper. Costs some FPS.": "水面やガラスの反射がよりシャープになります。FPS が少し下がります。",
+   "Raw reflections": "未加工の反射",
+diff --git a/launcher/src/locales/ko.ts b/launcher/src/locales/ko.ts
+index 7dc282b..76e28f7 100644
+--- a/launcher/src/locales/ko.ts
++++ b/launcher/src/locales/ko.ts
+@@ -203,7 +203,8 @@ export default {
+   "Soft": "부드럽게",
+   "Sharp keeps fine detail when upscaling. Choose Soft if metal grating or fabric shimmers. Off looks blurrier.": "‘선명하게’는 업스케일링할 때 미세한 디테일을 유지합니다. 철망이나 옷감이 어른거리면 ‘부드럽게’를 선택하세요. ‘끄기’는 더 흐릿하게 보입니다.",
+   "16x anisotropic filtering": "16x 이방성 필터링",
+-  "Keeps roads, floors and walls sharp when seen at a low angle. Off uses the game’s own, lower levels. After a change, the next start prepares some shaders again.": "비스듬히 보이는 도로, 바닥, 벽을 선명하게 유지합니다. ‘끄기’는 게임 자체의 더 낮은 수준을 사용합니다. 변경하면 다음 시작 시 일부 셰이더를 다시 준비합니다.",
++  "Raises eligible anisotropic texture filtering to 16x. Linear and point filters stay unchanged. Off keeps the game’s own filtering. Restarting prepares some shaders again.": "적용 가능한 이방성 텍스처 필터링을 16x로 높입니다. 선형 및 포인트 필터는 그대로 유지됩니다. 끄면 게임 자체 필터링을 사용합니다. 재시작 시 일부 셰이더를 다시 준비합니다.",
++  "Raises eligible anisotropic texture filtering to 16x. Linear and point filters stay unchanged. Off keeps the title's own filtering. A change prepares some pipelines again.": "적용 가능한 이방성 텍스처 필터링을 16x로 높입니다. 선형 및 포인트 필터는 그대로 유지됩니다. 끄면 게임 자체 필터링을 사용합니다. 재시작 시 일부 셰이더를 다시 준비합니다.",
+   "Full-detail reflections": "전체 디테일 반사",
+   "Reflections in water and glass look sharper. Costs some FPS.": "물과 유리의 반사가 더 선명해집니다. FPS가 조금 낮아집니다.",
+   "Raw reflections": "원본 반사",
+diff --git a/launcher/src/locales/pl.ts b/launcher/src/locales/pl.ts
+index a3c0911..491784e 100644
+--- a/launcher/src/locales/pl.ts
++++ b/launcher/src/locales/pl.ts
+@@ -203,7 +203,8 @@ export default {
+   "Soft": "Miękkie",
+   "Sharp keeps fine detail when upscaling. Choose Soft if metal grating or fabric shimmers. Off looks blurrier.": "„Ostre” zachowuje drobne szczegóły przy skalowaniu obrazu. Wybierz „Miękkie”, jeśli metalowe kraty lub tkaniny migoczą. „Wył.” daje bardziej rozmyty obraz.",
+   "16x anisotropic filtering": "Filtrowanie anizotropowe 16x",
+-  "Keeps roads, floors and walls sharp when seen at a low angle. Off uses the game’s own, lower levels. After a change, the next start prepares some shaders again.": "Zachowuje ostrość dróg, podłóg i ścian widzianych pod małym kątem. „Wył.” używa niższych poziomów z gry. Po zmianie część shaderów zostanie ponownie przygotowana przy następnym uruchomieniu.",
++  "Raises eligible anisotropic texture filtering to 16x. Linear and point filters stay unchanged. Off keeps the game’s own filtering. Restarting prepares some shaders again.": "Zwiększa odpowiednie filtrowanie anizotropowe tekstur do 16x. Filtry liniowe i punktowe pozostają bez zmian. Wyłączenie zachowuje filtrowanie gry. Po ponownym uruchomieniu część shaderów jest przygotowywana ponownie.",
++  "Raises eligible anisotropic texture filtering to 16x. Linear and point filters stay unchanged. Off keeps the title's own filtering. A change prepares some pipelines again.": "Zwiększa odpowiednie filtrowanie anizotropowe tekstur do 16x. Filtry liniowe i punktowe pozostają bez zmian. Wyłączenie zachowuje filtrowanie gry. Po ponownym uruchomieniu część shaderów jest przygotowywana ponownie.",
+   "Full-detail reflections": "Odbicia w pełnej szczegółowości",
+   "Reflections in water and glass look sharper. Costs some FPS.": "Odbicia w wodzie i szkle są ostrzejsze. Kosztuje kilka FPS.",
+   "Raw reflections": "Surowe odbicia",
+diff --git a/launcher/src/locales/pt-BR.ts b/launcher/src/locales/pt-BR.ts
+index 51768a9..e1d353c 100644
+--- a/launcher/src/locales/pt-BR.ts
++++ b/launcher/src/locales/pt-BR.ts
+@@ -203,7 +203,8 @@ export default {
+   "Soft": "Suave",
+   "Sharp keeps fine detail when upscaling. Choose Soft if metal grating or fabric shimmers. Off looks blurrier.": "“Nítida” preserva os detalhes finos no upscaling. Escolha “Suave” se grades metálicas ou tecidos cintilarem. “Desativado” fica mais borrado.",
+   "16x anisotropic filtering": "Filtragem anisotrópica 16x",
+-  "Keeps roads, floors and walls sharp when seen at a low angle. Off uses the game’s own, lower levels. After a change, the next start prepares some shaders again.": "Mantém nítidos as ruas, os pisos e as paredes vistos de ângulos rasos. “Desativado” usa os níveis do próprio jogo, mais baixos. Após uma mudança, alguns shaders são preparados de novo na próxima inicialização.",
++  "Raises eligible anisotropic texture filtering to 16x. Linear and point filters stay unchanged. Off keeps the game’s own filtering. Restarting prepares some shaders again.": "Eleva a filtragem anisotrópica de texturas compatíveis para 16x. Os filtros lineares e pontuais não mudam. Desativado mantém a filtragem do próprio jogo. Ao reiniciar, alguns shaders são preparados novamente.",
++  "Raises eligible anisotropic texture filtering to 16x. Linear and point filters stay unchanged. Off keeps the title's own filtering. A change prepares some pipelines again.": "Eleva a filtragem anisotrópica de texturas compatíveis para 16x. Os filtros lineares e pontuais não mudam. Desativado mantém a filtragem do próprio jogo. Ao reiniciar, alguns shaders são preparados novamente.",
+   "Full-detail reflections": "Reflexos com detalhe total",
+   "Reflections in water and glass look sharper. Costs some FPS.": "Os reflexos na água e no vidro ficam mais nítidos. Custa alguns FPS.",
+   "Raw reflections": "Reflexos sem filtro",
+diff --git a/launcher/src/locales/ru.ts b/launcher/src/locales/ru.ts
+index d7fc04f..a4ea1f0 100644
+--- a/launcher/src/locales/ru.ts
++++ b/launcher/src/locales/ru.ts
+@@ -203,7 +203,8 @@ export default {
+   "Soft": "Мягкие",
+   "Sharp keeps fine detail when upscaling. Choose Soft if metal grating or fabric shimmers. Off looks blurrier.": "«Чёткие» сохраняет мелкие детали при масштабировании. Выберите «Мягкие», если мерцают металлические решётки или ткань. «Выкл» даёт более размытую картинку.",
+   "16x anisotropic filtering": "Анизотропная фильтрация 16x",
+-  "Keeps roads, floors and walls sharp when seen at a low angle. Off uses the game’s own, lower levels. After a change, the next start prepares some shaders again.": "Сохраняет чёткость дорог, полов и стен под острым углом обзора. «Выкл» использует более низкие уровни самой игры. После изменения часть шейдеров подготавливается заново при следующем запуске.",
++  "Raises eligible anisotropic texture filtering to 16x. Linear and point filters stay unchanged. Off keeps the game’s own filtering. Restarting prepares some shaders again.": "Повышает подходящую анизотропную фильтрацию текстур до 16x. Линейная и точечная фильтрация не меняются. При отключении используются настройки фильтрации игры. При перезапуске некоторые шейдеры подготавливаются заново.",
++  "Raises eligible anisotropic texture filtering to 16x. Linear and point filters stay unchanged. Off keeps the title's own filtering. A change prepares some pipelines again.": "Повышает подходящую анизотропную фильтрацию текстур до 16x. Линейная и точечная фильтрация не меняются. При отключении используются настройки фильтрации игры. При перезапуске некоторые шейдеры подготавливаются заново.",
+   "Full-detail reflections": "Отражения в полной детализации",
+   "Reflections in water and glass look sharper. Costs some FPS.": "Отражения в воде и стекле чётче. Немного снижает FPS.",
+   "Raw reflections": "Необработанные отражения",
+diff --git a/launcher/src/locales/tr.ts b/launcher/src/locales/tr.ts
+index 0e6c122..faa7396 100644
+--- a/launcher/src/locales/tr.ts
++++ b/launcher/src/locales/tr.ts
+@@ -203,7 +203,8 @@ export default {
+   "Soft": "Yumuşak",
+   "Sharp keeps fine detail when upscaling. Choose Soft if metal grating or fabric shimmers. Off looks blurrier.": "“Keskin”, ölçeklemede ince ayrıntıları korur. Metal ızgaralar veya kumaşlar titreşiyorsa “Yumuşak” seçeneğini kullanın. “Kapalı” daha bulanık görünür.",
+   "16x anisotropic filtering": "16x anizotropik filtreleme",
+-  "Keeps roads, floors and walls sharp when seen at a low angle. Off uses the game’s own, lower levels. After a change, the next start prepares some shaders again.": "Dar açıdan görülen yolları, zeminleri ve duvarları keskin tutar. “Kapalı”, oyunun kendi düşük düzeylerini kullanır. Değişiklikten sonra bazı gölgelendiriciler sonraki başlatmada yeniden hazırlanır.",
++  "Raises eligible anisotropic texture filtering to 16x. Linear and point filters stay unchanged. Off keeps the game’s own filtering. Restarting prepares some shaders again.": "Uygun anizotropik doku filtrelemeyi 16x düzeyine çıkarır. Doğrusal ve nokta filtreleri değişmez. Kapalı, oyunun kendi filtrelemesini korur. Yeniden başlatıldığında bazı gölgelendiriciler tekrar hazırlanır.",
++  "Raises eligible anisotropic texture filtering to 16x. Linear and point filters stay unchanged. Off keeps the title's own filtering. A change prepares some pipelines again.": "Uygun anizotropik doku filtrelemeyi 16x düzeyine çıkarır. Doğrusal ve nokta filtreleri değişmez. Kapalı, oyunun kendi filtrelemesini korur. Yeniden başlatıldığında bazı gölgelendiriciler tekrar hazırlanır.",
+   "Full-detail reflections": "Tam ayrıntılı yansımalar",
+   "Reflections in water and glass look sharper. Costs some FPS.": "Su ve cam üzerindeki yansımalar daha keskin görünür. Biraz FPS düşürür.",
+   "Raw reflections": "Ham yansımalar",
+diff --git a/launcher/src/locales/vi.ts b/launcher/src/locales/vi.ts
+index c245afd..78d757a 100644
+--- a/launcher/src/locales/vi.ts
++++ b/launcher/src/locales/vi.ts
+@@ -176,7 +176,7 @@ export default {
+   "Soft": "Mềm",
+   "Sharp keeps fine detail when upscaling. Choose Soft if metal grating or fabric shimmers. Off looks blurrier.": "Sắc nét giữ chi tiết nhỏ khi upscale. Chọn Mềm nếu lưới kim loại hoặc vải bị nhấp nháy. Tắt sẽ mờ hơn.",
+   "16x anisotropic filtering": "Lọc bất đẳng hướng 16x",
+-  "Keeps roads, floors and walls sharp when seen at a low angle. Off uses the game’s own, lower levels. After a change, the next start prepares some shaders again.": "Giữ mặt đường, sàn và tường sắc nét khi nhìn ở góc thấp. Tắt sẽ dùng các mức thấp hơn của chính game. Sau khi thay đổi, lần khởi động tiếp theo sẽ chuẩn bị lại một số shader.",
++  "Raises eligible anisotropic texture filtering to 16x. Linear and point filters stay unchanged. Off keeps the game’s own filtering. Restarting prepares some shaders again.": "Tăng lọc bất đẳng hướng của các kết cấu phù hợp lên 16x. Bộ lọc tuyến tính và bộ lọc điểm giữ nguyên. Tắt sẽ dùng bộ lọc gốc của trò chơi. Một số shader được chuẩn bị lại khi khởi động lại.",
+   "Full-detail reflections": "Phản chiếu đầy đủ chi tiết",
+   "Reflections in water and glass look sharper. Costs some FPS.": "Phản chiếu trên mặt nước và kính trông sắc nét hơn. Giảm một ít FPS.",
+   "Raw reflections": "Phản chiếu thô",
+@@ -2486,7 +2486,7 @@ export default {
+   "Degrees Frame Warp may turn a frame (less in 3rd person, vehicles, low FPS). Above 1.9 leaves NGX's cleanest kernel: more edge smear.": "Số độ Frame Warp có thể xoay khung hình (ít hơn ở góc nhìn thứ ba, trên xe hoặc khi FPS thấp). Trên 1,9 độ, NGX chuyển sang bộ lọc khác khiến rìa ảnh nhòe hơn.",
+   "Streamed textures one or two levels coarser than the title asks for, at every distance: each level down takes about three quarters off the nearest textures' memory on the card. For a card whose memory fills (the VRAM row of the performance overlay).": "Giảm độ chi tiết của họa tiết được tải xuống một hoặc hai mức ở mọi khoảng cách so với yêu cầu của game. Mỗi mức giảm khoảng ba phần tư bộ nhớ GPU dành cho các họa tiết gần nhất. Dùng khi card đầy bộ nhớ (xem dòng VRAM trên lớp phủ hiệu năng).",
+   "Sharp keeps fine texture detail when upscaling, as the title asks. Soft is one level softer, for grating or fabric that shimmers. Off looks blurry.": "Sắc nét giữ chi tiết nhỏ của họa tiết khi nâng cấp độ phân giải như game yêu cầu. Mềm giảm một mức để xử lý hiện tượng nhấp nháy trên lưới hoặc vải. Tắt sẽ làm hình ảnh mờ.",
+-  "Keeps roads, floors and walls sharp when seen at a low angle. Off uses the title's own, lower levels. A change prepares some pipelines again.": "Giữ mặt đường, sàn và tường sắc nét khi nhìn ở góc thấp. Tắt để dùng các mức thấp hơn của game. Khi thay đổi, một số pipeline sẽ được chuẩn bị lại.",
++  "Raises eligible anisotropic texture filtering to 16x. Linear and point filters stay unchanged. Off keeps the title's own filtering. A change prepares some pipelines again.": "Tăng lọc bất đẳng hướng của các kết cấu phù hợp lên 16x. Bộ lọc tuyến tính và bộ lọc điểm giữ nguyên. Tắt sẽ dùng bộ lọc gốc của trò chơi. Một số shader được chuẩn bị lại khi khởi động lại.",
+   "Traces ray-traced reflections at full detail at every quality level, as the title's Ultra does. Costs GPU time.": "Dò tia phản chiếu với đầy đủ chi tiết ở mọi mức chất lượng, như mức Cực cao của game. Tăng tải GPU.",
+   "Switches to the character's view: everywhere, or only in vehicles. Game build 1.0.2.1 only.": "Chuyển sang góc nhìn của nhân vật: mọi lúc, hoặc chỉ khi ở trong phương tiện. Chỉ dành cho bản game 1.0.2.1.",
+   "Default follows the launcher. On or Off overrides it immediately. Missions and cutscenes keep their own rain.": "Mặc định làm theo trình khởi chạy. Bật hoặc Tắt sẽ ghi đè ngay. Nhiệm vụ và đoạn phim vẫn giữ hiệu ứng mưa riêng.",
+diff --git a/launcher/src/locales/zh-CN.ts b/launcher/src/locales/zh-CN.ts
+index 3df47d0..4099b79 100644
+--- a/launcher/src/locales/zh-CN.ts
++++ b/launcher/src/locales/zh-CN.ts
+@@ -203,7 +203,8 @@ export default {
+   "Soft": "柔和",
+   "Sharp keeps fine detail when upscaling. Choose Soft if metal grating or fabric shimmers. Off looks blurrier.": "“清晰”可在使用超分辨率时保留精细细节。如果金属网格或布料闪烁，请选择“柔和”。“关闭”会更模糊。",
+   "16x anisotropic filtering": "16x 各向异性过滤",
+-  "Keeps roads, floors and walls sharp when seen at a low angle. Off uses the game’s own, lower levels. After a change, the next start prepares some shaders again.": "让小角度观看的道路、地面和墙壁保持清晰。“关闭”使用游戏自身较低的级别。更改后，下次启动时会重新准备部分着色器。",
++  "Raises eligible anisotropic texture filtering to 16x. Linear and point filters stay unchanged. Off keeps the game’s own filtering. Restarting prepares some shaders again.": "将符合条件的各向异性纹理过滤提高到16x。线性和点过滤保持不变。关闭时保留游戏自身的过滤设置。重启时会重新准备部分着色器。",
++  "Raises eligible anisotropic texture filtering to 16x. Linear and point filters stay unchanged. Off keeps the title's own filtering. A change prepares some pipelines again.": "将符合条件的各向异性纹理过滤提高到16x。线性和点过滤保持不变。关闭时保留游戏自身的过滤设置。重启时会重新准备部分着色器。",
+   "Full-detail reflections": "全细节反射",
+   "Reflections in water and glass look sharper. Costs some FPS.": "水面和玻璃上的反射更清晰。会略微降低 FPS。",
+   "Raw reflections": "原始反射",
+diff --git a/launcher/src/locales/zh-TW.ts b/launcher/src/locales/zh-TW.ts
+index 260736a..629dbc5 100644
+--- a/launcher/src/locales/zh-TW.ts
++++ b/launcher/src/locales/zh-TW.ts
+@@ -204,7 +204,8 @@ export default {
+   "Soft": "柔和",
+   "Sharp keeps fine detail when upscaling. Choose Soft if metal grating or fabric shimmers. Off looks blurrier.": "「清晰」可在使用升頻時保留精細細節。如果金屬網格或布料閃爍，請選擇「柔和」。「關閉」會較模糊。",
+   "16x anisotropic filtering": "16x 非等向性過濾",
+-  "Keeps roads, floors and walls sharp when seen at a low angle. Off uses the game’s own, lower levels. After a change, the next start prepares some shaders again.": "讓以小角度觀看的道路、地面和牆壁保持清晰。「關閉」使用遊戲本身較低的等級。變更後，下次啟動時會重新準備部分著色器。",
++  "Raises eligible anisotropic texture filtering to 16x. Linear and point filters stay unchanged. Off keeps the game’s own filtering. Restarting prepares some shaders again.": "將符合條件的非等向性紋理過濾提高到16x。線性及點過濾維持不變。關閉時保留遊戲本身的過濾設定。重新啟動時將重新準備部分著色器。",
++  "Raises eligible anisotropic texture filtering to 16x. Linear and point filters stay unchanged. Off keeps the title's own filtering. A change prepares some pipelines again.": "將符合條件的非等向性紋理過濾提高到16x。線性及點過濾維持不變。關閉時保留遊戲本身的過濾設定。重新啟動時將重新準備部分著色器。",
+   "Full-detail reflections": "全細節反射",
+   "Reflections in water and glass look sharper. Costs some FPS.": "水面和玻璃上的反射更清晰。會略微降低 FPS。",
+   "Raw reflections": "原始反射",
+diff --git a/launcher/src/pages/settings/copy.ts b/launcher/src/pages/settings/copy.ts
+index b98939d..19ab22d 100644
+--- a/launcher/src/pages/settings/copy.ts
++++ b/launcher/src/pages/settings/copy.ts
+@@ -94,7 +94,7 @@ export const settingCopy: Record<string, SettingCopy> = {
+   },
+   anisotropic_filtering: {
+     label: '16x anisotropic filtering',
+-    description: 'Keeps roads, floors and walls sharp when seen at a low angle. Off uses the game’s own, lower levels. After a change, the next start prepares some shaders again.',
++    description: 'Raises eligible anisotropic texture filtering to 16x. Linear and point filters stay unchanged. Off keeps the game’s own filtering. Restarting prepares some shaders again.',
+   },
+   shadow_smoothing: {
+     label: 'Smooth lamp shadows',
+diff --git a/launcher/tests/localization.test.mjs b/launcher/tests/localization.test.mjs
+index 47e3ec8..140455e 100644
+--- a/launcher/tests/localization.test.mjs
++++ b/launcher/tests/localization.test.mjs
+@@ -1838,3 +1838,23 @@ test('cache disk-full notice is translated in every language', async () => {
+   }
+   await setLanguage('en', null)
+ })
++
++test('anisotropy help preserves Legacy filter scope and never falls back to English', async () => {
++  const key = settingCopy.anisotropic_filtering.description
++  assert.match(key, /eligible anisotropic texture filtering to 16x/)
++  assert.match(key, /Linear and point filters stay unchanged/)
++  assert.equal(friendlyDescriptions.anisotropic_filtering, key)
++  const native = read('../../crates/larp-game/src/settings.rs').match(/key: "anisotropic_filtering",[^]*?about: ("(?:[^"\\]|\\.)*")/)[1]
++  const nativeKey = JSON.parse(native)
++  assert.match(nativeKey, /Linear and point filters stay unchanged/)
++  for (const lang of languages) {
++    await setLanguage(lang, null)
++    const catalog = (await import('../src/locales/' + lang + '.ts')).default
++    assert.ok(catalog[key] && catalog[key] !== key, lang)
++    assert.equal(t(key), catalog[key], lang)
++    assert.match(catalog[key], /16x/, lang)
++    assert.ok(catalog[nativeKey] && catalog[nativeKey] !== nativeKey, lang)
++    assert.equal(t(nativeKey), catalog[nativeKey], lang)
++  }
++  await setLanguage('en', null)
++})
