@@ -50,7 +50,7 @@ jobs:
           git -C source commit --no-gpg-sign -qm 'Exact archived 0.10.2 release source'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $patches = @(
-            @{ Path='research/particle-shadows-1263/restart.patch'; Sha='3c36ad6bd01ff88b60c764105a64b533f5605c0d5bd05ab7047431fffd6f0cb0'; Tree='f38e58e26c1c60155ec1c54b179d57af3cb2c55c' }
+            @{ Path='research/particle-shadows-1263/restart.patch'; Sha='c3bf52516a3cbdc3710d276d660764120fce4b4eae5289e31731df849475319c'; Tree='9579b806e71daeae6995ac9144517d3d911770ee' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
