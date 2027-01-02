@@ -1,0 +1,53 @@
+diff --git a/crates/larp-hle/src/modules/gameinput/playstation.rs b/crates/larp-hle/src/modules/gameinput/playstation.rs
+index 96ae4a4..752bcde 100644
+--- a/crates/larp-hle/src/modules/gameinput/playstation.rs
++++ b/crates/larp-hle/src/modules/gameinput/playstation.rs
+@@ -426,18 +426,26 @@ pub(super) fn triggers() -> Triggers {
+     }
+     // The PS5 build has only the title's effects: the Xbox build's trigger
+     // motor levels stand in only where those cannot be read.
++    let map_open = crate::mouselook::map_active();
+     let levels = if effects_hooked() { Triggers::default() } else { lock_triggers(&LEVELS) };
+-    let raw = per_trigger(lock_triggers(&HOOKED), levels);
++    let raw = off_the_map(per_trigger(lock_triggers(&HOOKED), levels), map_open);
+     let scaled = Triggers {
+         left: super::ps5_trigger::scale_encoded(raw.left, left),
+         right: super::ps5_trigger::scale_encoded(raw.right, right),
+     };
+-    if stiffness == 0 || !stiffness_allowed() {
++    if map_open || stiffness == 0 || !stiffness_allowed() {
+         return scaled;
+     }
+     with_stiffness(raw, scaled, stiffness)
+ }
+ 
++/// No trigger effect while the title's map is open: the triggers zoom it, and the
++/// title leaves the last gun's or pedal's effect on them. The effect is kept, so
++/// it is back when the map closes.
++fn off_the_map(effects: Triggers, map_open: bool) -> Triggers {
++    if map_open { Triggers::default() } else { effects }
++}
++
+ /// Each trigger's strength: Trigger Strength (`main`) unless the trigger's
+ /// own is chosen for where the player is. The seat is read only when one of
+ /// the four is chosen, so with none chosen this is as before.
+@@ -3106,6 +3114,19 @@ mod host {
+ 
+ #[cfg(test)]
+ mod tests {
++    #[test]
++    fn the_open_map_releases_the_last_trigger_effect_and_gives_it_back() {
++        use super::{Triggers, effect_off, off_the_map, resolve_trigger_transition};
++        let mut right = [0u8; 11];
++        right[0] = 0x26;
++        right[9] = 40;
++        let gun = Triggers { left: [0; 11], right };
++        let on_map = off_the_map(gun, true);
++        assert_eq!(on_map, Triggers::default());
++        assert_eq!(resolve_trigger_transition(gun, on_map).right, effect_off());
++        assert_eq!(off_the_map(gun, false), gun);
++    }
++
+     /// An effect the title keeps on one trigger leaves the other trigger
+     /// to `SetRumble`'s level; a trigger with an effect of its own keeps it.
+     #[test]
