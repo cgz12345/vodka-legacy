@@ -1,0 +1,126 @@
+diff --git a/crates/larp-gpu/src/pipeline/created.rs b/crates/larp-gpu/src/pipeline/created.rs
+index 8e36703..fda5a35 100644
+--- a/crates/larp-gpu/src/pipeline/created.rs
++++ b/crates/larp-gpu/src/pipeline/created.rs
+@@ -161,19 +161,36 @@ impl Record {
+ /// by hash); and the pipelines a draw asked a quad mask variant of.
+ #[derive(Default)]
+ struct Noted {
+-    keys: HashSet<String>,
++    keys: Seen<32>,
+     fresh: Vec<(String, Vec<u8>)>,
+-    shaders: HashSet<String>,
++    shaders: Seen<16>,
+     // The shared shader already owns its immutable container until the end of the run.
+     fresh_shaders: Vec<Arc<Shader>>,
+-    quads: HashSet<String>,
++    quads: Seen<32>,
+     fresh_quads: Vec<String>,
+-    drawn: HashSet<String>,
++    drawn: Seen<32>,
+     fresh_drawn: Vec<String>,
+-    dispatched: HashSet<String>,
++    dispatched: Seen<32>,
+     fresh_dispatched: Vec<String>,
+ }
+ 
++/// Store exact bytes for common fixed-length keys. Other lengths remain
++/// full strings; the two disjoint length domains never alias.
++#[derive(Default)]
++struct Seen<const N: usize> {
++    inline: HashSet<[u8; N]>,
++    other: HashSet<String>,
++}
++
++impl<const N: usize> Seen<N> {
++    fn insert(&mut self, key: &str) -> bool {
++        match key.as_bytes().try_into() {
++            Ok(bytes) => self.inline.insert(bytes),
++            Err(_) => self.other.insert(key.to_owned()),
++        }
++    }
++}
++
+ static NOTED: Mutex<Option<Noted>> = Mutex::new(None);
+ 
+ /// The title created the pipeline with `key`, described by `record`, of
+@@ -186,10 +203,10 @@ pub(crate) fn note(key: &str, record: &Record, shaders: &[Arc<Shader>]) {
+     }
+     let mut noted = NOTED.lock().unwrap_or_else(|e| e.into_inner());
+     let noted = noted.get_or_insert_with(Noted::default);
+-    if noted.keys.insert(key.to_owned()) {
++    if noted.keys.insert(key) {
+         noted.fresh.push((key.to_owned(), record.body()));
+         for s in shaders {
+-            if noted.shaders.insert(s.hash.clone()) {
++            if noted.shaders.insert(&s.hash) {
+                 noted.fresh_shaders.push(Arc::clone(s));
+             }
+         }
+@@ -203,7 +220,7 @@ pub(crate) fn note_quad(key: &str) {
+     }
+     let mut noted = NOTED.lock().unwrap_or_else(|e| e.into_inner());
+     let noted = noted.get_or_insert_with(Noted::default);
+-    if noted.quads.insert(key.to_owned()) {
++    if noted.quads.insert(key) {
+         noted.fresh_quads.push(key.to_owned());
+     }
+ }
+@@ -216,7 +233,7 @@ pub(crate) fn note_drawn(key: &str) {
+     }
+     let mut noted = NOTED.lock().unwrap_or_else(|e| e.into_inner());
+     let noted = noted.get_or_insert_with(Noted::default);
+-    if noted.drawn.insert(key.to_owned()) {
++    if noted.drawn.insert(key) {
+         noted.fresh_drawn.push(key.to_owned());
+     }
+ }
+@@ -226,7 +243,7 @@ pub(crate) fn note_dispatched(key: &str) {
+     if super::blobs::dir().is_none() { return; }
+     let mut noted = NOTED.lock().unwrap_or_else(|e| e.into_inner());
+     let noted = noted.get_or_insert_with(Noted::default);
+-    if noted.dispatched.insert(key.to_owned()) {
++    if noted.dispatched.insert(key) {
+         noted.fresh_dispatched.push(key.to_owned());
+     }
+ }
+@@ -1164,6 +1181,39 @@ mod stream_tests {
+         assert_eq!(sibling_keys(&list, &drawn, 32), HashSet::from([list[0].key(), list[6].key()]));
+     }
+ 
++    #[test]
++    fn seen_keys_match_string_sets_across_lengths_and_categories() {
++        let mut noted = Noted::default();
++        let key = "0123456789abcdef0123456789abcdef";
++        let hash = &key[..16];
++        assert!(noted.keys.insert(key));
++        assert!(!noted.keys.insert(key));
++        assert!(noted.drawn.insert(key));
++        assert!(noted.quads.insert(key));
++        assert!(noted.dispatched.insert(key));
++        assert!(!noted.dispatched.insert(key));
++        assert!(noted.shaders.insert(hash));
++        assert!(!noted.shaders.insert(hash));
++        assert_eq!(noted.keys.inline.len(), 1);
++        assert_eq!(noted.shaders.inline.len(), 1);
++        assert!(noted.keys.other.is_empty());
++        assert!(noted.shaders.other.is_empty());
++
++        let mut expected = HashSet::new();
++        let mut seen = Seen::<32>::default();
++        let mut keys = vec![String::new(), key.to_owned(), key[..31].to_owned(),
++            format!("{key}0"), format!("{key}1"), "é".repeat(16), "é".repeat(15)];
++        for i in 0..256 {
++            keys.push(format!("{i:032x}"));
++            keys.push(format!("{i:031x}"));
++            keys.push(format!("{i:033x}"));
++        }
++        for k in keys.iter().chain(keys.iter().rev()) {
++            assert_eq!(seen.insert(k), expected.insert(k.clone()));
++        }
++        assert_eq!(seen.inline.len() + seen.other.len(), expected.len());
++    }
++
+     #[test]
+     fn only_identical_streams_share_live_graphics_across_shaders() {
+         let mut file = TAG.to_vec();
