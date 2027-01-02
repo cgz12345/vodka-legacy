@@ -1,0 +1,448 @@
+diff --git a/crates/larp-hle/src/modules/xgamesave.rs b/crates/larp-hle/src/modules/xgamesave.rs
+index d062917..b5d04d0 100644
+--- a/crates/larp-hle/src/modules/xgamesave.rs
++++ b/crates/larp-hle/src/modules/xgamesave.rs
+@@ -177,10 +177,135 @@ struct Summary {
+     bytes: u64,
+ }
+ 
++/// A positive scan outcome, distinct from arbitrary InvalidData, sharing
++/// violations, link/reparse records or other filesystem errors.
++#[derive(Debug)]
++struct DamagedOnly;
++
++impl std::fmt::Display for DamagedOnly {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        f.write_str("no complete committed save version")
++    }
++}
++impl std::error::Error for DamagedOnly {}
++
++fn damaged_only(e: &std::io::Error) -> bool {
++    e.get_ref().is_some_and(|cause| cause.is::<DamagedOnly>())
++}
++
++/// Do not establish a fresh empty base while an unresolved legacy slot
++/// has valid, damaged or inaccessible records. Unrelated plain files
++/// remain untouched (the existing legacy reader identifies actual blobs).
++fn require_no_legacy_data(root: &Path, name: &str) -> std::io::Result<()> {
++    if let Some(old) = legacy_dir(root, name)? {
++        if !layout::legacy_contents(&old)?.blobs.is_empty() {
++            return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "unresolved legacy save"));
++        }
++    }
++    Ok(())
++}
++
++/// Conservative adaptation of Sinkleberg's Continued PR #1258. Confirm
++/// the entire exact container is a plain damaged-only slot without a
++/// healthy, foreign, linked or unrelated record. Do not prune anything.
++/// The numbered files and staged records will survive in the backup.
++fn inspect_damaged_only(root: &Path, name: &str, dir: &Path) -> std::io::Result<u64> {
++    use std::{fs, io::{Error, ErrorKind}};
++    if container_dir(root, name) != dir {
++        return Err(Error::new(ErrorKind::InvalidData, "save container identity mismatch"));
++    }
++    for path in [root, dir] {
++        let meta = fs::symlink_metadata(path)?;
++        if !meta.is_dir() || linked(&meta) {
++            return Err(Error::new(ErrorKind::InvalidData, "invalid or linked save container"));
++        }
++    }
++    require_no_legacy_data(root, name)?;
++    let mut highest = 0u64;
++    for entry in fs::read_dir(dir)? {
++        let entry = entry?;
++        let file = entry.file_name();
++        let Some(file) = file.to_str() else {
++            return Err(Error::new(ErrorKind::InvalidData, "unrecognized save container entry"));
++        };
++        let number = version_number(file);
++        let staging = file.strip_suffix(".new").and_then(version_number).is_some();
++        if number.is_none() && !staging {
++            return Err(Error::new(ErrorKind::InvalidData, "unrecognized save container entry"));
++        }
++        let path = entry.path();
++        let meta = fs::symlink_metadata(&path)?;
++        if !meta.is_dir() || linked(&meta) {
++            return Err(Error::new(ErrorKind::InvalidData, "invalid or linked save version"));
++        }
++        // Do not move a version containing foreign files or any linked record.
++        for record in fs::read_dir(&path)? {
++            let record = record?;
++            let name = record.file_name();
++            let valid_name = name.to_str().is_some_and(|s| s == MANIFEST || s == BLOB_COUNT
++                || s.parse::<u32>().ok().is_some_and(|n| n.to_string() == s));
++            let meta = fs::symlink_metadata(record.path())?;
++            if !valid_name || !meta.is_file() || linked(&meta) {
++                return Err(Error::new(ErrorKind::InvalidData, "unproved save version entry"));
++            }
++        }
++        if layout::declared_name(&path)?.is_some_and(|declared| declared != name) {
++            return Err(Error::new(ErrorKind::InvalidData, "foreign save manifest"));
++        }
++        if let Some(number) = number {
++            if layout::complete_manifest(&path)?.is_some() {
++                return Err(Error::new(ErrorKind::InvalidData, "complete save version appeared"));
++            }
++            highest = highest.max(number);
++        }
++    }
++    if highest == 0 {
++        return Err(Error::new(ErrorKind::InvalidData, "no damaged committed save to preserve"));
++    }
++    Ok(highest)
++}
++
++/// Atomically move the proven damaged container into a newly created,
++/// noncanonical sibling backup directory. Unlike backups inside the
++/// active container, this copy survives later healthy save/delete and
++/// is never recognized as a legacy or committed slot. Never reuse or
++/// recursively delete an existing backup; on failed rename only remove
++/// our own empty reservation. The save lock spans validation and rename.
++fn quarantine_damaged_only(root: &Path, name: &str, dir: &Path, highest: u64) -> std::io::Result<()> {
++    use std::{fs, io::{Error, ErrorKind}};
++    let file = dir.file_name().and_then(|n| n.to_str())
++        .ok_or_else(|| Error::new(ErrorKind::InvalidData, "invalid save container name"))?;
++    for suffix in 0..1024u32 {
++        let reservation = root.join(format!("{file}.damaged.{suffix}"));
++        match fs::create_dir(&reservation) {
++            Ok(()) => {}
++            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
++            Err(e) => return Err(e),
++        }
++        // Recheck after reserving the path, as close to rename as possible.
++        // An external writer can still change a folder: the atomic rename
++        // preserves all its bytes even if that race occurs.
++        let moved = (|| {
++            if inspect_damaged_only(root, name, dir)? != highest {
++                return Err(Error::new(ErrorKind::InvalidData, "damaged save changed during inspection"));
++            }
++            fs::rename(dir, reservation.join("container"))
++        })();
++        if moved.is_err() { let _ = fs::remove_dir(&reservation); }
++        return moved;
++    }
++    Err(Error::new(ErrorKind::AlreadyExists, "no unused damaged save backup name"))
++}
++
+ /// VIctory's recovery rule: establish a readable version before pruning
+ /// any older one. A broken newer directory keeps its number, not its priority.
+ fn current(dir: &Path) -> std::io::Result<Option<Version>> {
++    let meta = std::fs::symlink_metadata(dir)?;
++    if !meta.is_dir() || linked(&meta) {
++        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid or linked save container"));
++    }
+     let mut committed = Vec::new();
++    let mut unfinished = Vec::new();
+     let mut highest = 0;
+     for entry in std::fs::read_dir(dir)? {
+         let entry = entry?;
+@@ -190,22 +315,33 @@ fn current(dir: &Path) -> std::io::Result<Option<Version>> {
+             highest = highest.max(n);
+             if entry.file_type()?.is_dir() { committed.push(n); }
+         } else if file.strip_suffix(".new").and_then(version_number).is_some() {
+-            let _ = std::fs::remove_dir_all(entry.path());
++            unfinished.push(entry.path());
+         }
+     }
++    // Retain potentially useful staged bytes if no valid committed
++    // version can be established. Only clean them in the ordinary
++    // healthy or empty paths, and never traverse a linked stage.
++    let cleanup = || {
++        for path in &unfinished {
++            if std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir() && !linked(&m)) {
++                let _ = std::fs::remove_dir_all(path);
++            }
++        }
++    };
+     committed.sort_unstable_by(|a, b| b.cmp(a));
+     for (i, number) in committed.iter().enumerate() {
+         let path = dir.join(format!("v{number}"));
+         let Some(layout::Manifest { name, display, blobs, blob_sizes }) = layout::complete_manifest(&path)? else {
+             continue;
+         };
++        cleanup();
+         for old in &committed[i + 1..] {
+             let _ = std::fs::remove_dir_all(dir.join(format!("v{old}")));
+         }
+         return Ok(Some(Version { dir: path, highest, name, display, blobs, blob_sizes }));
+     }
+-    if highest == 0 { Ok(None) } else {
+-        Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "no complete committed save version"))
++    if highest == 0 { cleanup(); Ok(None) } else {
++        Err(std::io::Error::new(std::io::ErrorKind::InvalidData, DamagedOnly))
+     }
+ }
+ 
+@@ -527,14 +663,15 @@ impl Update {
+     /// Apply as one new version. Returning releases the turn before
+     /// publishing status, which can run title code immediately.
+     fn apply(&self, _turn: order::Turn<'_>) -> HRESULT {
+-        let mut current = match current(&self.dir) {
+-            Ok(v) => v,
+-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
++        let (mut current, broken_only) = match current(&self.dir) {
++            Ok(v) => (v, false),
++            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (None, false),
++            Err(e) if damaged_only(&e) => (None, true),
+             Err(e) => return io_error!("load_update_base", e),
+         };
+         // A temporary failure at provider open must not let a partial update
+         // establish a new, empty base that shadows the unresolved legacy save.
+-        if current.is_none() && let Some(root) = self.dir.parent() {
++        if !broken_only && current.is_none() && let Some(root) = self.dir.parent() {
+             let legacy = match legacy_dir(root, &self.name) {
+                 Ok(path) => path,
+                 Err(e) => return io_error!("find_legacy", e),
+@@ -583,13 +720,35 @@ impl Update {
+         }
+         let replaced = current.as_ref().map_or(0, |v| v.replaced_bytes(&self.changes));
+         let root = self.dir.parent().unwrap_or(&self.dir);
++        // Read-only classification before quota accounting. Do not let
++        // a damaged-only update shadow a recoverable legacy slot.
++        let broken_highest = if broken_only {
++            match inspect_damaged_only(root, &self.name, &self.dir) {
++                Ok(highest) => Some(highest),
++                Err(e) => return io_error!("inspect_damaged_save", e),
++            }
++        } else { None };
+         let free = disk_free(root);
+         if let Some(hr) = no_room(written as u64, replaced, used_bytes(root), free) {
+             return hr;
+         }
+         let display = self.display.as_deref();
+         let display = display.or(current.as_ref().map(|v| v.display.as_str()));
+-        let Some(number) = current.as_ref().map_or(Some(1), |v| v.highest.checked_add(1)) else { return NO_ACCESS };
++        let highest = current.as_ref().map(|v| v.highest).or(broken_highest).unwrap_or(0);
++        let Some(number) = highest.checked_add(1) else { return NO_ACCESS };
++        // Only after validation, quota and version-overflow checks. The
++        // backup survives a failed commit and is not inside the new slot.
++        if let Some(highest) = broken_highest {
++            if let Err(e) = quarantine_damaged_only(root, &self.name, &self.dir, highest) {
++                return io_error!("quarantine_damaged_save", e);
++            }
++            // Reserve a fresh directory rather than writing into a slot
++            // that another writer may have created after the quarantine.
++            // Any failure here leaves the complete backup untouched.
++            if let Err(e) = std::fs::create_dir(&self.dir) {
++                return io_error!("reserve_recovered_save", e);
++            }
++        }
+         if let Err(e) = commit(&self.dir, number, &self.name, display.unwrap_or(""), &blobs) {
+             return io_error!("commit_update", e);
+         }
+@@ -636,6 +795,163 @@ mod legacy_tests {
+         summaries(root).into_iter().map(|v| (v.name, v.dir.parent().unwrap().to_owned())).collect()
+     }
+ 
++    fn damaged_backup(dir: &Path, suffix: u32) -> PathBuf {
++        dir.parent().unwrap().join(format!("{}.damaged.{suffix}", dir.file_name().unwrap().to_str().unwrap()))
++    }
++
++    fn damage_slot(root: &Path) -> PathBuf {
++        let dir = container_dir(root, "slot");
++        commit(&dir, 1, "slot", "", &[("save", Source::Data(b"broken"))]).unwrap();
++        fs::remove_file(dir.join("v1/0")).unwrap();
++        dir
++    }
++
++    fn fresh_slot_update(dir: &Path) -> Update {
++        Update { dir: dir.to_owned(), name: "slot".into(), display: None,
++            changes: vec![("save".into(), Some(b"fresh".to_vec()))] }
++    }
++
++    #[test]
++    fn damaged_only_atomic_backup_survives_fresh_save_and_later_healthy_delete() {
++        let fixture = Fixture::new();
++        let root = &fixture.0;
++        let dir = damage_slot(root);
++        fs::create_dir(dir.join("v2")).unwrap();
++        fs::write(dir.join("v2/manifest"), b"torn").unwrap();
++        fs::create_dir(dir.join("v3.new")).unwrap();
++        fs::write(dir.join("v3.new/0"), b"unfinished").unwrap();
++        let prior = damaged_backup(&dir, 0);
++        fs::create_dir(&prior).unwrap();
++        fs::write(prior.join("keep"), b"previous backup").unwrap();
++
++        let c = Container { dir: dir.clone(), name: "slot".into() };
++        assert_eq!(read(&c, None), Err(NO_ACCESS));
++        assert_eq!(fs::read(dir.join("v3.new/0")).unwrap(), b"unfinished");
++        assert_eq!(fresh_slot_update(&dir).submit(), S_OK);
++        let backup = damaged_backup(&dir, 1).join("container");
++        assert!(backup.join("v1/manifest").is_file());
++        assert_eq!(fs::read(backup.join("v2/manifest")).unwrap(), b"torn");
++        assert_eq!(fs::read(backup.join("v3.new/0")).unwrap(), b"unfinished");
++        assert_eq!(fs::read(prior.join("keep")).unwrap(), b"previous backup");
++        assert!(dir.join("v3/manifest").is_file());
++        assert_eq!(read(&c, None).unwrap(), [("save".into(), b"fresh".to_vec())]);
++        assert_eq!(used_bytes(root), 5);
++        assert_eq!(delete(root, "slot"), S_OK);
++        assert!(!dir.exists());
++        assert_eq!(fs::read(backup.join("v2/manifest")).unwrap(), b"torn");
++        assert_eq!(fs::read(prior.join("keep")).unwrap(), b"previous backup");
++        assert!(containers(root).is_empty());
++    }
++
++    #[test]
++    fn damaged_only_delete_preserves_every_record_without_recreating_slot() {
++        let fixture = Fixture::new();
++        let root = &fixture.0;
++        let dir = damage_slot(root);
++        let old_manifest = fs::read(dir.join("v1/manifest")).unwrap();
++        assert_eq!(delete(root, "slot"), S_OK);
++        assert!(!dir.exists());
++        assert_eq!(fs::read(damaged_backup(&dir, 0).join("container/v1/manifest")).unwrap(), old_manifest);
++        let c = Container { dir, name: "slot".into() };
++        assert_eq!(read(&c, None), Err(BLOB_NOT_FOUND));
++        assert!(containers(root).is_empty());
++    }
++
++    #[test]
++    fn damaged_only_explicit_legacy_conflict_and_wrong_identity_stay_untouched() {
++        let fixture = Fixture::new();
++        let root = &fixture.0;
++        let dir = damage_slot(root);
++        let old = root.join("slot");
++        fs::create_dir(&old).unwrap();
++        fs::write(old.join("save"), b"usable legacy").unwrap();
++        assert_eq!(fresh_slot_update(&dir).submit(), NO_ACCESS);
++        assert_eq!(delete(root, "slot"), NO_ACCESS);
++        assert_eq!(fs::read(old.join("save")).unwrap(), b"usable legacy");
++        assert!(dir.join("v1/manifest").is_file());
++        assert!(!damaged_backup(&dir, 0).exists());
++        // A manifest explicitly naming a different container never becomes
++        // evidence of a damaged-only slot that we may replace.
++        fs::remove_file(old.join("save")).unwrap();
++        fs::remove_dir(&old).unwrap();
++        fs::write(dir.join("v1/manifest"), manifest("different", "", &["save"])).unwrap();
++        assert_eq!(fresh_slot_update(&dir).submit(), NO_ACCESS);
++        assert_eq!(delete(root, "slot"), NO_ACCESS);
++        assert_eq!(fs::read(dir.join("v1/manifest")).unwrap(), manifest("different", "", &["save"]));
++        assert!(!damaged_backup(&dir, 0).exists());
++    }
++
++    #[test]
++    fn damaged_only_unrecognized_entry_and_version_overflow_leave_data_in_place() {
++        let fixture = Fixture::new();
++        let root = &fixture.0;
++        let dir = damage_slot(root);
++        fs::write(dir.join("v2"), b"unrelated").unwrap();
++        assert_eq!(fresh_slot_update(&dir).submit(), NO_ACCESS);
++        assert_eq!(delete(root, "slot"), NO_ACCESS);
++        assert_eq!(fs::read(dir.join("v2")).unwrap(), b"unrelated");
++        assert!(!damaged_backup(&dir, 0).exists());
++        fs::remove_file(dir.join("v2")).unwrap();
++        let max = dir.join(format!("v{}", u64::MAX));
++        fs::create_dir(&max).unwrap();
++        fs::write(max.join("manifest"), b"torn").unwrap();
++        assert_eq!(fresh_slot_update(&dir).submit(), NO_ACCESS);
++        assert!(dir.join("v1/manifest").is_file());
++        assert_eq!(fs::read(max.join("manifest")).unwrap(), b"torn");
++        assert!(!damaged_backup(&dir, 0).exists());
++    }
++
++    #[test]
++    fn damaged_only_rejected_large_update_never_creates_backup() {
++        let fixture = Fixture::new();
++        let root = &fixture.0;
++        let dir = damage_slot(root);
++        let update = Update { changes: vec![("save".into(), Some(vec![0; MAX_UPDATE + 1]))],
++            ..fresh_slot_update(&dir) };
++        assert_eq!(update.submit(), UPDATE_TOO_BIG);
++        assert!(dir.join("v1/manifest").is_file());
++        assert!(!damaged_backup(&dir, 0).exists());
++    }
++
++    #[cfg(windows)]
++    #[test]
++    fn damaged_only_locked_rename_keeps_every_original_file() {
++        use std::os::windows::fs::OpenOptionsExt;
++        let fixture = Fixture::new();
++        let root = &fixture.0;
++        let dir = damage_slot(root);
++        let before = fs::read(dir.join("v1/manifest")).unwrap();
++        let lock = fs::OpenOptions::new().read(true).share_mode(3)
++            .custom_flags(0x0200_0000).open(&dir).unwrap();
++        assert_eq!(fresh_slot_update(&dir).submit(), NO_ACCESS);
++        assert_eq!(fs::read(dir.join("v1/manifest")).unwrap(), before);
++        assert!(!damaged_backup(&dir, 0).exists());
++        drop(lock);
++        assert_eq!(fresh_slot_update(&dir).submit(), S_OK);
++        assert_eq!(fs::read(damaged_backup(&dir, 0).join("container/v1/manifest")).unwrap(), before);
++    }
++
++    #[cfg(windows)]
++    #[test]
++    fn damaged_only_junction_and_linked_record_are_not_moved() {
++        let fixture = Fixture::new();
++        let root = &fixture.0;
++        let dir = damage_slot(root);
++        let outside = root.join("outside");
++        fs::create_dir(&outside).unwrap();
++        fs::write(outside.join("keep"), b"outside").unwrap();
++        let link = dir.join("v2");
++        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"])
++            .arg(&link).arg(&outside).output().unwrap();
++        assert!(made.status.success(), "{made:?}");
++        assert_eq!(fresh_slot_update(&dir).submit(), NO_ACCESS);
++        assert_eq!(delete(root, "slot"), NO_ACCESS);
++        assert_eq!(fs::read(outside.join("keep")).unwrap(), b"outside");
++        assert!(!damaged_backup(&dir, 0).exists());
++        assert!(dir.join("v1/manifest").is_file());
++        fs::remove_dir(&link).unwrap();
++    }
++
+     #[test]
+     fn quota_uses_only_complete_versions_and_refreshes_between_operations() {
+         let fixture = Fixture::new();
+@@ -1156,6 +1472,16 @@ fn delete(root: &Path, name: &str) -> HRESULT {
+     let dir = container_dir(root, name);
+     let committed = match current_named(&dir, name) {
+         Ok(version) => version.is_some(),
++        Err(e) if damaged_only(&e) => {
++            let highest = match inspect_damaged_only(root, name, &dir) {
++                Ok(highest) => highest,
++                Err(e) => return io_error!("inspect_damaged_delete", e),
++            };
++            if let Err(e) = quarantine_damaged_only(root, name, &dir, highest) {
++                return io_error!("quarantine_damaged_delete", e);
++            }
++            return S_OK;
++        }
+         Err(e) => return io_error!("load_delete_base", e),
+     };
+     // A legacy-only slot may have failed to migrate at provider open.
+diff --git a/crates/larp-hle/src/modules/xgamesave/layout.rs b/crates/larp-hle/src/modules/xgamesave/layout.rs
+index b0011b8..100dc8a 100644
+--- a/crates/larp-hle/src/modules/xgamesave/layout.rs
++++ b/crates/larp-hle/src/modules/xgamesave/layout.rs
+@@ -171,6 +171,28 @@ fn read_record(path: &Path) -> std::io::Result<Vec<u8>> {
+     std::fs::read(path)
+ }
+ 
++/// Distinguish an explicitly different container from an unreadable or
++/// torn manifest before conservatively quarantining a damaged-only slot.
++pub(super) fn declared_name(path: &Path) -> std::io::Result<Option<String>> {
++    use std::io::{Error, ErrorKind, Read};
++    const LIMIT: u64 = 1 << 20;
++    let path = path.join(MANIFEST);
++    let meta = match record_metadata(&path) {
++        Ok(m) => m,
++        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
++        Err(e) => return Err(e),
++    };
++    if !meta.is_file() || meta.len() > LIMIT {
++        return Err(Error::new(ErrorKind::InvalidData, "unproved save manifest"));
++    }
++    let mut bytes = Vec::new();
++    std::fs::File::open(&path)?.take(LIMIT + 1).read_to_end(&mut bytes)?;
++    if bytes.len() as u64 != meta.len() {
++        return Err(Error::new(ErrorKind::InvalidData, "save manifest changed during inspection"));
++    }
++    Ok(parse_manifest(&bytes).map(|manifest| manifest.name))
++}
++
+ /// The name, display name and blob names of a complete version. A torn
+ /// manifest, a different container or a missing blob permits an older version.
+ pub(super) fn complete_manifest(path: &Path) -> std::io::Result<Option<Manifest>> {
