@@ -61,6 +61,8 @@ jobs:
             research/upstream-1275-relay
             research/vega20-native-392
             research/title-startup-393
+            research/upstream-1283-bicycle
+            research/upstream-1285-retired-srv
             research/release-0100/translation
       - uses: actions/download-artifact@v4
         with:
@@ -136,7 +138,9 @@ jobs:
             @{ Path='research/upstream-1274-local-save-search/local-saves-cumulative.patch'; Sha='aae65de3011fa2b1ec48621f4bfe2fb0a6926773e8b51f9e1017b7f620e94efc'; Tree='255a69038cf0446bc17ceab5371d7b6878b81b6c' },
             @{ Path='research/upstream-1275-relay/relay.patch'; Sha='76474383bb956900695ce5637d38da59fdba5a7d3f73ce6dfbc1c1a2799ef6dd'; Tree='d8173dde3d3969ce3ee137106156c0104e21bfb3' },
             @{ Path='research/vega20-native-392/arena-probe.patch'; Sha='1b42ac99657c620e5cf0c83dd486b32a45ac18b163555040a09aa2dd383addef'; Tree='dfc77d1752903b3bd78574cd27685277f62b222d' },
-            @{ Path='research/title-startup-393/startup.patch'; Sha='2ca2132455aac01c8dad87186a37e5e9852a6144daefda85467a4a2978d9261f'; Tree='d9fae2596f9842155a277c3bf0a995998de987d4' }
+            @{ Path='research/title-startup-393/startup.patch'; Sha='2ca2132455aac01c8dad87186a37e5e9852a6144daefda85467a4a2978d9261f'; Tree='d9fae2596f9842155a277c3bf0a995998de987d4' },
+            @{ Path='research/upstream-1283-bicycle/bicycle.patch'; Sha='e60b16a0e8d1662a9edb581e0abca65488b7df54d4bf10d6dbec094cda0710f9'; Tree='0527f3c63215834e8c0ebc51c27716ec6a2c27b2' },
+            @{ Path='research/upstream-1285-retired-srv/retired-srv.patch'; Sha='e6f4aab8ba7ed7f09cda7a35a6369cf47977d876d445fc91e6286550cf8cdbbe'; Tree='1514cdea4fc8c9d3297c6b59077d3dcadd4d93c2' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
@@ -168,6 +172,11 @@ jobs:
           cargo test --locked -p larp-overlay 2>&1 | Tee-Object -FilePath ../overlay-tests.log
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $tests = @(
+            'descriptor::host::tests::implicit_retired_texture_dimensions_cover_arrays_volumes_and_msaa',
+            'descriptor::stage::tests::retained_implicit_array_srv_retires_with_its_actual_dimension',
+            'descriptor::host::tests::cube_array_srvs_have_a_distinct_shape',
+            'descriptor::stage::tests::forget_retires_a_changed_view_outside_views_lock_after_last_live_list',
+            'descriptor::stage::tests::forgot_retires_the_kept_view_at_once_instead_of_waiting_for_sweep',
             'mesh_emu::arena_probe::arena_probe_preserves_order_and_exact_slot_limits',
             'mesh_emu::arena_probe::arena_probe_larger_configs_never_shrink_actual_capacity',
             'mesh_emu::arena_probe::arena_probe_does_not_treat_slot_64_as_slot_0',
@@ -461,6 +470,27 @@ jobs:
           foreach ($test in @('the_open_map_releases_the_last_trigger_effect_and_gives_it_back', 'ds4_trigger_fallback_reaches_real_usb_and_bluetooth_motor_fields')) {
             if (-not (Select-String -Path ../controller-tests.log -SimpleMatch "$test ... ok")) { throw "Required controller test missing: $test" }
           }
+      - name: Verify exact bicycle and all keyboard and vehicle contracts
+        working-directory: source
+        env:
+          RUST_TEST_THREADS: 1
+        run: |
+          $tests = @(
+            'vehicle::tests::bicycle_classification_requires_exact_driver_model_type',
+            'modules::gameinput::mnk::tests::bicycle_keyboard_pedals_without_gas_and_preserves_other_routes',
+            'modules::gameinput::mnk::tests::bicycle_pedal_key_is_not_a_remapped_gas_prompt'
+          )
+          foreach ($test in $tests) {
+            cargo test --locked -p larp-hle --lib $test -- --exact --nocapture 2>&1 | Tee-Object -FilePath ../one-bicycle.log
+            $rc = $LASTEXITCODE
+            Get-Content ../one-bicycle.log | Add-Content ../bicycle-tests.log
+            if ($rc) { exit $rc }
+            if (-not (Select-String -Path ../one-bicycle.log -SimpleMatch "test $test ... ok") -or -not (Select-String -Path ../one-bicycle.log -SimpleMatch 'test result: ok. 1 passed; 0 failed; 0 ignored')) { throw "Missing exact bicycle test: $test" }
+          }
+          cargo test --locked -p larp-hle --lib modules::gameinput::mnk::tests -- --test-threads=1 2>&1 | Tee-Object -FilePath ../keyboard-tests.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --locked -p larp-hle --lib vehicle::tests -- --test-threads=1 2>&1 | Tee-Object -FilePath ../vehicle-tests.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -565,6 +595,9 @@ jobs:
             save-retirement-tests.log
             full-save-tests.log
             controller-tests.log
+            bicycle-tests.log
+            keyboard-tests.log
+            vehicle-tests.log
             launcher-frontend-tests.log
             launcher-save-tests.log
             launcher-source-tests.log
