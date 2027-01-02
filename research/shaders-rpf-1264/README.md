@@ -34,3 +34,17 @@ Windows setup failed due a wrong path, not a code/test failure; corrected
 workflow commit `62e05cde87797939661d0ef4e68af348d249fc1b` in
 [rerun 53234866745](https://github.com/cgz12345/vodka-legacy/actions/runs/53234866745).
 Pending exact Windows launcher regression and frontend checks. No release.
+
+## Corrected full independent results
+
+Both jobs in [53234866745](https://github.com/cgz12345/vodka-legacy/actions/runs/53234866745)
+passed. Windows artifact 18439184087 SHA-256
+`086b71a19bf0459fa293f72d85ea86213332222df7455417bc30e6d104cdc2ba`,
+three ZIP members CRC-verified. Exact source `56860c16e5d712b4a6e43888694ab09f505a4a58`,
+tree `7b4e3087dcef7aa7bc4154ae3d4ea6f9f6f6bc56`. All three required exact
+backend tests ran and passed; 564/564 frontend and build succeeded.
+Linux artifact 18439997695 SHA-256
+`427dd7702112a4962c0264d95fe70d31b67efadc4c25a6dc2f4159fc9f387b05`,
+ZIP CRC and actual presence-function one exact test passed. No claim of
+full Linux launcher build or title runtime. Eligible for next combined
+candidate after current package verification; no official release.
