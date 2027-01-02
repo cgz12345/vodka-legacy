@@ -21,3 +21,7 @@ The follow-up tool mesh_fast_preflight accepts only an explicitly supplied compl
     mesh_fast_preflight.exe amd <explicit-local-mesh.dxbc> <exact-16-char-hash> [<explicit-local-pixel.dxbc> <exact-hash>] [--validate]
 
 Only report the hash, effective refusal origin/offset and metadata result, not the game bytes or disassembly. If no matching authorized container is available, stop. Patch SHA 09c41b94ffe1df72408759c38f92a23f33e95a8e4e1e56bdf3e49a80d2dd8801, source tree 78617e7887503a3d88fcdc8fce3f1a02cdc6a79b after source-site leaf. Windows CI compiles an internal tool and exercises the exact identity guard on a synthetic file, with no retail shader corpus or physical test.
+
+### Offline audit binary receipt (January 2, 2027 UTC)
+
+[Windows CI 53218745856](https://github.com/cgz12345/vodka-legacy/actions/runs/53218745856): success, exact archive-to-tree replay and input-identity rejection unittest (1/1) passed. Artifact 18433930026, outer ZIP SHA-256 `8414b69d1b442e1d2991773bacdcd34cb3c9feb9ecca91239d3a9a002721ba4e` (all four CRCs checked). Reconstructed source commit `f0fda9964e584ec859659083254b58336b9d7883`, source tree `78617e7887503a3d88fcdc8fce3f1a02cdc6a79b`; `mesh_fast_preflight.exe` PE SHA-256 `2600d631b68d3812cd4befda53303468b6f2a1f28f1ead9dc2dcdbca4e5a4449` matches included checksum. Internal tool only; no original title container was supplied, no actual PSO, game or GPU test was performed, and no release or player distribution. This does not measure faster rendering.
