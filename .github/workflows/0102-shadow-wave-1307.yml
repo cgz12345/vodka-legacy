@@ -1,0 +1,95 @@
+name: Unpublished Legacy shadow slot wave reduction 1307
+on:
+  workflow_dispatch:
+  push:
+    branches: [vodka-continued-dev]
+    paths: ['.github/workflows/0102-shadow-wave-1307.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: research/upstream-1307-shadow-wave
+      - name: Verify source and narrow shadow patch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.10.2 --repo $env:GITHUB_REPOSITORY --pattern vodka-legacy-v0.10.2-source.zip --dir .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $zip = 'vodka-legacy-v0.10.2-source.zip'
+          if ((Get-FileHash $zip).Hash.ToLowerInvariant() -cne '8b237914d25aefcf44ef7c0eafc6e24d3936a750149442df442d6872a6827ea2') { throw 'Archive digest mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath source
+          git -C source init -q
+          git -C source config core.autocrlf false
+          git -C source add -f -- .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $exec = @('linux/build-native.sh','linux/build.sh','linux/common.sh','linux/fetch-ffx.sh','linux/run.sh','linux/setup.sh','linux/tests/fetch-ffx.sh','linux/tests/launcher.sh')
+          git -C source update-index --chmod=+x -- $exec
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((git -C source write-tree) -cne '64254516e68f8eda12054fb2be9fb9eebf2bf8f0') { throw 'Archive tree mismatch' }
+          git -C source config user.name 'Vodka Legacy CI'
+          git -C source config user.email 'ci@example.invalid'
+          git -C source commit --no-gpg-sign -qm 'Exact 0.10.2 stock'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $patch = (Resolve-Path 'research/upstream-1307-shadow-wave/contact-wave.patch').Path
+          if ((Get-FileHash $patch).Hash.ToLowerInvariant() -cne '8a6823c581bb8155b640da3fe03dba01a6f65abb9e428399ec68338c92bc6326') { throw 'Patch digest mismatch' }
+          git -C source apply --index --whitespace=error-all $patch
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((git -C source write-tree) -cne '39a65c358bc52ba048edf92edf23d844273d237e') { throw 'Patched tree mismatch' }
+          git -C source diff --cached --check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git -C source commit --no-gpg-sign -qm 'Isolated shadow slot experiment'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git -C source rev-parse HEAD 'HEAD^{tree}' | Set-Content source-identity.txt
+      - name: Compile actual two shadow sources at O3 and Od with installed SDK DXC
+        run: |
+          $kits = "${env:ProgramFiles(x86)}\Windows Kits\10\bin"
+          $compiler = Get-ChildItem "$kits\*\x64\dxc.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $compiler) { throw 'DXC unavailable' }
+          "DXC=$($compiler.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          $paths = @('source/shaders/replace/191ecaed66eea3b1.compute.hlsl','source/shaders/nomesh-variants/heap-2097152/191ecaed66eea3b1.compute.hlsl')
+          $i=0
+          foreach ($path in $paths) {
+            foreach ($opt in @('-O3','-Od')) {
+              $i++
+              & $compiler.FullName -nologo -T cs_6_6 -E main -HV 2021 $opt -Qstrip_reflect $path -Fo "shadow-$i.dxil" 2>&1 | Tee-Object -FilePath shader-compile.log -Append
+              if ($LASTEXITCODE) { exit $LASTEXITCODE }
+              if ((Get-Item "shadow-$i.dxil").Length -le 0) { throw 'Empty shader code' }
+              "$path $opt $((Get-FileHash "shadow-$i.dxil").Hash)" | Tee-Object -FilePath shader-compile.log -Append
+            }
+          }
+          python research/upstream-1307-shadow-wave/make-fixture.py source fixture.hlsl
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $compiler.FullName -nologo -T cs_6_6 -E main -HV 2021 -O3 fixture.hlsl -Fo fixture.dxil
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Run actual WARP GPU readback
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'MSVC unavailable' }
+          $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+          $cmdline = 'call "' + $vcvars + '" && cl /nologo /EHsc /std:c++17 /W4 /O2 "research/upstream-1307-shadow-wave/shadow-slots-warp.cpp" /Fe:shadow-slots-warp.exe d3d12.lib dxgi.lib d3dcompiler.lib'
+          cmd /d /c $cmdline
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\shadow-slots-warp.exe fixture.dxil 2>&1 | Tee-Object -FilePath wave-readback.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path wave-readback.log -SimpleMatch 'WARP exact shadow slot reduction: 4096 lane-results')) { throw 'Required real readback missing' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: internal-shadow-wave-receipts-${{ github.sha }}
+          path: |
+            source-identity.txt
+            shader-compile.log
+            wave-readback.log
+          if-no-files-found: error
