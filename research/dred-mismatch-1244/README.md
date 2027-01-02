@@ -42,3 +42,5 @@ The same patch also applies with exact whitespace checks to the reverified
 `879b907e19f07ff872e457576b998805e3e6a134`, prospective 23rd tree
 `2dc84b91c6e58f88cc3da1b8c7a59ac75d06c056`). It is **not** integrated there
 until its own CI has succeeded and the current 22-leaf package is verified.
+
+Isolated [Windows CI 53223553070](https://github.com/cgz12345/vodka-legacy/actions/runs/53223553070) succeeded, including all seven exact runtime tests, overlay suite and ordinary title application typecheck. Artifact 18435018021 SHA-256 `6ecf1e36191c107c43abdc047c0c92ba6b6860cfeaf266ffd6fa68b78dbbebb6`; all four ZIP entries CRC valid; exact source `665313378052deaad01d88a75ecbea70561e8aa4`, tree `b2b1207cf58337edfe3816d51954e6dfe36ddcb4`. Log-only qualification, no physical fault induction. The official-based 22-leaf package has independently passed all gates, so integrating this crash-only leaf for a subsequent development build is now reasonable.
