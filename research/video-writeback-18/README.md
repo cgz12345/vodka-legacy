@@ -79,3 +79,51 @@ cadence and actual video appearance before attempting behavior changes.
 If the video hook is not placed or never entered, its receipts cannot
 diagnose the decoder. Camera recovery after a state transition requires
 separate temporal guide/resource ownership evidence.
+
+
+## Further comparison and related reports
+
+The published 0.9.2-a source archive (SHA-256
+`e89ff4acd5aa9f2ef1ec01fa97a94baba40411dbb10c20211395bb3898006fc4`,
+verified against the release asset digest) also has byte-identical
+Bink wrapper block (`895ecee4d86f792a493c865b0864d1b4de798c98649f99b21d27739000d29b7a`),
+feed/video block (`d8c8b5a87baca804de7663c883575f8b8ecdbde4f2eda4b8f14837ef389481f7`),
+foreground upload reservation/wait implementation
+(`41fd572da77ab18fd2d66005b71f3e237b589291a8b16f9e26dbf2cdc5f130f0`),
+and Media Foundation wrapper compared to unmodified archived 0.10.2.
+The existing shared arena can wait in 100 ms intervals for an in-progress
+allocation up to 2 s, then make alongside it. This is an existing path,
+not proof of a new 0.10.2 regression; do not shorten waits or increase
+allocation churn without evidence. The 0.10.2 opt-in arena-pressure
+function only gates speculative reserve work; its disabled-path pressure
+reads are relaxed atomics, not an additional blocking lock.
+
+Reviewed Astinix's prior render-clock A/B archive (same SHA-256 as in
+`research/xess-render-clock-18`; CRC verified). Control/patch contain
+13,802 / 17,742 lines respectively, Bink DLL binding receipts
+(11 HLE, 49 host, 0 missing) but no diagnostic video-plane lines, no split
+timeouts, no video-specific timeline. Cannot use these unrelated sessions
+to infer current playback cause.
+
+An external [Antigravity report](https://github.com/Kuda-Gara25/larp-antigravity/issues/1)
+describes a similar stationary smartphone symptom and claims a previous
+Bink fix by invalidating loose-window descriptor stages on idle removal.
+The issue closed without logs. Its current `shadow.rs` blob
+`db361d6d64d6e53ab6bdb093c3f1d5bd7f515294` does contain
+`stage::changed` under its old loose-window mutex, citing weak cross-frame
+`CopyMemo` caches. Our exact released Legacy draw Memo instead owns
+strong Arc references in its range and exact-span entries and invalidates
+on frame/sequence changes. Kept staged views retain strong resolved copies
+and D3D12 buffers; idle removal explicitly requires sole Arc, buffer
+and alias ownership, and *new* loose-window insertion already invalidates
+the address range under its write lock. The external patch is therefore
+not a verified transferable fix to our current code, and adding a global
+buffer sequence invalidation to every idle eviction risks unnecessary
+descriptor rebuilds and hitches. No import without a failing current
+source test or matched hardware evidence.
+
+[#345 camera report](https://github.com/cgz12345/vodka-legacy/issues/345#issuecomment-8208961646)
+also describes an unrelated stale/random camera image rather than ordinary
+TV playback. Together with the new death-transition report, this keeps
+camera-state/resource ownership as a separate lead; it does not identify
+a specific unsafe reset or shader fix.
