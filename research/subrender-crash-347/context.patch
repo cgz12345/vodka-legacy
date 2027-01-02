@@ -1,0 +1,204 @@
+diff --git a/apps/larp/src/subrender.rs b/apps/larp/src/subrender.rs
+index 261d7dd..575ce70 100644
+--- a/apps/larp/src/subrender.rs
++++ b/apps/larp/src/subrender.rs
+@@ -340,6 +340,11 @@ mod tests {
+ 
+         // Explicit LARP_SUBRENDER_WORKERS always overrides the default scaling.
+         assert_eq!(resolve_workers(Some("8"), 8, 12, false), Some(8));
++        assert_eq!(resolve_workers(Some("8"), 8, 8, false), Some(8));
++        assert_eq!(resolve_workers(None, 8, 8, false), Some(6));
++        assert!(!default_off(None));
++        assert!(!default_off(Some("off")));
++        assert!(default_off(Some("1")));
+         assert_eq!(resolve_workers(Some("7"), 8, 12, false), Some(7));
+         assert_eq!(resolve_workers(Some("5"), 8, 16, false), None);
+         assert_eq!(resolve_workers(Some("4"), 8, 16, false), None);
+@@ -6226,6 +6231,11 @@ fn split_part_bits(kind: ExecKind) -> (u32, u32) {
+     (light, p11)
+ }
+ 
++fn subrender_crash_context_enabled() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| default_off(std::env::var("LARP_SUBRENDER_CRASH_CONTEXT").ok().as_deref()))
++}
++
+ /// Replaces `0x43c430f: call 0x43c4370` in the subrender worker loop.
+ /// Critical lighting and RT BVH tasks can raise priority. With the verified
+ /// wave hook armed, the worker keeps +1 until it signals wave completion.
+@@ -6236,6 +6246,8 @@ extern "system" fn lpt_exec_task(task: usize, gctx: usize, async_ctx: usize, arg
+     let base = LPT_BASE.load(Ordering::Relaxed);
+     let mut kind = ExecKind::default();
+     let mut ema_slot: Option<usize> = None;
++    let mut crash_phase = None;
++    let crash_context = subrender_crash_context_enabled();
+     if task != 0 && base != 0 {
+         // SAFETY: `task` is a live record in `[0x9c3be60..]`; `[task]` is the phase object.
+         unsafe {
+@@ -6243,6 +6255,12 @@ extern "system" fn lpt_exec_task(task: usize, gctx: usize, async_ctx: usize, arg
+             if phase != 0 {
+                 let fn_ptr = ((phase + 0x08) as *const usize).read();
+                 let pid = ((phase + 0x1C) as *const u32).read();
++                if crash_context {
++                    // No extra reads: these are the fields the normal scheduler
++                    // already consumes. The RVA is a checked relative value,
++                    // not a claim that the target is safe or that it faulted.
++                    crash_phase = Some((pid, fn_ptr.checked_sub(base).and_then(|rva| u32::try_from(rva).ok())));
++                }
+                 kind = classify_exec_phase(phase, fn_ptr.wrapping_sub(base), pid);
+                 ema_slot = Some(match (kind.light, kind.p11) {
+                     (1, _) => EMA_LIGHT_A,
+@@ -6316,7 +6334,14 @@ extern "system" fn lpt_exec_task(task: usize, gctx: usize, async_ctx: usize, arg
+         // The scope in which `waits` skips the task's `Sleep(0)`.
+         let _task = SKIP_YIELD_ARMED.load(Ordering::Relaxed).then(larp_hle::modules::waits::RecordingTask::enter);
+         let _recording = larp_gpu::list::enter_recording_task();
+-        exec(task, gctx, async_ctx, arg4)
++        let call = || exec(task, gctx, async_ctx, arg4);
++        if let Some((phase, function_rva)) = crash_phase {
++            larp_loader::with_subrender_context(larp_loader::SubrenderContext {
++                phase, function_rva, workers: LPT_THREADS.load(Ordering::Relaxed),
++                light_role: light_kind, p11_role: p11_kind, rt_bvh: is_rt_bvh,
++                dynamic_pop: lpt_dynamic_pop_enabled(), deferred_wake: DEFER_WAKE_READY.load(Ordering::Relaxed),
++            }, call)
++        } else { call() }
+     };
+ 
+     let dt = if t0 != 0 { light_prof_now_us().saturating_sub(t0) } else { 0 };
+@@ -7025,7 +7050,11 @@ fn asked(most: usize) -> Option<usize> {
+     let logical = larp_hle::modules::placement::effective_frame_threads();
+     let workers = std::env::var("LARP_SUBRENDER_WORKERS").ok();
+     let async_requested = explicit_async(std::env::var("LARP_ASYNC_COMPUTE").ok().as_deref());
+-    resolve_workers(workers.as_deref(), most, logical, async_requested)
++    let selected = resolve_workers(workers.as_deref(), most, logical, async_requested);
++    tracing::info!(logical_frame_threads = logical, explicit = workers.is_some(),
++        async_requested, selected = selected.unwrap_or(BUILT),
++        crash_context = subrender_crash_context_enabled(), "recording thread selection");
++    selected
+ }
+ 
+ /// Gives the title in the image at `base` the recording threads
+diff --git a/crates/larp-loader/src/crash.rs b/crates/larp-loader/src/crash.rs
+index a2a02e2..e87a5ee 100644
+--- a/crates/larp-loader/src/crash.rs
++++ b/crates/larp-loader/src/crash.rs
+@@ -98,6 +98,44 @@ pub fn with_pso_context<T>(context: PsoContext, call: impl FnOnce() -> T) -> T {
+     call()
+ }
+ 
++/// Optional scope around a real subrender task invocation. Numeric identity
++/// only: no task pointer or host memory address. Like PSO, it lives on the
++/// current thread, and the ordinary exception report only reads the Cell.
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub struct SubrenderContext {
++    pub phase: u32,
++    pub function_rva: Option<u32>,
++    pub workers: u32,
++    pub light_role: u8,
++    pub p11_role: u8,
++    pub rt_bvh: bool,
++    pub dynamic_pop: bool,
++    pub deferred_wake: bool,
++}
++
++impl std::fmt::Display for SubrenderContext {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        write!(f, "subrender task context (not fault attribution): phase={:#x} function_rva=", self.phase)?;
++        if let Some(rva) = self.function_rva { write!(f, "{rva:#x}")?; }
++        else { f.write_str("unknown")?; }
++        write!(f, " workers={} light_role={} p11_role={} rt_bvh={} dynamic_pop={} deferred_wake={}",
++            self.workers, self.light_role, self.p11_role, self.rt_bvh, self.dynamic_pop, self.deferred_wake)
++    }
++}
++
++thread_local! {
++    static SUBRENDER: std::cell::Cell<Option<SubrenderContext>> = const { std::cell::Cell::new(None) };
++}
++
++pub fn with_subrender_context<T>(context: SubrenderContext, call: impl FnOnce() -> T) -> T {
++    struct Restore(Option<SubrenderContext>);
++    impl Drop for Restore {
++        fn drop(&mut self) { SUBRENDER.set(self.0); }
++    }
++    let _restore = Restore(SUBRENDER.replace(Some(context)));
++    call()
++}
++
+ /// The seconds the graphics card has been waited for at this moment, if it is
+ /// ([`card_wait_from`]).
+ static CARD_WAIT: std::sync::OnceLock<fn() -> Option<u64>> = std::sync::OnceLock::new();
+@@ -1242,6 +1280,9 @@ fn report_details(
+     if let Some(s) = card_wait {
+         line(fixed!(80, "  card wait under way: {s} s").as_str());
+     }
++    if let Ok(Some(task)) = SUBRENDER.try_with(std::cell::Cell::get) {
++        line(fixed!(256, "  {task}").as_str());
++    }
+     // A data access violation identifies an address, not the faulting
+     // operand. Record only the same bounded checked instruction window
+     // used for illegal instructions; never inspect the target data.
+@@ -2105,6 +2146,29 @@ mod report_tests {
+         assert_eq!(PSO.get(), None);
+     }
+ 
++    fn sample_subrender() -> SubrenderContext {
++        SubrenderContext { phase: 0x4e, function_rva: Some(0x93cd10), workers: 6,
++            light_role: 0, p11_role: 0, rt_bvh: true, dynamic_pop: true, deferred_wake: true }
++    }
++
++    #[test]
++    fn subrender_context_is_thread_local_scoped_and_rejects_stale_role() {
++        let outer = sample_subrender();
++        with_subrender_context(outer, || {
++            std::thread::spawn(|| assert_eq!(SUBRENDER.get(), None)).join().unwrap();
++            let inner = SubrenderContext { phase: 2, function_rva: None, light_role: 5, ..outer };
++            let result = std::panic::catch_unwind(|| with_subrender_context(inner, || {
++                assert_eq!(SUBRENDER.get(), Some(inner));
++                assert!(inner.to_string().contains("function_rva=unknown"));
++                assert!(inner.to_string().contains("not fault attribution"));
++                panic!("test");
++            }));
++            assert!(result.is_err());
++            assert_eq!(SUBRENDER.get(), Some(outer));
++        });
++        assert_eq!(SUBRENDER.get(), None);
++    }
++
+     #[test]
+     fn unhandled_report_uses_no_heap_and_preserves_crash_evidence() {
+         // The hook, crash handle and title output are process-wide.
+@@ -2126,6 +2190,10 @@ mod report_tests {
+             let evidence = format!("  {}", sample_pso());
+             // The emergency stack and heap branches stay minimal.
+             assert_eq!(log.matches(&evidence).count(), 3);
++            let task = format!("  {}", sample_subrender());
++            assert_eq!(log.matches(&task).count(), 3);
++            assert_eq!(String::from_utf8_lossy(&output.stderr).matches(&task).count(), 3);
++            assert!(log.find(&task).unwrap() < log.find("  rax ").unwrap());
+             assert!(log.find("larp: unhandled exception").unwrap() < log.find(&evidence).unwrap());
+             assert!(log.find(&evidence).unwrap() < log.find("  rax ").unwrap());
+             // Asked once for each report: the same in the file and on stderr.
+@@ -2173,10 +2241,10 @@ mod report_tests {
+             };
+             tracing::info!("before simulated native crash");
+             ALLOCS.set(Some(0));
+-            with_pso_context(sample_pso(), || {
++            with_pso_context(sample_pso(), || with_subrender_context(sample_subrender(), || {
+                 // SAFETY: all pointers refer to live records and context above.
+                 unsafe { report_unhandled(&info) };
+-            });
++            }));
+             assert_eq!(ALLOCS.replace(None), Some(0), "exception {code:#x}");
+         }
+     }
+diff --git a/crates/larp-loader/src/lib.rs b/crates/larp-loader/src/lib.rs
+index 2b5d12f..a85a722 100644
+--- a/crates/larp-loader/src/lib.rs
++++ b/crates/larp-loader/src/lib.rs
+@@ -48,6 +48,7 @@ mod windows;
+ pub use crash::{
+     card_wait_from, locate, log_crash, log_crashes_to, note_title_output, print_crash, report_crashes, report_unhandled,
+     report_unhandled_crashes, save_crash, PsoContext, PsoPhase, PsoKind, PsoStage, with_pso_context,
++    SubrenderContext, with_subrender_context,
+ };
+ pub use frame_batch_take::enable_frame_batch_take;
+ pub use parachute_guard::{enable_parachute_guard, enable_script_list_guard};
