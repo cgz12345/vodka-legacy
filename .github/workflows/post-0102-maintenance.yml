@@ -101,7 +101,9 @@ jobs:
             @{ Path='research/xess-render-clock-18/cumulative.patch'; Sha='14069d04229c643bcb9f94f9fd216d33abc9032288be57e11349aa31c9aae953'; Tree='bec7641849008cfd7ef2283cb031b432347bf7db' },
             @{ Path='research/xess-render-clock-18/provenance-cumulative.patch'; Sha='0d15a29b35c7f5e68dcc92a2218a6b0bd966cb88a6f5d47cf4b010fdbe790181'; Tree='40c766b50b087ce99715cdc8e1dd3240e35f4336' },
             @{ Path='research/fsr-reset-audit-388/reset-audit.patch'; Sha='29f6c958a8dbf9c6f29a3d913862357bfcf92fb3ffb7bc8d0e5b8156c5d78d13'; Tree='879b907e19f07ff872e457576b998805e3e6a134' },
-            @{ Path='research/dred-mismatch-1244/window.patch'; Sha='9e08537e0ac8d68e5adf0ddfec2e9aada853345ec65ff7f9bf577ad06f40013f'; Tree='2dc84b91c6e58f88cc3da1b8c7a59ac75d06c056' }
+            @{ Path='research/dred-mismatch-1244/window.patch'; Sha='9e08537e0ac8d68e5adf0ddfec2e9aada853345ec65ff7f9bf577ad06f40013f'; Tree='2dc84b91c6e58f88cc3da1b8c7a59ac75d06c056' },
+            @{ Path='research/thin-submission-347/thin-audit.patch'; Sha='d7841ed6897591765ac48a54213e7fbd134f5a27470479b4f6cfd02ac5f9fb06'; Tree='2ac7a509a814ab55caafaab35252ffecb2dc6dc4' },
+            @{ Path='research/subrender-crash-347/context.patch'; Sha='d275fb48be27d912a537241791d4c5903504edffa3c6786cc36848c7a7006d7f'; Tree='135400109e19bea78d32843ebce58a6160c29b0f' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
@@ -133,6 +135,11 @@ jobs:
           cargo test --locked -p larp-overlay 2>&1 | Tee-Object -FilePath ../overlay-tests.log
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $tests = @(
+            'list::thin::scheduler_tests::aggregated_thin_receipts_keep_earlier_close_and_prefix_send_outside_total',
+            'list::thin::scheduler_tests::submission_trace_only_subtracts_close_inside_the_timed_interval',
+            'list::thin::scheduler_tests::prefix_waits_for_the_first_gap_and_finishes_the_tail_once',
+            'list::thin::scheduler_tests::prefix_never_crosses_an_unknown_dependency_or_a_missing_back',
+            'list::thin::scheduler_tests::promotion_orders_only_pending_work_and_claims_each_recording_once',
             'host::dred_mismatch_windows_are_bounded_and_never_assign_unpaired_markers',
             'host::dred_markers_never_attribute_a_truncated_history_to_another_shader',
             'host::zero_breadcrumbs_do_not_attribute_a_hang_to_queued_work',
@@ -288,12 +295,32 @@ jobs:
             if ($rc) { exit $rc }
             if (-not (Select-String -Path ../one-runtime-test.log -SimpleMatch "test $test ... ok") -or -not (Select-String -Path ../one-runtime-test.log -SimpleMatch 'test result: ok. 1 passed; 0 failed; 0 ignored')) { throw "Exact test missing: $test" }
           }
+      - name: Exact allocation-free exception reporting and scoped context
+        working-directory: source
+        env:
+          RUST_TEST_THREADS: 1
+        run: |
+          $tests = @(
+            'crash::report_tests::subrender_context_is_thread_local_scoped_and_rejects_stale_role',
+            'crash::report_tests::pso_scope_is_thread_local_and_restored_on_unwind',
+            'crash::report_tests::unhandled_report_uses_no_heap_and_preserves_crash_evidence'
+          )
+          foreach ($test in $tests) {
+            cargo test --locked -p larp-loader --lib $test -- --exact --nocapture 2>&1 | Tee-Object -FilePath ../one-loader-test.log
+            $rc = $LASTEXITCODE
+            Get-Content ../one-loader-test.log | Add-Content ../loader-tests.log
+            if ($rc) { exit $rc }
+            if (-not (Select-String -Path ../one-loader-test.log -SimpleMatch "test $test ... ok") -or -not (Select-String -Path ../one-loader-test.log -SimpleMatch 'test result: ok. 1 passed; 0 failed; 0 ignored')) { throw "Exact test missing: $test" }
+          }
       - name: Verify stock borrowed/loaded lifecycle
         working-directory: source
         env:
           RUST_TEST_THREADS: 1
         run: |
           $tests = @(
+            'subrender::tests::default_recording_workers_scale_without_oversubscribing_six_core_cpus',
+            'subrender::tests::every_mode_and_worker_count_keeps_two_fifo_workers_for_cycle_safety',
+            'subrender::tests::lpt_wave_requires_run_phases_detour',
             'mips::row_tests::release_flag40_keeps_borrowed_memory_and_releases_the_object',
             'mips::row_tests::release_flag40_drops_the_loaded_field_reference_after_parts'
           )
@@ -400,6 +427,7 @@ jobs:
             overlay-tests.log
             runtime-test.log
             owned-release-tests.log
+            loader-tests.log
             save-retirement-tests.log
             launcher-frontend-tests.log
             launcher-save-tests.log
