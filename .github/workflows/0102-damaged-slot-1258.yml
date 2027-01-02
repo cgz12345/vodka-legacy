@@ -1,0 +1,124 @@
+name: Unpublished conservative damaged-slot preservation 1258
+on:
+  workflow_dispatch:
+  push:
+    branches: [vodka-continued-dev]
+    paths:
+      - '.github/workflows/0102-damaged-slot-1258.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify-and-build:
+    runs-on: windows-2025
+    timeout-minutes: 100
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Preserve the exact source bytes
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: research/damaged-slot-1258
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 52210093984
+          name: continued-112-source-fd5d2b8a13736650fc008ae3c11caf684e479d38
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: audited-artifact
+      - name: Verify exact 0.10.2 release source and ordered maintenance leaves
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.10.2 --repo $env:GITHUB_REPOSITORY --pattern vodka-legacy-v0.10.2-source.zip --dir .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $zip = 'vodka-legacy-v0.10.2-source.zip'
+          if ((Get-FileHash $zip).Hash.ToLowerInvariant() -cne '8b237914d25aefcf44ef7c0eafc6e24d3936a750149442df442d6872a6827ea2') { throw 'Release source digest mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath source
+          git -C source init -q
+          git -C source config core.autocrlf false
+          git -C source add -f -- .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $exec = @('linux/build-native.sh','linux/build.sh','linux/common.sh','linux/fetch-ffx.sh','linux/run.sh','linux/setup.sh','linux/tests/fetch-ffx.sh','linux/tests/launcher.sh')
+          git -C source update-index --chmod=+x -- $exec
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((git -C source write-tree) -cne '64254516e68f8eda12054fb2be9fb9eebf2bf8f0') { throw 'Archive tree mismatch' }
+          git -C source config user.name 'Vodka Legacy CI'
+          git -C source config user.email 'ci@example.invalid'
+          git -C source commit --no-gpg-sign -qm 'Exact archived 0.10.2 release source'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $patches = @(
+            @{ Path='research/damaged-slot-1258/quarantine.patch'; Sha='71afcc439f838aa3b95f8732805ef858d9e11a9244007e450806da259e145a82'; Tree='591e1e338cd074ab770d68909d5f35414cd9d960' }
+          )
+          foreach ($entry in $patches) {
+            $patch = (Resolve-Path $entry.Path).Path
+            if ((Get-FileHash $patch).Hash.ToLowerInvariant() -cne $entry.Sha) { throw 'Patch mismatch' }
+            git -C source apply --index --whitespace=error-all $patch
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            if ((git -C source write-tree) -cne $entry.Tree) { throw 'Patched tree mismatch' }
+          }
+          git -C source diff --cached --check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git -C source commit --no-gpg-sign -qm 'Internal damaged-only save preservation, not published'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git -C source rev-parse HEAD 'HEAD^{tree}' | Set-Content source-identity.txt
+          if (git -C source status --porcelain) { throw 'Dirty candidate' }
+      - name: Prepare pinned FFX and compiler
+        run: |
+          New-Item -ItemType Directory -Force source/target/ffx-fg-v2.4.0 | Out-Null
+          tar -xzf audited-artifact/continued-ffx-stock.tar.gz -C source/target/ffx-fg-v2.4.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $kits = "${env:ProgramFiles(x86)}\Windows Kits\10\bin"
+          $compiler = Get-ChildItem "$kits\*\x64\dxc.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $compiler) { throw 'DXC unavailable' }
+          "DXC=$($compiler.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Complete synthetic Legacy save recovery and no-loss tests
+        working-directory: source
+        env:
+          RUST_TEST_THREADS: 1
+        run: |
+          cargo test --locked -p larp-hle --lib modules::xgamesave -- --test-threads=1 2>&1 | Tee-Object -FilePath ../xgamesave-tests.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $required = @(
+            'damaged_only_atomic_backup_survives_fresh_save_and_later_healthy_delete',
+            'damaged_only_delete_preserves_every_record_without_recreating_slot',
+            'damaged_only_explicit_legacy_conflict_and_wrong_identity_stay_untouched',
+            'damaged_only_unrecognized_entry_and_version_overflow_leave_data_in_place',
+            'damaged_only_rejected_large_update_never_creates_backup',
+            'damaged_only_locked_rename_keeps_every_original_file',
+            'damaged_only_junction_and_linked_record_are_not_moved',
+            'a_bad_newer_version_does_not_displace_the_last_complete_save',
+            'a_newer_version_with_a_torn_manifest_does_not_displace_the_last_complete_save',
+            'a_locked_blob_is_retryable_without_shadowing_the_old_save',
+            'a_failed_quarantine_leaves_the_current_version_live'
+          )
+          foreach ($test in $required) {
+            if (-not (Select-String -Path ../xgamesave-tests.log -SimpleMatch "$test ... ok")) { throw "Required save test missing: $test" }
+          }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build launcher and verify full save import scanner suite
+        working-directory: source/launcher
+        run: |
+          npm install --global pnpm@11.21.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pnpm install --frozen-lockfile
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pnpm build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --locked --manifest-path src-tauri/Cargo.toml save_import::tests -- --test-threads=1 2>&1 | Tee-Object -FilePath ../../launcher-save-tests.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($test in @('archived_damaged_slot_is_not_a_live_or_unusable_import_container', 'good_story_sibling_cannot_mask_broken_containers', 'normal_play_keeps_changed_raw_snapshots_without_overwriting_or_touching_active_saves')) {
+            if (-not (Select-String -Path ../../launcher-save-tests.log -SimpleMatch "$test ... ok")) { throw "Required launcher save test missing: $test" }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: internal-damaged-slot-tests-${{ github.sha }}
+          path: |
+            source-identity.txt
+            xgamesave-tests.log
+            launcher-save-tests.log
+          if-no-files-found: error
