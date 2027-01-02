@@ -189,3 +189,28 @@ implicate camera or demonstrate an official-stock failure. Already
 addressed via [maintainer reply](https://github.com/cgz12345/vodka-legacy/issues/18#issuecomment-8296544663).
 No new repeated player tests, no forced crash; keep camera and terminal
 hang investigations separate.
+
+## Independent isolated Windows qualification
+
+[Refusal receipt run 53233550992](https://github.com/cgz12345/vodka-legacy/actions/runs/53233550992)
+completed; artifact 18440145846, SHA-256
+`79cc19b2d711cca5574dd76405dff936df5acda2b2b7e193e66fcefb9e073c4c`;
+all five ZIP members CRC verified. Source commit
+`f38251adebe6dfc24ea6e7f97e23a7d0b2e3eaff`, tree
+`a5128dbc95b3d4f7c677bf0a6d8bea06d89f53c1`; six exact GPU tests,
+54 overlay, normal and diagnostics app checks succeeded.
+[Packed variant run 53234193945](https://github.com/cgz12345/vodka-legacy/actions/runs/53234193945)
+completed; artifact 18439706924, SHA-256
+`7df6ec7f80772553c9e69655030b672eeddc5759cbabee806ebd32e2f5d07aba`;
+all five ZIP members CRC verified. Source commit
+`dc48d58706bb05b2de4a8c93f7562dae9808758f`, tree
+`ef5ced0808ccb20cf288f010f4ae8e5a28ced4d4`. Nine exact GPU tests,
+54 overlay and both application typechecks passed. In particular,
+`pipeline::host::tests::warp_packed_colour_variant_draws_same_shader_into_both_native_formats`
+ran one actual test, no skip, 0.18s; its typed PSO/fence/pixel readback
+assertions passed. This proves the controlled alternate native formats
+can render valid bytes without submitting an invalid PSO. It does **not**
+prove actual title-shader identity or the camera gameplay route. No
+external build issued. Integrate receipt only after exact combined
+baseline qualification; keep manual variant separate until real shader
+selection and alpha/material semantics are justified.
