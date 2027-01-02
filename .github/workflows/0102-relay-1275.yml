@@ -29,6 +29,7 @@ jobs:
           git -C source add -f .
           git -C source update-index --chmod=+x -- linux/{build-native,build,common,fetch-ffx,run,setup}.sh linux/tests/{fetch-ffx,launcher}.sh
           test "$(git -C source write-tree)" = 64254516e68f8eda12054fb2be9fb9eebf2bf8f0
+          git -C source -c user.name='Vodka Legacy CI' -c user.email=ci@example.invalid commit --no-gpg-sign -qm 'Exact official archived base'
           echo '76474383bb956900695ce5637d38da59fdba5a7d3f73ce6dfbc1c1a2799ef6dd  research/upstream-1275-relay/relay.patch' | sha256sum -c -
           git -C source apply --index --whitespace=error-all "$PWD/research/upstream-1275-relay/relay.patch"
           git -C source diff --cached --check
