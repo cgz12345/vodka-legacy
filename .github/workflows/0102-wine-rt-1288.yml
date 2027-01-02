@@ -84,13 +84,14 @@ jobs:
             'rt::coarse_rt_sizes_preserve_zero_top_and_overflow_and_never_shrink',
             'queue::tests::mapped_structure_size_uses_exact_write_unless_coarse_was_selected',
             'pipeline::manifest::tests::view_age_and_rtas_copy_barrier_preserve_the_warm_manifest',
-            'rt::tests::post_copy_barriers_are_scoped_and_deduplicated'
+            'rt::cpu_overhaul_tests::post_copy_barriers_are_scoped_and_deduplicated'
           )
           foreach ($test in $tests) {
             cargo test --locked -p larp-gpu --lib $test -- --exact --nocapture 2>&1 | Tee-Object -FilePath ../one-gpu-test.log
             $rc = $LASTEXITCODE
             Get-Content ../one-gpu-test.log | Add-Content ../gpu-tests.log
             if ($rc) { exit $rc }
+            if (Select-String -Path ../one-gpu-test.log -SimpleMatch 'no WARP device: scoped barrier check skipped') { throw 'WARP barrier test did not run' }
             if (-not (Select-String -Path ../one-gpu-test.log -SimpleMatch "test $test ... ok") -or -not (Select-String -Path ../one-gpu-test.log -SimpleMatch 'test result: ok. 1 passed; 0 failed; 0 ignored')) { throw "Exact test missing: $test" }
           }
       - name: Typecheck ordinary title application
