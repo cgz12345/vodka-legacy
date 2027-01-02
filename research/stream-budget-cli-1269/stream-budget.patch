@@ -1,0 +1,57 @@
+diff --git a/apps/larp/src/main.rs b/apps/larp/src/main.rs
+index e085d99..2e0c0bb 100644
+--- a/apps/larp/src/main.rs
++++ b/apps/larp/src/main.rs
+@@ -91,6 +91,19 @@ struct Cli {
+     command: Command,
+ }
+ 
++// Keep explicit zero as the historical request for automatic selection.
++// Other values must match the launcher's normal minimum and fit the MiB
++// conversion in run::run. Reject malformed values before starting mods or
++// loading a title; never raise an actually small hardware-derived budget.
++fn parse_stream_budget_mb(text: &str) -> std::result::Result<u64, String> {
++    let mb = text.parse::<u64>().map_err(|_| "stream budget must be an integer in MiB".to_string())?;
++    if mb == 0 || (512..=(u64::MAX >> 20)).contains(&mb) {
++        Ok(mb)
++    } else {
++        Err("stream budget must be 0 (automatic) or at least 512 MiB and fit in bytes".into())
++    }
++}
++
+ #[derive(Subcommand)]
+ enum Command {
+     /// Replay a private descriptor table trace on the CPU with the title closed.
+@@ -258,8 +271,8 @@ enum Command {
+         /// Target in MB for lowering texture and geometry category budgets,
+         /// relative to the console's streaming pool. The native total pool
+         /// stays available for required loads. The title drops levels to fit
+-        /// the category targets.
+-        #[arg(long, value_name = "MB")]
++        /// the category targets. Use 0 for automatic, or at least 512 MB.
++        #[arg(long, value_name = "MB", value_parser = parse_stream_budget_mb)]
+         stream_budget: Option<u64>,
+         /// The budget of the card's memory the layer goes by, in MB, in
+         /// place of the system's where it is lower: for a card other
+@@ -519,6 +532,21 @@ mod tests {
+     use super::*;
+     use clap::error::ErrorKind;
+ 
++    #[test]
++    fn stream_budget_cli_rejects_tiny_and_overflowing_values_before_run() {
++        for bad in ["1", "128", "511", "17592186044416", "18446744073709551615", "broken"] {
++            let err = Cli::try_parse_from(["vodka", "run", "game.exe", "--execute", "--stream-budget", bad]).err().expect("invalid explicit stream budget");
++            assert_eq!(err.kind(), ErrorKind::ValueValidation);
++        }
++        for (raw, expected) in [("0", 0), ("512", 512), ("1200", 1200), ("17592186044415", u64::MAX >> 20)] {
++            let cli = Cli::try_parse_from(["vodka", "run", "game.exe", "--execute", "--stream-budget", raw]).unwrap();
++            assert!(matches!(cli.command, Command::Run { stream_budget: Some(mb), .. } if mb == expected));
++            assert!(expected.checked_mul(1 << 20).is_some());
++        }
++        let cli = Cli::try_parse_from(["vodka", "run", "game.exe", "--execute"]).unwrap();
++        assert!(matches!(cli.command, Command::Run { stream_budget: None, .. }));
++    }
++
+     #[test]
+     fn digest_flags_are_paired() {
+         for args in [
