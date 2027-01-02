@@ -52,3 +52,16 @@ The older **0.10.1-based** research workflow [53218745808](https://github.com/cg
 ### Verified conservative release-baseline package (January 2 UTC)
 
 [Run 53220539656](https://github.com/cgz12345/vodka-legacy/actions/runs/53220539656) succeeded. Independent artifact 18435487793 download: outer SHA-256 `1b6de59e54a2920ed54d3a4714e01df01f6513901f49aad886672cf3b0d5f676`, inner SHA-256 `9229e2eec778749a3de423457d33649193bfcee5d1ab22b74a65e83919ac4c95` matching included SHA256SUMS; 11 outer and 372 inner entries independently CRC-verified. Exact source commit `a294dcf07302a9b15baf03b1e40cf8ccd48c38b3`, tree `879b907e19f07ff872e457576b998805e3e6a134`; both runtime and launcher embed `a294dcf07302-20270102002410` and match BUILD-ID.txt. Runtime SHA-256 `1055d89db1d23ff9d2bcdbc6f0734df3287278d3a21e46e7cbb032ec86e7e774`; launcher `b5e2292d31d466a3e885251d3c92f37ecd39619df4535ae53f6e281f1a131b89`. Actual five-profile manifest `d498d82f64163aa6`, NVIDIA, AMD, AMD-rdna2, AMD-rdna4, AMD-Wine 25,904 programs each. 157 exact GPU tests, two stock app tests, eight HLE, 54 overlay, 570/570 frontend, 36 launcher save tests and mandatory launcher backend checks passed. This is the preferred conservative internal candidate, not a release, actual hardware test or FPS/lighting claim. Deferred early research changes remain excluded.
+
+### 23rd maintenance leaf, qualification in progress
+
+After the 22-leaf official-based package passed and the independent DRED
+crash-time diagnostics passed all seven exact tests and app check, appended
+only `research/dred-mismatch-1244/window.patch` (SHA-256
+`9e08537e0ac8d68e5adf0ddfec2e9aada853345ec65ff7f9bf577ad06f40013f`), previously
+independently replayed on tree `879b907e19f07ff872e457576b998805e3e6a134` to
+`2dc84b91c6e58f88cc3da1b8c7a59ac75d06c056`. It records mismatch evidence
+only at crash time, never guesses an executing shader. Includes 164 exact GPU
+regressions (all previous plus seven DRED), [CI 53224683176](https://github.com/cgz12345/vodka-legacy/actions/runs/53224683176).
+The released-based 22-leaf package above remains the last fully qualified
+candidate pending this run. No release or external distribution.
