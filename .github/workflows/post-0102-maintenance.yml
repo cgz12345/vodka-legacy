@@ -63,6 +63,7 @@ jobs:
             research/title-startup-393
             research/upstream-1283-bicycle
             research/upstream-1285-retired-srv
+            research/upstream-1288-wine-rt
             research/release-0100/translation
       - uses: actions/download-artifact@v4
         with:
@@ -140,7 +141,8 @@ jobs:
             @{ Path='research/vega20-native-392/arena-probe.patch'; Sha='1b42ac99657c620e5cf0c83dd486b32a45ac18b163555040a09aa2dd383addef'; Tree='dfc77d1752903b3bd78574cd27685277f62b222d' },
             @{ Path='research/title-startup-393/startup.patch'; Sha='2ca2132455aac01c8dad87186a37e5e9852a6144daefda85467a4a2978d9261f'; Tree='d9fae2596f9842155a277c3bf0a995998de987d4' },
             @{ Path='research/upstream-1283-bicycle/bicycle.patch'; Sha='e60b16a0e8d1662a9edb581e0abca65488b7df54d4bf10d6dbec094cda0710f9'; Tree='0527f3c63215834e8c0ebc51c27716ec6a2c27b2' },
-            @{ Path='research/upstream-1285-retired-srv/retired-srv.patch'; Sha='e6f4aab8ba7ed7f09cda7a35a6369cf47977d876d445fc91e6286550cf8cdbbe'; Tree='1514cdea4fc8c9d3297c6b59077d3dcadd4d93c2' }
+            @{ Path='research/upstream-1285-retired-srv/retired-srv.patch'; Sha='e6f4aab8ba7ed7f09cda7a35a6369cf47977d876d445fc91e6286550cf8cdbbe'; Tree='1514cdea4fc8c9d3297c6b59077d3dcadd4d93c2' },
+            @{ Path='research/upstream-1288-wine-rt/rt-place.patch'; Sha='316fc32f505c60041edd1b0a89adcc91dbacd9ca83c49ba38233b71b3de54874'; Tree='f0e5be04c7a0a510dd6530efc06d3655707c6f28' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
@@ -172,6 +174,11 @@ jobs:
           cargo test --locked -p larp-overlay 2>&1 | Tee-Object -FilePath ../overlay-tests.log
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $tests = @(
+            'vendor::rt_place_step_is_explicit_wine_only_and_defaults_to_exact_size',
+            'rt::coarse_rt_sizes_preserve_zero_top_and_overflow_and_never_shrink',
+            'queue::tests::mapped_structure_size_uses_exact_write_unless_coarse_was_selected',
+            'pipeline::manifest::tests::view_age_and_rtas_copy_barrier_preserve_the_warm_manifest',
+            'rt::cpu_overhaul_tests::post_copy_barriers_are_scoped_and_deduplicated',
             'descriptor::host::tests::implicit_retired_texture_dimensions_cover_arrays_volumes_and_msaa',
             'descriptor::stage::tests::retained_implicit_array_srv_retires_with_its_actual_dimension',
             'descriptor::host::tests::cube_array_srvs_have_a_distinct_shape',
@@ -366,6 +373,7 @@ jobs:
             $rc = $LASTEXITCODE
             Get-Content ../one-runtime-test.log | Add-Content ../runtime-test.log
             if ($rc) { exit $rc }
+            if (Select-String -Path ../one-runtime-test.log -SimpleMatch 'no WARP device: scoped barrier check skipped') { throw 'WARP barrier test did not run' }
             if (-not (Select-String -Path ../one-runtime-test.log -SimpleMatch "test $test ... ok") -or -not (Select-String -Path ../one-runtime-test.log -SimpleMatch 'test result: ok. 1 passed; 0 failed; 0 ignored')) { throw "Exact test missing: $test" }
           }
       - name: Typecheck diagnostic title application with existing video counters
