@@ -1,0 +1,214 @@
+diff --git a/crates/larp-gpu/src/pipeline/manifest.rs b/crates/larp-gpu/src/pipeline/manifest.rs
+index 090b5ea..7347da6 100644
+--- a/crates/larp-gpu/src/pipeline/manifest.rs
++++ b/crates/larp-gpu/src/pipeline/manifest.rs
+@@ -85,6 +85,8 @@ const RUNTIME_ONLY: &[&str] = &[
+     "LARP_VIEW_AGE",
+     // These waits affect command recording only, never the pipeline description.
+     "LARP_RTAS_COPY_BARRIER",
++    // Diagnostic Wine BLAS size granularity changes placement, not pipeline descriptions.
++    "LARP_RT_PLACE_STEP_KB",
+     // Profile storage is independent of pipeline descriptions. The actual
+     // post-processing settings are hashed separately in identity_now.
+     "LARP_DATA_DIR",
+@@ -1958,7 +1960,7 @@ mod tests {
+ 
+     #[test]
+     fn view_age_and_rtas_copy_barrier_preserve_the_warm_manifest() {
+-        for name in ["LARP_VIEW_AGE", "LARP_RTAS_COPY_BARRIER", "LARP_HOLD_FREED"] {
++        for name in ["LARP_VIEW_AGE", "LARP_RTAS_COPY_BARRIER", "LARP_RT_PLACE_STEP_KB", "LARP_HOLD_FREED"] {
+             assert!(RUNTIME_ONLY.contains(&name));
+             assert!(!affects_blobs(OsStr::new(name)));
+         }
+diff --git a/crates/larp-gpu/src/queue.rs b/crates/larp-gpu/src/queue.rs
+index 671eee3..e37de57 100644
+--- a/crates/larp-gpu/src/queue.rs
++++ b/crates/larp-gpu/src/queue.rs
+@@ -1307,6 +1307,9 @@ pub(crate) enum Written {
+     /// The qword at this address of a mapped host buffer the list keeps,
+     /// as the list's work left it (a host structure's compacted size).
+     Mapped(usize),
++    /// A mapped BLAS size in the explicit Wine experiment; the step is a
++    /// process-lifetime constant, so ordinary write records do not grow.
++    CoarseStructureSize(usize),
+     /// The answer of a title query at this address (`crate::query`), as
+     /// the lists that counted it left it.
+     Answer(usize),
+@@ -1320,6 +1323,10 @@ pub(crate) enum Written {
+ }
+ 
+ impl Written {
++    pub(crate) fn structure_size(from: usize, coarse: bool) -> Self {
++        if coarse { Self::CoarseStructureSize(from) } else { Self::Mapped(from) }
++    }
++
+     /// Stores the low `bytes` (4 or 8) of the value at `at`.
+     pub(crate) fn write(self, at: *mut u8, bytes: usize) {
+         // The layer's own words: an aligned qword held while the list that
+@@ -1351,6 +1358,10 @@ impl Written {
+             Written::SystemTimestamp => system_timestamp(),
+             // SAFETY: a mapped buffer the list keeps until its reset.
+             Written::Mapped(from) => unsafe { std::ptr::read_volatile(from as *const u64) },
++            Written::CoarseStructureSize(from) => {
++                let size = unsafe { std::ptr::read_volatile(from as *const u64) };
++                crate::rt::rounded_structure_size(size, crate::vendor::rt_place_step())
++            }
+             Written::Answer(from) => crate::query::landed(from),
+             Written::Own(_) | Written::Add(_) => return,
+         };
+@@ -1656,6 +1667,20 @@ static NEWER_FUNCTIONS: Table<38> = Table(queue_table(true));
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn mapped_structure_size_uses_exact_write_unless_coarse_was_selected() {
++        let mut result = 0u64;
++        let mapped = 257u64;
++        let from = std::ptr::from_ref(&mapped) as usize;
++        assert!(matches!(Written::structure_size(from, true), Written::CoarseStructureSize(at) if at == from));
++        let exact = Written::structure_size(from, false);
++        assert!(matches!(exact, Written::Mapped(at) if at == from));
++        exact.write(std::ptr::from_mut(&mut result).cast(), 8);
++        assert_eq!(result, 257);
++        // The new alternative carries only a pointer like the existing size.
++        assert_eq!(std::mem::size_of::<Written>(), 16);
++    }
++
+     /// The longest a test waits for another thread. The calls below wait no
+     /// longer either: with no layer thread they run on the test's own.
+     const BOUND: std::time::Duration = std::time::Duration::from_secs(10);
+diff --git a/crates/larp-gpu/src/rt.rs b/crates/larp-gpu/src/rt.rs
+index 57d41d6..731867a 100644
+--- a/crates/larp-gpu/src/rt.rs
++++ b/crates/larp-gpu/src/rt.rs
+@@ -2170,7 +2170,41 @@ fn change_uncompacted(old: Option<&Generation>, new: Option<&Generation>) {
+ /// The last answer of each post-build slot of the title's staging buffer (its
+ /// address): the layer buffer holding the compacted size and where in its mapping. The title
+ /// numbers the slots from 0 in every build call, so at most its per-call limit of them exist.
+-static SLOTS: Mutex<BTreeMap<u64, (Arc<PostBuild>, usize)>> = Mutex::new(BTreeMap::new());
++// The coarse/ordinary decision travels with the actual answer to its
++// later readback copy. The configured step is immutable after host selection.
++static SLOTS: Mutex<BTreeMap<u64, (Arc<PostBuild>, usize, bool)>> = Mutex::new(BTreeMap::new());
++
++fn title_structure_step(top: bool, configured: u64) -> u64 {
++    if top { 1 } else { configured }
++}
++
++/// Never wrap a host size into a smaller allocation. An unrepresentable
++/// coarse size retains the unmodified host answer rather than under-sizing it.
++pub(crate) fn rounded_structure_size(size: u64, step: u64) -> u64 {
++    if step <= 1 {
++        size
++    } else {
++        size.checked_next_multiple_of(step).unwrap_or(size)
++    }
++}
++
++#[test]
++fn coarse_rt_sizes_preserve_zero_top_and_overflow_and_never_shrink() {
++    let step = 16 << 10;
++    assert_eq!(title_structure_step(true, step), 1);
++    assert_eq!(title_structure_step(false, step), step);
++    for size in [0, 1, 255, 256, step - 1, step, step + 1, u64::MAX] {
++        assert_eq!(rounded_structure_size(size, 1), size);
++        assert_eq!(rounded_structure_size(size, 0), size);
++        let aligned = rounded_structure_size(size, step);
++        assert!(aligned >= size);
++        if size != u64::MAX {
++            assert_eq!(aligned % step, 0);
++            assert!(aligned - size < step);
++        }
++    }
++    assert_eq!(rounded_structure_size(u64::MAX, step), u64::MAX);
++}
+ 
+ /// The title copies `len` bytes from `from` to `to` on `l` (its `CopyBufferRegion`). True if
+ /// `from` is a post-build slot the host answered ([`give_sizes`]): the title's copy of a
+@@ -2187,10 +2221,10 @@ pub(crate) fn size_copied(l: &HostList, to: usize, from: usize, len: u64) -> boo
+         C[C_POST_GIVEN].fetch_add(1, Ordering::Relaxed);
+         return true;
+     }
+-    let Some((post, at)) = SLOTS.lock().unwrap_or_else(|e| e.into_inner()).get(&(from as u64)).cloned() else {
++    let Some((post, at, coarse)) = SLOTS.lock().unwrap_or_else(|e| e.into_inner()).get(&(from as u64)).cloned() else {
+         return false;
+     };
+-    l.defer_write(to as *mut u8, crate::queue::Written::Mapped(at), 8);
++    l.defer_write(to as *mut u8, crate::queue::Written::structure_size(at, coarse), 8);
+     l.hold(Box::new(post));
+     C[C_POST_GIVEN].fetch_add(1, Ordering::Relaxed);
+     true
+@@ -5900,7 +5934,7 @@ pub(crate) fn prebuild(inputs: u64, stream: u64) -> Option<[u64; 3]> {
+             // A scratch of 0 is the title's word for no structure as much as a result of 0;
+             // D3D12 may need none for a structure it builds: the title is told 256 bytes (the
+             // scratch's alignment) for it.
+-            let result = info.ResultDataMaxSizeInBytes;
++            let result = rounded_structure_size(info.ResultDataMaxSizeInBytes, title_structure_step(top, crate::vendor::rt_place_step()));
+             let scratch = if result > 0 { info.ScratchDataSizeInBytes.max(256) } else { info.ScratchDataSizeInBytes };
+             let update = update_scratch(top && ready.rt_host.full_tlas_builds, scratch, info.UpdateScratchDataSizeInBytes);
+             Some([result, scratch, update])
+@@ -7849,8 +7883,9 @@ fn give_sizes(
+             // readback buffer ([`size_copied`]), which is what its CPU reads.
+             if crate::regions::owned(dest as usize, 8) {
+                 let from = post.mapped.data as usize + 8 * slot.index as usize;
+-                l.defer_write(dest as *mut u8, crate::queue::Written::Mapped(from), 8);
+-                let old = SLOTS.lock().unwrap_or_else(|e| e.into_inner()).insert(dest, (post.mapped.clone(), from));
++                let coarse = title_structure_step(job.top, crate::vendor::rt_place_step()) > 1;
++                l.defer_write(dest as *mut u8, crate::queue::Written::structure_size(from, coarse), 8);
++                let old = SLOTS.lock().unwrap_or_else(|e| e.into_inner()).insert(dest, (post.mapped.clone(), from, coarse));
+                 drop(old);
+                 continue;
+             }
+@@ -7859,6 +7894,12 @@ fn give_sizes(
+                 C[C_POST_NO_COPY].fetch_add(1, Ordering::Relaxed);
+                 continue;
+             };
++            // GPU-to-GPU answers remain raw. The experiment cannot claim
++            // that all addresses reuse the coarser step when this path occurs.
++            if title_structure_step(job.top, crate::vendor::rt_place_step()) > 1 {
++                static SAID: std::sync::Once = std::sync::Once::new();
++                SAID.call_once(|| tracing::warn!("coarse Wine RT placement: a GPU-side compacted-size answer stays raw; complete coarse placement is not proven"));
++            }
+             copy.refresh(l, dest, 8, Ask::sized(Who::RtRange, 8));
+             copy.gpu_writes(l, dest, 8);
+             // SAFETY: an open list; both buffers live while the list holds them (the copy is
+diff --git a/crates/larp-gpu/src/vendor.rs b/crates/larp-gpu/src/vendor.rs
+index b687ee8..36a079b 100644
+--- a/crates/larp-gpu/src/vendor.rs
++++ b/crates/larp-gpu/src/vendor.rs
+@@ -1089,6 +1089,36 @@ pub(crate) fn rtas_copy_barrier() -> bool {
+     *ENABLED.get_or_init(|| rtas_copy_barrier_for(wine, std::env::var("LARP_RTAS_COPY_BARRIER").ok().as_deref()))
+ }
+ 
++// Unlike upstream's broad Wine default, retain exact stock sizes unless
++// a Wine hardware-RT experiment explicitly selects a coarse BLAS step.
++fn rt_place_step_for(wine: bool, value: Option<&str>) -> u64 {
++    if !wine {
++        return 1;
++    }
++    value.and_then(|v| v.trim().parse::<u64>().ok())
++        .filter(|&kb| kb.is_power_of_two() && kb <= 64)
++        .map_or(1, |kb| kb << 10)
++}
++
++pub(crate) fn rt_place_step() -> u64 {
++    static STEP: OnceLock<u64> = OnceLock::new();
++    let Some(wine) = crate::host::cached_wine() else { return 1 };
++    *STEP.get_or_init(|| rt_place_step_for(wine, std::env::var("LARP_RT_PLACE_STEP_KB").ok().as_deref()))
++}
++
++#[test]
++fn rt_place_step_is_explicit_wine_only_and_defaults_to_exact_size() {
++    for value in [None, Some("0"), Some(""), Some("3"), Some("128"), Some("-1"), Some("on")] {
++        assert_eq!(rt_place_step_for(true, value), 1);
++        assert_eq!(rt_place_step_for(false, value), 1);
++    }
++    for kb in [1, 2, 4, 8, 16, 32, 64] {
++        let asked = format!(" {kb} ");
++        assert_eq!(rt_place_step_for(true, Some(&asked)), kb << 10);
++        assert_eq!(rt_place_step_for(false, Some(&asked)), 1);
++    }
++}
++
+ fn compiler_guard(amd: bool, wine: bool, value: Option<&str>) -> bool {
+     amd && !wine && !value.is_some_and(|v| ["0", "off", "false"].iter().any(|s| v.trim().eq_ignore_ascii_case(s)))
+ }
