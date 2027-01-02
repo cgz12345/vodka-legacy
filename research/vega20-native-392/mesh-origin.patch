@@ -1,0 +1,119 @@
+diff --git a/crates/larp-shader/src/emit/lower.rs b/crates/larp-shader/src/emit/lower.rs
+index ef3a912..3f44c52 100644
+--- a/crates/larp-shader/src/emit/lower.rs
++++ b/crates/larp-shader/src/emit/lower.rs
+@@ -5564,7 +5564,14 @@ impl<'a> Lower<'a> {
+             let mut i = 0;
+             self.mode16 = self.round16[b];
+             while i < p.blocks[b].insts.len() {
+-                if let Err(e) = self.inst(b, i) {
++                // Attribute only operations emitted while processing this
++                // specific original instruction. The refusal guard is unchanged.
++                if self.s.vertex_lanes {
++                    self.s.source_instruction = Some(p.blocks[b].insts[i].machine.offset);
++                }
++                let lowered = self.inst(b, i);
++                self.s.source_instruction = None;
++                if let Err(e) = lowered {
+                     if self.split_join_needed && matches!(e, Stop::Fail(_)) {
+                         return Err(unsupported(0, LANE_MASK));
+                     }
+@@ -5574,7 +5581,11 @@ impl<'a> Lower<'a> {
+                 if let Some(end) = self.sections.get(&b).and_then(|s| s.get(&i)).map(|s| s.end) {
+                     self.close_span();
+                     for j in i + 1..end {
++                        if self.s.vertex_lanes {
++                            self.s.source_instruction = Some(p.blocks[b].insts[j].machine.offset);
++                        }
+                         self.section_inst(b, j, i);
++                        self.s.source_instruction = None;
+                         self.mode16 = round16_after(&p.blocks[b].insts[j], self.mode16);
+                     }
+                     i = end;
+@@ -5722,7 +5733,9 @@ impl<'a> Lower<'a> {
+         let root_uavs = self.s.root_uavs.iter().map(|r| r.0).collect();
+         let cmp_samplers = self.s.cmp_samplers;
+         if let Some(vs) = &self.vs {
+-            if let Some(why) = self.s.refused { return Err(unsupported(0, why)); }
++            if let Some((why, source_instruction)) = self.s.refused {
++                return Err(unsupported(source_instruction.unwrap_or(0), why));
++            }
+             if self.s.lds_dwords != 0 || self.s.uses_lds() { return Err(unsupported(0, "mesh vertex mode: thread-group shared memory")); }
+             if self.writes_uavs { return Err(unsupported(0, "mesh vertex mode: UAV writes")); }
+             self.s.threads = None;
+diff --git a/crates/larp-shader/src/emit/shader.rs b/crates/larp-shader/src/emit/shader.rs
+index 8cd4811..d3e07cb 100644
+--- a/crates/larp-shader/src/emit/shader.rs
++++ b/crates/larp-shader/src/emit/shader.rs
+@@ -434,7 +434,11 @@ pub(crate) struct Shader {
+     emu_srv1: Option<V>,
+     emu_uav1: Option<V>,
+     pub vertex_lanes: bool,
+-    pub refused: Option<&'static str>,
++    /// Machine offset only while lowering a specific source instruction.
++    /// Prologue, CFG edges and synthetic epilogue operations remain unlocated.
++    pub source_instruction: Option<usize>,
++    /// The first prohibited operation and its originating instruction, if known.
++    pub refused: Option<(&'static str, Option<usize>)>,
+ }
+ 
+ impl Shader {
+@@ -540,6 +544,7 @@ impl Shader {
+             emu_srv1: None,
+             emu_uav1: None,
+             vertex_lanes: false,
++            source_instruction: None,
+             refused: None,
+         }
+     }
+@@ -722,7 +727,9 @@ impl Shader {
+     ) -> V {
+         #[cfg(test)]
+         record(|| name.to_owned());
+-        if self.vertex_lanes && self.refused.is_none() { self.refused = vertex_refusal(name); }
++        if self.vertex_lanes && self.refused.is_none() {
++            self.refused = vertex_refusal(name).map(|why| (why, self.source_instruction));
++        }
+         // A buffer offset or element index stays below 2 GiB of bytes.
+         // Offsets the title computes from data wrap to near 2^32 (a record
+         // before the first, `(x - 1) * stride`); the console reads zeros
+@@ -2667,6 +2674,39 @@ fn vertex_refusal(name: &str) -> Option<&'static str> {
+     PREFIXES.iter().find(|(p, _)| name.starts_with(p)).map(|&(_, why)| why)
+ }
+ 
++#[test]
++fn vertex_wave_refusal_keeps_first_exact_source_offset_and_guard() {
++    let mut shader = Shader::new(false);
++    let entry = shader.entry;
++    let ty = shader.t.i32;
++    let value = shader.m.i32(7);
++    shader.vertex_lanes = true;
++
++    shader.source_instruction = Some(0x14);
++    let _ = shader.op(entry, "unaryBits.i32", Attr::ReadNone, ty, 32, &[value]);
++    assert!(shader.refused.is_none());
++
++    shader.source_instruction = Some(0x68);
++    let _ = shader.op(entry, "waveReadLaneFirst.i32", Attr::NoUnwind, ty, 118, &[value]);
++    shader.source_instruction = Some(0x74);
++    let _ = shader.op(entry, "waveGetLaneIndex", Attr::ReadOnly, ty, 111, &[]);
++    assert_eq!(shader.refused, Some(("mesh vertex mode: a wave operation (waveReadLaneFirst)", Some(0x68))));
++
++    let mut unlocated = Shader::new(false);
++    let entry = unlocated.entry;
++    let ty = unlocated.t.i32;
++    unlocated.vertex_lanes = true;
++    let _ = unlocated.op(entry, "waveGetLaneIndex", Attr::ReadOnly, ty, 111, &[]);
++    assert_eq!(unlocated.refused, Some(("mesh vertex mode: a wave operation (waveGetLaneIndex)", None)));
++
++    let mut ordinary = Shader::new(false);
++    let entry = ordinary.entry;
++    let ty = ordinary.t.i32;
++    ordinary.source_instruction = Some(0x68);
++    let _ = ordinary.op(entry, "waveGetLaneIndex", Attr::ReadOnly, ty, 111, &[]);
++    assert!(ordinary.refused.is_none());
++}
++
+ #[test]
+ fn vertex_wave_refusal_names_intrinsic_without_relaxing_guard() {
+     for family in ["waveReadLaneFirst","waveReadLaneAt","waveGetLaneIndex","waveGetLaneCount",
