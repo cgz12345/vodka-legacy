@@ -1,0 +1,128 @@
+diff --git a/launcher/src-tauri/src/pcsetup.rs b/launcher/src-tauri/src/pcsetup.rs
+index e2ad837..ed0c062 100644
+--- a/launcher/src-tauri/src/pcsetup.rs
++++ b/launcher/src-tauri/src/pcsetup.rs
+@@ -677,8 +677,52 @@ const GAME_FILES: &[(&str, &str)] = &[
+         "data/ttdb/graphics/ttdb_graphics.ttpf",
+         "data/ttdb/graphics/ttdb_graphics.ttpf",
+     ),
++    ("shaders.rpf", "shaders.rpf"),
+ ];
+ 
++/// Based on Sinkleberg's Continued PR #1264 (811cf3fc82).
++/// Use the same presence check for PC Setup and actual launch. Preserve an
++/// access error rather than saying an inaccessible archive is absent.
++fn shader_archive_present(game_dir: &Path) -> std::io::Result<bool> {
++    match fs::metadata(game_dir.join("shaders.rpf")) {
++        Ok(metadata) => return Ok(metadata.is_file()),
++        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
++        Err(e) => return Err(e),
++    }
++    // The Linux launcher runs the Windows core through Wine/Proton. Its
++    // title executable selection already accepts case variants. Do not
++    // falsely reject a differently cased regular archive on the host FS.
++    #[cfg(target_os = "linux")]
++    {
++        let entries = match fs::read_dir(game_dir) {
++            Ok(entries) => entries,
++            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
++            Err(e) => return Err(e),
++        };
++        for entry in entries {
++            let entry = entry?;
++            if entry.file_name().eq_ignore_ascii_case("shaders.rpf") {
++                match fs::metadata(entry.path()) {
++                    Ok(metadata) if metadata.is_file() => return Ok(true),
++                    Ok(_) => {},
++                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {},
++                    Err(e) => return Err(e),
++                }
++            }
++        }
++    }
++    Ok(false)
++}
++
++/// Only actual Play/Prepare needs this preflight. Selecting a folder and
++/// exporting synthetic launch plans do not require its archive to exist.
++pub(crate) fn require_shaders_rpf(game_dir: &Path) -> anyhow::Result<()> {
++    let dir = crate::config::absolute(game_dir)?;
++    let present = shader_archive_present(&dir)?;
++    anyhow::ensure!(present, "Missing: shaders.rpf. Re-copy your game dump.");
++    Ok(())
++}
++
+ pub(crate) fn check_game_files(game_dir: &Path) -> Check {
+     use crate::config::GAME_EXE;
+ 
+@@ -717,7 +761,9 @@ pub(crate) fn check_game_executable(exe: &Path) -> Check {
+     }
+     let missing: Vec<&str> = GAME_FILES
+         .iter()
+-        .filter(|(p, _)| !game_dir.join(p).is_file())
++        .filter(|(p, _)| if *p == "shaders.rpf" {
++            !shader_archive_present(game_dir).unwrap_or(false)
++        } else { !game_dir.join(p).is_file() })
+         .map(|(_, l)| *l)
+         .collect();
+     if missing.is_empty() {
+@@ -1442,9 +1488,39 @@ mod shared_tests {
+         header[..2].copy_from_slice(b"MZ");
+         fs::write(exe, header).unwrap();
+         assert_eq!(check_game_files(temp.path()).status, Status::Ok);
+-        fs::remove_file(temp.path().join(GAME_FILES[0].0)).unwrap();
+-        let missing = check_game_files(temp.path());
+-        assert_eq!(missing.status, Status::Bad);
+-        assert!(missing.detail.contains(GAME_FILES[0].1));
++        for (relative, label) in GAME_FILES {
++            let file = temp.path().join(relative);
++            fs::remove_file(&file).unwrap();
++            let missing = check_game_files(temp.path());
++            assert_eq!(missing.status, Status::Bad);
++            assert!(missing.detail.contains(*label));
++            assert_eq!(require_shaders_rpf(temp.path()).is_err(), *relative == "shaders.rpf");
++            fs::write(file, b"fixture").unwrap();
++        }
++        assert!(require_shaders_rpf(temp.path()).is_ok());
++    }
++
++    #[test]
++    fn shader_archive_preflight_refuses_missing_or_directory_and_preserves_game_files() {
++        let temp = tempfile::tempdir().unwrap();
++        let path = temp.path().join("shaders.rpf");
++        let unrelated = temp.path().join("appdata0.rpf");
++        fs::write(&unrelated, b"keep me").unwrap();
++        assert_eq!(require_shaders_rpf(temp.path()).unwrap_err().to_string(),
++            "Missing: shaders.rpf. Re-copy your game dump.");
++        fs::create_dir(&path).unwrap();
++        assert!(require_shaders_rpf(temp.path()).is_err());
++        fs::remove_dir(&path).unwrap();
++        fs::write(&path, b"fixture").unwrap();
++        assert!(require_shaders_rpf(temp.path()).is_ok());
++        assert_eq!(fs::read(&path).unwrap(), b"fixture");
++        assert_eq!(fs::read(&unrelated).unwrap(), b"keep me");
++        #[cfg(target_os = "linux")]
++        {
++            let upper = temp.path().join("SHADERS.RPF");
++            fs::rename(&path, &upper).unwrap();
++            assert!(require_shaders_rpf(temp.path()).is_ok());
++            assert!(upper.is_file());
++        }
+     }
+ }
+diff --git a/launcher/src-tauri/src/process/runner.rs b/launcher/src-tauri/src/process/runner.rs
+index 7007378..cf51093 100644
+--- a/launcher/src-tauri/src/process/runner.rs
++++ b/launcher/src-tauri/src/process/runner.rs
+@@ -296,6 +296,11 @@ impl Runner {
+         crate::platform::ready(base)?;
+         let mut config = config;
+         let ctx = LaunchContext::new(&mut config, kind)?;
++        if matches!(kind, Kind::Play | Kind::Shaders) {
++            #[cfg(windows)]
++            config::validate_path("gameDir", &config.paths.game_dir)?;
++            crate::pcsetup::require_shaders_rpf(&config.paths.game_dir)?;
++        }
+         let root = runtime_dir(&config.paths.larp_exe)?;
+         let launcher = crate::shortcut::launcher_path(&app)?;
+         let installation = crate::instance::lock_runner(&app, &root, &launcher)?;
