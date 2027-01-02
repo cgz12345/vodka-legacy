@@ -1,0 +1,118 @@
+name: Unpublished pipeline receipt exact-key allocation 303
+on:
+  workflow_dispatch:
+  push:
+    branches: [vodka-continued-dev]
+    paths:
+      - '.github/workflows/0103-pipeline-seen-303.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify-and-build:
+    runs-on: windows-2025
+    timeout-minutes: 100
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Preserve the exact source bytes
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: research/upstream-303-seen-keys
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 52210093984
+          name: continued-112-source-fd5d2b8a13736650fc008ae3c11caf684e479d38
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: audited-artifact
+      - name: Verify exact 0.10.2 release source and ordered maintenance leaves
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.10.2 --repo $env:GITHUB_REPOSITORY --pattern vodka-legacy-v0.10.2-source.zip --dir .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $zip = 'vodka-legacy-v0.10.2-source.zip'
+          if ((Get-FileHash $zip).Hash.ToLowerInvariant() -cne '8b237914d25aefcf44ef7c0eafc6e24d3936a750149442df442d6872a6827ea2') { throw 'Release source digest mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath source
+          git -C source init -q
+          git -C source config core.autocrlf false
+          git -C source add -f -- .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $exec = @('linux/build-native.sh','linux/build.sh','linux/common.sh','linux/fetch-ffx.sh','linux/run.sh','linux/setup.sh','linux/tests/fetch-ffx.sh','linux/tests/launcher.sh')
+          git -C source update-index --chmod=+x -- $exec
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((git -C source write-tree) -cne '64254516e68f8eda12054fb2be9fb9eebf2bf8f0') { throw 'Archive tree mismatch' }
+          git -C source config user.name 'Vodka Legacy CI'
+          git -C source config user.email 'ci@example.invalid'
+          git -C source commit --no-gpg-sign -qm 'Exact archived 0.10.2 release source'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $patches = @(
+            @{ Path='research/upstream-303-seen-keys/seen.patch'; Sha='9af953fb69915f7a1fd2dcbfdabb2d64075319d1bb5aaa0ddd23dda3dd383b67'; Tree='f2b48fe7426d06980b616cac13305c7ed52eb11f' }
+          )
+          foreach ($entry in $patches) {
+            $patch = (Resolve-Path $entry.Path).Path
+            if ((Get-FileHash $patch).Hash.ToLowerInvariant() -cne $entry.Sha) { throw 'Patch mismatch' }
+            git -C source apply --index --whitespace=error-all $patch
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            if ((git -C source write-tree) -cne $entry.Tree) { throw 'Patched tree mismatch' }
+          }
+          git -C source diff --cached --check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git -C source commit --no-gpg-sign -qm 'Internal pipeline receipt exact-key allocation, not published'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git -C source rev-parse HEAD 'HEAD^{tree}' | Set-Content source-identity.txt
+          if (git -C source status --porcelain) { throw 'Dirty candidate' }
+      - name: Prepare pinned FFX and compiler
+        run: |
+          New-Item -ItemType Directory -Force source/target/ffx-fg-v2.4.0 | Out-Null
+          tar -xzf audited-artifact/continued-ffx-stock.tar.gz -C source/target/ffx-fg-v2.4.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $kits = "${env:ProgramFiles(x86)}\Windows Kits\10\bin"
+          $compiler = Get-ChildItem "$kits\*\x64\dxc.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $compiler) { throw 'DXC unavailable' }
+          "DXC=$($compiler.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Verify exact key and persistent replay contracts
+        working-directory: source
+        env:
+          RUST_TEST_THREADS: 1
+        run: |
+          $tests = @(
+            'pipeline::created::stream_tests::seen_keys_match_string_sets_across_lengths_and_categories',
+            'pipeline::created::stream_tests::sibling_selection_is_bounded_by_distinct_states_of_a_drawn_pixel_family',
+            'pipeline::created::stream_tests::only_identical_streams_share_live_graphics_across_shaders',
+            'pipeline::created::stream_tests::empty_stream_and_absent_stream_stay_distinct',
+            'pipeline::created::stream_tests::incomplete_subobject_stops_the_file_at_the_last_whole_record',
+            'pipeline::created::tests::saving_indexes_the_same_complete_shaders_as_replay',
+            'pipeline::created::tests::saving_stops_at_the_same_invalid_pipeline_as_replay',
+            'pipeline::created::tests::text_keys_append_once_per_line_and_read_as_a_set',
+            'pipeline::created::tests::pipeline_hints_accept_a_utf8_signature_only_at_byte_zero'
+          )
+          foreach ($test in $tests) {
+            cargo test --locked -p larp-gpu --lib $test -- --exact --nocapture 2>&1 | Tee-Object -FilePath ../one-test.log
+            $rc = $LASTEXITCODE
+            Get-Content ../one-test.log | Add-Content ../pipeline-seen-tests.log
+            if ($rc) { exit $rc }
+            if (-not (Select-String -Path ../one-test.log -SimpleMatch "test $test ... ok") -or -not (Select-String -Path ../one-test.log -SimpleMatch 'test result: ok. 1 passed; 0 failed; 0 ignored')) { throw "Exact test missing: $test" }
+          }
+      - name: Typecheck ordinary title application
+        working-directory: source
+        run: |
+          cargo check --locked -p larp --bin vodka 2>&1 | Tee-Object -FilePath ../application-check.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Typecheck diagnostic title application
+        working-directory: source
+        run: |
+          cargo check --locked -p larp --bin vodka --features diagnostics 2>&1 | Tee-Object -FilePath ../diagnostics-check.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: internal-pipeline-seen-tests-${{ github.sha }}
+          path: |
+            source-identity.txt
+            pipeline-seen-tests.log
+            application-check.log
+            diagnostics-check.log
+          if-no-files-found: error
