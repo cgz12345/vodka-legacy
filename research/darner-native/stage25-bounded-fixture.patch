@@ -1,0 +1,126 @@
+diff --git a/native/crates/darner-pc/src/render/views.rs b/native/crates/darner-pc/src/render/views.rs
+index 150a0ef..f524705 100644
+--- a/native/crates/darner-pc/src/render/views.rs
++++ b/native/crates/darner-pc/src/render/views.rs
+@@ -2195,6 +2195,121 @@ mod tests {
+         assert_eq!(gpu.complaints(), Vec::<String>::new());
+     }
+ 
++    /// Uses real native descriptor/streaming code with a bounded test-only
++    /// allocation. The production constructor requires 4 GiB reserved
++    /// GPU windows, which the hosted test device cannot create. No title
++    /// window, system table draw or ring slot is exercised here.
++    #[test]
++    fn stale_file_slot_bounded_gpu_readback() {
++        use crate::render::files_tiles::{self as tiles, tests as painted};
++        use crate::render::files::Landing;
++        use crate::render::handles::{Kind, Range};
++        use crate::render::testgpu::committed;
++        const TEST_SLOTS: u32 = 64;
++        const READS: &str = "Texture2D<float4> of : register(t0); RWByteAddressBuffer o : register(u0);
++            [RootSignature(\"DescriptorTable(SRV(t0)), UAV(u0)\")] [numthreads(4, 1, 1)] void main(uint i : SV_DispatchThreadID) {
++                uint4 c = uint4(of.Load(int3(i, 3, 0)) * 255.0 + 0.5); o.Store(4 * i, c.x | c.y << 8 | c.z << 16 | c.w << 24); }";
++        let gpu = Gpu::get().expect("test D3D12 device");
++        let code = crate::render::pipelines::tests::compiled("cs_6_6", READS).expect("test shader");
++        let device = &gpu.device;
++        let files = Files::new(device).expect("the books");
++        let copies = Mapped::new(device, 65536).expect("bounded copy scratch");
++        let kind = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
++        let v = Arc::new(Views {
++            device: device.clone(),
++            seen: Heap::new(device, kind, TEST_SLOTS, true).expect("seen slots"),
++            plain: Heap::new(device, kind, TEST_SLOTS, false).expect("plain slots"),
++            samplers: Heap::new(device, D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, 1, true).expect("sampler heap"),
++            texels: texels(device),
++            shifts: Mapped::new(device, u64::from(TEST_SLOTS) * 4).expect("shifts"),
++            strides: Mapped::new(device, u64::from(TEST_SLOTS) * 4).expect("strides"),
++            tables: Arc::new(Mapped::new(device, WORDS).expect("tables")),
++            shift_of: (0..TEST_SLOTS).map(|_| AtomicU8::new(0)).collect(),
++            short_of: (0..TEST_SLOTS).map(|_| AtomicU32::new(0)).collect(),
++            va_of: (0..TEST_SLOTS).map(|_| AtomicU64::new(0)).collect(),
++            told: (0..TEST_SLOTS).map(|_| AtomicU64::new(0)).collect(),
++            places: Places::new(TEST_SLOTS),
++            shapes: Shapes::new(SHAPES),
++            described: Samplers::new(),
++            legacy_sampler_words: Mutex::new([None;SAMPLERS as usize]),
++            shows: (0..SHARDS).map(|_| Mutex::new(HashMap::new())).collect(),
++            unborn: Mutex::default(),
++            turns: (0..TEST_SLOTS).map(|_| AtomicU32::new(0)).collect(),
++            waits: (0..TEST_SLOTS).map(|_| AtomicU8::new(0)).collect(),
++            keeps: (0..SHARDS).map(|_| Mutex::new(HashMap::new())).collect(),
++            old: Mutex::new(VecDeque::new()),
++            frame: AtomicU64::new(0),
++            went: AtomicU64::new(0),
++            blocks: Blocks::new(1),
++            copies_at: (copies.va, copies.short),
++            copies: Mutex::new(Copies {
++                memory: copies, free: Default::default(), next: 0, of: HashMap::new(),
++                old: VecDeque::new(), look: Vec::new(),
++            }),
++            space: Arc::new(Space::new(device).expect("space metadata")),
++            textures: Arc::new(Textures::new(device).expect("textures")),
++            files: files.clone(),
++            bare: Mutex::new(Vec::new()),
++            any_bare: AtomicBool::new(false),
++            loose: Mutex::new(Vec::new()),
++            counts: Counts::default(),
++            nulls: Mutex::new(HashMap::new()),
++        });
++        let me: Weak<Views> = Arc::downgrade(&v);
++        files.shown_by(me);
++        for slot in 0..TEST_SLOTS { v.null(slot, 4); }
++        let key = painted::described(3, 256, 256, 1, 9, 28);
++        let layout = tiles::layout(&key).expect("a layout");
++        let (tiled, pieces) = painted::painted(&layout, 3);
++        let size = layout.bytes_from(3);
++        let range = Range { kind: Kind::Whole, desc: key, first: 3, cpu_read: false, shifted: false, content: None };
++        let handle = files.hand_out(&range);
++        let at = files.read_into(handle, 0, size) as usize;
++        unsafe { std::ptr::copy_nonoverlapping(tiled.as_ptr(), at as *mut u8, size as usize) };
++        let Landing::Texture(memory, 0) = files.landing(at, size as usize) else { panic!("no place") };
++        files.bytes_landed(&memory, 0, size as usize, true);
++        files.issued(handle);
++        let record = |handle: u64| {
++            let mut desc = [0; 16];
++            (desc[0], desc[1], desc[2], desc[4], desc[5]) = (28, 4, 0x1688, 3, u32::MAX);
++            (desc[10], desc[11]) = (handle as u32, (handle >> 32) as u32);
++            Says::Placed { unordered: false, resource: key, desc }
++        };
++        let out = committed(device, D3D12_HEAP_TYPE_DEFAULT, 16, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
++        let signature: ID3D12RootSignature = unsafe { device.CreateRootSignature(0, &code) }.expect("signature");
++        let desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
++            pRootSignature: std::mem::ManuallyDrop::new(Some(signature.clone())),
++            CS: D3D12_SHADER_BYTECODE { pShaderBytecode: code.as_ptr().cast(), BytecodeLength: code.len() },
++            ..Default::default()
++        };
++        let state: ID3D12PipelineState = unsafe { device.CreateComputePipelineState(&desc) }.expect("pipeline");
++        let reads = |slot: u32| {
++            gpu.run(|l| unsafe {
++                l.SetDescriptorHeaps(&v.heaps());
++                l.SetComputeRootSignature(&signature);
++                l.SetPipelineState(&state);
++                l.SetComputeRootDescriptorTable(0, v.card(slot));
++                l.SetComputeRootUnorderedAccessView(1, out.GetGPUVirtualAddress());
++                l.Dispatch(1, 1, 1);
++            });
++            gpu.read_buffer(&out, 0, 16)
++        };
++        v.describe(52, &record(handle));
++        files.settle();
++        let expected = pieces[&(3, 0)][3 * 4 * (256 >> 3) as usize..][..16].to_vec();
++        assert_ne!(expected, vec![0; 16]);
++        assert_eq!(reads(52), expected);
++        files.release(handle);
++        let before_stale = v.turns[52].load(Relaxed);
++        v.describe(52, &record(handle));
++        assert_eq!(v.turns[52].load(Relaxed), before_stale.wrapping_add(2));
++        assert_eq!(v.became_ours(0, handle), 0);
++        v.describe(53, &record(0));
++        assert_eq!((reads(52), reads(53)), (vec![0; 16], vec![0; 16]));
++        assert_eq!(gpu.complaints(), Vec::<String>::new());
++        println!("Darner stale file handle bounded GPU: live texture readback, expired registration refused, zero readback from stale and null slots");
++    }
++
+     /// A slot whose texture the engine streams shows what there is of it, then what comes, and nothing when the engine has given it up. The card
+     /// reads the texels through the slot.
+     #[test]
