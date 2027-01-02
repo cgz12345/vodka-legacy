@@ -1,0 +1,518 @@
+diff --git a/launcher/src-tauri/src/pcsetup.rs b/launcher/src-tauri/src/pcsetup.rs
+index e2ad837..229361b 100644
+--- a/launcher/src-tauri/src/pcsetup.rs
++++ b/launcher/src-tauri/src/pcsetup.rs
+@@ -25,6 +25,8 @@ pub(crate) use crate::platform::checks::*;
+ pub(crate) use shaders::{
+     audit_shader_replace, release_shader_name, resolve_shader_replace_dir,
+ };
++#[cfg(windows)]
++pub(crate) use sources::on_this_pc;
+ pub(crate) use sources::{SaveSource, find_saves};
+ include!(concat!(env!("OUT_DIR"), "/shipped_shaders.rs"));
+ 
+diff --git a/launcher/src-tauri/src/pcsetup/sources.rs b/launcher/src-tauri/src/pcsetup/sources.rs
+index a1a58d3..0d49545 100644
+--- a/launcher/src-tauri/src/pcsetup/sources.rs
++++ b/launcher/src-tauri/src/pcsetup/sources.rs
+@@ -48,10 +48,63 @@ pub fn find_saves(
+         .into_iter()
+         .map(|dir| (dir, "Another VODKA folder".to_owned()))
+         .chain(crate::platform::save_candidates());
+-    candidates.extend(found.filter(|(dir, _)| fixed_drive(dir)));
++    candidates.extend(found.filter(|(dir, _)| on_this_pc(&dir.join(TITLE).join("saves"), fixed_drive)));
+     collect_sources(current, candidates, extra)
+ }
+ 
++/// Inspect every component before an automatic search opens it. Resolve
++/// local junctions/symlinks one at a time and reject a disallowed drive
++/// before querying its filesystem. Adapted from Continued PR #1274.
++pub(crate) fn on_this_pc(path: &Path, fixed: impl Fn(&Path) -> bool) -> bool {
++    use std::path::Component;
++    const MOST_LINKS: usize = 16;
++    let parts = |path: &Path| path.components().rev()
++        .map(|part| part.as_os_str().to_owned()).collect::<Vec<_>>();
++    let Ok(path) = std::path::absolute(path) else { return false };
++    let (mut at, mut rest, mut links) = (PathBuf::new(), parts(&path), 0);
++    while let Some(part) = rest.pop() {
++        match Path::new(&part).components().next() {
++            Some(Component::Normal(name)) => at.push(name),
++            Some(Component::ParentDir) => { at.pop(); continue; }
++            Some(Component::CurDir) | None => continue,
++            Some(Component::Prefix(_) | Component::RootDir) => {
++                at.push(&part);
++                continue;
++            }
++        }
++        if !fixed(&at) { return false; }
++        match fs::symlink_metadata(&at) {
++            Ok(meta) if linked_path(&meta) => {}
++            Ok(_) => continue,
++            // A missing component cannot be traversed. Other errors cannot
++            // prove local access; in particular fail closed on denied metadata.
++            Err(e) => return e.kind() == std::io::ErrorKind::NotFound,
++        }
++        let Ok(target) = fs::read_link(&at) else { return false };
++        if matches!(target.components().next(), Some(Component::Prefix(_))) && !target.is_absolute() {
++            return false; // never resolve a drive-relative link via another cwd
++        }
++        links += 1;
++        if links > MOST_LINKS { return false; }
++        at.pop();
++        rest.extend(parts(&target));
++    }
++    fixed(&at)
++}
++
++fn linked_path(meta: &fs::Metadata) -> bool {
++    #[cfg(windows)]
++    {
++        use std::os::windows::fs::MetadataExt;
++        if meta.file_attributes() & 0x400 != 0 { return true; }
++    }
++    meta.is_symlink()
++}
++
++fn plain_file(path: &Path) -> bool {
++    fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file() && !linked_path(&meta))
++}
++
+ /// The data folders other copies of the launcher used. A release unpacked
+ /// into a new folder, or a switch between a portable and an installed
+ /// configuration, starts with a data folder of its own.
+@@ -69,7 +122,7 @@ fn own_candidates(configs: &[PathBuf], launcher: Option<&Path>) -> Vec<PathBuf>
+             folders.push(release);
+         }
+     }
+-    folders.retain(|dir| fixed_drive(dir));
++    folders.retain(|dir| on_this_pc(dir, fixed_drive));
+     let mut found = Vec::new();
+     for folder in folders {
+         // The same places the launcher picks its first data folder from.
+@@ -82,7 +135,7 @@ fn own_candidates(configs: &[PathBuf], launcher: Option<&Path>) -> Vec<PathBuf>
+ 
+ /// Folders in `dir` that are or were a release, by name or by what they hold.
+ fn releases(dir: &Path) -> Vec<PathBuf> {
+-    if !fixed_drive(dir) {
++    if !on_this_pc(dir, fixed_drive) {
+         return Vec::new();
+     }
+     let folders = fs::read_dir(dir).into_iter().flatten().flatten();
+@@ -97,11 +150,13 @@ fn releases(dir: &Path) -> Vec<PathBuf> {
+             )
+         })
+         .filter(|(name, dir)| {
+-            name.contains("vodka")
+-                || name.contains("larp")
+-                || dir.join("launcher-config.json").is_file()
+-                || dir.join("vodka-continued.exe").is_file()
+-                || dir.join("vodka.exe").is_file()
++            on_this_pc(dir, fixed_drive) && (
++                name.contains("vodka")
++                    || name.contains("larp")
++                    || (fixed_drive(&dir.join("launcher-config.json")) && plain_file(&dir.join("launcher-config.json")))
++                    || (fixed_drive(&dir.join("vodka-continued.exe")) && plain_file(&dir.join("vodka-continued.exe")))
++                    || (fixed_drive(&dir.join("vodka.exe")) && plain_file(&dir.join("vodka.exe")))
++            )
+         })
+         .map(|(_, dir)| dir)
+         .take(50)
+@@ -112,12 +167,22 @@ fn releases(dir: &Path) -> Vec<PathBuf> {
+ fn remembered(folder: &Path, key: &str) -> Option<PathBuf> {
+     let file = folder.join("launcher-config.json");
+     // Not a link, a pipe or a device. A longer file does not parse.
+-    if !fs::symlink_metadata(&file).is_ok_and(|meta| meta.is_file()) {
++    if !on_this_pc(folder, fixed_drive) || !fixed_drive(&file) || !plain_file(&file) {
+         return None;
+     }
+     let mut bytes = Vec::new();
+-    let file = fs::File::open(file).ok()?;
+-    file.take(1024 * 1024).read_to_end(&mut bytes).ok()?;
++    let mut options = fs::OpenOptions::new();
++    options.read(true);
++    #[cfg(windows)]
++    {
++        use std::os::windows::fs::OpenOptionsExt;
++        options.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
++    }
++    let file = options.open(file).ok()?;
++    let meta = file.metadata().ok()?;
++    if !meta.is_file() || linked_path(&meta) || meta.len() > 1024 * 1024 { return None; }
++    file.take(1024 * 1024 + 1).read_to_end(&mut bytes).ok()?;
++    if bytes.len() > 1024 * 1024 { return None; }
+     let json = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
+     let config: serde_json::Value = serde_json::from_slice(json).ok()?;
+     let path = PathBuf::from(config["paths"][key].as_str()?);
+@@ -169,19 +234,24 @@ fn collect_sources(
+         if former && found.iter().any(|source| source.data_dir == dir) {
+             continue;
+         }
+-        let checked = !former || fixed_drive(&dir);
++        let checked = chosen || on_this_pc(&dir.join(TITLE).join("saves"), fixed_drive);
+         let (mut slots, mut newest, mut other_profiles) = (0, 0, 0);
+         if checked && (!former || plain_dir(&dir.join(TITLE).join("saves"))) {
+             let Ok(saves) = crate::save_import::separate_source(&dir, current) else {
+                 continue;
+             };
++            if !chosen && !on_this_pc(&saves, fixed_drive) { continue; }
+             let Ok(identity) = same_file::Handle::from_path(&saves) else {
+                 continue;
+             };
+             if !seen.insert(identity) {
+                 continue;
+             }
+-            (slots, newest, other_profiles) = shown_slots(&saves);
++            (slots, newest, other_profiles) = if chosen {
++                shown_slots(&saves)
++            } else {
++                crate::save_import::shown_slots_local(&saves, &fixed_drive)
++            };
+         }
+         if former || slots + other_profiles > 0 {
+             found.push(SaveSource {
+@@ -205,6 +275,76 @@ mod tests {
+     use super::*;
+     use crate::save_import::story_slots;
+ 
++    fn make_link(target: &Path, at: &Path) -> bool {
++        #[cfg(unix)]
++        return std::os::unix::fs::symlink(target, at).is_ok();
++        #[cfg(windows)]
++        return std::process::Command::new("cmd").args(["/d", "/c", "mklink", "/J"])
++            .args([at, target]).output().is_ok_and(|made| made.status.success());
++    }
++
++    #[test]
++    fn automatic_walk_refuses_disallowed_components_and_link_targets_before_opening() {
++        let temp = tempfile::tempdir().unwrap();
++        let root = PathBuf::from(fs::canonicalize(temp.path()).unwrap().to_string_lossy().trim_start_matches(r"\\?\"));
++        let (local, blocked) = (root.join("local"), root.join("blocked"));
++        fs::create_dir_all(local.join("data/saves")).unwrap();
++        fs::create_dir_all(blocked.join("data/saves")).unwrap();
++        let seen = std::cell::RefCell::new(Vec::new());
++        let fixed = |path: &Path| {
++            seen.borrow_mut().push(path.to_owned());
++            !Path::new(path.to_string_lossy().trim_start_matches(r"\\?\")).starts_with(&blocked)
++        };
++        assert!(on_this_pc(&local.join("data/saves"), fixed));
++        assert!(on_this_pc(&local.join("missing/saves"), fixed));
++        assert!(!on_this_pc(&blocked.join("data"), fixed));
++        assert!(!on_this_pc(&local.join("../blocked/data"), fixed));
++        assert!(make_link(&local, &root.join("near")));
++        assert!(make_link(&blocked, &root.join("far")));
++        assert!(on_this_pc(&root.join("near/data/saves"), fixed));
++        seen.borrow_mut().clear();
++        assert!(!on_this_pc(&root.join("far/data/saves"), fixed));
++        // A Windows junction may resolve to a verbatim prefix.
++        let last = seen.borrow().last().unwrap().to_string_lossy().into_owned();
++        assert_eq!(last.trim_start_matches(r"\\?\"), blocked.to_string_lossy());
++        assert!(make_link(&root.join("far"), &local.join("onward")));
++        assert!(!on_this_pc(&root.join("near/onward/data"), fixed));
++        fs::create_dir(root.join("loop")).unwrap();
++        assert!(make_link(&root.join("loop"), &root.join("turn")));
++        fs::remove_dir(root.join("loop")).unwrap();
++        assert!(make_link(&root.join("turn"), &root.join("loop")));
++        assert!(!on_this_pc(&root.join("loop/data"), fixed));
++        #[cfg(windows)]
++        for share in [r"\\blocked.invalid\share", r"\\blocked.invalid\share\data"] {
++            assert!(!on_this_pc(Path::new(share), fixed_drive));
++        }
++    }
++
++    #[test]
++    fn automatic_reader_does_not_open_linked_profile_or_nested_mount_simulation() {
++        let temp = tempfile::tempdir().unwrap();
++        let saves = temp.path().join("saves");
++        let profile = saves.join("0009000000000001");
++        let other = temp.path().join("other");
++        let title = other.join("00000000-0000-0000-0000-00007952987a");
++        fs::create_dir_all(title.join("SARC0001")).unwrap();
++        fs::write(title.join("SARC0001/save"), b"story").unwrap();
++        fs::create_dir(&saves).unwrap();
++        assert!(make_link(&other, &profile));
++        assert_eq!(crate::save_import::shown_slots_local(&saves, &|_| true).0, 0);
++        // Replace the link with a plain profile and simulate a disallowed
++        // nested filesystem at the title. No real network is contacted.
++        #[cfg(windows)]
++        fs::remove_dir(&profile).unwrap();
++        #[cfg(unix)]
++        fs::remove_file(&profile).unwrap();
++        let blocked = profile.join("00000000-0000-0000-0000-00007952987a");
++        fs::create_dir_all(blocked.join("SARC0001")).unwrap();
++        fs::write(blocked.join("SARC0001/save"), b"story").unwrap();
++        assert_eq!(crate::save_import::shown_slots_local(&saves, &|p| !p.starts_with(&blocked)).0, 0);
++        assert_eq!(crate::save_import::shown_slots_local(&saves, &|_| true).0, 1);
++    }
++
+     #[test]
+     fn chosen_save_folders_resolve_to_the_data_root() {
+         let temp = tempfile::tempdir().unwrap();
+diff --git a/launcher/src-tauri/src/platform/windows/paths.rs b/launcher/src-tauri/src/platform/windows/paths.rs
+index 869ff7e..d6997ad 100644
+--- a/launcher/src-tauri/src/platform/windows/paths.rs
++++ b/launcher/src-tauri/src/platform/windows/paths.rs
+@@ -1,4 +1,5 @@
+ use crate::config::{Config, GAME_EXE, Paths};
++use crate::pcsetup::on_this_pc;
+ use std::{
+     env,
+     path::{Path, PathBuf},
+@@ -93,30 +94,49 @@ pub(crate) fn fixed_drive(path: &Path) -> bool {
+     let Some(Component::Prefix(prefix)) = path.components().next() else {
+         return false;
+     };
+-    let (Prefix::Disk(letter) | Prefix::VerbatimDisk(letter)) = prefix.kind() else {
+-        return false;
++    let root = match prefix.kind() {
++        Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => format!("{}:\\", char::from(letter)),
++        Prefix::Verbatim(name) => {
++            let name = name.to_string_lossy();
++            let Some(guid) = name.strip_prefix("Volume{").and_then(|s| s.strip_suffix('}')) else { return false };
++            if guid.len() != 36 || !guid.bytes().enumerate().all(|(i,b)| {
++                if [8,13,18,23].contains(&i) { b == b'-' } else { b.is_ascii_hexdigit() }
++            }) { return false; }
++            format!(r"\\?\{}\", name)
++        }
++        _ => return false,
+     };
+-    let root = HSTRING::from(format!("{}:\\", char::from(letter)));
++    let root = HSTRING::from(root);
+     // SAFETY: a terminated root path.
+     unsafe { GetDriveTypeW(&root) == DRIVE_FIXED }
+ }
+ 
++fn checked_subdirs(dir: &Path, wanted: impl Fn(&std::fs::DirEntry) -> bool) -> Vec<std::fs::DirEntry> {
++    if !on_this_pc(dir, fixed_drive) { return Vec::new(); }
++    std::fs::read_dir(dir).into_iter().flatten().flatten().take(2000)
++        .filter(|entry| wanted(entry) && entry.file_type().is_ok_and(|kind| kind.is_dir() || kind.is_symlink())
++            && on_this_pc(&entry.path(), fixed_drive) && entry.path().is_dir())
++        .take(256).collect()
++}
++
+ pub(crate) fn save_candidates() -> Vec<(PathBuf, String)> {
+-    use std::fs;
+     let mut candidates: Vec<(PathBuf, String)> = Vec::new();
+-    if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
++    if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
++        .filter(|dir| on_this_pc(dir, fixed_drive))
++    {
+         candidates.push((local.join("larp").join("data"), "LarpCity (AppData)".into()));
+-        for entry in fs::read_dir(&local).into_iter().flatten().flatten() {
++        for entry in checked_subdirs(&local, |entry| {
+             let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+-            if !(name.contains("larp") || name.contains("americas") || name.contains("gta")) {
+-                continue;
+-            }
+-            for sub in fs::read_dir(entry.path()).into_iter().flatten().flatten() {
++            name.contains("larp") || name.contains("americas") || name.contains("gta")
++        }) {
++            for sub in checked_subdirs(&entry.path(), |_| true) {
++                if candidates.len() >= 1000 { return candidates; }
+                 candidates.push((
+                     sub.path().join("data"),
+                     entry.file_name().to_string_lossy().into_owned(),
+                 ));
+-                for deeper in fs::read_dir(sub.path()).into_iter().flatten().flatten() {
++                for deeper in checked_subdirs(&sub.path(), |_| true) {
++                    if candidates.len() >= 1000 { return candidates; }
+                     candidates.push((
+                         deeper.path().join("data"),
+                         entry.file_name().to_string_lossy().into_owned(),
+diff --git a/launcher/src-tauri/src/save_import.rs b/launcher/src-tauri/src/save_import.rs
+index ee0ecbf..ae7c8ae 100644
+--- a/launcher/src-tauri/src/save_import.rs
++++ b/launcher/src-tauri/src/save_import.rs
+@@ -79,8 +79,9 @@ fn entries(dir: &Path) -> impl Iterator<Item = fs::DirEntry> {
+ }
+ 
+ fn modified_seconds(path: &Path) -> Option<u64> {
+-    fs::metadata(path)
+-        .ok()?
++    let meta = fs::symlink_metadata(path).ok()?;
++    if linked(&meta) { return None; }
++    meta
+         .modified()
+         .ok()?
+         .duration_since(SystemTime::UNIX_EPOCH)
+@@ -97,7 +98,29 @@ struct Story {
+ }
+ 
+ /// Use the runtime's readable version and display name, without migration or cleanup.
+-fn story(slot: &fs::DirEntry) -> Option<Story> {
++// The automatic picker supplies a local-only policy. Explicit import,
++// backup and manual search preserve the existing chosen-path behavior.
++type ReadScope<'a> = Option<&'a dyn Fn(&Path) -> bool>;
++
++fn allowed(scope: ReadScope<'_>, path: &Path) -> bool {
++    scope.is_none_or(|allow| allow(path))
++}
++
++/// Inspect only entry names before allowing a parser to read this local
++/// folder. A nested mounted share, even without a symlink, is refused.
++/// A bounded scan that cannot establish safety is not a readable slot.
++fn allowed_entries(scope: ReadScope<'_>, dir: &Path) -> bool {
++    let Some(allow) = scope else { return true; };
++    if !allow(dir) { return false; }
++    let Ok(entries) = fs::read_dir(dir) else { return false; };
++    for (i, entry) in entries.enumerate() {
++        if i == 4096 || !entry.is_ok_and(|e| allow(&e.path())) { return false; }
++    }
++    true
++}
++
++fn story(slot: &fs::DirEntry, scope: ReadScope<'_>) -> Option<Story> {
++    if !allowed(scope, &slot.path()) { return None; }
+     let file = slot.file_name();
+     let name = file.to_str()?;
+     if !name.starts_with("SARC") || name.contains('.') || !plain_dir(&slot.path()) {
+@@ -106,17 +129,21 @@ fn story(slot: &fs::DirEntry) -> Option<Story> {
+     if !name.contains('~') {
+         let legacy = save_layout::legacy_name(name)?;
+         let versioned = save_layout::container_dir(slot.path().parent()?, &legacy);
+-        if versioned.try_exists().ok()? {
+-            // A committed or torn version takes precedence over the legacy folder.
+-            if !plain_dir(&versioned) {
+-                return None;
+-            }
+-            for child in fs::read_dir(&versioned).ok()? {
+-                if save_layout::version_number(child.ok()?.file_name().to_str()?).is_some() {
+-                    return None;
++        if !allowed(scope, &versioned) { return None; }
++        match fs::symlink_metadata(&versioned) {
++            Ok(meta) => {
++                // Never follow a linked version to determine existence.
++                if !meta.is_dir() || linked(&meta) || !allowed_entries(scope, &versioned) { return None; }
++                for child in fs::read_dir(&versioned).ok()? {
++                    if save_layout::version_number(child.ok()?.file_name().to_str()?).is_some() {
++                        return None;
++                    }
+                 }
+             }
++            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
++            Err(_) => return None,
+         }
++        if !allowed_entries(scope, &slot.path()) { return None; }
+         let contents = save_layout::legacy_contents(&slot.path()).ok()?;
+         let newest = contents
+             .blobs
+@@ -132,7 +159,7 @@ fn story(slot: &fs::DirEntry) -> Option<Story> {
+         });
+     }
+ 
+-    let (path, manifest) = current_version(&slot.path()).ok()??;
++    let (path, manifest) = current_version_with(&slot.path(), scope).ok()??;
+     (!manifest.blobs.is_empty() && data_file(&path.join("0"))).then(|| Story {
+         name: manifest.name,
+         newest: modified_seconds(&path.join(save_layout::MANIFEST)),
+@@ -144,6 +171,11 @@ fn story(slot: &fs::DirEntry) -> Option<Story> {
+ /// Read-only counterpart of xgamesave::current. A first write may have only
+ /// a staged version. Once a version number is occupied, one must be readable.
+ fn current_version(dir: &Path) -> io::Result<Option<(PathBuf, save_layout::Manifest)>> {
++    current_version_with(dir, None)
++}
++
++fn current_version_with(dir: &Path, scope: ReadScope<'_>) -> io::Result<Option<(PathBuf, save_layout::Manifest)>> {
++    if !allowed(scope, dir) { return Err(io::ErrorKind::PermissionDenied.into()); }
+     let mut versions = Vec::new();
+     for entry in fs::read_dir(dir)? {
+         let entry = entry?;
+@@ -156,6 +188,9 @@ fn current_version(dir: &Path) -> io::Result<Option<(PathBuf, save_layout::Manif
+     }
+     versions.sort_unstable_by_key(|(n, _)| std::cmp::Reverse(*n));
+     for (_, path) in versions {
++        if scope.is_some() && (!allowed(scope, &path) || !plain_dir(&path) || !allowed_entries(scope, &path)) {
++            return Err(io::ErrorKind::PermissionDenied.into());
++        }
+         // A torn version permits fallback. A read error stops recovery.
+         if let Some(manifest) = save_layout::complete_manifest(&path)? {
+             return Ok(Some((path, manifest)));
+@@ -191,25 +226,29 @@ struct SlotStorage {
+ }
+ 
+ fn inventory(saves: &Path) -> Inventory {
++    inventory_with(saves, None)
++}
++
++fn inventory_with(saves: &Path, scope: ReadScope<'_>) -> Inventory {
+     let mut result = Inventory::default();
+-    if !plain_dir(saves) {
++    if !allowed(scope, saves) || !plain_dir(saves) {
+         return result;
+     }
+-    for profile in entries(saves).filter(|e| plain_dir(&e.path())) {
+-        for title in entries(&profile.path()).filter(|e| plain_dir(&e.path())) {
+-            add_slots(&title.path(), &mut result);
++    for profile in entries(saves).filter(|e| allowed(scope, &e.path()) && plain_dir(&e.path())) {
++        for title in entries(&profile.path()).filter(|e| allowed(scope, &e.path()) && plain_dir(&e.path())) {
++            add_slots(&title.path(), &mut result, scope);
+         }
+     }
+     result
+ }
+ 
+-fn add_slots(title: &Path, result: &mut Inventory) {
++fn add_slots(title: &Path, result: &mut Inventory, scope: ReadScope<'_>) {
+     let name = |dir: Option<&Path>| {
+         let name = dir.and_then(Path::file_name).unwrap_or_default();
+         name.to_string_lossy().into_owned()
+     };
+     for entry in entries(title) {
+-        let Some(story) = story(&entry) else { continue };
++        let Some(story) = story(&entry, scope) else { continue };
+         if story.newest > result.newest {
+             result.newest = story.newest;
+             result.label = story.label.filter(|s| !s.trim().is_empty());
+@@ -233,14 +272,30 @@ fn add_slots(title: &Path, result: &mut Inventory) {
+ 
+ /// The part of the inventory that the game shows.
+ fn playable(saves: &Path) -> Inventory {
++    playable_with(saves, None)
++}
++
++fn playable_with(saves: &Path, scope: ReadScope<'_>) -> Inventory {
+     let mut result = Inventory::default();
+     let profile = saves.join(PROFILE);
+-    let mut title = profile.join(CONFIGURATION);
+-    if entries(&title).next().is_none() {
+-        title = profile.join(OLD_CONFIGURATION);
++    // In particular, never enumerate a title under a linked profile before
++    // checking that profile. The old version did so to decide fallback.
++    if ![saves, &profile].into_iter().all(|p| allowed(scope, p) && plain_dir(p)) {
++        return result;
+     }
+-    if [saves, &profile, &title].into_iter().all(plain_dir) {
+-        add_slots(&title, &mut result);
++    let mut title = profile.join(CONFIGURATION);
++    if !allowed(scope, &title) { return result; }
++    let empty = match fs::symlink_metadata(&title) {
++        Ok(meta) if meta.is_dir() && !linked(&meta) => match fs::read_dir(&title) {
++            Ok(mut entries) => entries.next().is_none(),
++            Err(_) => return result,
++        },
++        Err(e) if e.kind() == io::ErrorKind::NotFound => true,
++        _ => return result,
++    };
++    if empty { title = profile.join(OLD_CONFIGURATION); }
++    if allowed(scope, &title) && plain_dir(&title) {
++        add_slots(&title, &mut result, scope);
+     }
+     result
+ }
+@@ -253,6 +308,17 @@ pub(crate) fn shown_slots(saves: &Path) -> (usize, u64, usize) {
+     (slots, shown.newest.unwrap_or_default(), others)
+ }
+ 
++/// Automatic discovery checks the mount policy even for nested save
++/// directories/entries before reading them. Explicit selection remains
++/// available for a player who deliberately wants a remote source.
++pub(crate) fn shown_slots_local(saves: &Path, allow: &dyn Fn(&Path) -> bool) -> (usize, u64, usize) {
++    let scope = Some(allow);
++    let shown = playable_with(saves, scope);
++    let slots = shown.slots.len();
++    let others = inventory_with(saves, scope).slots.len().saturating_sub(slots);
++    (slots, shown.newest.unwrap_or_default(), others)
++}
++
+ pub(crate) fn story_slots(saves: &Path) -> (usize, u64) {
+     let found = inventory(saves);
+     (found.slots.len(), found.newest.unwrap_or_default())
