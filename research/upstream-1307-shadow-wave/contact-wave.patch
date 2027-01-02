@@ -1,0 +1,78 @@
+diff --git a/shaders/nomesh-variants/heap-2097152/191ecaed66eea3b1.compute.hlsl b/shaders/nomesh-variants/heap-2097152/191ecaed66eea3b1.compute.hlsl
+index 0ecc472..eef8285 100644
+--- a/shaders/nomesh-variants/heap-2097152/191ecaed66eea3b1.compute.hlsl
++++ b/shaders/nomesh-variants/heap-2097152/191ecaed66eea3b1.compute.hlsl
+@@ -51,6 +51,24 @@ static const uint STRIDE_0_260 = 48u, STRIDE_0_60 = 32u, STRIDE_0_1e0 = 32u, STR
+ // Console-wave exchange flags: [0..3] for Path A ((mat_flags & 0x490) == 0), [4..7] for Path B.
+ groupshared uint wave_flags[8];
+ 
++// Adapted from Vodka Continued Native #1307's wave-reduced LDS exchange.
++// Preserve Legacy's two paths and four logical wave64 slots. A physical
++// wave may contain multiple slots, so reduction must preserve every bit.
++void mark_contact_shadow_slot(uint slot, bool ask)
++{
++    uint bits = WaveActiveBitOr(ask ? (1u << slot) : 0u);
++    if (WaveIsFirstLane())
++    {
++        while (bits != 0u)
++        {
++            uint selected = firstbitlow(bits);
++            InterlockedOr(wave_flags[selected], 1u);
++            bits &= bits - 1u;
++        }
++    }
++}
++
++
+ // ---------------------------------------------------------------------------------------------------
+ // Lookup tables.
+ 
+@@ -1548,8 +1566,7 @@ void main(uint3 group_id : SV_GroupID, uint gi : SV_GroupIndex)
+                             float pu = fmad(fsub(end_u, eu), jitter, eu);
+                             float pv = fmad(fsub(end_v, ev), jitter, ev);
+                             float probe_d = tex(e_0_540).SampleLevel(samp_4, float2(pu, pv), 0.0f).x;
+-                            if (0.0f > probe_d)
+-                                InterlockedOr(wave_flags[wave_slot], 1u);
++                            mark_contact_shadow_slot(wave_slot, 0.0f > probe_d);
+                         }
+ 
+                         // Save state for post-barrier continuation (steps 4..11).
+diff --git a/shaders/replace/191ecaed66eea3b1.compute.hlsl b/shaders/replace/191ecaed66eea3b1.compute.hlsl
+index 0ecc472..eef8285 100644
+--- a/shaders/replace/191ecaed66eea3b1.compute.hlsl
++++ b/shaders/replace/191ecaed66eea3b1.compute.hlsl
+@@ -51,6 +51,24 @@ static const uint STRIDE_0_260 = 48u, STRIDE_0_60 = 32u, STRIDE_0_1e0 = 32u, STR
+ // Console-wave exchange flags: [0..3] for Path A ((mat_flags & 0x490) == 0), [4..7] for Path B.
+ groupshared uint wave_flags[8];
+ 
++// Adapted from Vodka Continued Native #1307's wave-reduced LDS exchange.
++// Preserve Legacy's two paths and four logical wave64 slots. A physical
++// wave may contain multiple slots, so reduction must preserve every bit.
++void mark_contact_shadow_slot(uint slot, bool ask)
++{
++    uint bits = WaveActiveBitOr(ask ? (1u << slot) : 0u);
++    if (WaveIsFirstLane())
++    {
++        while (bits != 0u)
++        {
++            uint selected = firstbitlow(bits);
++            InterlockedOr(wave_flags[selected], 1u);
++            bits &= bits - 1u;
++        }
++    }
++}
++
++
+ // ---------------------------------------------------------------------------------------------------
+ // Lookup tables.
+ 
+@@ -1548,8 +1566,7 @@ void main(uint3 group_id : SV_GroupID, uint gi : SV_GroupIndex)
+                             float pu = fmad(fsub(end_u, eu), jitter, eu);
+                             float pv = fmad(fsub(end_v, ev), jitter, ev);
+                             float probe_d = tex(e_0_540).SampleLevel(samp_4, float2(pu, pv), 0.0f).x;
+-                            if (0.0f > probe_d)
+-                                InterlockedOr(wave_flags[wave_slot], 1u);
++                            mark_contact_shadow_slot(wave_slot, 0.0f > probe_d);
+                         }
+ 
+                         // Save state for post-barrier continuation (steps 4..11).
