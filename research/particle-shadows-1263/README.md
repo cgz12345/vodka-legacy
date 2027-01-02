@@ -24,3 +24,18 @@ includes new test that choosing Pro and leaving it never touches manual
 on/off/default particle profile, plus existing metadata ownership test.
 Workflow commit `c0c3aafec5de9739aacb0df2e73d1748e418c313` pending CI.
 No external test package or official release.
+
+## Initial catalog fixture correction
+
+[First run 53235075649](https://github.com/cgz12345/vodka-legacy/actions/runs/53235075649)
+failed the added catalog fixture's `def.at_launch()` assertion, not the
+restart policy. The exact source defines `at_launch()` as output-size
+settings passed solely by environment, not `When::Start` persisted fields.
+Correct fixture now requires **not** at_launch, no environment override,
+exact bool offset/choices and `When::Start`. HLE live-toggle/INI/reload
+assertions unchanged. New patch SHA-256
+`c3bf52516a3cbdc3710d276d660764120fce4b4eae5289e31731df849475319c`,
+isolated tree `9579b806e71daeae6995ac9144517d3d911770ee`. Strict local
+replay/reverse check passed. Corrected workflow
+`b76eee6b9906659791b84fc5c717433f34101fa4` pending. Do not use the initial
+failing test or prior prospective tree for combined qualification.
