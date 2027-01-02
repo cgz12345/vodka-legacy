@@ -1,0 +1,269 @@
+diff --git a/crates/larp-gpu/src/ambient.rs b/crates/larp-gpu/src/ambient.rs
+index da989dd..94f91ee 100644
+--- a/crates/larp-gpu/src/ambient.rs
++++ b/crates/larp-gpu/src/ambient.rs
+@@ -55,6 +55,12 @@
+ //! The reported GTX 1070 settings were AMBIENT=0.25 and FLOOR=0.01;
+ //! larger levels and other GPUs have not been physically validated.
+ //!
++//! `LARP_AMBIENT_PROBE_LIMIT=bounded-colour` is a separate opt-in experiment:
++//! preserve the chromatic proportions of the title light above the original
++//! estimate/floor, while bounding its total luminance to the default capped
++//! output before packing. This is not the unbounded preserve mode, and not
++//! a validated improvement to real game lighting.
++//!
+ //! `LARP_AMBIENT_SHADE=<strength>,<radius in metres>` sets the creases.
+ //! `LARP_AMBIENT_ONCE=1`: one bounce of the title's own light, without the
+ //! stand-in's light coming back to it ([`once`]).
+@@ -741,6 +747,38 @@ float3 limit_probe_light(float3 was, float3 found, float ceiling, uint no_ray) {
+     return was * min(1.0, top / max(dot(was, LUMA), 1e-6));
+ }
+ 
++// On a non-RT estimate only, restore the colour proportions of title
++// light above the *same* floor, not its unbounded intensity. Use the
++// baseline capped output's excess luminance as a budget. The floor remains
++// channel-wise intact and the total luminance cannot exceed the baseline
++// before packing (apart from float rounding). Do not invoke this with an
++// arbitrary title texture; the caller has already applied chroma scrutiny.
++float3 bounded_probe_colour(float3 original, float3 baseline, float3 floor_light) {
++    if (!finite3(original) || !finite3(baseline) || !finite3(floor_light)
++        || any(floor_light < 0.0)) return baseline;
++    float3 excess = max(original - floor_light, 0.0);
++    float has = dot(excess, LUMA);
++    float allowed = dot(max(baseline - floor_light, 0.0), LUMA);
++    if (!finite1(has) || !finite1(allowed) || has <= 1e-6) return baseline;
++    float3 bounded = floor_light + excess * saturate(allowed / has);
++    return finite3(bounded) ? bounded : baseline;
++}
++
++// The inout title light remains the original capped signal for feedback:
++// a colour-only alternative must not change the estimated title-light share.
++float3 finish_probe_light(inout float3 was, float3 found, float ceiling, float least, uint no_ray) {
++#ifdef BOUNDED_NORT_PROBE_COLOUR
++    float3 original = was;
++#endif
++    was = limit_probe_light(was, found, ceiling, no_ray);
++    float3 floor_light = found * least;
++    float3 baseline = max(was, floor_light);
++#ifdef BOUNDED_NORT_PROBE_COLOUR
++    if (no_ray != 0) return bounded_probe_colour(original, baseline, floor_light);
++#endif
++    return baseline;
++}
++
+ float3 mix_specular(float3 found, float3 sky, float share) {
+     found = finite3(found) ? max(found, 0.0) : 0.0;
+     sky = finite3(sky) ? max(sky, 0.0) : 0.0;
+@@ -2090,9 +2128,8 @@ void raise(uint3 at : SV_DispatchThreadID) {
+     }
+     // What the program left counts as far as it can be true: the sky's light
+     // outdoors, not the blocks of other memory.
+-    was = limit_probe_light(was, found, most, no_ray);
+     // Never under `least` times the estimate (1 without rays; the band's with them).
+-    float3 now = max(was, found * least);
++    float3 now = finish_probe_light(was, found, most, least, no_ray);
+     light[p] = pack(now);
+ #ifdef FEEDBACK_GUARD
+     if (feedback_receipt) {
+@@ -2293,6 +2330,10 @@ fn preserve_probe_limit(value: Option<&str>, rt: bool, estimate: bool) -> bool {
+     !rt && estimate && value == Some("preserve")
+ }
+ 
++fn bounded_probe_limit(value: Option<&str>, rt: bool, estimate: bool) -> bool {
++    !rt && estimate && value == Some("bounded-colour")
++}
++
+ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>, feedback_guard: bool) -> windows::core::Result<Pass> {
+     let mut root: Option<ID3D12RootSignature> = None;
+     let tint = if std::env::var("LARP_AMBIENT_TINTED_FILL").as_deref() == Ok("1") {
+@@ -2303,11 +2344,13 @@ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>, f
+     } else { "" };
+     let turn_hold_def = if turn_hold_enabled() { "#define TURN_HOLD\n" } else { "" };
+     let feedback_def = if feedback_guard { "#define FEEDBACK_GUARD\n" } else { "" };
+-    let preserve_probe = preserve_probe_limit(
+-        std::env::var("LARP_AMBIENT_PROBE_LIMIT").ok().as_deref(),
+-        crate::rt::on(), matches!(set(), Set::Estimate(_)),
+-    );
+-    let probe_def = if preserve_probe { "#define PRESERVE_NORT_PROBE_LIGHT\n" } else { "" };
++    let probe_setting = std::env::var("LARP_AMBIENT_PROBE_LIMIT").ok();
++    let rt = crate::rt::on();
++    let estimate = matches!(set(), Set::Estimate(_));
++    let preserve_probe = preserve_probe_limit(probe_setting.as_deref(), rt, estimate);
++    let bounded_probe = bounded_probe_limit(probe_setting.as_deref(), rt, estimate);
++    let probe_def = if preserve_probe { "#define PRESERVE_NORT_PROBE_LIGHT\n" }
++        else if bounded_probe { "#define BOUNDED_NORT_PROBE_COLOUR\n" } else { "" };
+     let mut pipeline = |part: &str, entry| -> windows::core::Result<ID3D12PipelineState> {
+         let code = crate::host::compile(
+             &format!("#define {part}\n{stable}{tint}{turn_hold_def}{feedback_def}{probe_def}#define HOLD {:?}\n#define FLOOR {:?}\n{SOURCE}", hold(), floor_level()),
+@@ -2395,6 +2438,9 @@ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>, f
+     let raise = pipeline("RAISE", s!("raise"))?;
+     if preserve_probe {
+         tracing::info!("ambient #18: preserving title non-RT probe light (opt-in pipeline compiled; not a visual validation)");
++    } else if bounded_probe {
++        tracing::info!(ambient = ?set(), floor = floor_level(),
++            "ambient #18: bounded title colour above the default probe floor (opt-in pipeline compiled; not a visual validation)");
+     }
+     let raise_without_depth = if larp_shader::emit::host_is_amd() && larp_shader::emit::mesh_emulation() && !crate::rt::on() {
+         pipeline("RAISE", s!("raise_without_depth"))
+@@ -3295,6 +3341,10 @@ mod tests {
+             ("RAISE\n#define PRESERVE_NORT_PROBE_LIGHT\n#define PROBE_Z_CACHE\n#define FAST_RESOLVE\n#define AO_TAPS 6", s!("raise")),
+             ("RAISE\n#define PRESERVE_NORT_PROBE_LIGHT\n#define FEEDBACK_GUARD\n#define TINTED_FILL\n#define STABLE_AMBIENT", s!("raise")),
+             ("RAISE\n#define PRESERVE_NORT_PROBE_LIGHT", s!("raise_without_depth")),
++            ("RAISE\n#define BOUNDED_NORT_PROBE_COLOUR", s!("raise")),
++            ("RAISE\n#define BOUNDED_NORT_PROBE_COLOUR\n#define PROBE_Z_CACHE\n#define FAST_RESOLVE\n#define AO_TAPS 6", s!("raise")),
++            ("RAISE\n#define BOUNDED_NORT_PROBE_COLOUR\n#define FEEDBACK_GUARD\n#define TINTED_FILL\n#define STABLE_AMBIENT", s!("raise")),
++            ("RAISE\n#define BOUNDED_NORT_PROBE_COLOUR", s!("raise_without_depth")),
+             ("RAISE", s!("raise")),
+             ("RAISE", s!("raise_without_depth")),
+             ("AIR", s!("clear_air")),
+@@ -3320,6 +3370,150 @@ mod tests {
+         assert!(!preserve_probe_limit(Some("preserve"), false, false));
+     }
+ 
++    #[test]
++    fn bounded_probe_colour_requires_exact_nonrt_estimate_selection() {
++        for value in [None, Some(""), Some("0"), Some("preserve"), Some("BOUNDED-COLOUR"), Some("bounded-colour ")] {
++            assert!(!bounded_probe_limit(value, false, true));
++        }
++        assert!(bounded_probe_limit(Some("bounded-colour"), false, true));
++        assert!(!bounded_probe_limit(Some("bounded-colour"), true, true));
++        assert!(!bounded_probe_limit(Some("bounded-colour"), false, false));
++        assert!(!preserve_probe_limit(Some("bounded-colour"), false, true));
++    }
++
++    /// Actual D3D12 compute dispatch, fence and float readback of the shared
++    /// combine helper, not a game image or packed target acceptance test.
++    #[test]
++    fn warp_bounded_probe_colour_stays_at_default_luminance_and_keeps_floor() -> windows::core::Result<()> {
++        use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
++        use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory4, IDXGIAdapter};
++        use windows::core::Interface;
++        const ENTRY: &str = r#"
++cbuffer TestCase : register(b1) {
++    float4 original_light; float4 estimated_light; float4 options;
++};
++RWStructuredBuffer<float4> result : register(u3);
++[RootSignature("RootConstants(num32BitConstants=12, b1), UAV(u3)")]
++[numthreads(1,1,1)]
++void probe_test() {
++    float3 was = original_light.xyz;
++    float3 now = finish_probe_light(was, estimated_light.xyz, options.x, options.y, (uint)options.z);
++    uint row = (uint)options.w;
++    result[row*2] = float4(now, 0);
++    result[row*2+1] = float4(was, 0);
++}
++"#;
++        // Cases: colourful clipped, below floor, already admitted, RT,
++        // nonfinite title channels, zero floor, nonunit floor, HDR signal.
++        let cases: [([f32; 3], [f32; 3], f32, f32, u32); 9] = [
++            ([1.0, 0.20, 0.05], [0.125; 3], 1.5, 1.0, 1),
++            ([0.01; 3], [0.125; 3], 1.5, 1.0, 1),
++            ([0.16, 0.18, 0.15], [0.125; 3], 1.5, 1.0, 1),
++            ([1.0, 0.20, 0.05], [0.125; 3], 1.5, 0.7, 0),
++            ([f32::NAN, 0.20, 0.05], [0.125; 3], 1.5, 1.0, 1),
++            ([1.0, 0.20, 0.05], [0.0; 3], 1.5, 1.0, 1),
++            ([0.05, 0.9, 0.2], [0.1, 0.2, 0.1], 1.5, 0.7, 1),
++            ([3e30, 2e30, 1e30], [0.125; 3], 1.5, 1.0, 1),
++            ([f32::INFINITY, 0.1, 0.2], [0.125; 3], 1.5, 1.0, 1),
++        ];
++        let bytes = (cases.len() * 2 * 4 * std::mem::size_of::<f32>()) as u64;
++        let mut modes = Vec::new();
++        // SAFETY: each command list, pipeline, root and resource outlive
++        // its completed fence; the two root bindings describe live buffers
++        // or a fixed 12-dword array. No title data or device is involved.
++        unsafe {
++            let adapter = CreateDXGIFactory1::<IDXGIFactory4>()?.EnumWarpAdapter::<IDXGIAdapter>()?;
++            let mut device: Option<ID3D12Device> = None;
++            D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_11_0, &mut device)?;
++            let device = device.expect("WARP device");
++            let direct = D3D12_COMMAND_LIST_TYPE_DIRECT;
++            let queue: ID3D12CommandQueue = device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC {
++                Type: direct, ..Default::default()
++            })?;
++            let fence: ID3D12Fence = device.CreateFence(0, D3D12_FENCE_FLAG_NONE)?;
++            let make_buffer = |kind, state, writable: bool| -> windows::core::Result<ID3D12Resource> {
++                let mut buffer = None;
++                device.CreateCommittedResource(
++                    &D3D12_HEAP_PROPERTIES { Type: kind, CreationNodeMask: 1, VisibleNodeMask: 1, ..Default::default() },
++                    D3D12_HEAP_FLAG_NONE,
++                    &D3D12_RESOURCE_DESC {
++                        Flags: if writable { D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS } else { D3D12_RESOURCE_FLAG_NONE },
++                        ..crate::poolheap::buffer_desc(bytes)
++                    }, state, None, &mut buffer)?;
++                Ok(buffer.expect("compute result buffer"))
++            };
++            for (mode, define) in ["", "#define PRESERVE_NORT_PROBE_LIGHT\n",
++                "#define BOUNDED_NORT_PROBE_COLOUR\n"].into_iter().enumerate() {
++                let code = crate::host::compile(&format!("{define}#define FLOOR 0.01\n{SOURCE}{ENTRY}"),
++                    s!("probe_test"), s!("cs_5_1"))?;
++                let root: ID3D12RootSignature = device.CreateRootSignature(0, &code)?;
++                let pso: ID3D12PipelineState = device.CreateComputePipelineState(&D3D12_COMPUTE_PIPELINE_STATE_DESC {
++                    pRootSignature: std::mem::transmute_copy(&root),
++                    CS: D3D12_SHADER_BYTECODE { pShaderBytecode: code.as_ptr().cast(), BytecodeLength: code.len() },
++                    ..Default::default()
++                })?;
++                let allocator: ID3D12CommandAllocator = device.CreateCommandAllocator(direct)?;
++                let list: ID3D12GraphicsCommandList = device.CreateCommandList(0, direct, &allocator, &pso)?;
++                let gpu = make_buffer(D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, true)?;
++                let back = make_buffer(D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST, false)?;
++                list.SetComputeRootSignature(&root);
++                list.SetComputeRootUnorderedAccessView(1, gpu.GetGPUVirtualAddress());
++                for (i, &(was, found, ceiling, least, nonrt)) in cases.iter().enumerate() {
++                    let constants = [was[0], was[1], was[2], 0.0, found[0], found[1], found[2], 0.0,
++                        ceiling, least, nonrt as f32, i as f32].map(f32::to_bits);
++                    list.SetComputeRoot32BitConstants(0, 12, constants.as_ptr().cast(), 0);
++                    list.Dispatch(1, 1, 1);
++                }
++                list.ResourceBarrier(&[crate::host::transition(&gpu, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
++                    D3D12_RESOURCE_STATE_COPY_SOURCE)]);
++                list.CopyBufferRegion(&back, 0, &gpu, 0, bytes);
++                list.Close()?;
++                queue.ExecuteCommandLists(&[Some(list.cast()?)]);
++                let signal = mode as u64 + 1;
++                queue.Signal(&fence, signal)?;
++                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
++                while fence.GetCompletedValue() < signal {
++                    device.GetDeviceRemovedReason()?;
++                    assert!(std::time::Instant::now() < deadline, "WARP probe fence timeout");
++                    std::thread::yield_now();
++                }
++                assert_eq!(fence.GetCompletedValue(), signal);
++                device.GetDeviceRemovedReason()?;
++                let mut ptr = std::ptr::null_mut();
++                back.Map(0, None, Some(&mut ptr))?;
++                let data = std::slice::from_raw_parts(ptr.cast::<f32>(), cases.len() * 8).to_vec();
++                back.Unmap(0, Some(&D3D12_RANGE::default()));
++                modes.push(data);
++            }
++        }
++        let luma = |c: &[f32]| c[0]*0.2126 + c[1]*0.7152 + c[2]*0.0722;
++        let close = |a: f32, b: f32| (a-b).abs() <= 0.00002 * a.abs().max(b.abs()).max(1.0);
++        for (i, &(_, found, _, least, nonrt)) in cases.iter().enumerate() {
++            let at = i * 8;
++            let original = &modes[0][at..at+3];
++            let preserve = &modes[1][at..at+3];
++            let bounded = &modes[2][at..at+3];
++            assert!(original.iter().chain(bounded).all(|v| v.is_finite()), "case {i}");
++            // The title-light value used for feedback must remain default-capped.
++            for c in 0..3 {
++                assert!(close(modes[0][at+4+c], modes[2][at+4+c]), "feedback case {i}/{c}");
++                assert!(bounded[c] + 0.00002 >= found[c]*least, "floor case {i}/{c}");
++            }
++            assert!(luma(bounded) <= luma(original) + 0.00002, "energy case {i}: {bounded:?} vs {original:?}");
++            if nonrt == 0 {
++                for c in 0..3 {
++                    assert!(close(original[c], bounded[c]) && close(original[c], preserve[c]), "RT unchanged");
++                }
++            }
++        }
++        assert!(modes[1][0] > 0.9 && modes[0][0] < 0.2, "preserve is the previous unbounded opt-in");
++        assert!(modes[2][0] > modes[0][0] && modes[2][1] < modes[0][1], "bounded keeps chromatic excess");
++        assert!(close(luma(&modes[0][0..3]), luma(&modes[2][0..3])), "same luminance for the colourful case");
++        assert_eq!(&modes[2][8..11], &[0.125; 3]);
++        assert_eq!(&modes[2][5*8..5*8+3], &[0.0; 3]);
++        Ok(())
++    }
++
+     #[test]
+     fn reflection_confidence_requires_exact_layer_and_camera_receipt() {
+         assert!(opaque_miss([MISS_OPAQUE].into_iter()));
