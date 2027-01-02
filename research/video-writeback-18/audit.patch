@@ -1,0 +1,367 @@
+diff --git a/apps/larp/src/hooks.rs b/apps/larp/src/hooks.rs
+index 8218ad1fed6c6975cd0cf324e790840946711c4b..c278af175b2f572f2f72770254847677ce8ef696 100644
+--- a/apps/larp/src/hooks.rs
++++ b/apps/larp/src/hooks.rs
+@@ -4216,16 +4216,26 @@ static VIDEO_FIELDS: [AtomicUsize; 9] = [const { AtomicUsize::new(0) }; 9];
+ /// its return address; the other argument registers are passed on as they
+ /// come and `rax` is passed back.
+ extern "system" fn planes_written_back(player: u64, b: u64, c: u64, d: u64) -> u64 {
+-    use larp_hle::texevents::VideoSkip;
++    use larp_hle::texevents::{
++        VideoSkip,
++        video_audit::{VideoOutcome, VideoWriteAudit},
++    };
++    let mut audit = VideoWriteAudit::begin();
+     // SAFETY: the function as it was.
+     let original: extern "system" fn(u64, u64, u64, u64) -> u64 =
+         unsafe { std::mem::transmute(WRITEBACK.load(Ordering::Acquire)) };
+     let result = original(player, b, c, d);
++    if let Some(a) = &mut audit {
++        a.original_finished();
++    }
+     let field = |i: usize| VIDEO_FIELDS[i].load(Ordering::Relaxed);
+     let [no_textures_at, state_at, playing, set_at, sets_at, set_stride, plane_stride, sets, planes] =
+         std::array::from_fn(field);
+     let p = player as *const u8;
+     if p.is_null() {
++        if let Some(a) = audit {
++            a.finish(VideoOutcome::NullPlayer);
++        }
+         return result;
+     }
+     // SAFETY: the player the title passed, alive through its own call; the
+@@ -4233,16 +4243,25 @@ extern "system" fn planes_written_back(player: u64, b: u64, c: u64, d: u64) -> u
+     let (no_textures, state) = unsafe { (p.add(no_textures_at).read(), p.add(state_at).read()) };
+     if no_textures != 0 {
+         larp_hle::texevents::video_skipped(VideoSkip::NoTextures);
++        if let Some(a) = audit {
++            a.finish(VideoOutcome::Skipped(VideoSkip::NoTextures));
++        }
+         return result;
+     }
+     if usize::from(state) != playing {
+         larp_hle::texevents::video_skipped(VideoSkip::NotPlaying);
++        if let Some(a) = audit {
++            a.finish(VideoOutcome::Skipped(VideoSkip::NotPlaying));
++        }
+         return result;
+     }
+     // SAFETY: as above.
+     let set = unsafe { p.add(set_at).cast::<u32>().read_unaligned() };
+     if set as usize >= sets {
+         larp_hle::texevents::video_skipped(VideoSkip::SetIndex);
++        if let Some(a) = audit {
++            a.finish(VideoOutcome::Skipped(VideoSkip::SetIndex));
++        }
+         return result;
+     }
+     let mut present = Vec::with_capacity(planes);
+@@ -4256,7 +4275,10 @@ extern "system" fn planes_written_back(player: u64, b: u64, c: u64, d: u64) -> u
+             present.push((plane as u32, buffer as usize));
+         }
+     }
+-    larp_hle::texevents::video_written(pager_windows(), player as usize, set, &present);
++    let stats = larp_hle::texevents::video_written(pager_windows(), player as usize, set, &present, audit.is_some());
++    if let Some(a) = audit {
++        a.finish(VideoOutcome::Written(stats));
++    }
+     result
+ }
+ 
+@@ -4268,6 +4290,8 @@ extern "system" fn planes_written_back(player: u64, b: u64, c: u64, d: u64) -> u
+ /// (`larp_gpu::texevents`). Call after `streamed_final`, before the
+ /// title runs.
+ pub fn video_planes(blake3_hex: &str, base: usize) {
++    // Resolve the opt-in before title workers enter the hook.
++    let audit = larp_hle::texevents::video_audit::enabled();
+     let Some(v) = larp_game::hooks::hooks(blake3_hex).and_then(|h| h.video_planes) else {
+         tracing::warn!("hook: none for this build (video planes): video planes get no statement of their write-back (texture events)");
+         return;
+@@ -4299,7 +4323,12 @@ pub fn video_planes(blake3_hex: &str, base: usize) {
+     match unsafe {
+         larp_loader::detour(base + f.rva, f.entry, f.rip_relative, planes_written_back as *const () as usize, &WRITEBACK)
+     } {
+-        Ok(()) => tracing::debug!("hook: tex_bink_writeback_frame_planes at title+{:#x} (texture events)", f.rva),
++        Ok(()) => {
++            tracing::debug!("hook: tex_bink_writeback_frame_planes at title+{:#x} (texture events)", f.rva);
++            if audit {
++                tracing::info!("video write-back audit enabled (not decoder/audio/present timing)");
++            }
++        }
+         Err(e) => tracing::warn!(
+             "hook: tex_bink_writeback_frame_planes at title+{:#x} not placed: {e}; video planes get no \
+              statement of their write-back (texture events)",
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 6125c9a6185a5b887c30cf9e2f9f66aa9192b9ee..e0f68f1d606507586bdc84255012a7aefca06a40 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -25340,6 +25340,7 @@ impl Meter {
+             crate::mips::line(frames);
+             crate::slotfree::line(frames);
+             crate::texevents::view_age_line();
++            crate::texevents::video_audit::line();
+             #[cfg(feature = "diagnostics")]
+             crate::shows::line();
+             #[cfg(feature = "diagnostics")]
+diff --git a/crates/larp-gpu/src/texevents.rs b/crates/larp-gpu/src/texevents.rs
+index 08620003c8194b7dd0aef17bba6e1f78b83b0949..a9e66df2d0645d2cc83679f4c76c2b7d16eb901b 100644
+--- a/crates/larp-gpu/src/texevents.rs
++++ b/crates/larp-gpu/src/texevents.rs
+@@ -5243,6 +5243,8 @@ fn stated(address: u64, fill: Fill, from: u32) {
+     });
+ }
+ 
++pub mod video_audit;
++
+ /// The video player wrote back the set `set` of `player`
+ /// (`tex_bink_writeback_frame_planes` 0x14532F140, at the end of
+ /// `tex_bink_decode_frame` after the decode was waited for): `planes` are
+@@ -5252,24 +5254,32 @@ fn stated(address: u64, fill: Fill, from: u32) {
+ /// that has a host copy (the title's own object, and the textures placed
+ /// views of its memory show); the copies go ahead of the next submission's
+ /// lists ([`take_objects`]). No event is skipped as a repeat.
+-pub fn video_written(windows: crate::streamed::Windows, player: usize, set: u32, planes: &[(u32, usize)]) {
++pub fn video_written(
++    windows: crate::streamed::Windows, player: usize, set: u32, planes: &[(u32, usize)], collect_audit: bool,
++) -> video_audit::VideoUploadStats {
+     let _zone = larp_tracy::zone!("texture events: video planes written back");
+     #[cfg(feature = "diagnostics")]
+     let began = std::time::Instant::now();
+     add(VIDEO_WRITEBACKS, 1);
+-    if with_objects(|o| o.last_set.insert(player, set)) == Some(set) {
++    let same_set_as_last = with_objects(|o| o.last_set.insert(player, set)) == Some(set);
++    if same_set_as_last {
+         add(VIDEO_SAME_SET, 1);
+     }
++    let mut stats = video_audit::VideoUploadStats { same_set_as_last, ..Default::default() };
+     for &(plane, at) in planes {
+         let address = windows.bound(at) as u64;
+-        video_plane(address, at, plane, set);
++        let immediate = video_plane(address, at, plane, set);
++        if collect_audit {
++            stats.plane(immediate);
++        }
+     }
+     #[cfg(feature = "diagnostics")]
+     add(VIDEO_US, began.elapsed().as_micros() as u64);
++    stats
+ }
+ 
+ /// One plane of [`video_written`], at window-B `address` (window-A `at`).
+-fn video_plane(address: u64, at: usize, plane: u32, set: u32) {
++fn video_plane(address: u64, at: usize, plane: u32, set: u32) -> Option<usize> {
+     crate::resource::with_textures_at(address, |found| {
+         if found.is_empty() {
+             add(VIDEO_NO_TEXTURE, 1);
+@@ -5284,12 +5294,14 @@ fn video_plane(address: u64, at: usize, plane: u32, set: u32) {
+                     "texture events: a video plane written back with no texture the title fills at its address"
+                 );
+             }
+-            return;
++            return None;
+         }
+-        if feed(address, found, Fill::Video { plane, set }, &VIDEO_COUNTS, 0) > 0 {
++        let immediate = feed(address, found, Fill::Video { plane, set }, &VIDEO_COUNTS, 0);
++        if immediate > 0 {
+             add(VIDEO_PLANES, 1);
+         }
+-    });
++        Some(immediate)
++    })
+ }
+ 
+ /// Whether `resource`'s host copy gets its contents at the title's events
+diff --git a/crates/larp-gpu/src/texevents/video_audit.rs b/crates/larp-gpu/src/texevents/video_audit.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..9e822e7632a0e5e1ed3e54d322c437891748358e
+--- /dev/null
++++ b/crates/larp-gpu/src/texevents/video_audit.rs
+@@ -0,0 +1,188 @@
++//! Optional coarse timing of the existing title video write-back hook.
++//! Decode has already completed when the hook is entered: neither a
++//! write-back receipt nor its cost measures decoder/audio/present duration.
++use super::VideoSkip;
++use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
++use std::sync::{Mutex, OnceLock};
++use std::time::Instant;
++
++pub fn enabled() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| std::env::var_os("LARP_VIDEO_WRITEBACK_AUDIT").is_some_and(|v| v == "1"))
++}
++
++/// Immediate feed results only. A missing host copy can be filled by its
++/// later creation; zero immediate copies is not proof of a lost video frame.
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
++pub struct VideoUploadStats {
++    pub planes: u64,
++    pub no_texture: u64,
++    pub immediate_planes: u64,
++    pub immediate_textures: u64,
++    pub same_set_as_last: bool,
++}
++
++impl VideoUploadStats {
++    pub(super) fn plane(&mut self, immediate: Option<usize>) {
++        self.planes += 1;
++        match immediate {
++            None => self.no_texture += 1,
++            Some(n) => {
++                self.immediate_planes += u64::from(n != 0);
++                self.immediate_textures = self.immediate_textures.saturating_add(n as u64);
++            }
++        }
++    }
++}
++
++#[derive(Clone, Copy, Debug)]
++pub enum VideoOutcome {
++    NullPlayer,
++    Skipped(VideoSkip),
++    Written(VideoUploadStats),
++}
++
++#[derive(Default)]
++struct Receipt {
++    calls: u64,
++    null: u64,
++    no_textures: u64,
++    not_playing: u64,
++    bad_set: u64,
++    writebacks: u64,
++    same_set: u64,
++    planes: u64,
++    no_texture: u64,
++    immediate_planes: u64,
++    immediate_textures: u64,
++    original_us: u64,
++    wrapper_us: u64,
++    max_original_us: u64,
++    max_wrapper_us: u64,
++    wrapper_over_16ms: u64,
++}
++
++impl Receipt {
++    fn add(&mut self, original: u64, wrapper: u64, outcome: VideoOutcome) {
++        self.calls += 1;
++        self.original_us = self.original_us.saturating_add(original);
++        self.wrapper_us = self.wrapper_us.saturating_add(wrapper);
++        self.max_original_us = self.max_original_us.max(original);
++        self.max_wrapper_us = self.max_wrapper_us.max(wrapper);
++        self.wrapper_over_16ms += u64::from(wrapper >= 16_000);
++        match outcome {
++            VideoOutcome::NullPlayer => self.null += 1,
++            VideoOutcome::Skipped(VideoSkip::NoTextures) => self.no_textures += 1,
++            VideoOutcome::Skipped(VideoSkip::NotPlaying) => self.not_playing += 1,
++            VideoOutcome::Skipped(VideoSkip::SetIndex) => self.bad_set += 1,
++            VideoOutcome::Written(s) => {
++                self.writebacks += 1;
++                self.same_set += u64::from(s.same_set_as_last);
++                self.planes = self.planes.saturating_add(s.planes);
++                self.no_texture = self.no_texture.saturating_add(s.no_texture);
++                self.immediate_planes = self.immediate_planes.saturating_add(s.immediate_planes);
++                self.immediate_textures = self.immediate_textures.saturating_add(s.immediate_textures);
++            }
++        }
++    }
++}
++
++static RECEIPT: Mutex<Option<Receipt>> = Mutex::new(None);
++static CONTENDED: AtomicU64 = AtomicU64::new(0);
++
++pub struct VideoWriteAudit {
++    began: Instant,
++    original_ended: Option<Instant>,
++}
++
++fn us(d: std::time::Duration) -> u64 {
++    d.as_micros().min(u128::from(u64::MAX)) as u64
++}
++
++impl VideoWriteAudit {
++    pub fn begin() -> Option<Self> {
++        enabled().then(|| Self { began: Instant::now(), original_ended: None })
++    }
++
++    pub fn original_finished(&mut self) {
++        self.original_ended = Some(Instant::now());
++    }
++
++    pub fn finish(self, outcome: VideoOutcome) {
++        let Some(mid) = self.original_ended else { return };
++        let original = us(mid.saturating_duration_since(self.began));
++        let wrapper = us(mid.elapsed());
++        // Do not delay playback to report timing. No logging or texture
++        // operations under this lock; the frame-statistics thread drains it.
++        if let Ok(mut slot) = RECEIPT.try_lock() {
++            slot.get_or_insert_with(Receipt::default).add(original, wrapper, outcome);
++        } else {
++            CONTENDED.fetch_add(1, Relaxed);
++        }
++    }
++}
++
++/// Drained with normal frame statistics, even when playback has stopped.
++/// A window reports completed hook calls, not decoded or presented FPS.
++pub(crate) fn line() {
++    if !enabled() {
++        return;
++    }
++    let (r, dropped) = {
++        let Ok(mut slot) = RECEIPT.try_lock() else { return };
++        (slot.take().unwrap_or_default(), CONTENDED.swap(0, Relaxed))
++    };
++    if r.calls == 0 && dropped == 0 {
++        return;
++    }
++    tracing::info!(
++        completed_calls = r.calls, contended_dropped = dropped, null_player = r.null,
++        skipped_no_textures = r.no_textures, skipped_not_playing = r.not_playing,
++        skipped_bad_set = r.bad_set, writebacks = r.writebacks, same_set_as_last = r.same_set,
++        requested_planes = r.planes, planes_without_texture = r.no_texture,
++        immediate_uploaded_planes = r.immediate_planes, immediate_uploaded_textures = r.immediate_textures,
++        original_cache_writeback_us = r.original_us, wrapper_after_original_us = r.wrapper_us,
++        max_original_us = r.max_original_us, max_wrapper_us = r.max_wrapper_us,
++        wrapper_ge_16ms = r.wrapper_over_16ms,
++        "video write-back audit: completed hooks, not decode/audio/present FPS"
++    );
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn receipt_distinguishes_skips_and_immediate_uploads_without_claiming_frame_loss() {
++        let mut s = VideoUploadStats { same_set_as_last: true, ..Default::default() };
++        s.plane(None);
++        s.plane(Some(0));
++        s.plane(Some(2));
++        assert_eq!(s, VideoUploadStats { planes: 3, no_texture: 1, immediate_planes: 1,
++            immediate_textures: 2, same_set_as_last: true });
++        let mut r = Receipt::default();
++        r.add(30, 200, VideoOutcome::NullPlayer);
++        r.add(20, 800, VideoOutcome::Skipped(VideoSkip::NoTextures));
++        r.add(10, 700, VideoOutcome::Skipped(VideoSkip::NotPlaying));
++        r.add(40, 600, VideoOutcome::Skipped(VideoSkip::SetIndex));
++        r.add(500, 19_000, VideoOutcome::Written(s));
++        assert_eq!((r.calls, r.null, r.no_textures, r.not_playing, r.bad_set, r.writebacks, r.same_set),
++            (5, 1, 1, 1, 1, 1, 1));
++        assert_eq!((r.planes, r.no_texture, r.immediate_planes, r.immediate_textures), (3, 1, 1, 2));
++        assert_eq!((r.original_us, r.wrapper_us, r.max_original_us, r.max_wrapper_us, r.wrapper_over_16ms),
++            (600, 21_300, 500, 19_000, 1));
++    }
++
++    #[test]
++    fn receipt_window_drain_does_not_carry_counts_and_saturates_total_time() {
++        let mut slot = Some(Receipt::default());
++        let r = slot.as_mut().unwrap();
++        r.add(u64::MAX, 15_999, VideoOutcome::Skipped(VideoSkip::NotPlaying));
++        r.add(1, 16_000, VideoOutcome::Written(VideoUploadStats::default()));
++        let drained = slot.take().unwrap();
++        assert_eq!((drained.calls, drained.original_us, drained.wrapper_over_16ms), (2, u64::MAX, 1));
++        let next = slot.get_or_insert_with(Receipt::default);
++        next.add(1, 0, VideoOutcome::NullPlayer);
++        assert_eq!((next.calls, next.original_us, next.not_playing, next.writebacks), (1, 1, 0, 0));
++    }
++}
