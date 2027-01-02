@@ -159,3 +159,7 @@ mandatory launcher backend/save tests, complete ordinary package and
 actual five-profile manifest. No external distribution. The manual camera
 alternate PSO remains isolated (no real shader identity); new bounded
 probe-colour experiment also remains isolated.
+
+## 30-leaf qualified internal package (2027-01-02 03:13 UTC)
+
+[Run 53236797392](https://github.com/cgz12345/vodka-legacy/actions/runs/53236797392), exact workflow 316cd2e1687e2104a8ddc95e1087e57edec6a0c1, artifact 18442281877. Outer SHA-256 `ab07f5d45bd9a482c331d6e4a4564abe3fbe3f1ee3a2f768b3eecd3a8949ec0e`, 15 CRC-valid files, inner package `679c9aad623cebb1037ca62fbef581936d097211d5d95af336c36a682b418087` matches SHA256SUMS, all 372 ZIP entries CRC-valid. Source commit `45dc55f12989b825d1a0c0524add48b02b9d4e83` tree `7dafaab42f85857219a74a86f2d526352f815855`; independently replayed all 30 leaves. Matching embedded BUILD-ID `45dc55f12989-20270102025751`, runtime SHA `dcc98bebc3ce8026bb84df797d06fce9c824227c73fe6abcbbb68cf596fa5f6f`, launcher SHA `126e65e4a6f2e2384f3319919a928e34313b6d7a680b3f24e3a95aac5a938e21`. Actual embedded five-profile manifest d498d82f64163aa6, 25,904 programs/profile. 180 exact GPU tests, 54 overlay, 5 application, 3 loader, 11 HLE, both setting catalogs, 571 frontend, 36 save-import and 41 other launcher source tests, diagnostics typecheck and ordinary full package succeeded. This is an unpublished engineering qualification, not physical GPU acceptance; official 0.10.2 unchanged.
