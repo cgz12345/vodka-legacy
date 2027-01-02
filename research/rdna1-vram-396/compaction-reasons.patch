@@ -1,0 +1,135 @@
+diff --git a/crates/larp-gpu/src/cardmem.rs b/crates/larp-gpu/src/cardmem.rs
+index b72b648..f8c3714 100644
+--- a/crates/larp-gpu/src/cardmem.rs
++++ b/crates/larp-gpu/src/cardmem.rs
+@@ -993,7 +993,7 @@ fn summary(level: u32, pool: u64, pool_budget: u64, refused: u64, f: Figures, in
+         });
+     let [paged, paging_refused, views_waited, queue_waits] = crate::residency::async_counts();
+     let [made, loaded, compiling, waiting] = crate::pipeline::host_counts();
+-    let [moved, moved_bytes, dropped, no_room] = crate::mips::compacted();
++    let ([moved, moved_bytes, dropped, no_room], [compact_no_fit, compact_rejected, compact_other]) = crate::mips::compacted_with_refusals();
+     let a = crate::hostmem::now();
+     let pools = a
+         .largest(crate::hostmem::Place::Card)
+@@ -1056,7 +1056,8 @@ fn summary(level: u32, pool: u64, pool_budget: u64, refused: u64, f: Figures, in
+         moved,
+         moved_mb = mb(moved_bytes),
+         dropped,
+-        no_room,
++        no_room, // Historical total of all relocation refusals, not VRAM exhaustion.
++        compact_no_fit, compact_rejected, compact_other,
+         pool_mb = mb(pool),
+         pool_budget_mb = mb(pool_budget),
+         refused,
+@@ -1410,7 +1411,7 @@ pub(crate) fn line(a: &crate::hostmem::Account, kept: u64) -> String {
+         format!(
+             "; the streamed textures' heaps: {blocks} blocks ({} MB pooled, {} MB of them taken), {} MB in heaps of one \
+              texture; compacted since the start: {moved} textures moved ({} MB), {dropped} kept ones dropped from \
+-             sparse heaps, {no_room} moves with no room",
++             sparse heaps, {no_room} moves refused",
+             mb(pooled),
+             mb(taken),
+             mb(all.saturating_sub(pooled)),
+diff --git a/crates/larp-gpu/src/mips.rs b/crates/larp-gpu/src/mips.rs
+index 2579c24..b58638f 100644
+--- a/crates/larp-gpu/src/mips.rs
++++ b/crates/larp-gpu/src/mips.rs
+@@ -3452,8 +3452,8 @@ const SPARSE_MILLI: u64 = 500;
+ const COMPACT_MOST_REFUSED: u32 = 4;
+ 
+ /// Since the start: textures moved and their bytes, kept ones dropped from
+-/// sparse heaps, moves refused.
+-static COMPACTED: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
++/// sparse heaps, and mutually exclusive refusal reasons (no fit, rejected, other).
++static COMPACTED: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+ 
+ #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+ enum CompactionMode {
+@@ -3610,7 +3610,30 @@ fn compaction_pressure(figures: Option<(crate::cardmem::Figures, u64)>, always:
+ /// textures moved, their bytes, kept textures dropped from sparse heaps,
+ /// moves refused for room.
+ pub(crate) fn compacted() -> [u64; 4] {
+-    std::array::from_fn(|i| COMPACTED[i].load(Relaxed))
++    compacted_with_refusals().0
++}
++
++/// Keep the historical total, but derive it from the same reason readings.
++/// Concurrent relocation may advance individual counters; the reported total
++/// always equals the three sampled buckets, without a second atomic update.
++pub(crate) fn compacted_with_refusals() -> ([u64; 4], [u64; 3]) {
++    compaction_snapshot(&COMPACTED)
++}
++
++fn compaction_snapshot(counters: &[AtomicU64; 6]) -> ([u64; 4], [u64; 3]) {
++    let reasons = std::array::from_fn(|i| counters[3 + i].load(Relaxed));
++    let [no_fit, rejected, other] = reasons;
++    ([counters[0].load(Relaxed), counters[1].load(Relaxed), counters[2].load(Relaxed),
++      no_fit.wrapping_add(rejected).wrapping_add(other)], reasons)
++}
++
++#[test]
++fn compaction_summary_retains_total_and_disjoint_refusal_reasons() {
++    let counters = [11, 4096, 7, 13, 17, 19].map(AtomicU64::new);
++    assert_eq!(compaction_snapshot(&counters), ([11, 4096, 7, 49], [13, 17, 19]));
++    counters[4].fetch_add(1, Relaxed);
++    assert_eq!(compaction_snapshot(&counters), ([11, 4096, 7, 50], [13, 18, 19]));
++    assert_eq!(compaction_snapshot(&[const { AtomicU64::new(0) }; 6]), ([0; 4], [0; 3]));
+ }
+ 
+ /// Diagnostics builds with `LARP_KEPT_CHECK=1` (read once): a change
+diff --git a/crates/larp-gpu/src/mips/maintenance.rs b/crates/larp-gpu/src/mips/maintenance.rs
+index c5ecba7..fb3b00d 100644
+--- a/crates/larp-gpu/src/mips/maintenance.rs
++++ b/crates/larp-gpu/src/mips/maintenance.rs
+@@ -153,10 +153,10 @@ fn prepare(caller: Caller) {
+         use crate::stream_receipts::{Metric, add};
+         add(Metric::CompactAttempts, 1);
+         let Some((texture, bytes)) = crate::texheap::relocate(host, old) else {
+-            COMPACTED[3].fetch_add(1, Relaxed);
+             // SAFETY: synchronous result of this thread's relocation. Take
+             // the reason before any unrelated allocator interaction.
+             let reason = Refusal::from_native(unsafe { larp_d3d12ma_last_refusal() });
++            COMPACTED[reason.summary_index()].fetch_add(1, Relaxed);
+             add(reason.metric(), 1);
+             return Err(reason);
+         };
+@@ -362,6 +362,16 @@ impl Refusal {
+         }
+     }
+ 
++    // One increment per failed relocation, as before. Other includes
++    // non-driver errors: the native shim does not guarantee a driver failure.
++    fn summary_index(self) -> usize {
++        match self {
++            Self::NoFit => 3,
++            Self::Rejected => 4,
++            Self::Driver => 5,
++        }
++    }
++
+     fn metric(self) -> crate::stream_receipts::Metric {
+         use crate::stream_receipts::Metric;
+         match self {
+@@ -842,15 +852,16 @@ mod tests;
+ #[test]
+ fn streaming_receipts_compaction_native_refusal_preserves_retry_policy() {
+     use crate::stream_receipts::Metric;
+-    for (raw, delay, metric) in [
+-        (1, 16, Metric::CompactNoFit),
+-        (2, 8, Metric::CompactRejected),
+-        (0, 0, Metric::CompactDriver),
+-        (u32::MAX, 0, Metric::CompactDriver),
+-        (99, 0, Metric::CompactDriver),
++    for (raw, delay, metric, index) in [
++        (1, 16, Metric::CompactNoFit, 3),
++        (2, 8, Metric::CompactRejected, 4),
++        (0, 0, Metric::CompactDriver, 5),
++        (u32::MAX, 0, Metric::CompactDriver, 5),
++        (99, 0, Metric::CompactDriver, 5),
+     ] {
+         let reason = Refusal::from_native(raw);
+         assert_eq!(reason.retry_after(), delay);
+         assert_eq!(reason.metric() as usize, metric as usize);
++        assert_eq!(reason.summary_index(), index);
+     }
+ }
