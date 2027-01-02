@@ -1,0 +1,70 @@
+{
+  "schema": 1,
+  "id": "vodka-v100-20270102-0102-45leaf",
+  "kind": "vodka_v100_benchmark",
+  "state": "ready",
+  "candidate": {
+    "branch": "vodka-continued-dev",
+    "wrapper_commit": "32be23b9de345d044761e5e461323551b3b47e95",
+    "source_tree": "c0c38b1be114f5d8cb60ab101e558cfa03aef628",
+    "artifact_id": 18463700521,
+    "artifact_url": "https://github.com/cgz12345/vodka-legacy/actions/runs/53288078782/artifacts/18463700521",
+    "artifact_sha256": "e801c5061b3c6cbe6f05cf7a52368f4168adb9961c0ddf14c447562c831df318",
+    "zip_sha256": "3e339394dc080a8b0bd69faba81f300771371f555a20f6a24cf9b80722ebbf27",
+    "build_id": "3bb69a3a61cf-20270102111857",
+    "status": "Unpublished internal 0.10.2-derived 45-leaf candidate. Exact CI and five actual 25,904-entry cache profiles passed; no physical acceptance. Only for this authorized local tester, not player distribution."
+  },
+  "baseline": "A official v0.10.2 https://github.com/cgz12345/vodka-legacy/releases/tag/v0.10.2 ; ordinary vodka-continued-win64.zip SHA-256 530f0d82f8d3a1271c2cee03a1c60bfa8c6cf98e9ee8a8b4bc2b223ac50da8dd ; BUILD-ID 31f52fbb7c9f-20261231212525. B exact candidate above.",
+  "test": {
+    "resolution": "1920x1080 with identical actual internal extent in A and B",
+    "upscaler": "XeSS Balanced",
+    "frame_generation": "off",
+    "route": "One existing owner-authorized save COPY, same ordinary stable camera and route, same settings/weather/time. Prefer Jason's daytime bedroom if already accessible; if not, record bedroom coverage absent and use a familiar stable scene. Warm pipeline and scene, capture 60 seconds native cadence with a brief identical camera movement. One run each. In bedroom record whether bed, walls, windowsill and floor are unusually bright, without resetting lighting. If a black window, device loss, hang or crash occurs stop; do not attempt B after unsafe A.",
+    "measure_seconds": 60,
+    "min_runs": 1,
+    "preferred_runs": 1,
+    "groups": [
+      "A exact official v0.10.2 default no RT / FG off",
+      "B exact 45-leaf candidate default no RT / FG off"
+    ],
+    "A_env": {
+      "LARP_RT": "off",
+      "LARP_RT_MISS": "1",
+      "LARP_FRAME_GENERATION": "off",
+      "LARP_D3D12_DRED": "0",
+      "LARP_CARD_TIMES": "0"
+    },
+    "B_env": {
+      "LARP_RT": "off",
+      "LARP_RT_MISS": "1",
+      "LARP_FRAME_GENERATION": "off",
+      "LARP_D3D12_DRED": "0",
+      "LARP_CARD_TIMES": "0"
+    },
+    "metrics": [
+      "verified package SHA-256 and BUILD-ID, exact driver/adapter in redacted local report",
+      "actual render and output resolution, selected backend, scene and warm cache receipts",
+      "native FPS, 1% low, P99 frame interval, freeze/stall count",
+      "normal exit or exact crash/removal state",
+      "matched visual comparison by owner; bed/windowsill/floor only if real scene covered"
+    ],
+    "proof": [
+      "Both groups must use exact package and separate authorized save/cache copies; no experimental switches, no shader mods, same normal configuration. Cache/first-run compilation not a measured FPS sample.",
+      "Record native not generated FPS. If group identity/settings/scene differ, report incomparable, not a performance improvement.",
+      "Keep screenshot originals local. A visible bed in actual Jason bedroom is required for a bedroom claim; no inference from exterior or automated pixel similarity.",
+      "No new full release eligibility claim, no proof for other GPUs. If A or B fails, preserve exact redacted logs and do not retry."
+    ],
+    "visual_targets": [
+      "Jason bedroom bed/cover if present",
+      "window sill and nearby walls/floor at fixed pose",
+      "moving camera highlights and ordinary scene geometry"
+    ],
+    "rules": [
+      "Only authorized WorkBuddy, one idle GPU test at a time; never use Codex, override permission prompts, interrupt active owner/other workloads, or start if owner/tester permission is uncertain.",
+      "Check current task claims; do not duplicate already claimed tasks. If baseline stability, trusted runtime, local copy, adequate disk or idle GPU unavailable, mark blocked. No new download beyond exact packages/ordinary trusted runtime setup.",
+      "No experimental flags, no switching driver, no restart, no deliberate OOM/hang reproduction, no original save changes, no repeated reruns; abort on crash, hang or owner activity.",
+      "Upload only redacted project report and relevant metrics/log excerpts; no screenshots, title buffers, raw assets, save files or personal data. No public distribution, release/tag/default branch changes."
+    ]
+  },
+  "report_path": "workbuddy/results/vodka-v100-20270102-0102-45leaf/REPORT.md"
+}
