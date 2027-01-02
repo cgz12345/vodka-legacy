@@ -55,6 +55,10 @@ jobs:
             research/upstream-beta2-driver-retry
             research/upstream-beta2-map-trigger
             research/upstream-beta2-pso-oom
+            research/upstream-1272-shareable-log
+            research/upstream-1273-save-bounds
+            research/upstream-1274-local-save-search
+            research/upstream-1275-relay
             research/release-0100/translation
       - uses: actions/download-artifact@v4
         with:
@@ -124,7 +128,11 @@ jobs:
             @{ Path='research/damaged-slot-1258/quarantine-corrected.patch'; Sha='c8cefe0808523c21c2da09792fed20c74fe5ba88043aa7e8558d4c748cedfebd'; Tree='f27bf74a48f47e742e95b5520812f802d8dd14a8' },
             @{ Path='research/upstream-beta2-driver-retry/driver-retry.patch'; Sha='f18eeaf0d43d59de661425fea10b871843cbce3db3d08be0deafabd58528dcfe'; Tree='07b8c42ebb51b7d35a24bd1efe044ebc8c6ed5bf' },
             @{ Path='research/upstream-beta2-map-trigger/map-trigger.patch'; Sha='495ee339f0c9f64e91b98c23cf01b0a589dd4fc33f1ce2f9e5aa37e1ac59ef85'; Tree='ad523483fbb5b79673b169c1c9627654e90586b5' },
-            @{ Path='research/upstream-beta2-pso-oom/pso-oom.patch'; Sha='dac5ef3da5c4ea2febc0e15387c98c79f9e63be8e04ca8b3581c27310bb58874'; Tree='ce64d732ebe2773beee8a1e1547d321ad388b140' }
+            @{ Path='research/upstream-beta2-pso-oom/pso-oom.patch'; Sha='dac5ef3da5c4ea2febc0e15387c98c79f9e63be8e04ca8b3581c27310bb58874'; Tree='ce64d732ebe2773beee8a1e1547d321ad388b140' },
+            @{ Path='research/upstream-1272-shareable-log/privacy.patch'; Sha='041187b97fb3d555be79a0406eac7edff66e845565a3cf6c0aa1d6be10cd7b9d'; Tree='1d1fae1b003c1bf5f06d4eff89ad522a08634246' },
+            @{ Path='research/upstream-1273-save-bounds/save-bounds.patch'; Sha='3c3b83a04d520c09af6b52a020b10b6465fa86b9b1f19c59d8884399f1347298'; Tree='86b2be0d1c3fbbe98908a64a19689a6ed8b784a5' },
+            @{ Path='research/upstream-1274-local-save-search/local-saves-cumulative.patch'; Sha='aae65de3011fa2b1ec48621f4bfe2fb0a6926773e8b51f9e1017b7f620e94efc'; Tree='255a69038cf0446bc17ceab5371d7b6878b81b6c' },
+            @{ Path='research/upstream-1275-relay/relay.patch'; Sha='76474383bb956900695ce5637d38da59fdba5a7d3f73ce6dfbc1c1a2799ef6dd'; Tree='d8173dde3d3969ce3ee137106156c0104e21bfb3' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
@@ -468,8 +476,25 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if (-not (Select-String -Path ../../launcher-save-tests.log -SimpleMatch 'normal_play_keeps_changed_raw_snapshots_without_overwriting_or_touching_active_saves ... ok')) { throw 'Auto-backup regression missing' }
           if (-not (Select-String -Path ../../launcher-save-tests.log -SimpleMatch 'archived_damaged_slot_is_not_a_live_or_unusable_import_container ... ok')) { throw 'Damaged-slot scanner regression missing' }
+          foreach ($test in @('oversized_discovery_records_are_refused_without_touching_saves', 'backup_records_are_bounded_and_do_not_hide_valid_siblings', 'backup_file_comparison_checks_eof_with_bounded_buffers', 'backup_comparison_handles_deep_trees_with_small_stack')) {
+            if (-not (Select-String -Path ../../launcher-save-tests.log -SimpleMatch "$test ... ok")) { throw "Required bounded save regression missing: $test" }
+          }
           cargo test --locked --manifest-path src-tauri/Cargo.toml pcsetup::sources::tests -- --test-threads=1 2>&1 | Tee-Object -FilePath ../../launcher-source-tests.log
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($test in @('automatic_walk_refuses_disallowed_components_and_link_targets_before_opening', 'automatic_reader_does_not_open_linked_profile_or_nested_mount_simulation', 'chosen_save_folders_resolve_to_the_data_root', 'folders_of_other_launcher_copies_are_searched')) {
+            if (-not (Select-String -Path ../../launcher-source-tests.log -SimpleMatch "$test ... ok")) { throw "Required local path regression missing: $test" }
+          }
+          foreach ($suite in @('diagnostics::redact::tests','process::output::tests','diagnostics::tests')) {
+            cargo test --locked --manifest-path src-tauri/Cargo.toml $suite -- --test-threads=1 2>&1 | Tee-Object -FilePath ../../privacy-tests.log -Append
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          foreach ($test in @('shareable_log_account_paths_are_scrubbed_in_native_and_wine_forms','shareable_logs_drop_account_names_but_preserve_raw_history','colored_logs_match_plain_queries_without_changing_evidence')) {
+            if (-not (Select-String -Path ../../privacy-tests.log -SimpleMatch "$test ... ok")) { throw "Required shareable log regression missing: $test" }
+          }
+          node --test ../relay/worker.test.js 2>&1 | Tee-Object -FilePath ../../relay-tests.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path ../../relay-tests.log -SimpleMatch 'invalid senders cannot evict the independent shared worker rate limit')) { throw 'Required relay regression missing' }
+
           cargo test --locked --manifest-path src-tauri/Cargo.toml cache_disk_full_requires_exact_current_cache_write_warning -- --test-threads=1 2>&1 | Tee-Object -FilePath ../../launcher-source-tests.log -Append
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if (-not (Select-String -Path ../../launcher-source-tests.log -SimpleMatch 'cache_disk_full_requires_exact_current_cache_write_warning ... ok')) { throw 'Cache disk-full receipt regression missing' }
@@ -532,4 +557,6 @@ jobs:
             launcher-frontend-tests.log
             launcher-save-tests.log
             launcher-source-tests.log
+            privacy-tests.log
+            relay-tests.log
           if-no-files-found: error
