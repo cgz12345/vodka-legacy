@@ -1,0 +1,80 @@
+name: Unpublished Legacy anisotropy help 1310
+on:
+  workflow_dispatch:
+  push:
+    branches: [vodka-continued-dev]
+    paths: ['.github/workflows/0102-aniso-help-1310.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify-help:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: research/upstream-1310-aniso-help
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify exact source and text-only patch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.10.2 --repo $env:GITHUB_REPOSITORY --pattern vodka-legacy-v0.10.2-source.zip --dir .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $zip = 'vodka-legacy-v0.10.2-source.zip'
+          if ((Get-FileHash $zip).Hash.ToLowerInvariant() -cne '8b237914d25aefcf44ef7c0eafc6e24d3936a750149442df442d6872a6827ea2') { throw 'Archive digest mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath source
+          git -C source init -q
+          git -C source config core.autocrlf false
+          git -C source add -f -- .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $exec = @('linux/build-native.sh','linux/build.sh','linux/common.sh','linux/fetch-ffx.sh','linux/run.sh','linux/setup.sh','linux/tests/fetch-ffx.sh','linux/tests/launcher.sh')
+          git -C source update-index --chmod=+x -- $exec
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((git -C source write-tree) -cne '64254516e68f8eda12054fb2be9fb9eebf2bf8f0') { throw 'Archive tree mismatch' }
+          git -C source config user.name 'Vodka Legacy CI'
+          git -C source config user.email 'ci@example.invalid'
+          git -C source commit --no-gpg-sign -qm 'Exact 0.10.2 stock'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path source/launcher/src/pages/settings/copy.ts -SimpleMatch 'Keeps roads, floors and walls sharp')) { throw 'Stock help not present' }
+          $patch = (Resolve-Path 'research/upstream-1310-aniso-help/aniso-copy.patch').Path
+          if ((Get-FileHash $patch).Hash.ToLowerInvariant() -cne 'ebc7ed27118a5f2f4d28afc30256b5846eaaf14b6e7bcc21ee4d6dc0a8584769') { throw 'Patch digest mismatch' }
+          git -C source apply --index --whitespace=error-all $patch
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((git -C source write-tree) -cne '98ec357380b68ace66c6e9202105188d4fd93115') { throw 'Patched tree mismatch' }
+          git -C source diff --cached --check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git -C source diff --cached --exit-code -- crates/larp-gpu/src/sampler.rs crates/larp-gpu/src/pipeline/samplers.rs
+          if ($LASTEXITCODE) { throw 'Sampler behavior must not change' }
+          git -C source commit --no-gpg-sign -qm 'Internal clarified anisotropy help'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git -C source rev-parse HEAD 'HEAD^{tree}' | Set-Content source-identity.txt
+      - name: Localized frontend and build regression
+        run: |
+          Push-Location source/launcher
+          npm install --global pnpm@11.21.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pnpm install --frozen-lockfile
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pnpm build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pnpm test 2>&1 | Tee-Object -FilePath ../../frontend-tests.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Pop-Location
+          if (-not (Select-String -Path frontend-tests.log -SimpleMatch 'anisotropy help preserves Legacy filter scope and never falls back to English')) { throw 'Required locale regression missing' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: internal-aniso-help-1310-${{ github.sha }}
+          path: |
+            source-identity.txt
+            frontend-tests.log
+          if-no-files-found: error
