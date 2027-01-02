@@ -46,6 +46,7 @@ jobs:
             research/dred-mismatch-1244
             research/thin-submission-347
             research/subrender-crash-347
+            research/video-writeback-18
             research/release-0100/translation
       - uses: actions/download-artifact@v4
         with:
@@ -105,7 +106,9 @@ jobs:
             @{ Path='research/fsr-reset-audit-388/reset-audit.patch'; Sha='29f6c958a8dbf9c6f29a3d913862357bfcf92fb3ffb7bc8d0e5b8156c5d78d13'; Tree='879b907e19f07ff872e457576b998805e3e6a134' },
             @{ Path='research/dred-mismatch-1244/window.patch'; Sha='9e08537e0ac8d68e5adf0ddfec2e9aada853345ec65ff7f9bf577ad06f40013f'; Tree='2dc84b91c6e58f88cc3da1b8c7a59ac75d06c056' },
             @{ Path='research/thin-submission-347/thin-audit.patch'; Sha='d7841ed6897591765ac48a54213e7fbd134f5a27470479b4f6cfd02ac5f9fb06'; Tree='2ac7a509a814ab55caafaab35252ffecb2dc6dc4' },
-            @{ Path='research/subrender-crash-347/context.patch'; Sha='d275fb48be27d912a537241791d4c5903504edffa3c6786cc36848c7a7006d7f'; Tree='135400109e19bea78d32843ebce58a6160c29b0f' }
+            @{ Path='research/subrender-crash-347/context.patch'; Sha='d275fb48be27d912a537241791d4c5903504edffa3c6786cc36848c7a7006d7f'; Tree='135400109e19bea78d32843ebce58a6160c29b0f' },
+            @{ Path='research/video-writeback-18/audit.patch'; Sha='cbd8c993f8b77fa8c9cef16f6b9ab7d3c8b7b8a71fcee7cbc9394e3afda8852f'; Tree='f43ba6f38389b6c4ffccae0dbf76753cece641ac' },
+            @{ Path='research/video-writeback-18/warp-test.patch'; Sha='68075775131158f6c0ab9d1e15325af22fd77b1a433ac141759f0f5861a518a1'; Tree='964d0b43e29f04487b2e564a70189bb0c76c5db7' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
@@ -264,6 +267,11 @@ jobs:
             'list::native_full_copy_receipt_distinguishes_self_copy_from_geometry',
             'fsr::history::tests::balanced_dispatch_capacity_is_not_backing_texture_extent',
             'vendor::user_ngx_sr_route_never_changes_native_or_wine_policy',
+            'texevents::video_audit::tests::receipt_distinguishes_skips_and_immediate_uploads_without_claiming_frame_loss',
+            'texevents::video_audit::tests::receipt_window_drain_does_not_carry_counts_and_saturates_total_time',
+            'resource::placed_unmap_tests::video_reused_set_uploads_fresh_bytes_to_both_objects_with_audit_on_or_off',
+            'texevents::registry_tests::deferred_reads_keep_address_order_and_drain_in_submission_order',
+            'texevents::registry_tests::drain_and_shard_publish_same_address_reads_in_fifo_order',
             'texevents::texture_arena_pressure_only_gates_speculation_and_unused_reserves',
             'texevents::arena_tests::a_cut_short_of_room_takes_a_spare_then_waits_then_makes',
             'texevents::arena_tests::early_ahead_asks_at_a_quarter_and_tops_the_spares_up',
@@ -297,6 +305,11 @@ jobs:
             if ($rc) { exit $rc }
             if (-not (Select-String -Path ../one-runtime-test.log -SimpleMatch "test $test ... ok") -or -not (Select-String -Path ../one-runtime-test.log -SimpleMatch 'test result: ok. 1 passed; 0 failed; 0 ignored')) { throw "Exact test missing: $test" }
           }
+      - name: Typecheck diagnostic title application with existing video counters
+        working-directory: source
+        run: |
+          cargo check --locked -p larp --bin vodka --features diagnostics 2>&1 | Tee-Object -FilePath ../diagnostics-check.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Exact allocation-free exception reporting and scoped context
         working-directory: source
         env:
@@ -427,6 +440,7 @@ jobs:
             source-identity.txt
             shader-key-equality.log
             overlay-tests.log
+            diagnostics-check.log
             runtime-test.log
             owned-release-tests.log
             loader-tests.log
