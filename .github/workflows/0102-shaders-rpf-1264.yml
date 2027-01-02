@@ -44,7 +44,7 @@ jobs:
           git -C source commit --no-gpg-sign -qm 'Exact archived 0.10.2 release source'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $patches = @(
-            @{ Path='research/video-writeback-18/preflight.patch'; Sha='7892b227962fdc387e89e3ba14958536a9ae130089de65d8b6c95f504d190341'; Tree='7b4e3087dcef7aa7bc4154ae3d4ea6f9f6f6bc56' }
+            @{ Path='research/shaders-rpf-1264/preflight.patch'; Sha='7892b227962fdc387e89e3ba14958536a9ae130089de65d8b6c95f504d190341'; Tree='7b4e3087dcef7aa7bc4154ae3d4ea6f9f6f6bc56' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
