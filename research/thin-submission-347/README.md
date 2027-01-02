@@ -85,3 +85,8 @@ independent replay/reverse and whitespace checks passed.
 No repeat user/player crash test requested. Await isolated Windows CI
 and then a naturally authorized later profiling session; no release or
 external candidate distribution.
+
+
+### Independent qualification receipt
+
+[Run 53226939789](https://github.com/cgz12345/vodka-legacy/actions/runs/53226939789) passed all seven exact runtime regressions, all 54 overlay tests, and ordinary title application typecheck. Downloaded artifact 18436813209 CRC (four entries) verified; SHA-256 `d50d0f10d41d092b0b1d1391c1539686886b03f4e57fbf6370a48dd8ac80c5e7`, source `78c91623434216f0fc99b8ddac2f60558d31ec6b`, tree `d4b1adafc892a17995da9f4ce749b08163b83d8c`. Logs and source identity only; not a hardware or performance test. Appended to the independent 25-leaf qualification only after the previous exact 23-leaf package passed.
