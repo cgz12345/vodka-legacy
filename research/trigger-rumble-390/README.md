@@ -31,3 +31,45 @@ the identical candidate. Check engine/brake/road vibration, body-only
 events, pause/menu, zero slider, mute/unmute, disconnect and reconnect.
 Do not claim improved overall vibration or distribute this candidate
 before authorization and physical results.
+
+## Exact released source comparison: body-strength regression
+
+Compared the two official source assets, not the wrapper trees:
+
+- v0.9.2-a archive SHA-256 `e89ff4acd5aa9f2ef1ec01fa97a94baba40411dbb10c20211395bb3898006fc4`
+- v0.10.2 archive SHA-256 `8b237914d25aefcf44ef7c0eafc6e24d3936a750149442df442d6872a6827ea2`
+
+The native DS4 output conversion and HID report functions are text-identical.
+SHA-256 of the UTF-8 functions (LF, no final newline):
+
+| Function in gameinput/playstation.rs | Both versions |
+|---|---|
+| motor_speeds | `fa55a9105965c1216a8c76c92cbc5dff89054258924f804e35baf0e5b87d9d23` |
+| rumble_report_with_lightbar | `472b628b88ae116767697ed52f4f145779dee3cdca19536c8b3cb18bddac176e` |
+
+The stock title callback still clamps the two body floats independently to
+0..1, multiplies by 65535 and casts to u16. The same Sony worker calls
+`motor_speeds`, which returns the body pair unchanged for DS4 and applies
+actuator strength only for DualSense. The old callback already dropped the
+trigger levels when publishing its body request; it did forward them to the
+PlayStation adaptive-trigger hook, but that is not hardware trigger rumble
+on a DS4. Consequently the trigger fallback is a proposed enhancement, not
+proof that stock 0.9.2-a physically drove four DS4 motors or that the new
+body algorithm caused the weaker effect.
+
+Real changes include the packed atomic-to-mutex four-channel mailbox, SDL
+per-device trigger capability/slot binding and independent hold/stop timing,
+plus the haptics startup policy: 0.9.2-a attempted PS5 PadHaptics group gain
+on the exact title; 0.10.2 attempts it only when forced on or a DualSense is
+present at startup, and otherwise uses the Xbox group's +8 dB actuator
+playback compensation. The Sony worker's audio-carried branch explicitly
+requires DualSense, so the latter does not by itself explain weaker DS4
+motor bytes. Do not replace this policy globally or multiply all body
+levels without evidence.
+
+If the regression remains after the opt-in trigger fallback, compare the
+same physical DS4 USB route, source/backend choice, title vibration strength
+and actual body/trigger callback versus outgoing motor levels in both exact
+release versions. Reported road/brake sensations cannot distinguish title
+requests from driver/backend response or scheduling. No hardware test has
+been performed and no new community test was requested.
