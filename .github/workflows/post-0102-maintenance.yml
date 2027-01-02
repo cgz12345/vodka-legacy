@@ -43,6 +43,7 @@ jobs:
             research/sr-switch-gate-389
             research/xess-render-clock-18
             research/fsr-reset-audit-388
+            research/dred-mismatch-1244
             research/release-0100/translation
       - uses: actions/download-artifact@v4
         with:
@@ -99,7 +100,8 @@ jobs:
             @{ Path='research/sr-switch-gate-389/sr-switch.patch'; Sha='5574bc10c178acbc2077bd739fa67909ae53e9b01d261764aaf149d0935870bd'; Tree='c344b207a6a31678b32b07df45c5bc015951ae64' },
             @{ Path='research/xess-render-clock-18/cumulative.patch'; Sha='14069d04229c643bcb9f94f9fd216d33abc9032288be57e11349aa31c9aae953'; Tree='bec7641849008cfd7ef2283cb031b432347bf7db' },
             @{ Path='research/xess-render-clock-18/provenance-cumulative.patch'; Sha='0d15a29b35c7f5e68dcc92a2218a6b0bd966cb88a6f5d47cf4b010fdbe790181'; Tree='40c766b50b087ce99715cdc8e1dd3240e35f4336' },
-            @{ Path='research/fsr-reset-audit-388/reset-audit.patch'; Sha='29f6c958a8dbf9c6f29a3d913862357bfcf92fb3ffb7bc8d0e5b8156c5d78d13'; Tree='879b907e19f07ff872e457576b998805e3e6a134' }
+            @{ Path='research/fsr-reset-audit-388/reset-audit.patch'; Sha='29f6c958a8dbf9c6f29a3d913862357bfcf92fb3ffb7bc8d0e5b8156c5d78d13'; Tree='879b907e19f07ff872e457576b998805e3e6a134' },
+            @{ Path='research/dred-mismatch-1244/window.patch'; Sha='9e08537e0ac8d68e5adf0ddfec2e9aada853345ec65ff7f9bf577ad06f40013f'; Tree='2dc84b91c6e58f88cc3da1b8c7a59ac75d06c056' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
@@ -131,6 +133,13 @@ jobs:
           cargo test --locked -p larp-overlay 2>&1 | Tee-Object -FilePath ../overlay-tests.log
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $tests = @(
+            'host::dred_mismatch_windows_are_bounded_and_never_assign_unpaired_markers',
+            'host::dred_markers_never_attribute_a_truncated_history_to_another_shader',
+            'host::zero_breadcrumbs_do_not_attribute_a_hang_to_queued_work',
+            'host::dred_reads_are_bounded_and_reject_invalid_addresses',
+            'host::removal_report_tests::breadcrumb_ops_and_allocations_are_named',
+            'host::removal_report_tests::work_in_flight_is_bounded_by_enhanced_barriers_too',
+            'host::removal_report_tests::a_stop_at_back_to_back_barriers_shows_the_work_before_them',
             'xess::producer::tests::token_class_and_recording_thread_evidence_preserves_render_sequence',
             'xess::producer::tests::packed_render_stamp_atomicity',
             'fsr::history::tests::fsr_request_audit_separates_title_latch_time_and_success',
