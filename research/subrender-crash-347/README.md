@@ -66,3 +66,8 @@ individual CI and previous package are verified.
 No crash induced in actual game, no new release, no claim of root fix or
 performance improvement. Future ordinary play logs can distinguish actual
 running phase and resolved worker settings if the opt-in diagnostic is used.
+
+
+### Independent qualification receipt
+
+[Run 53227624324](https://github.com/cgz12345/vodka-legacy/actions/runs/53227624324) passed the three exact loader tests (including no-heap reporting) and three exact application scheduler tests plus app typecheck. Downloaded artifact 18436879663 all four CRCs verified; SHA-256 `2709ce3b2e7b4e3f8a34a28ef9f27bfd5fc3b21607129dde3c3a4beb544ad7cc`, source `4205df79e358aa36aab6666827cb34c0d3bd2fd0`, tree `a41e38e25e5c42aa232d6fab8790ee45538263f4`. This measures synthetic behavior; it has not identified the bad pointer or fixed the crash. Appended to the internal 25-leaf qualification only after the 23-leaf baseline passed.
