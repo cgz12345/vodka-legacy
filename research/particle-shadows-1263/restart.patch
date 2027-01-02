@@ -1,5 +1,5 @@
 diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
-index 4eba170..c879f95 100644
+index 4eba170..22e08a3 100644
 --- a/crates/larp-game/src/settings.rs
 +++ b/crates/larp-game/src/settings.rs
 @@ -1855,7 +1855,7 @@ pub const SETTINGS: &[Setting] = &[
@@ -11,7 +11,7 @@ index 4eba170..c879f95 100644
      untested("shadow_soft_shadows", "Soft shadows", "Soft shadows.", 0x5ac, Kind::I32, QUALITY, When::Reset),
      untested("sharpen_intensity", "Sharpening strength (adv.)", "A second sharpening strength, of the advanced part; no reader of it was found.", 0x5b4, Kind::F32, &[c("0", 0.0), c("0.25", 0.25), c("0.5", 0.5), c("0.75", 0.75), c("1", 1.0), c("1.25", 1.25), c("1.5", 1.5), c("2", 2.0)], When::Now),
      untested("ssro_sample_count", "Screen-space samples", "Samples of the screen-space reflection and occlusion.", 0x5b8, Kind::I32, &[c("1", 1.0), c("2", 2.0), c("4", 4.0), c("8", 8.0)], When::Now),
-@@ -3086,6 +3086,16 @@ mod tests {
+@@ -3086,6 +3086,19 @@ mod tests {
          }
      }
  
@@ -19,7 +19,10 @@ index 4eba170..c879f95 100644
 +    fn particle_shadows_catalog_requires_restart_without_changing_choices() {
 +        let def = SETTINGS.iter().find(|s| s.key == "shadow_particle_shadows").unwrap();
 +        assert_eq!(def.target, Target::Field { at: 0x5a9, kind: Kind::Bool });
-+        assert!(def.at_launch());
++        // at_launch denotes output-size environment variables, not restart
++        // timing. Particle shadows must stay a persisted INI field.
++        assert!(!def.at_launch());
++        assert!(def.env.is_none());
 +        assert!(matches!(def.when, When::Start(_)));
 +        assert_eq!(def.choices.iter().map(|c| (c.text, c.value)).collect::<Vec<_>>(),
 +            [("off", 0.0), ("on", 1.0)]);
@@ -144,7 +147,7 @@ index 51861b9..066ff86 100644
      assert.equal(pro.reflex, nvidia ? 'boost' : 'default')
      assert.equal(app.experimentalOverrides().length, 0)
 diff --git a/native/crates/larp-game/src/settings.rs b/native/crates/larp-game/src/settings.rs
-index 26a69cf..438eafa 100644
+index 26a69cf..9ab899a 100644
 --- a/native/crates/larp-game/src/settings.rs
 +++ b/native/crates/larp-game/src/settings.rs
 @@ -944,7 +944,7 @@ pub const SETTINGS: &[Setting] = &[
@@ -156,7 +159,7 @@ index 26a69cf..438eafa 100644
      untested("shadow_soft_shadows", "Soft shadows", "Soft shadows.", 0x5ac, Kind::I32, QUALITY, When::Reset),
      untested("sharpen_intensity", "Sharpening strength (adv.)", "A second sharpening strength, of the advanced part; no reader of it was found.", 0x5b4, Kind::F32, &[c("0", 0.0), c("0.25", 0.25), c("0.5", 0.5), c("0.75", 0.75), c("1", 1.0), c("1.25", 1.25), c("1.5", 1.5), c("2", 2.0)], When::Now),
      untested("ssro_sample_count", "Screen-space samples", "Samples of the screen-space reflection and occlusion.", 0x5b8, Kind::I32, &[c("1", 1.0), c("2", 2.0), c("4", 4.0), c("8", 8.0)], When::Now),
-@@ -993,6 +993,16 @@ mod tests {
+@@ -993,6 +993,19 @@ mod tests {
          lines
      }
  
@@ -164,7 +167,10 @@ index 26a69cf..438eafa 100644
 +    fn particle_shadows_catalog_requires_restart_without_changing_choices() {
 +        let def = SETTINGS.iter().find(|s| s.key == "shadow_particle_shadows").unwrap();
 +        assert_eq!(def.target, Target::Field { at: 0x5a9, kind: Kind::Bool });
-+        assert!(def.at_launch());
++        // at_launch denotes output-size environment variables, not restart
++        // timing. Particle shadows must stay a persisted INI field.
++        assert!(!def.at_launch());
++        assert!(def.env.is_none());
 +        assert!(matches!(def.when, When::Start(_)));
 +        assert_eq!(def.choices.iter().map(|c| (c.text, c.value)).collect::<Vec<_>>(),
 +            [("off", 0.0), ("on", 1.0)]);
