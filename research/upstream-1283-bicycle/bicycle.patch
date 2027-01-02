@@ -1,0 +1,203 @@
+diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+index 0b5a37e..f420236 100644
+--- a/crates/larp-hle/src/modules/gameinput/mnk.rs
++++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
+@@ -2072,7 +2072,12 @@ fn foot_caps(layout: PadLayout) -> larp_game::prompts::KeyCapLayout {
+     KeyCapLayout::foot(|source| layout.source(source))
+ }
+ 
++#[cfg(test)]
+ fn driving_caps(b: &Bindings, seat: Seat, layout: PadLayout) -> larp_game::prompts::KeyCapLayout {
++    vehicle_caps(b, seat, layout, false)
++}
++
++fn vehicle_caps(b: &Bindings, seat: Seat, layout: PadLayout, bicycle: bool) -> larp_game::prompts::KeyCapLayout {
+     // Boats free the handbrake binding. If it becomes the first usable fire
+     // key, reuse its prebuilt cap at the actual fire destination.
+     let boat_fire = seat == Seat::BoatDriver && b.handbrake != 0
+@@ -2085,6 +2090,7 @@ fn driving_caps(b: &Bindings, seat: Seat, layout: PadLayout) -> larp_game::promp
+         // Raw stick bindings are not routed through the dedicated Horn action.
+         10 if b.horn == 0 => Some(10),
+         6 if seat == Seat::BoatDriver || b.handbrake == 0 => None,
++        12 if bicycle && seat == Seat::Driver => None,
+         _ => Some(layout.source(source)),
+     }, literal)
+ }
+@@ -2855,6 +2861,7 @@ struct GameplayControls {
+     blocked_triggers: [bool; 2],
+     sprint_tap_release: bool,
+     aircraft_native_yaw: bool,
++    bicycle: bool,
+ }
+ 
+ // Read from the original mask, so swaps and cycles cannot cascade.
+@@ -2928,7 +2935,9 @@ fn eval_pad_at(
+     // while keeping steering, throttle and brake available.
+     let driving_buttons = driving && !radial_wheel;
+     let driving_shortcuts = routes_driving(seat, in_world, radial_wheel, quick_nav_held, cinematic);
+-    ramp.select(seat, gameplay_controls.layout.source(12), driving_shortcuts && b.vehicle.gas_rise_ms != 0);
++    // Only a known, ordinary bicycle-driver context consumes keyboard gas as pedal.
++    let bicycle = gameplay_controls.bicycle && seat == Seat::Driver && driving_shortcuts;
++    ramp.select(seat, gameplay_controls.layout.source(12), driving_shortcuts && !bicycle && b.vehicle.gas_rise_ms != 0);
+     // Keep Horn active in scripted / cinematic vehicle cameras so mission
+     // prompts (e.g., honking to signal a passenger) remain reachable while
+     // Ctrl stays reserved for leaning. Still yield to radial wheel and Quick Nav.
+@@ -2976,7 +2985,7 @@ fn eval_pad_at(
+         .buttons
+         .iter()
+         .filter(|&&(vk, bit)| {
+-            !(driving_buttons && lean_key(vk))
++            !(driving_buttons && lean_key(vk) && !(bicycle && bit == A))
+                 && !(horn_active && vk == b.horn)
+                 && !(handbrake_active && vk == b.handbrake)
+                 && !(nitro != 0 && vk == nitro)
+@@ -3058,6 +3067,7 @@ fn eval_pad_at(
+     }
+ 
+     if driving {
++        let mut pedal = 0.0;
+         // W / S are gas / brake, Shift / Ctrl lean (left stick Y).
+         // Speed prompts and radial categories use literal LT/RT. Keep W/S
+         // available in both contexts without converting mouse clicks to fire.
+@@ -3107,8 +3117,9 @@ fn eval_pad_at(
+             let (mapped, mut lt, mut rt) = gameplay_controls.route(
+                 vehicle_actions,
+                 f32::from(u8::from(brake)).max(move_down),
+-                digital,
++                if bicycle { 0.0 } else { digital },
+             );
++            if bicycle { pedal = digital; }
+             match ramp.route {
+                 Some((_, 9)) => lt = lt.max(pressure),
+                 Some((_, 12)) => rt = rt.max(pressure),
+@@ -3131,6 +3142,8 @@ fn eval_pad_at(
+         // Shift/Ctrl are not held so scripted vehicle minigames keep W/S on Left Stick.
+         left_y = if cinematic && lean == 0.0 {
+             move_up - move_down
++        } else if bicycle && lean == 0.0 {
++            pedal
+         } else {
+             lean
+         };
+@@ -3290,7 +3303,7 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps, right_stick_active: boo
+     let rs_mouse = native_eligible && rs_mouse_held;
+     crate::mouselook::set_right_stick_override(rs_mouse);
+     let true_cinematic = crate::vehicle::is_true_cinematic_camera_active();
+-    let actual_seat = if in_world { crate::vehicle::seat() } else { Seat::None };
++    let (actual_seat, on_bicycle) = if in_world { crate::vehicle::seat_and_bicycle() } else { (Seat::None, false) };
+     let context = crate::native_actions::right_stick_context(|| actual_seat);
+     let aiming = b.axes[0].iter().copied().any(&held);
+     let camera_locked = in_world && !unlocked && !radial_wheel
+@@ -3372,6 +3385,7 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps, right_stick_active: boo
+         && seat == Seat::AircraftPilot && crate::native_actions::aircraft_yaw_bound();
+     // Menus, quick navigation, F5 and physical pads retain their own icons.
+     let route_driving = routes_driving(seat, in_world, radial_wheel, quick_nav, any_cinematic);
++    gameplay_controls.bicycle = route_driving && seat == Seat::Driver && on_bicycle;
+     let selected = if (on_foot && b.auto_pad_layout) || route_driving {
+         let detected = crate::native_actions::pad_layout(seat);
+         let next = if on_foot { on_foot_layout(b, detected) } else { detected };
+@@ -3387,7 +3401,7 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps, right_stick_active: boo
+         foot_caps(selected)
+     } else if route_driving {
+         gameplay_controls.layout = selected;
+-        driving_caps(b, seat, gameplay_controls.layout)
++        vehicle_caps(b, seat, gameplay_controls.layout, gameplay_controls.bicycle)
+     } else if in_world && seat.is_aircraft() && !quick_nav && !radial_wheel {
+         b.flight_for(seat, false).caps
+     } else {
+@@ -5674,6 +5688,48 @@ pub(crate) mod tests {
+         assert_eq!(caps.foot_label(8), Some(9));
+     }
+ 
++    #[test]
++    fn bicycle_keyboard_pedals_without_gas_and_preserves_other_routes() {
++        let b = parse("GasRiseMs = 700\nMoveUp = W\nMoveDown = S\nA = Shift\nRT = Mouse1\n").unwrap();
++        let mut ramp = GasRamp::default();
++        let start = Instant::now();
++        let mut drive = |ms, bicycle, seat, cinematic, radial, vks: &[u8]| {
++            let keys: Vec<_> = vks.iter().copied().map(ks).collect();
++            eval_pad_at(
++                &b, |vk| key_held(&keys, vk), &keys, seat, cinematic, radial, UiMode::None,
++                PadState::default(), 0, [0.0; 2], GameplayControls { bicycle, ..Default::default() },
++                &mut ramp, start + Duration::from_millis(ms),
++            )
++        };
++        for ms in [0, 50] {
++            let w = drive(ms, true, Seat::Driver, false, false, b"W");
++            assert_eq!((w.right_trigger, w.left_y), (0.0, 1.0));
++        }
++        let s = drive(60, true, Seat::Driver, false, false, b"S");
++        assert_eq!((s.left_trigger, s.left_y), (1.0, 0.0));
++        let w_shift = drive(70, true, Seat::Driver, false, false, &[b'W', 0xA0]);
++        assert_eq!(w_shift.buttons & A, A);
++        assert_eq!(drive(80, false, Seat::Driver, false, false, &[b'W', 0xA0]).buttons & A, 0);
++        let radial = drive(90, true, Seat::Driver, false, true, b"W");
++        assert_eq!(radial.right_trigger, 1.0);
++        let cinematic = drive(100, true, Seat::Driver, true, false, b"W");
++        assert_eq!((cinematic.right_trigger, cinematic.left_y), (1.0, 1.0));
++        let wrong_seat = drive(110, true, Seat::BoatDriver, false, false, b"W");
++        assert_eq!(wrong_seat.left_y, 0.0);
++    }
++
++    #[test]
++    fn bicycle_pedal_key_is_not_a_remapped_gas_prompt() {
++        let b = parse("Handbrake = J\nMoveUp = W\nMoveDown = S\nX = X\nRT = Mouse1\n").unwrap();
++        let layout = PadLayout::with_routes(&[(12, 7), (7, 12)]);
++        assert_eq!(driving_caps(&b, Seat::Driver, layout).driving_label(7), Some(12));
++        let bike = vehicle_caps(&b, Seat::Driver, layout, true);
++        assert!((0..16).all(|button| bike.driving_label(button) != Some(12)));
++        assert_eq!(bike.driving_label(6), Some(6));
++        assert_eq!(vehicle_caps(&b, Seat::Driver, PadLayout::default(), true).driving_label(12), None);
++        assert_eq!(vehicle_caps(&b, Seat::BoatDriver, layout, true), driving_caps(&b, Seat::BoatDriver, layout));
++    }
++
+     #[test]
+     fn driving_actions_follow_the_layout_without_stealing_manual_stick_clicks() {
+         let b = parse("Horn = H\nHandbrake = J\nLS = Num2\nMoveUp = W\nMoveDown = S\nRT = Mouse1\n").unwrap();
+diff --git a/crates/larp-hle/src/vehicle.rs b/crates/larp-hle/src/vehicle.rs
+index 31fa701..95e01ed 100644
+--- a/crates/larp-hle/src/vehicle.rs
++++ b/crates/larp-hle/src/vehicle.rs
+@@ -495,6 +495,15 @@ pub unsafe fn know_image(base: usize) { BASE.store(base, Ordering::Release); }
+ pub fn playing() -> bool { let base = BASE.load(Ordering::Acquire); base != 0 && in_play(base) }
+ 
+ pub fn seat() -> Seat {
++    seat_and_bicycle().0
++}
++
++fn is_bicycle(seat: Seat, veh_type: Option<u32>) -> bool {
++    seat == Seat::Driver && veh_type == Some(8)
++}
++
++/// Read both values from the same title-state observation; no shared stale flag.
++pub(crate) fn seat_and_bicycle() -> (Seat, bool) {
+     static LAST: AtomicU8 = AtomicU8::new(0);
+     static LAST_WHEELCHAIR: AtomicBool = AtomicBool::new(false);
+     let base = BASE.load(Ordering::Acquire);
+@@ -513,7 +522,7 @@ pub fn seat() -> Seat {
+             "vehicle controls: wheelchair detected, keeping on-foot LT/RT aim and shoot"
+         );
+     }
+-    seat
++    (seat, is_bicycle(seat, veh_type))
+ }
+ 
+ /// Which pair of trigger settings counts now ([`trigger_place`]).
+@@ -1038,6 +1047,17 @@ mod tests {
+         assert_eq!(classify_driver_seat(Some(99), || unreachable!()), Seat::Driver);
+     }
+ 
++    #[test]
++    fn bicycle_classification_requires_exact_driver_model_type() {
++        for ty in [None, Some(0), Some(7), Some(12), Some(99)] {
++            assert!(!is_bicycle(Seat::Driver, ty));
++        }
++        assert!(is_bicycle(Seat::Driver, Some(8)));
++        for seat in [Seat::None, Seat::Passenger, Seat::BoatDriver, Seat::AircraftPilot, Seat::DronePilot] {
++            assert!(!is_bicycle(seat, Some(8)));
++        }
++    }
++
+     fn press_f8(hooked: bool) {
+         use windows_sys::Win32::UI::WindowsAndMessaging::WM_KEYDOWN;
+         AC_HOOKED.store(hooked, Ordering::Release);
