@@ -1,0 +1,107 @@
+diff --git a/crates/larp-gpu/examples/phone_screen_preflight.rs b/crates/larp-gpu/examples/phone_screen_preflight.rs
+new file mode 100644
+index 0000000..2ac2249
+--- /dev/null
++++ b/crates/larp-gpu/examples/phone_screen_preflight.rs
+@@ -0,0 +1,101 @@
++//! Device-free preflight for the explicit, authorized original phone shader.
++//! No game launch, scanning, shader-cache writes or raw DXIL/container export.
++use anyhow::{Context, Result, bail, ensure};
++use larp_gpu::TranslationProfile;
++use larp_shader::{Container, FourCC, HwStage, native::NativeProgram};
++use larp_shader::emit::{self, HostShader};
++use serde_json::{json, Value};
++use std::{io::Read, path::{Path, PathBuf}};
++
++const MAX_BYTES: u64 = 64 * 1024 * 1024;
++const PHONE_FNV: u64 = 0x9d88_3fda_e7bb_eed0;
++const PHONE_LEN: usize = 7040;
++
++fn checked_file(path: &Path, expected: &str) -> Result<Vec<u8>> {
++    ensure!(expected.len() == 64 && expected.bytes().all(|b| b.is_ascii_hexdigit()),
++        "full 64-character BLAKE3 container hash required");
++    let meta = std::fs::metadata(path).context("explicit shader file unavailable")?;
++    ensure!(meta.is_file() && meta.len() <= MAX_BYTES, "single file of at most 64 MiB required");
++    let mut bytes = Vec::new();
++    std::fs::File::open(path)?.take(MAX_BYTES + 1).read_to_end(&mut bytes)?;
++    ensure!(bytes.len() as u64 <= MAX_BYTES, "input grew beyond limit");
++    ensure!(blake3::hash(&bytes).to_hex().to_string().eq_ignore_ascii_case(expected), "container hash mismatch");
++    Ok(bytes)
++}
++
++fn original_phone(bytes: &[u8]) -> Result<NativeProgram> {
++    let container = Container::parse(bytes)?;
++    ensure!(container.raw.len() == bytes.len(), "input must be exactly one container");
++    let part = container.part(FourCC::DXIL).context("no DXIL part")?;
++    // Select the same first translatable native stage as the production translator.
++    let native = larp_shader::native_programs(part.data)?.into_iter()
++        .find(|p| matches!(p.stage, HwStage::Vs | HwStage::Ps | HwStage::Cs | HwStage::Ms))
++        .context("no translatable native stage")?;
++    ensure!(native.stage == HwStage::Ps && native.code.len() == PHONE_LEN && native.vgprs == 62
++        && emit::code_key(&native.code) == PHONE_FNV, "not the exact original phone program");
++    Ok(native)
++}
++
++fn verify_variant(shader: HostShader, validator: &mut emit::validator::Validator) -> Result<Value> {
++    ensure!(shader.stage == HwStage::Ps, "translated stage changed");
++    let mut dxil = shader.dxil;
++    let before = blake3::hash(&dxil).to_hex().to_string();
++    validator.validate(&mut dxil).map_err(anyhow::Error::msg)?;
++    Ok(json!({"bytes":dxil.len(),"before_validation_blake3":before,
++        "validated_blake3":blake3::hash(&dxil).to_hex().to_string(),"sdk_validation":"passed"}))
++}
++
++fn main() -> Result<()> {
++    let a: Vec<_> = std::env::args_os().skip(1).collect();
++    if a.len() != 5 { bail!("usage: phone_screen_preflight <nvidia|amd> <32|64> <stock|guarded> <file> <full BLAKE3>"); }
++    let profile = a[0].to_str().and_then(TranslationProfile::parse).context("unknown fixture")?;
++    ensure!(matches!(profile, TranslationProfile::Nvidia | TranslationProfile::Amd), "only explicit NVIDIA/AMD fixtures");
++    let width = a[1].to_str().and_then(|v|v.parse::<u32>().ok()).filter(|&w|matches!(w,32|64)).context("wave width must be 32 or 64")?;
++    let guarded = match a[2].to_str() { Some("stock") => false, Some("guarded") => true, _ => bail!("mode must be stock or guarded") };
++    let required = if guarded { "1" } else { "0" };
++    ensure!(std::env::var("LARP_PHONE_SCREEN_EXPERIMENT").ok().as_deref() == Some(required),
++        "set LARP_PHONE_SCREEN_EXPERIMENT explicitly to {required} in this fresh process");
++    let bytes = checked_file(&PathBuf::from(&a[3]), a[4].to_str().context("invalid hash string")?)?;
++    let original = original_phone(&bytes)?;
++    larp_gpu::stand_in_for(profile).map_err(anyhow::Error::msg)?;
++    emit::sites::set_host_no_rt(true);
++    ensure!(emit::sites::missed(), "clean misses required; do not override off");
++    emit::set_host_wave_range(width, width);
++    emit::set_mesh_emulation(true);
++    emit::set_no_barycentrics(true);
++    let selected = original.patched_code();
++    let trailer_selected = selected.len() > original.code.len();
++    ensure!(trailer_selected == guarded,
++        "guarded source preflight refused or stock source unexpectedly changed code length; no validation claim");
++    let rules = blake3::Hash::from_bytes(emit::rules_for(&bytes)).to_hex().to_string();
++    let mut validator = emit::validator::Validator::load(emit::validator::Validator::default_path().as_deref())
++        .map_err(anyhow::Error::msg)?;
++    let normal = verify_variant(emit::translate(&bytes)?, &mut validator)?;
++    let masked = verify_variant(emit::translate_quad_masked(&bytes)?, &mut validator)?;
++    println!("{}", serde_json::to_string_pretty(&json!({
++        "container_blake3":blake3::hash(&bytes).to_hex().to_string(),"original_code_fnv":"9d883fdae7bbeed0",
++        "original_code_bytes":original.code.len(),"original_vgprs":original.vgprs,"fixture":profile.name(),
++        "assumed_fixed_wave_width":width,"mode":a[2].to_str(),"trailer_selected":trailer_selected,
++        "selected_code_bytes":selected.len(),"selected_code_blake3":blake3::hash(&selected).to_hex().to_string(),
++        "rules_digest":rules,"normal":normal,"masked":masked,
++        "limits":"device-free fixture; no material confirmation, driver PSO, gameplay or physical quality claim"
++    }))?);
++    Ok(())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    #[test]
++    fn file_identity_and_original_program_are_required_before_translation() {
++        let path = std::env::temp_dir().join(format!("phone-screen-preflight-{}.bin",std::process::id()));
++        let input = b"synthetic input identity fixture, not a title shader";
++        std::fs::write(&path,input).unwrap();
++        let expected = blake3::hash(input).to_hex().to_string();
++        assert!(checked_file(&path,&expected[..16]).unwrap_err().to_string().contains("full"));
++        assert!(checked_file(&path,&"0".repeat(64)).unwrap_err().to_string().contains("hash mismatch"));
++        assert_eq!(checked_file(&path,&expected).unwrap(),input.to_vec());
++        assert!(original_phone(input).is_err());
++        std::fs::remove_file(path).unwrap();
++    }
++}
