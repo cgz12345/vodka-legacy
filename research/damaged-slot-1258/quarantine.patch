@@ -446,3 +446,36 @@ index b0011b8..100dc8a 100644
  /// The name, display name and blob names of a complete version. A torn
  /// manifest, a different container or a missing blob permits an older version.
  pub(super) fn complete_manifest(path: &Path) -> std::io::Result<Option<Manifest>> {
+diff --git a/launcher/src-tauri/src/save_import.rs b/launcher/src-tauri/src/save_import.rs
+index ee0ecbf..080528c 100644
+--- a/launcher/src-tauri/src/save_import.rs
++++ b/launcher/src-tauri/src/save_import.rs
+@@ -858,6 +858,28 @@ mod tests {
+         assert!(!data.join(TITLE).join("saves").exists());
+     }
+ 
++    #[test]
++    fn archived_damaged_slot_is_not_a_live_or_unusable_import_container() {
++        let temp = tempfile::tempdir().unwrap();
++        let saves = temp.path().join("saves");
++        let game = saves.join("profile/game");
++        let live = save_layout::container_dir(&game, "SARC0001");
++        let original = write_version(&game, "SARC0001", "v1", &["damaged"]);
++        fs::remove_file(original.join("0")).unwrap();
++        assert!(validate_staged_saves(&saves).is_err());
++        let archive = game.join(format!("{}.damaged.0", live.file_name().unwrap().to_str().unwrap()));
++        fs::create_dir(&archive).unwrap();
++        fs::rename(&live, archive.join("container")).unwrap();
++        assert_eq!(story_slots(&saves).0, 0);
++        assert!(validate_staged_saves(&saves).is_ok());
++        assert!(archive.join("container/v1/manifest").is_file());
++        write_version(&game, "SARC0001", "v2", &["fresh"]);
++        let before = snapshot(&saves);
++        assert_eq!(story_slots(&saves).0, 1);
++        assert!(validate_staged_saves(&saves).is_ok());
++        assert_eq!(snapshot(&saves), before);
++    }
++
+     #[test]
+     fn good_story_sibling_cannot_mask_broken_containers() {
+         let temp = tempfile::tempdir().unwrap();
