@@ -467,7 +467,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           pnpm test 2>&1 | Tee-Object -FilePath ../../launcher-frontend-tests.log
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          foreach ($name in @('DittoSR FG exposes its INI requirements without changing preferences', 'DittoSR configuration keeps exact INI tokens in all supported languages', 'shared Play popovers are reparented before mount registers their handlers', 'release notes format headings, lists, code and tables without navigation', 'release notes preserve untrusted markup as escaped text and bound input', 'only the forward update review renders release notes with the formatter', 'Pro never owns or clears the restart-only particle shadow choice')) {
+          foreach ($name in @('DittoSR FG exposes its INI requirements without changing preferences', 'DittoSR configuration keeps exact INI tokens in all supported languages', 'shared Play popovers are reparented before mount registers their handlers', 'release notes format headings, lists, code and tables without navigation', 'release notes preserve untrusted markup as escaped text and bound input', 'only the forward update review renders release notes with the formatter', 'Pro never owns or clears the restart-only particle shadow choice', 'The relay takes one IPv6 connection as one sender, however its address is written', 'Many senders cannot reset the limit that all reports share')) {
             if (-not (Select-String -Path ../../launcher-frontend-tests.log -SimpleMatch $name)) { throw "Required frontend regression missing: $name" }
           }
           pnpm build
@@ -476,6 +476,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if (-not (Select-String -Path ../../launcher-save-tests.log -SimpleMatch 'normal_play_keeps_changed_raw_snapshots_without_overwriting_or_touching_active_saves ... ok')) { throw 'Auto-backup regression missing' }
           if (-not (Select-String -Path ../../launcher-save-tests.log -SimpleMatch 'archived_damaged_slot_is_not_a_live_or_unusable_import_container ... ok')) { throw 'Damaged-slot scanner regression missing' }
+          cargo test --locked --manifest-path src-tauri/Cargo.toml save_import::backup::bounds_tests -- --test-threads=1 2>&1 | Tee-Object -FilePath ../../launcher-save-tests.log -Append
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           foreach ($test in @('oversized_discovery_records_are_refused_without_touching_saves', 'backup_records_are_bounded_and_do_not_hide_valid_siblings', 'backup_file_comparison_checks_eof_with_bounded_buffers', 'backup_comparison_handles_deep_trees_with_small_stack')) {
             if (-not (Select-String -Path ../../launcher-save-tests.log -SimpleMatch "$test ... ok")) { throw "Required bounded save regression missing: $test" }
           }
