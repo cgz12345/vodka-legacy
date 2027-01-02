@@ -91,3 +91,65 @@ is still Dec 5 67a25de, not 2.0. Do not execute or import the binary or
 infer source availability, performance on NoMesh/NoRT, or portability.
 Evaluate exact published source/license once verified; retain Continued
 1.1.3 as current Legacy baseline. No switch or public release authorized.
+
+## Independent cross-vendor corroboration
+
+[GTX 1070 Ti #346](https://github.com/cgz12345/vodka-legacy/issues/346#issuecomment-8249277039)
+existing launcher.zip downloaded and CRC checked, SHA-256
+`6c3317ae16664f58a1fda88e47471be94ddf7bf9438304ca678c4a5cfce2533a`;
+64,572 log lines. The 0.10.1 session associated with the filter-8-only
+report also logs the **identical** typed OM rejection (26 bound, 24 PSO,
+all other slots unset) at Dec 30 19:28:30.964 UTC. This independently
+corroborates the exact failure on Pascal with XeSS FG 2x versus RDNA1 FG
+off. In #391's earlier Jan 1 occurrence the refusal immediately follows
+camera-look lock by 6 ms; in the final Jan 2 occurrence the F6 cursor
+unlock follows 2.36 s later and the screenshot label follows ~7 s later.
+This strengthens a camera-related lead, but a timestamp and a once-only
+warning still do not prove the specific rejected shader is the camera.
+No raw player logs or screenshots redistributed.
+
+## Isolated manually selected matching PSO experiment
+
+`packed-variant.patch` SHA-256
+`702cc6d660d4bdbd65a7c3ab09f54961674cac64f4df5cd7c154887b3fdc770c`,
+after the exact refusal-evidence tree `a5128dbc95b3d4f7c677bf0a6d8bea06d89f53c1`
+→ `ef5ced0808ccb20cf288f010f4ae8e5a28ced4d4`. Verified strict whitespace,
+reverse and remote byte equality. This is an **isolated experiment**,
+not an integration or real game repair. The environment variable
+`LARP_CAMERA_PACKED_OM_SHADERS` requires an explicit pair of exact lowercase
+16-hex shader container BLAKE3 identifiers, vertex:pixel. No names or
+wildcards auto-enable it, and no real pair has been established. Leave
+unset until receipt and shader output/alpha/material semantics establish
+that the exact pair is suitable. When unset, matching draws are unchanged
+and original failures remain refused (no extra resource lookup).
+
+It does not use one PSO with a conflicting RTV. Creates a separate
+GraphicsState, with the same original state and shaders, changing only
+the single declared R10G10B10A2 RTV to the positively proven native
+R11G11B10_FLOAT target. The original PSO/key/state are immutable; new
+state has fresh description cache and existing worker/cache infrastructure.
+Strictly limited to direct nonindexed vertexless non-mesh triangle draws,
+no quad mask, no raw path, no depth/stencil, one RTV, no blend/logic op,
+single sample quality zero, explicit matching typed 2D mip-zero/plane-zero
+RTV with positively pinned already-made native 26 resource. Bounds eight
+candidate creations per process, uses exact selection and existing workers.
+After the original bind+format refusal, independently bind alternative,
+validate its actual format/sample/kind and repeat the normal input and OM
+checks. Any missing/pending/failed, nonmatching or unproved condition
+remains refused. No RT, mesh, indirect, indexed or other format guard
+changes; potential first-use shader work and per-draw two-bind cost must
+be measured. R11 lacks stored alpha: even this scope is **not** sufficient
+to choose a real game shader without semantic review.
+
+New state test verifies unchanged original description and distinct
+native format identity, refusal of blend, DSV/depth, MSAA and MRT. Exact
+manual pair parser test rejects empty, partial, wildcard, uppercase and
+extra delimiters. Synthetic actual WARP test compiles one vertex and
+one pixel shader, creates two distinct matching PSOs and typed 4x4
+resources, submits valid draws, observes a completed fence and reads
+actual pixel bytes for 0.25, 0.5, 1.0 in R10 and R11 storage. It never
+submits an invalid mismatch and must fail, not skip, if WARP is unavailable.
+This tests legal packed colour conversion by the hardware API, not the
+actual title shader, runtime route or camera visual effect. New isolated
+CI is pending; no candidate issued. Physical front/back/filter comparisons
+and performance/compatibility remain mandatory before any ordinary default.
