@@ -1,0 +1,181 @@
+diff --git a/launcher/tests/reports.test.mjs b/launcher/tests/reports.test.mjs
+index 4726973..07cd685 100644
+--- a/launcher/tests/reports.test.mjs
++++ b/launcher/tests/reports.test.mjs
+@@ -101,8 +101,9 @@ test('A report by hand sends the text it shows and stays open when it fails', as
+ 
+ const env = { FLUXER_WEBHOOK: 'https://channel.example/webhooks/1/secret' }
+ const REPORT = 'VODKA diagnostics\nLauncher 1.1.0 (build dev)\nGPU: NVIDIA GeForce RTX 4060 @everyone\nProcessor: 13th Gen Intel(R) Core(TM) i7-13620H\nLogical cores: 16\nLast Play failure (current session, attempt #1): {"id":"gpu-removed","exitCode":1}\n'
++let nextTestSender = 0
+ const ask = (body, headers = {}, method = 'POST') => new Request('https://relay.example/', {
+-  method, headers: { 'cf-connecting-ip': '192.0.2.' + Math.random(), ...headers },
++  method, headers: { 'cf-connecting-ip': '192.0.2.' + (++nextTestSender % 250 + 1), ...headers },
+   ...(method === 'POST' ? { body: typeof body === 'string' ? body : JSON.stringify(body) } : {}),
+ })
+ async function relayed(t, body, headers, status = 204) {
+@@ -153,3 +154,26 @@ test('The relay limits one sender and reports a full channel as busy', async t =
+   t.mock.restoreAll()
+   assert.equal((await relayed(t, good, {}, 500)).reply.status, 502)
+ })
++
++test('The relay takes one IPv6 connection as one sender, however its address is written', async t => {
++  const { default: fresh } = await import('../../relay/worker.js?one-connection')
++  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 204 }))
++  const good = { kind: 'crash', version: '1.1.0', report: REPORT }
++  const from = async address => (await fresh.fetch(ask(good, { 'cf-connecting-ip': address }), env)).status
++  for (const address of ['2001:db8:0:7::1', '2001:db8:0:7:a:b:c:d', '2001:0DB8::7:0:0:0:3', '2001:db8:0:7::', '2001:db8:0:7:1::', '2001:db8:0:7::ffff']) {
++    assert.equal(await from(address), 200, address)
++  }
++  assert.equal(await from('2001:db8:0:7:9::9'), 429)
++  for (const address of ['2001:db8:0:8::1', '2001:db8::1', '::1', '203.0.113.7']) assert.equal(await from(address), 200, address)
++})
++
++test('Many senders cannot reset the limit that all reports share', async t => {
++  const { default: fresh } = await import('../../relay/worker.js?shared-limit')
++  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 204 }))
++  const good = { kind: 'crash', version: '1.1.0', report: REPORT }
++  const from = async (body, address) => (await fresh.fetch(ask(body, { 'cf-connecting-ip': address }), env)).status
++  for (let i = 0; i < 30; i++) assert.equal(await from(good, `192.0.2.${i}`), 200)
++  assert.equal(await from(good, '198.51.100.1'), 429)
++  for (let i = 0; i < 5001; i++) await from('no json', `10.0.${i >> 8}.${i & 255}`)
++  assert.equal(await from(good, '198.51.100.2'), 429)
++})
+diff --git a/relay/worker.js b/relay/worker.js
+index 5634859..c9d2b7a 100644
+--- a/relay/worker.js
++++ b/relay/worker.js
+@@ -10,15 +10,60 @@ const PER_SENDER = { most: 6, ms: 60 * 60 * 1000 }
+ const PER_WORKER = { most: 30, ms: 60 * 1000 }
+ /** Senders of the last hour, in this copy of the worker only. Cloudflare drops it when it likes. */
+ const recent = new Map()
++/** All reports of the last minute. Apart from the senders, who can push each other out. */
++let everyone = []
+ 
+ const answer = (status, body) => new Response(JSON.stringify(body), {
+   status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+ })
+ 
+-function within(key, { most, ms }, now) {
+-  const times = (recent.get(key) ?? []).filter(at => now - at < ms)
+-  if (times.length >= most) return false
+-  times.push(now)
++/** `times` still inside the window and `now`, or null when that is too many. */
++function within(times, { most, ms }, now) {
++  const kept = times.filter(at => now - at < ms)
++  return kept.length < most ? [...kept, now] : null
++}
++
++/** Parse a dotted IPv4 address; valid equivalent spellings share a sender. */
++function ipv4(address) {
++  const groups = address.split('.')
++  if (groups.length !== 4 || groups.some(g => !/^\d{1,3}$/.test(g) || Number(g) > 255)) return null
++  return groups.map(Number)
++}
++
++/** Use a canonical IPv6 /64; IPv4-mapped addresses share the IPv4 bucket.
++ * Malformed/unavailable headers share an unknown bucket rather than creating
++ * arbitrary sender keys. The trusted platform provides cf-connecting-ip.
++ */
++function sender(address) {
++  if (typeof address !== 'string' || address.length > 64) return 'unknown'
++  const v4 = ipv4(address)
++  if (v4) return 'v4:' + v4.join('.')
++  if (!address.includes(':')) return 'unknown'
++  // An embedded IPv4 tail represents two 16-bit groups.
++  if (address.includes('.')) {
++    const colon = address.lastIndexOf(':')
++    const tail = ipv4(address.slice(colon + 1))
++    if (!tail) return 'unknown'
++    address = address.slice(0, colon + 1) + ((tail[0] << 8) | tail[1]).toString(16) + ':' + ((tail[2] << 8) | tail[3]).toString(16)
++  }
++  const halves = address.split('::')
++  if (halves.length > 2) return 'unknown'
++  const parts = half => half === '' ? [] : half.split(':')
++  const head = parts(halves[0]), tail = halves.length === 2 ? parts(halves[1]) : []
++  const count = head.length + tail.length
++  if ((halves.length === 1 && count !== 8) || (halves.length === 2 && count >= 8)) return 'unknown'
++  if ([...head, ...tail].some(g => !/^[0-9a-f]{1,4}$/i.test(g))) return 'unknown'
++  const groups = [...head, ...Array(8 - count).fill('0'), ...tail].map(g => parseInt(g, 16))
++  if (groups.slice(0, 5).every(g => g === 0) && groups[5] === 0xffff) {
++    return 'v4:' + [groups[6] >> 8, groups[6] & 255, groups[7] >> 8, groups[7] & 255].join('.')
++  }
++  return 'v6:' + groups.slice(0, 4).map(g => g.toString(16)).join(':')
++}
++
++function senderWithin(address, now) {
++  const key = sender(address)
++  const times = within(recent.get(key) ?? [], PER_SENDER, now)
++  if (!times) return false
+   recent.set(key, times)
+   if (recent.size > 5000) recent.delete(recent.keys().next().value)
+   return true
+@@ -66,12 +111,14 @@ export default {
+     // The launcher sends no Origin: a web page must not be able to send for its visitors.
+     if (request.headers.has('origin')) return answer(403, { error: 'origin' })
+     const now = Date.now()
+-    if (!within(request.headers.get('cf-connecting-ip') ?? 'unknown', PER_SENDER, now)) return answer(429, { error: 'busy' })
++    if (!senderWithin(request.headers.get('cf-connecting-ip') ?? 'unknown', now)) return answer(429, { error: 'busy' })
+     const text = await bounded(request)
+     if (text === null) return answer(413, { error: 'size' })
+     const data = checked(text)
+     if (!data) return answer(400, { error: 'report' })
+-    if (!within('everyone', PER_WORKER, now)) return answer(429, { error: 'busy' })
++    const all = within(everyone, PER_WORKER, now)
++    if (!all) return answer(429, { error: 'busy' })
++    everyone = all
+ 
+     const id = number()
+     const card = field(data.report, /^GPU[^:\n]*: (.+)$/m)
+diff --git a/relay/worker.test.js b/relay/worker.test.js
+new file mode 100644
+index 0000000..22a680f
+--- /dev/null
++++ b/relay/worker.test.js
+@@ -0,0 +1,47 @@
++import assert from 'node:assert/strict'
++import test from 'node:test'
++
++const env = { FLUXER_WEBHOOK: 'https://example.invalid/synthetic-channel' }
++const report = { kind: 'crash', version: '1.1.0', report: 'VODKA diagnostics\nGPU: synthetic' }
++const send = (worker, address, body = report) => worker.fetch(new Request('https://example.invalid/worker', {
++  method: 'POST',
++  headers: { 'cf-connecting-ip': address },
++  body: typeof body === 'string' ? body : JSON.stringify(body),
++}), env)
++
++test('equivalent IPv6 prefix and IPv4-mapped forms cannot reset sender limits', async t => {
++  const { default: worker } = await import('./worker.js?prefix-buckets')
++  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 204 }))
++  for (const addr of ['2001:db8:0:7::1', '2001:db8:0:7:a:b:c:d', '2001:0DB8::7:0:0:0:3',
++    '2001:db8:0:7::', '2001:db8:0:7:1::', '2001:db8:0:7::ffff']) {
++    assert.equal((await send(worker, addr)).status, 200, addr)
++  }
++  assert.equal((await send(worker, '2001:db8:0:7:9::9')).status, 429)
++  assert.equal((await send(worker, '2001:db8:0:8::1')).status, 200)
++  for (const addr of ['192.0.2.7', '::ffff:192.0.2.7', '::ffff:c000:207', '0:0:0:0:0:ffff:c000:0207', '192.000.002.007', '::FFFF:192.0.2.007']) {
++    assert.equal((await send(worker, addr)).status, 200, addr)
++  }
++  assert.equal((await send(worker, '192.0.2.7')).status, 429)
++  assert.equal((await send(worker, '192.0.2.8')).status, 200)
++})
++
++test('malformed addresses share a single bounded bucket', async t => {
++  const { default: worker } = await import('./worker.js?malformed')
++  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 204 }))
++  for (const addr of ['unknown', '1.2.3.400', '1::2::3', 'abcd:1:2', 'x:y', '::ffff:192.0.2.999']) {
++    assert.equal((await send(worker, addr)).status, 200, addr)
++  }
++  assert.equal((await send(worker, 'another-malformed')).status, 429)
++  assert.equal((await send(worker, '203.0.113.5')).status, 200)
++})
++
++test('invalid senders cannot evict the independent shared worker rate limit', async t => {
++  const { default: worker } = await import('./worker.js?shared-window')
++  let calls = 0
++  t.mock.method(globalThis, 'fetch', async () => { calls++; return new Response(null, { status: 204 }) })
++  for (let i = 0; i < 30; i++) assert.equal((await send(worker, '192.0.2.' + i)).status, 200)
++  assert.equal((await send(worker, '198.51.100.1')).status, 429)
++  for (let i = 0; i < 5001; i++) await send(worker, '10.0.' + (i >> 8) + '.' + (i & 255), 'invalid json')
++  assert.equal((await send(worker, '198.51.100.2')).status, 429)
++  assert.equal(calls, 30)
++})
