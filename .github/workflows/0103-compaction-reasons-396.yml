@@ -87,7 +87,7 @@ jobs:
             'mips::maintenance::refusal_tests::expired_heads_cannot_starve_a_tail_longer_than_the_retry_window',
             'mips::maintenance::refusal_tests::four_stuck_heaps_do_not_hide_the_next_texture',
             'mips::maintenance::tests::calm_compaction_slices_and_submission_deadline_bound_work_and_allow_concurrent_readers',
-            'mips::compaction_needs_both_movable_slack_and_compatible_destinations',
+            'mips::kept_limit_tests::compaction_needs_both_movable_slack_and_compatible_destinations',
             'mips::early_compaction_negative_scan_retries_without_delaying_pressure'
           )
           foreach ($test in $tests) {
