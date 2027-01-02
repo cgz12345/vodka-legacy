@@ -1,0 +1,156 @@
+diff --git a/crates/larp-gpu/src/descriptor/host.rs b/crates/larp-gpu/src/descriptor/host.rs
+index 98e0dca..c9d60bc 100644
+--- a/crates/larp-gpu/src/descriptor/host.rs
++++ b/crates/larp-gpu/src/descriptor/host.rs
+@@ -5998,10 +5998,23 @@ pub(super) fn null_for(view: &View, at: StagedTarget<'_>) {
+ /// the host resource the slot still holds says whether its view is a buffer.
+ pub(super) fn null_for_retired(view: &View, at: StagedTarget<'_>, resource: &ID3D12Resource) {
+     let write_at = at.shadow.at(at.index);
+-    let shape = write_null(view, write_at, |_| {
+-        // SAFETY: the staging slot retains this host reference through the descriptor write.
+-        unsafe { resource.GetDesc().Dimension == D3D12_RESOURCE_DIMENSION_BUFFER }
+-    });
++    // SAFETY: the staging slot retains this host reference through the descriptor write.
++    let desc = unsafe { resource.GetDesc() };
++    #[cfg(test)]
++    LAST_NULL_SRV.set(None);
++    // With no explicit title SRV description, the successful view was inferred
++    // by D3D12 from the host resource. Keep that dimension when retiring it.
++    let shape = if matches!(view, View::Shader(_, None)) && let Some(dimension) = retired_implicit_srv_dimension(&desc) {
++        let mut words = [0u32; 10];
++        words[1] = dimension.0 as u32;
++        null_like(&words, write_at)
++    } else {
++        write_null(view, write_at, |_| desc.Dimension == D3D12_RESOURCE_DIMENSION_BUFFER)
++    };
++    #[cfg(test)]
++    if let Some((_, dim)) = LAST_NULL_SRV.get() {
++        LAST_NULL_SRV.set(Some((at.visible.ptr, dim)));
++    }
+     #[cfg(test)]
+     if let Some((_, dim)) = LAST_NULL_UAV.get() {
+         LAST_NULL_UAV.set(Some((at.visible.ptr, dim)));
+@@ -6009,6 +6022,29 @@ pub(super) fn null_for_retired(view: &View, at: StagedTarget<'_>, resource: &ID3
+     at.publish(shape);
+ }
+ 
++// Match D3D12's default typed-texture SRV, not a title pointer which may be gone.
++// Buffer and unknown dimensions keep their existing retirement fallback.
++fn retired_implicit_srv_dimension(desc: &D3D12_RESOURCE_DESC) -> Option<D3D12_SRV_DIMENSION> {
++    let array = desc.DepthOrArraySize > 1;
++    Some(match desc.Dimension {
++        D3D12_RESOURCE_DIMENSION_TEXTURE1D if array => D3D12_SRV_DIMENSION_TEXTURE1DARRAY,
++        D3D12_RESOURCE_DIMENSION_TEXTURE1D => D3D12_SRV_DIMENSION_TEXTURE1D,
++        D3D12_RESOURCE_DIMENSION_TEXTURE2D if desc.SampleDesc.Count > 1 && array => D3D12_SRV_DIMENSION_TEXTURE2DMSARRAY,
++        D3D12_RESOURCE_DIMENSION_TEXTURE2D if desc.SampleDesc.Count > 1 => D3D12_SRV_DIMENSION_TEXTURE2DMS,
++        D3D12_RESOURCE_DIMENSION_TEXTURE2D if array => D3D12_SRV_DIMENSION_TEXTURE2DARRAY,
++        D3D12_RESOURCE_DIMENSION_TEXTURE2D => D3D12_SRV_DIMENSION_TEXTURE2D,
++        D3D12_RESOURCE_DIMENSION_TEXTURE3D => D3D12_SRV_DIMENSION_TEXTURE3D,
++        _ => return None,
++    })
++}
++
++// D3D12 descriptors are opaque. Observe the actual null SRV dimension written by this thread.
++#[cfg(test)]
++thread_local! {
++    pub(super) static LAST_NULL_SRV: std::cell::Cell<Option<(usize, D3D12_SRV_DIMENSION)>> =
++        const { std::cell::Cell::new(None) };
++}
++
+ // D3D12 descriptors are opaque. Observe the actual null UAV written by this thread.
+ #[cfg(test)]
+ thread_local! {
+@@ -6169,6 +6205,8 @@ fn null_like(words: &[u32; 10], at: D3D12_CPU_DESCRIPTOR_HANDLE) -> u8 {
+         host.device
+             .CreateShaderResourceView(None::<&ID3D12Resource>, Some(&desc), at)
+     };
++    #[cfg(test)]
++    LAST_NULL_SRV.set(Some((at.ptr, desc.ViewDimension)));
+     crate::shows::wrote(at, None, "null");
+     srv_desc_shape(Some(&desc), None)
+ }
+@@ -6217,6 +6255,27 @@ mod tests {
+ 
+     use super::*;
+ 
++    #[test]
++    fn implicit_retired_texture_dimensions_cover_arrays_volumes_and_msaa() {
++        for (resource, depth, samples, expected) in [
++            (D3D12_RESOURCE_DIMENSION_TEXTURE1D, 1, 1, Some(D3D12_SRV_DIMENSION_TEXTURE1D)),
++            (D3D12_RESOURCE_DIMENSION_TEXTURE1D, 3, 1, Some(D3D12_SRV_DIMENSION_TEXTURE1DARRAY)),
++            (D3D12_RESOURCE_DIMENSION_TEXTURE2D, 1, 1, Some(D3D12_SRV_DIMENSION_TEXTURE2D)),
++            (D3D12_RESOURCE_DIMENSION_TEXTURE2D, 3, 1, Some(D3D12_SRV_DIMENSION_TEXTURE2DARRAY)),
++            (D3D12_RESOURCE_DIMENSION_TEXTURE2D, 1, 4, Some(D3D12_SRV_DIMENSION_TEXTURE2DMS)),
++            (D3D12_RESOURCE_DIMENSION_TEXTURE2D, 3, 4, Some(D3D12_SRV_DIMENSION_TEXTURE2DMSARRAY)),
++            (D3D12_RESOURCE_DIMENSION_TEXTURE3D, 3, 1, Some(D3D12_SRV_DIMENSION_TEXTURE3D)),
++            (D3D12_RESOURCE_DIMENSION_BUFFER, 1, 1, None),
++        ] {
++            let desc = D3D12_RESOURCE_DESC {
++                Dimension: resource, DepthOrArraySize: depth,
++                SampleDesc: windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC { Count: samples, Quality: 0 },
++                ..Default::default()
++            };
++            assert_eq!(retired_implicit_srv_dimension(&desc), expected);
++        }
++    }
++
+     #[test]
+     fn cube_array_srvs_have_a_distinct_shape() {
+         for (dim, shape) in [
+diff --git a/crates/larp-gpu/src/descriptor/stage.rs b/crates/larp-gpu/src/descriptor/stage.rs
+index c740601..e78494c 100644
+--- a/crates/larp-gpu/src/descriptor/stage.rs
++++ b/crates/larp-gpu/src/descriptor/stage.rs
+@@ -4539,6 +4539,52 @@ pub(super) mod tests {
+         }
+     }
+ 
++    #[test]
++    fn retained_implicit_array_srv_retires_with_its_actual_dimension() {
++        use crate::descriptor::host::LAST_NULL_SRV;
++        use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC};
++        if run_isolated("descriptor::stage::tests::retained_implicit_array_srv_retires_with_its_actual_dimension") {
++            return;
++        }
++        crate::host::isolated_resource_test_host();
++        let host = crate::host::host().expect("WARP device");
++        let views = crate::descriptor::test_view_heap();
++        views.host().expect("shader-visible view heap");
++        drop(views);
++        let heap = heap().expect("staging heap");
++        let mut texture = None;
++        // SAFETY: a valid two-slice, single-mip 2D texture on the host.
++        unsafe {
++            host.device.CreateCommittedResource(
++                &D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() },
++                D3D12_HEAP_FLAG_NONE,
++                &D3D12_RESOURCE_DESC {
++                    Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
++                    Width: 4, Height: 4, DepthOrArraySize: 2, MipLevels: 1,
++                    Format: DXGI_FORMAT_R8G8B8A8_UNORM,
++                    SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
++                    ..Default::default()
++                },
++                D3D12_RESOURCE_STATE_COMMON, None, &mut texture,
++            )
++        }.expect("array resource");
++        // No title object and no explicit descriptor; the retained resource is authoritative.
++        let (mut kept, _) = make_kept(View::Shader(0, None), 0).ok().unwrap();
++        let Staged { slot, .. } = kept.staged;
++        let visible = target(heap, slot).visible.ptr;
++        Arc::get_mut(&mut kept).unwrap().staged.resource = Some(texture.expect("array"));
++        LAST_NULL_SRV.set(None);
++        let mut live = Live::default();
++        live.begin();
++        retire(Ended::Kept(kept));
++        assert_eq!(LAST_NULL_SRV.get(), None);
++        assert!(!heap.free.lock().unwrap().contains(&slot));
++        live.end();
++        assert_eq!(LAST_NULL_SRV.take(), Some((visible, D3D12_SRV_DIMENSION_TEXTURE2DARRAY)));
++        let free = heap.free.lock().unwrap();
++        assert_eq!(free.iter().filter(|&&s| s == slot).count(), 1);
++    }
++
+     #[test]
+     fn batched_mip_index_matches_point_changes_for_sparse_and_reused_handles() {
+         let base = crate::mips::HANDLE | (1 << 24);
