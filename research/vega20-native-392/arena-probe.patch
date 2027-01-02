@@ -1,0 +1,140 @@
+diff --git a/crates/larp-gpu/src/mesh_emu/arena_probe.rs b/crates/larp-gpu/src/mesh_emu/arena_probe.rs
+index 4157bb9..9bf8ea7 100644
+--- a/crates/larp-gpu/src/mesh_emu/arena_probe.rs
++++ b/crates/larp-gpu/src/mesh_emu/arena_probe.rs
+@@ -4,7 +4,11 @@ use super::{capacity_flush_reason, FlushReason};
+ use std::sync::{Mutex, OnceLock};
+ 
+ const MIB: u64 = 1 << 20;
+-const EXTRA: [u64; 2] = [96 * MIB, 112 * MIB];
++// 96/112 MiB were useful for 64 MiB arenas, but both duplicate the
++// actual case on 16 GiB adapters already using 112 MiB. These remain
++// CPU-only counterfactual capacities, not new allocations or defaults.
++const EXTRA: [u64; 5] = [96 * MIB, 112 * MIB, 128 * MIB, 160 * MIB, 192 * MIB];
++const CASES: usize = 1 + EXTRA.len();
+ 
+ pub(crate) fn enabled() -> bool {
+     static ENABLED: OnceLock<bool> = OnceLock::new();
+@@ -68,18 +72,23 @@ impl Batch {
+ #[derive(Default)]
+ struct Totals {
+     actual: u64,
+-    cases: [Counts; 3],
++    cases: [Counts; CASES],
+     segments: u64,
+ }
+-static TOTAL: Mutex<Totals> = Mutex::new(Totals { actual: 0, cases: [Counts { reasons: [0; 4], items: 0, bytes: 0 }; 3], segments: 0 });
++static TOTAL: Mutex<Totals> = Mutex::new(Totals { actual: 0, cases: [Counts { reasons: [0; 4], items: 0, bytes: 0 }; CASES], segments: 0 });
+ 
+ pub(crate) struct Probe {
+-    capacity: [u64; 3],
+-    batches: [Batch; 3],
++    capacity: [u64; CASES],
++    batches: [Batch; CASES],
+ }
+ impl Probe {
+     pub(crate) fn new(actual: u64) -> Self {
+-        Self { capacity: [actual, actual.max(EXTRA[0]), actual.max(EXTRA[1])], batches: Default::default() }
++        Self {
++            capacity: std::array::from_fn(|i| {
++                if i == 0 { actual } else { actual.max(EXTRA[i - 1]) }
++            }),
++            batches: Default::default(),
++        }
+     }
+     pub(crate) fn push(&mut self, slot: usize, bytes: u64, limit: usize) {
+         let bit = 1u128 << slot;
+@@ -87,7 +96,7 @@ impl Probe {
+             batch.push(bit, bytes, limit, capacity);
+         }
+     }
+-    fn close(&mut self) -> [Counts; 3] {
++    fn close(&mut self) -> [Counts; CASES] {
+         self.batches.each_mut().map(Batch::finish)
+     }
+     /// Only called for the same explicit ordering boundaries as real batches.
+@@ -115,6 +124,9 @@ pub(crate) fn report(frames: f64) {
+         actual_reasons_per_frame = ?rates(total.cases[0]),
+         mb96_reasons_per_frame = ?rates(total.cases[1]),
+         mb112_reasons_per_frame = ?rates(total.cases[2]),
++        mb128_reasons_per_frame = ?rates(total.cases[3]),
++        mb160_reasons_per_frame = ?rates(total.cases[4]),
++        mb192_reasons_per_frame = ?rates(total.cases[5]),
+         "mesh arena what-if [slot, limit, full, ordering] (recorded work, not GPU timings)");
+ }
+ 
+@@ -123,12 +135,16 @@ fn arena_probe_preserves_order_and_exact_slot_limits() {
+     let mut p = Probe::new(64 * MIB);
+     // 5 * 24 MiB -> 3 batches at 64, 2 at 96/112. Ordering is mandatory.
+     for slot in 0..5 { p.push(slot, 24 * MIB, 64); }
+-    let [a, b, c] = p.close();
++    let [a, b, c, d, e, f] = p.close();
+     assert_eq!(a.reasons, [0, 0, 2, 1]);
+     assert_eq!(b.reasons, [0, 0, 1, 1]);
+     assert_eq!(c.reasons, [0, 0, 1, 1]);
+     assert_eq!((a.bytes, a.items), (120 * MIB, 5));
+     assert_eq!((b.bytes, b.items), (a.bytes, a.items));
++    for case in [d, e, f] {
++        assert_eq!(case.reasons, [0, 0, 0, 1]);
++        assert_eq!((case.bytes, case.items), (a.bytes, a.items));
++    }
+     assert_eq!((c.bytes, c.items), (a.bytes, a.items));
+     // Same slot forces a new batch even when plenty of bytes remain.
+     p.push(1, MIB, 2); p.push(1, MIB, 2); p.push(2, MIB, 2); p.push(3, MIB, 2);
+@@ -138,12 +154,12 @@ fn arena_probe_preserves_order_and_exact_slot_limits() {
+ 
+ #[test]
+ fn arena_probe_larger_configs_never_shrink_actual_capacity() {
+-    let mut p = Probe::new(128 * MIB);
+-    assert_eq!(p.capacity, [128 * MIB; 3]);
++    let mut p = Probe::new(256 * MIB);
++    assert_eq!(p.capacity, [256 * MIB; CASES]);
+     for slot in 0..4 { p.push(slot, 32 * MIB, 64); }
+-    let [a, b, c] = p.close();
+-    assert_eq!(a, b); assert_eq!(b, c);
+-    assert_eq!(a.reasons, [0, 0, 0, 1]);
++    let cases = p.close();
++    for case in cases { assert_eq!(case, cases[0]); }
++    assert_eq!(cases[0].reasons, [0, 0, 0, 1]);
+ }
+ 
+ #[test]
+@@ -155,3 +171,38 @@ fn arena_probe_does_not_treat_slot_64_as_slot_0() {
+         assert_eq!(case.items,4);
+     }
+ }
++
++#[test]
++fn arena_probe_112_mib_baseline_compares_real_larger_capacities() {
++    let mut p = Probe::new(112 * MIB);
++    assert_eq!(p.capacity, [112, 112, 112, 128, 160, 192].map(|mb| mb * MIB));
++    // Four 32 MiB reservations are too large for 112 MiB but fit in 128.
++    for slot in 0..4 { p.push(slot, 32 * MIB, 64); }
++    let cases = p.close();
++    for (i, case) in cases.iter().enumerate() {
++        assert_eq!(case.reasons, [0, 0, u64::from(i < 3), 1]);
++        assert_eq!((case.items, case.bytes), (4, 128 * MIB));
++    }
++    // Larger counterfactuals must be genuinely distinct, not duplicate
++    // the previous 112 MiB maximum. Five or six 32 MiB items exercise
++    // the independent 160 and 192 MiB boundaries.
++    for count in [5, 6] {
++        for slot in 0..count { p.push(slot, 32 * MIB, 64); }
++        let cases = p.close();
++        let expected = if count == 5 { [1, 1, 1, 1, 0, 0] }
++            else { [1, 1, 1, 1, 1, 0] };
++        for (case, &full) in cases.iter().zip(&expected) {
++            assert_eq!(case.reasons, [0, 0, full, 1]);
++            assert_eq!((case.items, case.bytes), (count as u64, count as u64 * 32 * MIB));
++        }
++    }
++    // A compulsory slot collision remains compulsory at every capacity,
++    // including an arena large enough to contain all the reservations.
++    for (slot, bytes) in [(0, 80), (0, 16), (1, 64)] {
++        p.push(slot, bytes * MIB, 64);
++    }
++    for case in p.close() {
++        assert_eq!(case.reasons, [1, 0, 0, 1]);
++        assert_eq!((case.items, case.bytes), (3, 160 * MIB));
++    }
++}
