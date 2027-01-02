@@ -24,3 +24,23 @@ and artifacts verify, issue an exact ordered combined workflow. The
 manual selected-shader packed-colour PSO experiment stays isolated; it
 passed WARP but requires real shader evidence and is not included in these
 30 leaves. No changes to public release, stable branch or user saves.
+
+## Updated qualification
+
+#1264 exact Windows and Linux standalone presence tests independently
+passed; see individual report. #1263 initial catalog assertion incorrectly
+used at_launch (output-size env, not persisted restart-only bool); corrected
+fixture keeps exact `When::Start`, verifies no env and non-at-launch
+in both catalogs. New isolated patch hash/tree are in its report.
+Corrected prospective 30th combined tree
+`7dafaab42f85857219a74a86f2d526352f815855`, independently replayed after
+29th tree `6711b6a45a66f88ce697decb34a3f5582e574507`. Do not combine before
+27 actual package and corrected particle CI verification.
+
+Our exact current Legacy save current() returns InvalidData for damaged-only
+versions AND record_metadata returns InvalidData for linked save records;
+therefore generic InvalidData is not authorization to quarantine or replace
+anything. Future #1258 adaptation must distinguish a positive damaged-only
+classification from access errors, symlinks/reparse records, identity
+mismatch and uncertain external changes. Keep all existing recovery and
+migration protections; do not blindly rename/remove the player's save.
