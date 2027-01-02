@@ -4,6 +4,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <d3d12.h>
+#include <d3d12sdklayers.h>
 #include <d3dcompiler.h>
 #include <dxgi1_4.h>
 #include <wrl/client.h>
@@ -24,7 +25,7 @@ static ComPtr<ID3D12Resource> buf(ID3D12Device* d,UINT64 bytes,bool readback){
 int main(int argc,char**argv){try{
  if(argc!=2)throw std::runtime_error("expected DXIL fixture");
  std::ifstream f(argv[1],std::ios::binary);if(!f)throw std::runtime_error("fixture input");
- std::vector<char> code((std::istreambuf_iterator<char>(f)),{});if(code.empty())throw std::runtime_error("empty DXIL");
+ std::vector<char> code((std::istreambuf_iterator<char>(f)),std::istreambuf_iterator<char>());if(code.empty())throw std::runtime_error("empty DXIL");
  ComPtr<ID3D12Debug> debug;if(SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debug))))debug->EnableDebugLayer();
  ComPtr<IDXGIFactory4> factory;ck(CreateDXGIFactory2(0,IID_PPV_ARGS(&factory)),"factory");ComPtr<IDXGIAdapter> warp;ck(factory->EnumWarpAdapter(IID_PPV_ARGS(&warp)),"WARP");
  ComPtr<ID3D12Device> dev;ck(D3D12CreateDevice(warp.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&dev)),"device");
