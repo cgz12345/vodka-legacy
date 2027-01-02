@@ -94,3 +94,30 @@ requires 169 exact GPU tests, five app, three loader, all prior HLE/overlay
 and launcher tests, complete ordinary build and full embedded manifest.
 Do not publish, distribute, or substitute this in-progress candidate for the
 verified 23-leaf package above before independent artifact verification.
+
+### Verified 25-leaf package and next independent integration
+
+[Run 53229991682](https://github.com/cgz12345/vodka-legacy/actions/runs/53229991682)
+completed successfully. Artifact 18439131007 outer SHA-256
+`0a653b0ac24a8cba84dfa1aa633f237315a598655ae9312914f8649c240be184` and
+inner SHA-256 `a0d8b27675ec1d1dffff2c878141252524d00964832fa5a41f6553eee00bd2d8`
+match actual bytes and SHA256SUMS. All 12 outer and 372 inner ZIP CRCs
+passed. Commit `6dc6a0c8dc05b587d094158e10710d32d2ffd806`, tree
+`135400109e19bea78d32843ebce58a6160c29b0f`. Runtime and launcher embed
+`6dc6a0c8dc05-20270102014827`, matching BUILD-ID.txt. Runtime SHA-256
+`e1c9133d5ebfcea11359f0cff0be395662efcbb7c5a8ae8a590aa4f5791f1775`, launcher
+`e86a614430ec5d20c5b043c426411f689a26e5b376fb34a883badebf31fd3e23`.
+169 exact GPU, 54 overlay, five app, three loader, eight HLE, 570 frontend,
+36 launcher save and mandatory backend checks passed. Actual manifest
+`d498d82f64163aa6`, all five profiles 25,904 programs. Latest independently
+qualified internal conservative package; not real-hardware acceptance.
+
+After separate exact [video receipt and mapped staging verification](../video-writeback-18/README.md),
+replayed all 25 patches from exact archive with SHA and tree check at each step;
+added video audit (tree `f43ba6f38389b6c4ffccae0dbf76753cece641ac`) and test-only
+WARP patch (tree `964d0b43e29f04487b2e564a70189bb0c76c5db7`).
+[27-leaf CI 53233414178](https://github.com/cgz12345/vodka-legacy/actions/runs/53233414178)
+requires 174 exact GPU regressions (both audit counter tests, actual WARP
+mapped repeated-set and both ordered drain tests added), ordinary complete
+package, diagnostics app check and existing loader, app, HLE, launcher and
+manifest verification. Pending. No external distribution or release.
