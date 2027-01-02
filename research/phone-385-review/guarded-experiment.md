@@ -40,3 +40,5 @@ full 64-character BLAKE3. Do not upload the original container or translated
 shader; only the JSON evidence or refusal. The internal build has no exact
 game input yet. Actual material, visual output, driver PSO, performance and
 hardware compatibility still require separate evidence.
+
+Offline preflight build [53224119468](https://github.com/cgz12345/vodka-legacy/actions/runs/53224119468) succeeded: one exact malformed/identity guard test passed; Windows executable was built. Artifact 18434433867 SHA-256 `22852ce3106f8a42a8a61f6fc9b17762bc6f148abbe7abb8bf49782cfebd124f`, all four CRCs valid; source commit `18cbcd33c7d0e022f8d17a1771979085615c437a`, tree `b1de320790412e98ca0b4258e61b767eab57fd4b`; PE `phone_screen_preflight.exe` SHA-256 `cee79048f2f3ea1cdd44aede3f3cdebfe50f99771b4e8c85490ab4b0a23c7479` matches artifact checksum. Exact real container still not provided or tested, no translated game shader validation or picture evidence, no release or external distribution.
