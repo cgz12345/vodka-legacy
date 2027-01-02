@@ -39,3 +39,17 @@ isolated tree `9579b806e71daeae6995ac9144517d3d911770ee`. Strict local
 replay/reverse check passed. Corrected workflow
 `b76eee6b9906659791b84fc5c717433f34101fa4` pending. Do not use the initial
 failing test or prior prospective tree for combined qualification.
+
+## Verified corrected isolated result
+
+[Run 53235599635](https://github.com/cgz12345/vodka-legacy/actions/runs/53235599635)
+succeeded, artifact 18440866112 downloaded independently, SHA-256
+`abe207e502efd187eccfcc6d660211e9528769f9445493b4bc0616af2d146e62`;
+all five ZIP members CRC verified. Exact source
+`23155f63eca011c845821233ad29b92e987c4b26`, tree
+`9579b806e71daeae6995ac9144517d3d911770ee`. Both Legacy and Native exact
+catalog tests, three actual HLE settings restart tests, all 565 frontend
+tests and frontend build succeeded. This confirms the deferred application
+policy and preservation of a manual setting; not a physical crash or
+lighting repair claim. Eligible for cumulative verification after the
+27-leaf exact ordinary package; no official release.
