@@ -1,0 +1,338 @@
+diff --git a/crates/larp-hle/src/modules/xgamesave/layout.rs b/crates/larp-hle/src/modules/xgamesave/layout.rs
+index b0011b8..0d2df08 100644
+--- a/crates/larp-hle/src/modules/xgamesave/layout.rs
++++ b/crates/larp-hle/src/modules/xgamesave/layout.rs
+@@ -66,6 +66,21 @@ pub(crate) struct Legacy {
+ /// Read-only structural checks shared by the import picker and migration.
+ /// One malformed blob or unreadable display name invalidates the whole slot.
+ pub(crate) fn legacy_contents(old: &Path) -> std::io::Result<Legacy> {
++    legacy_contents_with(old, |path| std::fs::read_to_string(path))
++}
++
++/// The launcher's automatic search may inspect unchosen directories. Use
++/// a bounded metadata reader there, without changing the runtime's save ABI.
++pub(crate) fn legacy_contents_bounded(old: &Path) -> std::io::Result<Legacy> {
++    legacy_contents_with(old, |path| {
++        String::from_utf8(read_bounded_record(path)?)
++            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
++    })
++}
++
++fn legacy_contents_with(
++    old: &Path, read_display: impl FnOnce(&Path) -> std::io::Result<String>,
++) -> std::io::Result<Legacy> {
+     use std::fs;
+     use std::io::{Error, ErrorKind};
+ 
+@@ -90,7 +105,7 @@ pub(crate) fn legacy_contents(old: &Path) -> std::io::Result<Legacy> {
+     }
+     let display_path = old.join(".display");
+     let display = match fs::symlink_metadata(&display_path) {
+-        Ok(m) if m.is_file() && !linked(&m) => Some(fs::read_to_string(&display_path)?),
++        Ok(m) if m.is_file() && !linked(&m) => Some(read_display(&display_path)?),
+         Ok(_) => return Err(Error::new(ErrorKind::InvalidData, "invalid legacy display name")),
+         Err(e) if e.kind() == ErrorKind::NotFound => None,
+         Err(e) => return Err(e),
+@@ -164,6 +179,54 @@ fn record_metadata(path: &Path) -> std::io::Result<std::fs::Metadata> {
+     Ok(meta)
+ }
+ 
++/// Save metadata discovered by the launcher has a strict memory bound.
++pub(crate) const MOST_RECORD: u64 = 1 << 20;
++
++/// Check both the path and the opened file. On Windows, open a final
++/// reparse point itself instead of following a replaced final component.
++/// Parent-path checks are separately performed by the caller.
++pub(crate) fn open_plain_file(path: &Path) -> std::io::Result<std::fs::File> {
++    use std::{fs, io::{Error, ErrorKind}};
++    if !record_metadata(path)?.is_file() {
++        return Err(Error::new(ErrorKind::InvalidData, "invalid save record"));
++    }
++    let mut options = fs::OpenOptions::new();
++    options.read(true);
++    #[cfg(windows)]
++    {
++        use std::os::windows::fs::OpenOptionsExt;
++        // FILE_FLAG_OPEN_REPARSE_POINT. Inspect the resulting handle.
++        options.custom_flags(0x0020_0000);
++    }
++    let file = options.open(path)?;
++    let meta = file.metadata()?;
++    if !meta.is_file() || linked(&meta) || !record_metadata(path)?.is_file() {
++        return Err(Error::new(ErrorKind::InvalidData, "invalid or linked save record"));
++    }
++    Ok(file)
++}
++
++/// Metadata size alone is not sufficient if a file grows after the check.
++/// The reader itself consumes at most limit+1 bytes. Any oversized or
++/// changed record is an error, never a torn version allowing fallback.
++pub(crate) fn read_bounded_record(path: &Path) -> std::io::Result<Vec<u8>> {
++    use std::io::{Error, ErrorKind, Read};
++    if record_metadata(path)?.len() > MOST_RECORD {
++        return Err(Error::new(ErrorKind::InvalidData, "oversized save record"));
++    }
++    let file = open_plain_file(path)?;
++    let len = file.metadata()?.len();
++    if len > MOST_RECORD {
++        return Err(Error::new(ErrorKind::InvalidData, "oversized save record"));
++    }
++    let mut bytes = Vec::new();
++    (&file).take(MOST_RECORD + 1).read_to_end(&mut bytes)?;
++    if bytes.len() as u64 > MOST_RECORD || bytes.len() as u64 != len || file.metadata()?.len() != len {
++        return Err(Error::new(ErrorKind::InvalidData, "oversized or changed save record"));
++    }
++    Ok(bytes)
++}
++
+ fn read_record(path: &Path) -> std::io::Result<Vec<u8>> {
+     if !record_metadata(path)?.is_file() {
+         return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid save record"));
+@@ -174,10 +237,21 @@ fn read_record(path: &Path) -> std::io::Result<Vec<u8>> {
+ /// The name, display name and blob names of a complete version. A torn
+ /// manifest, a different container or a missing blob permits an older version.
+ pub(super) fn complete_manifest(path: &Path) -> std::io::Result<Option<Manifest>> {
++    complete_manifest_with(path, read_record)
++}
++
++/// Identical parser and validity rules, bounded reads for automatic discovery.
++pub(super) fn complete_manifest_bounded(path: &Path) -> std::io::Result<Option<Manifest>> {
++    complete_manifest_with(path, read_bounded_record)
++}
++
++fn complete_manifest_with(
++    path: &Path, read: impl Fn(&Path) -> std::io::Result<Vec<u8>>,
++) -> std::io::Result<Option<Manifest>> {
+     if !record_metadata(path)?.is_dir() {
+         return Ok(None);
+     }
+-    let manifest = match read_record(&path.join(MANIFEST)) {
++    let manifest = match read(&path.join(MANIFEST)) {
+         Ok(bytes) => bytes,
+         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+         Err(e) => return Err(e),
+@@ -188,7 +262,7 @@ pub(super) fn complete_manifest(path: &Path) -> std::io::Result<Option<Manifest>
+     // New versions commit the blob count before the manifest. A truncated
+     // manifest may end exactly at a field boundary and still parse (#528).
+     // Older versions have no count and retain their existing format.
+-    match read_record(&path.join(BLOB_COUNT)) {
++    match read(&path.join(BLOB_COUNT)) {
+         Ok(count) if count == (names.blobs.len() as u32).to_le_bytes() => {}
+         Ok(_) => return Ok(None),
+         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+diff --git a/launcher/src-tauri/src/save_import.rs b/launcher/src-tauri/src/save_import.rs
+index ee0ecbf..7b3bf99 100644
+--- a/launcher/src-tauri/src/save_import.rs
++++ b/launcher/src-tauri/src/save_import.rs
+@@ -117,7 +117,7 @@ fn story(slot: &fs::DirEntry) -> Option<Story> {
+                 }
+             }
+         }
+-        let contents = save_layout::legacy_contents(&slot.path()).ok()?;
++        let contents = save_layout::legacy_contents_bounded(&slot.path()).ok()?;
+         let newest = contents
+             .blobs
+             .into_iter()
+@@ -157,7 +157,7 @@ fn current_version(dir: &Path) -> io::Result<Option<(PathBuf, save_layout::Manif
+     versions.sort_unstable_by_key(|(n, _)| std::cmp::Reverse(*n));
+     for (_, path) in versions {
+         // A torn version permits fallback. A read error stops recovery.
+-        if let Some(manifest) = save_layout::complete_manifest(&path)? {
++        if let Some(manifest) = save_layout::complete_manifest_bounded(&path)? {
+             return Ok(Some((path, manifest)));
+         }
+     }
+@@ -339,7 +339,7 @@ fn validate_legacy(title: &Path, dir: &Path, name: &str) -> io::Result<()> {
+     if canonical.try_exists()? && current_version(&canonical)?.is_some() {
+         return Ok(());
+     }
+-    save_layout::legacy_contents(dir).map(|_| ())
++    save_layout::legacy_contents_bounded(dir).map(|_| ())
+ }
+ 
+ fn validate_staged_saves(saves: &Path) -> Result<()> {
+@@ -789,6 +789,39 @@ mod tests {
+         dir
+     }
+ 
++    #[test]
++    fn oversized_discovery_records_are_refused_without_touching_saves() {
++        let temp = tempfile::tempdir().unwrap();
++        let saves = temp.path().join("saves");
++        let title = saves.join("profile/game");
++        let version = write_version(&title, "SARC0001", "v1", &["save"]);
++        write(&title.join("SARC0002/save"), b"story");
++        write(&title.join("SARC0002/.display"), b"Two");
++        assert_eq!(story_slots(&saves).0, 2);
++        let manifest = fs::read(version.join("manifest")).unwrap();
++        let huge = |path: &Path| {
++            fs::File::create(path).unwrap().set_len(save_layout::MOST_RECORD + 1).unwrap();
++        };
++        for (path, left) in [
++            (version.join("blobs"), 1),
++            (version.join("manifest"), 1),
++            (title.join("SARC0002/.display"), 0),
++        ] {
++            huge(&path);
++            assert_eq!(story_slots(&saves).0, left, "{path:?}");
++            assert_eq!(save_layout::read_bounded_record(&path).unwrap_err().kind(), io::ErrorKind::InvalidData);
++            assert_eq!(fs::metadata(&path).unwrap().len(), save_layout::MOST_RECORD + 1);
++        }
++        assert_eq!(validate_legacy(&title, &title.join("SARC0002"), "SARC0002").unwrap_err().kind(), io::ErrorKind::InvalidData);
++        fs::remove_file(version.join("blobs")).unwrap();
++        fs::write(version.join("manifest"), manifest).unwrap();
++        assert_eq!(story_slots(&saves).0, 1);
++        assert_eq!(fs::read(title.join("SARC0002/save")).unwrap(), b"story");
++        let maximum = temp.path().join("exact");
++        fs::File::create(&maximum).unwrap().set_len(save_layout::MOST_RECORD).unwrap();
++        assert_eq!(save_layout::read_bounded_record(&maximum).unwrap().len() as u64, save_layout::MOST_RECORD);
++    }
++
+     #[test]
+     fn pre_epoch_file_revisions_round_trip_through_json() {
+         let modified = SystemTime::UNIX_EPOCH - std::time::Duration::new(1, 250_000_000);
+diff --git a/launcher/src-tauri/src/save_import/backup.rs b/launcher/src-tauri/src/save_import/backup.rs
+index aa47ce8..d46874d 100644
+--- a/launcher/src-tauri/src/save_import/backup.rs
++++ b/launcher/src-tauri/src/save_import/backup.rs
+@@ -54,7 +54,7 @@ pub(super) fn lookup(title: &Path, id: &str) -> Result<Backup> {
+             root.display()
+         );
+         let record: Record = serde_json::from_slice(
+-            &fs::read(&file).with_context(|| format!("Reading {}", file.display()))?,
++            &save_layout::read_bounded_record(&file).with_context(|| format!("Reading {}", file.display()))?,
+         )
+         .with_context(|| format!("Invalid backup record at {}", file.display()))?;
+         ensure!(record.id == id, "Backup ID mismatch at {}", root.display());
+@@ -192,6 +192,30 @@ fn before_start(data_dir: &Path, reason: Reason) -> Result<()> {
+     Ok(())
+ }
+ 
++/// Compare complete files in fixed-size buffers, retaining the existing
++/// nonlinked/plain-file guard. Never accept a prefix or size-only match.
++fn same_file_bytes(a: &Path, b: &Path) -> io::Result<bool> {
++    use io::{BufRead, BufReader};
++    let (a, b) = (save_layout::open_plain_file(a)?, save_layout::open_plain_file(b)?);
++    let length = a.metadata()?.len();
++    if b.metadata()?.len() != length { return Ok(false); }
++    let (mut a, mut b) = (BufReader::with_capacity(64 << 10, a), BufReader::with_capacity(64 << 10, b));
++    let mut compared = 0u64;
++    loop {
++        let (left, right) = (a.fill_buf()?, b.fill_buf()?);
++        let same = left.len().min(right.len());
++        if left[..same] != right[..same] { return Ok(false); }
++        if same == 0 {
++            return Ok(left.is_empty() && right.is_empty() && compared == length
++                && a.get_ref().metadata()?.len() == length && b.get_ref().metadata()?.len() == length);
++        }
++        compared = compared.saturating_add(same as u64);
++        if compared > length { return Ok(false); }
++        a.consume(same);
++        b.consume(same);
++    }
++}
++
+ /// Whether both folders hold the same files with the same bytes.
+ fn same_tree(a: &Path, b: &Path) -> io::Result<bool> {
+     // Deduplication must not follow links or accept a special file in lieu
+@@ -208,19 +232,20 @@ fn same_tree(a: &Path, b: &Path) -> io::Result<bool> {
+             Ok((e.file_name(), metadata.is_dir()))
+         })).collect()
+     };
+-    let all = names(a)?;
+-    if all != names(b)? {
+-        return Ok(false);
+-    }
+-    for (name, dir) in all {
+-        let (a, b) = (a.join(&name), b.join(&name));
+-        let same = if dir {
+-            same_tree(&a, &b)?
+-        } else {
+-            fs::metadata(&a)?.len() == fs::metadata(&b)?.len() && fs::read(&a)? == fs::read(&b)?
+-        };
+-        if !same {
+-            return Ok(false);
++    // Deep trees don't consume call stack. Every directory is rechecked,
++    // so the earlier no-links rule stays in force at each level.
++    let mut pending = vec![(a.to_owned(), b.to_owned())];
++    while let Some((a, b)) = pending.pop() {
++        if !plain_dir(&a) || !plain_dir(&b) { return Ok(false); }
++        let all = names(&a)?;
++        if all != names(&b)? { return Ok(false); }
++        for (name, dir) in all {
++            let (a, b) = (a.join(&name), b.join(&name));
++            if dir {
++                pending.push((a, b));
++            } else if !same_file_bytes(&a, &b)? {
++                return Ok(false);
++            }
+         }
+     }
+     Ok(true)
+@@ -308,3 +333,66 @@ pub(super) fn restore(title: &Path, id: &str) -> Result<Option<String>> {
+         .with_context(|| format!("Restoring backup from {}", backup.path.display()))?
+         .map(|b| b.id))
+ }
++
++#[cfg(test)]
++mod bounds_tests {
++    use super::*;
++
++    #[test]
++    fn backup_records_are_bounded_and_do_not_hide_valid_siblings() {
++        let temp = tempfile::tempdir().unwrap();
++        let title = temp.path();
++        let okay = title.join("saves-backup-v1-1");
++        let bad = title.join("saves-backup-v1-2");
++        for root in [&okay, &bad] { fs::create_dir_all(root.join("saves")).unwrap(); }
++        fs::write(okay.join(RECORD), br#"{"id":"saves-backup-v1-1","reason":"Manual","slots":0}"#).unwrap();
++        fs::File::create(bad.join(RECORD)).unwrap().set_len(save_layout::MOST_RECORD + 1).unwrap();
++        assert!(lookup(title, "saves-backup-v1-2").is_err());
++        let found = list(title).unwrap();
++        assert_eq!(found.len(), 1);
++        assert_eq!(found[0].id, "saves-backup-v1-1");
++        assert_eq!(fs::metadata(bad.join(RECORD)).unwrap().len(), save_layout::MOST_RECORD + 1);
++    }
++
++    #[test]
++    fn backup_file_comparison_checks_eof_with_bounded_buffers() {
++        let temp = tempfile::tempdir().unwrap();
++        let file = |name: &str, bytes: &[u8]| {
++            let path = temp.path().join(name);
++            fs::write(&path, bytes).unwrap();
++            path
++        };
++        let long = vec![7; 200_000];
++        let mut last = long.clone();
++        *last.last_mut().unwrap() = 8;
++        let a = file("a", &long);
++        assert!(same_file_bytes(&a, &file("same", &long)).unwrap());
++        assert!(!same_file_bytes(&a, &file("last", &last)).unwrap());
++        assert!(!same_file_bytes(&a, &file("short", &long[1..])).unwrap());
++        assert!(same_file_bytes(&file("none", b""), &file("empty", b"")).unwrap());
++    }
++
++    #[test]
++    fn backup_comparison_handles_deep_trees_with_small_stack() {
++        let temp = tempfile::tempdir().unwrap();
++        let root = fs::canonicalize(temp.path()).unwrap();
++        let deep = |name: &str, save: &[u8]| {
++            let top = root.join(name);
++            let mut dir = top.clone();
++            fs::create_dir(&dir).unwrap();
++            for _ in 0..400 {
++                dir.push("d");
++                fs::create_dir(&dir).unwrap();
++            }
++            fs::write(dir.join("save"), save).unwrap();
++            top
++        };
++        let (a, b, other) = (deep("a", b"one"), deep("b", b"one"), deep("c", b"two"));
++        std::thread::Builder::new().stack_size(128 * 1024).spawn(move || {
++            assert!(same_tree(&a, &b).unwrap());
++            assert!(!same_tree(&a, &other).unwrap());
++            fs::create_dir(b.join("more")).unwrap();
++            assert!(!same_tree(&a, &b).unwrap());
++        }).unwrap().join().unwrap();
++    }
++}
