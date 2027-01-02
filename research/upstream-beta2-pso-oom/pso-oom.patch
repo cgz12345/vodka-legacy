@@ -1,0 +1,240 @@
+diff --git a/crates/larp-gpu/src/pipeline/host.rs b/crates/larp-gpu/src/pipeline/host.rs
+index 3f18210..7d12f57 100644
+--- a/crates/larp-gpu/src/pipeline/host.rs
++++ b/crates/larp-gpu/src/pipeline/host.rs
+@@ -2086,6 +2086,24 @@ fn retry_lean(can_reduce: bool, error: &windows::core::Error) -> bool {
+         && (can_reduce || INLINE_RETRY.replace(false))
+ }
+ 
++thread_local! {
++    /// Exact terminal host HRESULT from the current pipeline attempt only.
++    static TERMINAL_OOM: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
++}
++
++/// A resource shortage is not proof that an unused PSO can never be made.
++/// Only the final ordinary root/PSO failure may set this receipt; optional
++/// inline probes and temporary promotion/replacement fallbacks do not.
++pub(super) fn note_final_refusal(error: &windows::core::Error) {
++    if !super::inline_v2::trying_pair() {
++        TERMINAL_OOM.set(error.code() == windows::Win32::Foundation::E_OUTOFMEMORY);
++    }
++}
++
++pub(super) fn take_out_of_memory() -> bool {
++    TERMINAL_OOM.take()
++}
++
+ /// Logs a pipeline that gets no host pipeline, once per reason.
+ fn refuse(reason: &'static str, shaders: &[Arc<Shader>]) -> Option<BuiltPipeline> {
+     if super::inline_v2::trying_pair() {
+@@ -3873,6 +3891,7 @@ impl HostPipeline {
+                 return Self::build(shaders, g, quad, fallback, LeanStages::All);
+             }
+             Err(e) => {
++                note_final_refusal(&e);
+                 tracing::warn!(
+                     error = %e,
+                     ?shaders,
+@@ -3903,6 +3922,7 @@ impl HostPipeline {
+                 tracing::warn!(%error, ?shaders, kind, blob, root_dwords, quad, ?lean, fallback, "host pipeline: retrying without promotions");
+                 Self::build(shaders, g, quad, fallback, LeanStages::All)
+             } else {
++                note_final_refusal(&error);
+                 tracing::warn!(%error, ?shaders, kind, blob, root_dwords, quad, ?lean, fallback, "host pipeline: refused");
+                 None
+             }
+@@ -5017,6 +5037,26 @@ pub(super) mod tests {
+         assert_eq!((masks.data, masks.rtas), (0b01100, 0));
+     }
+ 
++    #[test]
++    fn only_final_out_of_memory_receipt_is_recoverable_and_consumed_once() {
++        use windows::Win32::Foundation::{E_FAIL, E_INVALIDARG, E_OUTOFMEMORY};
++        let _ = take_out_of_memory();
++        for terminal in [E_FAIL, E_INVALIDARG] {
++            note_final_refusal(&terminal.into());
++            assert!(!take_out_of_memory());
++        }
++        // The last terminal attempt controls; no sticky shortage from an
++        // earlier failure, and no retry for an invalid/device error.
++        note_final_refusal(&E_OUTOFMEMORY.into());
++        note_final_refusal(&E_INVALIDARG.into());
++        assert!(!take_out_of_memory());
++        note_final_refusal(&E_OUTOFMEMORY.into());
++        assert!(take_out_of_memory());
++        assert!(!take_out_of_memory());
++        assert!(!retry_lean(true, &E_OUTOFMEMORY.into()));
++        assert!(!take_out_of_memory(), "only the terminal ordinary build notes it");
++    }
++
+     #[test]
+     fn inline_compute_retry_only_consumes_one_invalid_layout() {
+         use windows::Win32::Foundation::{E_INVALIDARG, E_OUTOFMEMORY};
+diff --git a/crates/larp-gpu/src/pipeline/make.rs b/crates/larp-gpu/src/pipeline/make.rs
+index 8995d83..cb1c4df 100644
+--- a/crates/larp-gpu/src/pipeline/make.rs
++++ b/crates/larp-gpu/src/pipeline/make.rs
+@@ -553,20 +553,18 @@ impl Pending {
+ 
+     /// Makes the host pipeline, and keeps it if it is a compute pipeline,
+     /// if a draw has asked for it or if it cannot be made (which is kept
+-    /// as the answer); a graphics pipeline nothing has asked for is
++    /// as the answer, except an exact terminal memory shortage for an unasked
++    /// pipeline); a graphics pipeline nothing has asked for is
+     /// released, its blob on disk, and stands as not queued again. That
+     /// choice is made under the queue's lock, where a first ask queues it
+     /// ([`start`]): an ask before the choice is seen by it, and one after
+     /// finds the pipeline not queued.
+     fn make(&self, prebind_on_worker: bool) {
+-        if self.made.get().is_some() {
+-            return;
+-        }
+-        if compiler_guard::skip(&self.key) {
+-            self.unavailable();
+-            return;
+-        }
+-        let build = || match &self.base {
++        self.make_from(prebind_on_worker, || self.build());
++    }
++
++    fn build(&self) -> Option<HostPipeline> {
++        match &self.base {
+             _ if self.shaders.iter().any(|shader| left_out_on_amd(&shader.hash)) => {
+                 tracing::info!(pipeline = %self.key, "skipping AMD glass prepass (LARP_AMD_GLASS_PREPASS=1 forces compilation)");
+                 None
+@@ -581,9 +579,23 @@ impl Pending {
+                 }
+                 made
+             }
+-        };
++        }
++    }
++
++    fn make_from(&self, prebind_on_worker: bool, build: impl Fn() -> Option<HostPipeline> + Copy) {
++        if self.made.get().is_some() {
++            return;
++        }
++        if compiler_guard::skip(&self.key) {
++            self.unavailable();
++            return;
++        }
++        // Clear any abandoned receipt before this request, and before each
++        // actual attempt (a warm pass may race with the first real demand).
++        let _ = super::host::take_out_of_memory();
+         // Scope both the normal description and the lost-warm-release fallback.
+         let host = || {
++            let _ = super::host::take_out_of_memory();
+             if super::pso_observer().is_some() {
+                 super::host::compiler_guard::with_request(self.key(), startup_active(), &self.asked, build)
+             } else {
+@@ -664,6 +676,16 @@ impl Pending {
+             notify_done();
+             return;
+         };
++        // Adapted from Continued 1.1.6 beta.2. Keep an exact terminal OOM
++        // retryable only before a real draw/dispatch asks for it. Do not
++        // publish a false success or retry ordinary permanent failures.
++        if self.release_out_of_memory(made.is_none(), super::host::take_out_of_memory()) {
++            if OUT_OF_MEMORY.fetch_add(1, Ordering::Relaxed) == 0 {
++                tracing::warn!("pipelines: unasked terminal out-of-memory build will be retried on first demand (said once)");
++            }
++            notify_done();
++            return;
++        }
+         let compute = made.is_some() && is_compute;
+         let keep = made.is_none() || compute || keep_preload || {
+             let _queue = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+@@ -793,6 +815,12 @@ impl Pending {
+         !asked
+     }
+ 
++    /// No host object or blob is claimed; warmed here means do not
++    /// repeatedly enqueue prediction-only work. REQUESTED still wins.
++    fn release_out_of_memory(&self, failed: bool, exact_terminal_oom: bool) -> bool {
++        failed && exact_terminal_oom && self.release_unasked(true)
++    }
++
+     /// What the host driver compiles for it, one key per shader ([`Queue::pop_any`]):
+     /// the shared container (never freed), and the low bit for a quad mask
+     /// variant's pixel stage, which is a program of its own.
+@@ -974,6 +1002,7 @@ static KEPT_FOR_DRAWS: AtomicU64 = AtomicU64::new(0);
+ static KEPT_PRELOADED: AtomicU64 = AtomicU64::new(0);
+ static KEPT_COMPUTE: AtomicU64 = AtomicU64::new(0);
+ static RELEASED: AtomicU64 = AtomicU64::new(0);
++static OUT_OF_MEMORY: AtomicU64 = AtomicU64::new(0);
+ 
+ /// Signalled whenever a worker has made a pipeline.
+ static DONE: (Mutex<()>, Condvar) = (Mutex::new(()), Condvar::new());
+@@ -4550,6 +4579,7 @@ fn say_drained() {
+             preload_ram_skipped = PRELOAD_RAM_SKIPPED.load(Ordering::Relaxed),
+             kept_compute = KEPT_COMPUTE.load(Ordering::Relaxed),
+             released_unasked = RELEASED.load(Ordering::Relaxed),
++            released_out_of_memory = OUT_OF_MEMORY.load(Ordering::Relaxed),
+             not_made_blob_on_disk = super::blobs::PASSED_OVER.load(Ordering::Relaxed),
+             manifest_skipped = super::manifest::SKIPPED.load(Ordering::Relaxed),
+             lasting_waits_kept = KEPT[0].load(Ordering::Relaxed),
+@@ -5304,6 +5334,64 @@ mod tests {
+         assert!(!asked.warmed.load(Ordering::Relaxed));
+     }
+ 
++    #[test]
++    fn unasked_terminal_oom_is_not_requeued_until_first_real_demand() {
++        for stage in ["pixel", "compute"] {
++            let mut queue = Queue::new();
++            let p = Arc::new(Pending::new(vec![test_shader(stage, "0123456789abcdef")], None));
++            assert_eq!(queue.push(&p, QUEUED), Some(true));
++            assert!(Arc::ptr_eq(&queue.pop(0).unwrap(), &p));
++            assert!(p.release_out_of_memory(true, true));
++            assert!(p.made.get().is_none());
++            assert_eq!(p.pending_state(), None);
++            assert_eq!(queue.push(&p, QUEUED), None);
++            p.asked.store(0, Ordering::Relaxed);
++            assert_eq!(queue.push(&p, REQUESTED), Some(true));
++            assert!(Arc::ptr_eq(&queue.pop(0).unwrap(), &p));
++            assert!(!p.release_out_of_memory(true, true));
++            assert!(queue.pop(0).is_none());
++        }
++    }
++
++    #[test]
++    fn terminal_oom_make_preserves_permanent_failure_and_answers_waiting_draw() {
++        use super::super::host::note_final_refusal;
++        use windows::Win32::Foundation::{E_INVALIDARG, E_OUTOFMEMORY};
++        let refused = |error: windows::core::HRESULT| move || {
++            note_final_refusal(&error.into());
++            None
++        };
++        for stage in ["pixel", "compute"] {
++            let new = || Pending::new(vec![test_shader(stage, "0123456789abcdef")], None);
++            let p = new();
++            assert!(claim_without_workers(&p, QUEUED));
++            p.make_from(false, refused(E_OUTOFMEMORY));
++            assert!(p.made.get().is_none(), "{stage}: unasked shortage was kept as the answer");
++            assert_eq!(p.queue_state.load(Ordering::Relaxed), NOT_QUEUED);
++            p.asked.store(0, Ordering::Relaxed);
++            assert!(claim_without_workers(&p, REQUESTED));
++            let calls = std::cell::Cell::new(0);
++            p.make_from(false, || {
++                calls.set(calls.get() + 1);
++                refused(E_OUTOFMEMORY)()
++            });
++            assert_eq!(calls.get(), 1);
++            assert!(matches!(p.made.get(), Some(None)), "{stage}: waiting draw must get an answer");
++
++            let p = new();
++            assert!(claim_without_workers(&p, QUEUED));
++            note_final_refusal(&E_OUTOFMEMORY.into());
++            p.make_from(false, refused(E_INVALIDARG));
++            assert!(matches!(p.made.get(), Some(None)), "{stage}: permanent failure must remain terminal");
++        }
++        let p = Pending::new(Vec::new(), None);
++        assert!(claim_without_workers(&p, QUEUED));
++        assert!(!p.release_out_of_memory(true, false));
++        assert!(!p.release_out_of_memory(false, true));
++        p.asked.store(0, Ordering::Relaxed);
++        assert!(!p.release_out_of_memory(true, true));
++    }
++
+     #[test]
+     fn deferred_creation_and_replay_leave_quad_and_racing_demand_requestable() {
+         let base = Arc::new(Pending::new(vec![test_shader("pixel", "0123456789abcdef")], None));
