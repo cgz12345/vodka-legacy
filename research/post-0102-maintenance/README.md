@@ -121,3 +121,41 @@ requires 174 exact GPU regressions (both audit counter tests, actual WARP
 mapped repeated-set and both ordered drain tests added), ordinary complete
 package, diagnostics app check and existing loader, app, HLE, launcher and
 manifest verification. Pending. No external distribution or release.
+
+### Verified 27-leaf package and prospective 30-leaf qualification
+
+[Run 53233414178](https://github.com/cgz12345/vodka-legacy/actions/runs/53233414178)
+completed successfully. Artifact 18439778467 outer SHA-256
+`a1009cf670c6e88f9350e75c2fd4035a4219f22e7e978afcfa42eb3f6fc3067f`,
+13 outer ZIP entries all CRC verified; inner SHA-256
+`84e1893266216f7ccd8289c2ae34014a7c46538d3c7b8d0e8d879dc1501a6f5d`
+matched SHA256SUMS, all 372 inner entries CRC verified. Exact source
+commit `a8461b5b87ff1053aa63069b1ccae8235afe8d89`, tree
+`964d0b43e29f04487b2e564a70189bb0c76c5db7`. Runtime and launcher embed
+`a8461b5b87ff-20270102022057`, matching BUILD-ID.txt. Runtime SHA-256
+`f3f2e1b7df264d54afa9b963d335d18ef07cef90ca164e22c9d917c889c6f6db`,
+launcher `646d0dff68f65615e640eed3a5a4893eda874473022582765d9321cf32a3c580`.
+Actual embedded manifest `d498d82f64163aa6` five profiles each 25,904
+programs. 174 exact GPU tests, 54 overlay, diagnostics application check,
+5 app, 3 loader, 8 HLE, 570 frontend, 36 launcher save and mandatory
+backend checks passed. Latest qualified release-based candidate, not
+real-hardware acceptance or release.
+
+The next three isolated patches passed independent Windows tests:
+[28th camera-related typed-format refusal receipt](../camera-om-refusal-391/README.md),
+[29th missing game shaders.rpf launcher preflight](../shaders-rpf-1264/README.md),
+[30th restart-only particle shadows and preset ownership](../particle-shadows-1263/README.md).
+Replayed all 30 patches from the verified archive, exact SHA and tree at
+every step, independently repeated clean replay. Ordered trees
+`f66bb708d4a41ae69dad1df0b60d44662f9e1024` →
+`6711b6a45a66f88ce697decb34a3f5582e574507` →
+`7dafaab42f85857219a74a86f2d526352f815855`. Corrected particle leaf uses
+SHA `c3bf52516a3cbdc3710d276d660764120fce4b4eae5289e31731df849475319c`;
+original incorrect catalog fixture is superseded. Workflow commit
+`316cd2e1687e2104a8ddc95e1087e57edec6a0c1` requires 180 exact GPU,
+54 overlay, normal/diagnostics checks, all existing app/loader, 11 HLE,
+both separate runtime catalogs, 571 expected frontend, preflight and all
+mandatory launcher backend/save tests, complete ordinary package and
+actual five-profile manifest. No external distribution. The manual camera
+alternate PSO remains isolated (no real shader identity); new bounded
+probe-colour experiment also remains isolated.
