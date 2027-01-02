@@ -1,0 +1,134 @@
+diff --git a/crates/larp-gpu/src/descriptor.rs b/crates/larp-gpu/src/descriptor.rs
+index 208a2ad..faea756 100644
+--- a/crates/larp-gpu/src/descriptor.rs
++++ b/crates/larp-gpu/src/descriptor.rs
+@@ -685,6 +685,12 @@ impl RtvRecord {
+         Self{tag:RTV_TAG,described:0,resource:std::ptr::null(),desc:[0;6]}
+     }
+ 
++    /// The original recorded title format, before host mapping. An
++    /// implicit view is not evidence of an explicit title format.
++    pub(crate) fn title_declared_format(&self) -> Option<u32> {
++        (self.described != 0).then_some(self.desc[0])
++    }
++
+     /// The view description in the host's type (the same layout).
+     pub(crate) fn desc(
+         &self,
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 6af5c88..f160c19 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -7598,6 +7598,73 @@ fn known_om_formats_match(bound:&[u32;9],pipeline:&[u32;9])->bool {
+     bound.iter().zip(pipeline).all(|(&actual,&expected)|actual==0||expected==0||actual==expected)
+ }
+ 
++/// Preserve the original refusal. A positive mismatch may explain a missing
++/// pass, but the native PSO's shader outputs and actual RTV are NOT interchangeable.
++/// Keep shader identity and the first explicitly contradictory slot for evidence.
++fn first_om_format_mismatch(bound: &[u32; 9], pipeline: &[u32; 9]) -> Option<usize> {
++    bound.iter().zip(pipeline).position(|(&a, &b)| a != 0 && b != 0 && a != b)
++}
++
++const OM_FORMAT_RECEIPTS_PER_CLASS: usize = 16;
++
++#[derive(Default)]
++struct OmFormatReceipts {
++    // Reserve separate capacity for the 26/24 color-target pair in #391:
++    // unrelated depth/other format mismatches must not exhaust its evidence.
++    packed_colour: Vec<(Arc<str>, [u32; 9], [u32; 9])>,
++    other: Vec<(Arc<str>, [u32; 9], [u32; 9])>,
++}
++
++impl OmFormatReceipts {
++    fn admit(&mut self, name: &Arc<str>, bound: &[u32; 9], pipeline: &[u32; 9]) -> Option<usize> {
++        let slot = first_om_format_mismatch(bound, pipeline)?;
++        let packed = slot < 8 && bound[slot] == 26 && pipeline[slot] == 24;
++        let entries = if packed { &mut self.packed_colour } else { &mut self.other };
++        if entries.len() >= OM_FORMAT_RECEIPTS_PER_CLASS
++            || entries.iter().any(|(n, a, b)| n.as_ref() == name.as_ref() && a == bound && b == pipeline)
++        {
++            return None;
++        }
++        entries.push((name.clone(), *bound, *pipeline));
++        Some(slot)
++    }
++}
++
++#[test]
++fn om_format_refusal_receipts_preserve_exact_mismatches_and_reserve_packed_colour() {
++    let mut receipts = OmFormatReceipts::default();
++    let mut bound = [0; 9];
++    let mut pipeline = [0; 9];
++    let name: Arc<str> = "pixel a".into();
++    bound[0] = 26;
++    assert_eq!(receipts.admit(&name, &bound, &pipeline), None); // Unknown PSO slot.
++    pipeline[0] = 26;
++    assert_eq!(receipts.admit(&name, &bound, &pipeline), None);
++    pipeline[0] = 24;
++    assert!(!known_om_formats_match(&bound, &pipeline));
++    assert_eq!(receipts.admit(&name, &bound, &pipeline), Some(0));
++    assert_eq!(receipts.admit(&Arc::from("pixel a"), &bound, &pipeline), None);
++    bound[8] = 40;
++    pipeline[8] = 55;
++    assert_eq!(receipts.admit(&name, &bound, &pipeline), Some(0)); // Distinct format pair.
++    bound[0] = 0;
++    for i in 0..OM_FORMAT_RECEIPTS_PER_CLASS {
++        assert_eq!(receipts.admit(&Arc::from(format!("other {i}")), &bound, &pipeline), Some(8));
++    }
++    assert_eq!(receipts.admit(&Arc::from("overflow"), &bound, &pipeline), None);
++    bound[0] = 26;
++    pipeline[8] = 40;
++    for i in 2..OM_FORMAT_RECEIPTS_PER_CLASS {
++        assert_eq!(receipts.admit(&Arc::from(format!("packed {i}")), &bound, &pipeline), Some(0));
++    }
++    assert_eq!(receipts.admit(&Arc::from("packed overflow"), &bound, &pipeline), None);
++    assert_eq!(receipts.packed_colour.len(), OM_FORMAT_RECEIPTS_PER_CLASS);
++    assert_eq!(receipts.other.len(), OM_FORMAT_RECEIPTS_PER_CLASS);
++    // Missing/inactive slots never become evidence of a refusal.
++    assert!(known_om_formats_match(&[0; 9], &pipeline));
++    assert_eq!(first_om_format_mismatch(&[0; 9], &pipeline), None);
++}
++
+ #[test]
+ fn compat_om_formats_match_typed_native_slots_not_families() {
+     let mut actual=[0u32;9]; actual[0]=28;actual[3]=10;actual[8]=40;
+@@ -9479,6 +9546,7 @@ impl State {
+         if self.target_formats_pso!=pso {
+             if !known_om_formats_match(&self.target_formats,&p.om_formats) {
+                 once!(bound=?self.target_formats,pipeline=?p.om_formats,"graphics draw: native OM/PSO typed format mismatch");
++                self.note_om_format_refusal(p);
+                 return false;
+             }
+             self.target_formats_pso=pso;
+@@ -9512,6 +9580,30 @@ impl State {
+         true
+     }
+ 
++    /// Bounded, failure-path-only receipt. Never construct a texture, read
++    /// title memory through an unpinned view, force a PSO or admit this draw.
++    fn note_om_format_refusal(&self, p: &HostPipeline) {
++        static LOGGED: std::sync::Mutex<OmFormatReceipts> = std::sync::Mutex::new(OmFormatReceipts {
++            packed_colour: Vec::new(),
++            other: Vec::new(),
++        });
++        let slot = LOGGED.try_lock().ok().and_then(|mut seen| {
++            seen.admit(&p.name, &self.target_formats, &p.om_formats)
++        });
++        let Some(slot) = slot else { return; };
++        let record = if slot < 8 { self.target_views.get(slot) }
++            else { self.depth_view.as_ref() };
++        let declared_format = record.and_then(|r| r.title_declared_format());
++        let geometry = record.filter(|r| !r.resource.is_null()
++            && self.target_holds.iter().any(|h| h.get() == r.resource))
++            .and_then(|r| crate::resource::host_copy_made(r.resource))
++            .map(|copy| copy.copy_geometry());
++        tracing::warn!(frame = crate::frame::current(), shaders = %p.name,
++            mesh = p.mesh, slot, bound = ?self.target_formats, pipeline = ?p.om_formats,
++            declared_format = ?declared_format, geometry = ?geometry, samples = self.target_samples,
++            "graphics draw: typed OM refusal evidence (draw still rejected)");
++    }
++
+     /// Diagnostics builds, at skipped notes: each target and the
+     /// depth texture looked up in the list's last uses; one whose last use
+     /// is another than the draw's counted, the first 16 said.
