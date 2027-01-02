@@ -50,7 +50,7 @@ jobs:
           git -C source commit --no-gpg-sign -qm 'Exact archived 0.10.2 release source'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $patches = @(
-            @{ Path='research/damaged-slot-1258/quarantine.patch'; Sha='71afcc439f838aa3b95f8732805ef858d9e11a9244007e450806da259e145a82'; Tree='591e1e338cd074ab770d68909d5f35414cd9d960' }
+            @{ Path='research/damaged-slot-1258/quarantine-corrected.patch'; Sha='c8cefe0808523c21c2da09792fed20c74fe5ba88043aa7e8558d4c748cedfebd'; Tree='1e3897907e795b98270aecbfe0bf17b68e857e1c' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
@@ -79,8 +79,16 @@ jobs:
         env:
           RUST_TEST_THREADS: 1
         run: |
-          cargo test --locked -p larp-hle --lib modules::xgamesave -- --test-threads=1 2>&1 | Tee-Object -FilePath ../xgamesave-tests.log
+          # These two existing tests assert process-wide first-warning receipts.
+          # Run each in its own fresh test process so other tests cannot consume them.
+          $warningTests = @('modules::xgamesave::legacy_tests::discovery_warns_only_when_no_committed_version_is_readable', 'modules::xgamesave::legacy_tests::provider_and_update_failures_keep_their_codes_and_hide_private_data')
+          cargo test --locked -p larp-hle --lib modules::xgamesave -- --test-threads=1 --skip $warningTests[0] --skip $warningTests[1] 2>&1 | Tee-Object -FilePath ../xgamesave-tests.log
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($test in $warningTests) {
+            cargo test --locked -p larp-hle --lib $test -- --exact --test-threads=1 2>&1 | Tee-Object -FilePath ../xgamesave-tests.log -Append
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            if (-not (Select-String -Path ../xgamesave-tests.log -SimpleMatch "$test ... ok")) { throw "Exact first-warning test missing: $test" }
+          }
           $required = @(
             'damaged_only_atomic_backup_survives_fresh_save_and_later_healthy_delete',
             'damaged_only_delete_preserves_every_record_without_recreating_slot',
