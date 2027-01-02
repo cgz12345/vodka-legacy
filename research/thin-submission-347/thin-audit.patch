@@ -1,0 +1,192 @@
+diff --git a/crates/larp-gpu/src/list/thin.rs b/crates/larp-gpu/src/list/thin.rs
+index 1627705..df265ac 100644
+--- a/crates/larp-gpu/src/list/thin.rs
++++ b/crates/larp-gpu/src/list/thin.rs
+@@ -2537,6 +2537,100 @@ fn trace_us() -> u64 {
+ }
+ 
+ 
++// #347: wall-clock submission cost is not automatically worker wait or
++// GPU execution. Keep the existing individual trace unchanged; aggregate
++// these measured caller intervals only on an explicit independent switch.
++fn submission_audit_enabled() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| is_on(std::env::var("LARP_THIN_SUBMISSION_AUDIT").ok().as_deref()))
++}
++
++#[derive(Clone, Copy, Default)]
++struct SubmissionSample {
++    includes_close: bool,
++    total_us: u64,
++    closed_us: u64,
++    inline_us: u64,
++    own_wait_us: u64,
++    other_wait_us: u64,
++    send_us: u64,
++    lists: usize,
++    incomplete: usize,
++    inline_lists: usize,
++    own_waits: usize,
++    other_waits: usize,
++}
++
++#[derive(Default)]
++struct SubmissionWindow {
++    count: u64,
++    immediate_count: u64,
++    slow_35ms: u64,
++    accounting_over_total: u64,
++    total_us: u64,
++    max_us: u64,
++    // Timed close, earlier close (outside total), inline, own wait,
++    // other submission's settle wait, remainder, prefix send (excluded).
++    sums: [u64; 7],
++    lists: u64,
++    incomplete: u64,
++    inline_lists: u64,
++    own_waits: u64,
++    other_waits: u64,
++}
++
++impl SubmissionWindow {
++    fn note(&mut self, sample: SubmissionSample) {
++        self.count = self.count.saturating_add(1);
++        self.immediate_count = self.immediate_count.saturating_add(u64::from(sample.includes_close));
++        self.slow_35ms = self.slow_35ms.saturating_add(u64::from(sample.total_us >= 35_000));
++        self.total_us = self.total_us.saturating_add(sample.total_us);
++        self.max_us = self.max_us.max(sample.total_us);
++        let (closed, earlier, _) = submission_trace_us(sample.includes_close, sample.total_us,
++            sample.closed_us, sample.inline_us, sample.own_wait_us);
++        let measured = closed.saturating_add(sample.inline_us).saturating_add(sample.own_wait_us)
++            .saturating_add(sample.other_wait_us);
++        self.accounting_over_total = self.accounting_over_total.saturating_add(u64::from(measured > sample.total_us));
++        for (sum, value) in self.sums.iter_mut().zip([closed, earlier.unwrap_or(0), sample.inline_us,
++            sample.own_wait_us, sample.other_wait_us, sample.total_us.saturating_sub(measured), sample.send_us]) {
++            *sum = sum.saturating_add(value);
++        }
++        self.lists = self.lists.saturating_add(sample.lists as u64);
++        self.incomplete = self.incomplete.saturating_add(sample.incomplete as u64);
++        self.inline_lists = self.inline_lists.saturating_add(sample.inline_lists as u64);
++        self.own_waits = self.own_waits.saturating_add(sample.own_waits as u64);
++        self.other_waits = self.other_waits.saturating_add(sample.other_waits as u64);
++    }
++}
++
++fn submission_audit_note(sample: SubmissionSample) {
++    static WINDOW: Mutex<Option<(std::time::Instant, SubmissionWindow)>> = Mutex::new(None);
++    static CONTENDED: AtomicU64 = AtomicU64::new(0);
++    let Ok(mut audit) = WINDOW.try_lock() else {
++        CONTENDED.fetch_add(1, Relaxed);
++        return;
++    };
++    let now = std::time::Instant::now();
++    let (at, window) = audit.get_or_insert_with(|| (now, SubmissionWindow::default()));
++    window.note(sample);
++    let elapsed = now.saturating_duration_since(*at);
++    if elapsed < std::time::Duration::from_secs(5) {
++        return;
++    }
++    *at = now;
++    let window = std::mem::take(window);
++    let contended = CONTENDED.swap(0, Relaxed);
++    drop(audit); // logging must not keep the aggregate mutex held
++    let [close_us, earlier_close_us, inline_us, own_wait_us, other_wait_us, remainder_us, prefix_send_us] = window.sums;
++    tracing::info!(window_ms = elapsed.as_millis() as u64, sampled = window.count, contended,
++        immediate = window.immediate_count, slow_35ms = window.slow_35ms,
++        accounting_over_total = window.accounting_over_total, total_us = window.total_us, max_us = window.max_us,
++        close_us, earlier_close_us, inline_us, own_wait_us, other_wait_us, remainder_us, prefix_send_us,
++        lists = window.lists, incomplete = window.incomplete, inline_lists = window.inline_lists,
++        own_waits = window.own_waits, other_waits = window.other_waits,
++        "deferred lists: aggregated caller submission wall times (worker/GPU activity can overlap)");
++}
++
+ /// Maximum cached back-lists per host list type (`[0]` direct, `[1]` compute):
+ /// `BACKS_MOST * 2 <= 96` total (NOT Whiskey's 512) so idle lists never hoard
+ /// `Pool::Bind` / allocator VRAM.
+@@ -4566,10 +4660,14 @@ impl Batch {
+         let mut prefix = Prefix::default();
+         let mut send_us = 0;
+         let threshold = trace_us();
++        let audit = submission_audit_enabled();
++        let measure = threshold != 0 || audit;
+         let by_size = largest_first();
+         let demand_boost = priority_mode() == PriorityMode::Demand;
+         let mut inline_us = 0u64;
+         let mut sleep_us = 0u64;
++        let mut other_wait_us = 0u64;
++        let mut other_waits = 0usize;
+         let mut inline_lists = 0usize;
+         let mut waits = 0usize;
+         let mut tail_boosts = 0usize;
+@@ -4584,7 +4682,7 @@ impl Batch {
+                 }
+             }
+             let mut run_inline = |rec: Arc<Recording>| {
+-                let start = (threshold != 0).then(std::time::Instant::now);
++                let start = measure.then(std::time::Instant::now);
+                 rec.run_guarded();
+                 if let Some(start) = start {
+                     inline_us += start.elapsed().as_micros() as u64;
+@@ -4666,7 +4764,12 @@ impl Batch {
+                     {
+                         let inner = held(&rec.inner);
+                         if !settled_unlocked(rec, &inner, placer) {
++                            let start = audit.then(std::time::Instant::now);
+                             rec.wait_for_change(inner, true, std::time::Duration::from_millis(2));
++                            if let Some(start) = start {
++                                other_wait_us += start.elapsed().as_micros() as u64;
++                                other_waits += 1;
++                            }
+                         }
+                     }
+                     continue;
+@@ -4697,7 +4800,7 @@ impl Batch {
+                 let inner = held(&target.inner);
+                 if !target.done() && !(gap.is_some() && target.cut.load(Acquire)) {
+                     let candidate = tail_boost().map(|tail| (tail, target.owner.load(Acquire)));
+-                    let start = (threshold != 0).then(std::time::Instant::now);
++                    let start = measure.then(std::time::Instant::now);
+                     let notified = target.wait_for_change(inner, true, std::time::Duration::from_millis(5));
+                     if let Some(start) = start {
+                         sleep_us += start.elapsed().as_micros() as u64;
+@@ -4739,6 +4842,11 @@ impl Batch {
+         // submits does once the queue has taken these lists: [`Placing`].)
+         let total_us = (thin_t0.elapsed().as_micros() as u64).saturating_sub(send_us);
+         crate::host::note_hitch_us(crate::host::HITCH_THIN_WAIT, total_us);
++        if audit {
++            submission_audit_note(SubmissionSample { includes_close: steal, total_us, closed_us, inline_us,
++                own_wait_us: sleep_us, other_wait_us, send_us, lists, incomplete, inline_lists,
++                own_waits: waits, other_waits });
++        }
+         if threshold != 0 && total_us >= threshold {
+             let (closed_us, earlier_close_us, other_us) =
+                 submission_trace_us(steal, total_us, closed_us, inline_us, sleep_us);
+@@ -6174,6 +6282,28 @@ mod scheduler_tests {
+         assert_eq!(submission_trace_us(true, 9_000, 2_000, 3_000, 4_000), (2_000, None, 0));
+     }
+ 
++    #[test]
++    fn aggregated_thin_receipts_keep_earlier_close_and_prefix_send_outside_total() {
++        let mut w = SubmissionWindow::default();
++        w.note(SubmissionSample { includes_close: true, total_us: 40_000, closed_us: 6_000,
++            inline_us: 4_000, own_wait_us: 10_000, other_wait_us: 5_000, send_us: 3_000,
++            lists: 8, incomplete: 5, inline_lists: 2, own_waits: 3, other_waits: 1 });
++        assert_eq!(w.sums, [6_000, 0, 4_000, 10_000, 5_000, 15_000, 3_000]);
++        w.note(SubmissionSample { includes_close: false, total_us: 25_000, closed_us: 8_000,
++            inline_us: 0, own_wait_us: 7_000, other_wait_us: 1_000, send_us: 2_000,
++            lists: 4, incomplete: 2, inline_lists: 0, own_waits: 2, other_waits: 1 });
++        assert_eq!(w.sums, [6_000, 8_000, 4_000, 17_000, 6_000, 32_000, 5_000]);
++        assert_eq!((w.count,w.immediate_count,w.slow_35ms,w.total_us,w.max_us), (2,1,1,65_000,40_000));
++        assert_eq!((w.lists,w.incomplete,w.inline_lists,w.own_waits,w.other_waits),(12,7,2,5,2));
++        // Measured totals can occasionally disagree due to instrumentation
++        // or rounding; do not invent negative remainder or rebalance evidence.
++        w.note(SubmissionSample { total_us: 10, own_wait_us: 15, ..Default::default() });
++        assert_eq!(w.accounting_over_total,1);
++        assert_eq!(w.sums[5],32_000);
++        assert_eq!(w.sums[3],17_015);
++        assert_eq!(w.total_us,65_010);
++    }
++
+     /// The contract `Ahead` rests on: the title's call is over and its lists
+     /// are recorded again, and what was submitted is still translated, whole
+     /// and in order, on another thread.
