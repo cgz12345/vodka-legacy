@@ -20,10 +20,10 @@ jobs:
           persist-credentials: false
       - name: Reconstruct exact Darner Native tree
         run: |
-          python research/darner-native/prepare_stage25.py --out darner-source
+          python research/darner-native/prepare_stage25_fixture.py --out darner-source
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           git -C darner-source write-tree | Set-Content source-tree.txt
-          if ((Get-Content source-tree.txt) -cne 'a9b8913532953095d2e84f961f42ce0e698d10fd') { throw 'Unexpected source tree' }
+          if ((Get-Content source-tree.txt) -cne 'dfe5a857aa75ae02f96562c4a16501a17033bf25') { throw 'Unexpected source tree' }
       - name: Actual native streaming and expired handle GPU readbacks
         working-directory: darner-source
         env:
@@ -32,7 +32,7 @@ jobs:
           $tests = @(
             @{ Name='render::files::tests::a_texture_is_shown_when_its_last_byte_is_there'; Receipt='Darner file registry: live unready texture retains its slot registration' },
             @{ Name='render::files::tests::a_texture_gets_finer_and_coarser_in_its_place'; Receipt='Darner file registry: released handle distinguished from a live unready texture' },
-            @{ Name='render::views::tests::a_slot_shows_what_its_handle_has'; Receipt='Darner stale file handle: expired registration refused; actual GPU reads null for both slots' }
+            @{ Name='render::views::tests::stale_file_slot_bounded_gpu_readback'; Receipt='Darner stale file handle bounded GPU: live texture readback, expired registration refused, zero readback from stale and null slots' }
           )
           foreach ($test in $tests) {
             cargo test --locked --manifest-path native/Cargo.toml -p darner-pc --lib $test.Name -- --exact --nocapture 2>&1 | Tee-Object ../one-native-test.log
