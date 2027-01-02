@@ -1,0 +1,137 @@
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 6125c9a..3959da6 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -1221,8 +1221,8 @@ impl UploadMark {
+ 
+     /// Under the submission lock: `wait` for the mark sent last, unless the
+     /// copy queue waits for it already or `completed` has reached it.
+-    fn wait(&self, completed: impl FnOnce() -> u64, wait: impl FnOnce(u64)) {
+-        wait_for_scatter(&self.waited, self.sent.load(Ordering::Acquire), completed, wait);
++    fn wait(&self, completed: impl FnOnce() -> u64, wait: impl FnOnce(u64)) -> bool {
++        wait_for_scatter(&self.waited, self.sent.load(Ordering::Acquire), completed, wait)
+     }
+ }
+ 
+@@ -2138,19 +2138,19 @@ mod prelude_upload_tests {
+         let mark = UploadMark::new();
+         let mut waits = Vec::new();
+         assert!(!mark.unwaited());
+-        mark.wait(|| panic!("no uploads were sent"), |v| waits.push(v));
++        assert!(mark.wait(|| panic!("no uploads were sent"), |v| waits.push(v)));
+         mark.sent(7);
+         assert!(mark.unwaited());
+-        mark.wait(|| 6, |v| waits.push(v));
++        assert!(mark.wait(|| 6, |v| waits.push(v)));
+         assert!(!mark.unwaited());
+-        mark.wait(|| panic!("already behind it"), |v| waits.push(v));
++        assert!(mark.wait(|| panic!("already behind it"), |v| waits.push(v)));
+         // An older mark does not move it back.
+         mark.sent(5);
+         assert!(!mark.unwaited());
+         // One the graphics queue has reached needs no wait.
+         mark.sent(9);
+         assert!(mark.unwaited());
+-        mark.wait(|| 9, |v| waits.push(v));
++        assert!(mark.wait(|| 9, |v| waits.push(v)));
+         assert!(!mark.unwaited());
+         assert_eq!(waits, [7]);
+     }
+@@ -10216,26 +10216,52 @@ fn scatter_alias_barrier(dst: &ID3D12Resource) -> D3D12_RESOURCE_BARRIER {
+     }
+ }
+ 
+-fn wait_for_scatter(waited: &AtomicU64, value: u64, completed: impl FnOnce() -> u64, wait: impl FnOnce(u64)) {
++/// False means the queried graphics fence reports removal, not progress.
++/// Neither the copy-queue wait nor the ordered mark may be advanced in that case.
++fn wait_for_scatter(waited: &AtomicU64, value: u64, completed: impl FnOnce() -> u64, wait: impl FnOnce(u64)) -> bool {
+     if value > waited.load(Ordering::Relaxed) {
+-        if completed() < value {
++        let Some(done) = crate::fence::completed_fence(completed()) else {
++            return false;
++        };
++        if done < value {
+             wait(value);
+         }
+         waited.store(value, Ordering::Relaxed);
+     }
++    true
+ }
+ 
+ #[test]
+ fn copy_fallback_waits_once_for_unfinished_graphics_scatter() {
+     let waited = AtomicU64::new(0);
+     let mut waits = Vec::new();
+-    wait_for_scatter(&waited, 7, || 6, |v| waits.push(v));
+-    wait_for_scatter(&waited, 7, || panic!("already ordered"), |v| waits.push(v));
+-    wait_for_scatter(&waited, 9, || 9, |v| waits.push(v));
++    assert!(wait_for_scatter(&waited, 7, || 6, |v| waits.push(v)));
++    assert!(wait_for_scatter(&waited, 7, || panic!("already ordered"), |v| waits.push(v)));
++    assert!(wait_for_scatter(&waited, 9, || 9, |v| waits.push(v)));
+     assert_eq!(waits, [7]);
+     assert_eq!(waited.load(Ordering::Relaxed), 9);
+ }
+ 
++#[test]
++fn removed_graphics_fence_cannot_advance_copy_ordering_marks() {
++    let waited = AtomicU64::new(3);
++    let mut waits = Vec::new();
++    assert!(!wait_for_scatter(&waited, 7, || u64::MAX, |v| waits.push(v)));
++    assert_eq!(waited.load(Ordering::Relaxed), 3);
++    assert!(waits.is_empty());
++    // A synthetic loss sample must not poison the next valid observation.
++    assert!(wait_for_scatter(&waited, 7, || 6, |v| waits.push(v)));
++    assert_eq!(waited.load(Ordering::Relaxed), 7);
++    assert_eq!(waits, [7]);
++
++    let upload = UploadMark::new();
++    upload.sent(11);
++    assert!(!upload.wait(|| u64::MAX, |_| panic!("removed device cannot order a copy")));
++    assert!(upload.unwaited());
++    assert!(upload.wait(|| 11, |_| panic!("completed mark needs no queue wait")));
++    assert!(!upload.unwaited());
++}
++
+ impl HeapScatter {
+     fn init(host: &Host) -> Option<Self> {
+         let made = (|| -> windows::core::Result<Self> {
+@@ -10286,7 +10312,7 @@ impl HeapScatter {
+     /// when the earlier one went to graphics and this one uses the copy queue.
+     fn before_heap_copy(&self, host: &Host) {
+         let fence = &host.fences[crate::queues::GRAPHICS];
+-        wait_for_scatter(
++        if !wait_for_scatter(
+             &self.waited,
+             self.sent_graphics_fence.load(Ordering::Acquire),
+             // SAFETY: plain query of a live host fence.
+@@ -10297,7 +10323,9 @@ impl HeapScatter {
+                     fail_hr(e.code(), format_args!("the copy queue could not wait for heap scatter ({e})"));
+                 }
+             },
+-        );
++        ) {
++            fail_hr(DXGI_ERROR_DEVICE_REMOVED, format_args!("graphics fence removed before ordering heap scatter copies"));
++        }
+     }
+ 
+     fn acquire(&self, host: &Host, number: u64, need_bytes: u64, idle: &mut IdleScatter) -> Option<(u64, *mut u8)> {
+@@ -16085,7 +16113,7 @@ impl Host {
+     /// ([`UploadMark`]). Under the submission lock.
+     fn copies_behind_uploads(&self) {
+         let fence = &self.fences[crate::queues::GRAPHICS];
+-        PRELUDE_UPLOADS.wait(
++        if !PRELUDE_UPLOADS.wait(
+             // SAFETY: plain query of a live host fence.
+             || unsafe { fence.GetCompletedValue() },
+             |value| {
+@@ -16094,7 +16122,9 @@ impl Host {
+                     fail_hr(e.code(), format_args!("the copy queue could not wait for a submission's uploads ({e})"));
+                 }
+             },
+-        );
++        ) {
++            fail_hr(DXGI_ERROR_DEVICE_REMOVED, format_args!("graphics fence removed before ordering prelude uploads"));
++        }
+     }
+ 
+     /// A list of the copy queue's for [`Host::copy_send`], open on one of
