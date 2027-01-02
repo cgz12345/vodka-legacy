@@ -1,0 +1,95 @@
+diff --git a/crates/larp-loader/src/windows.rs b/crates/larp-loader/src/windows.rs
+index cc90a38..fde4d72 100644
+--- a/crates/larp-loader/src/windows.rs
++++ b/crates/larp-loader/src/windows.rs
+@@ -19,6 +19,41 @@ use crate::{
+     prepare,
+ };
+ 
++/// Fixed startup receipts distinguish a call that began from one that
++/// returned. A missing completion is not itself proof of a deadlock.
++fn startup_step<T>(
++    phase: &'static str, ordinal: Option<usize>,
++    mut report: impl FnMut(&'static str, Option<usize>, &'static str),
++    action: impl FnOnce() -> Result<T>,
++) -> Result<T> {
++    report(phase, ordinal, "begin");
++    let result = action();
++    report(phase, ordinal, if result.is_ok() { "returned" } else { "error" });
++    result
++}
++
++fn startup_receipt(phase: &'static str, ordinal: Option<usize>, outcome: &'static str) {
++    // No user paths, DLL names, addresses or timing assumptions. This runs
++    // only during the synchronous title-main startup, never per frame.
++    tracing::info!(phase, ?ordinal, outcome, "title startup checkpoint");
++}
++
++#[test]
++fn title_startup_receipts_preserve_result_and_do_not_claim_failed_completion() {
++    let mut seen = Vec::new();
++    let mut report = |phase, ordinal, outcome| seen.push((phase, ordinal, outcome));
++    let value = startup_step("thread-placement", None, &mut report, || Ok(37)).unwrap();
++    assert_eq!(value, 37);
++    let error = startup_step("dll-attach", Some(2), &mut report, || -> Result<()> {
++        anyhow::bail!("synthetic attach failure")
++    }).unwrap_err();
++    assert_eq!(error.to_string(), "synthetic attach failure");
++    assert_eq!(seen, [
++        ("thread-placement", None, "begin"), ("thread-placement", None, "returned"),
++        ("dll-attach", Some(2), "begin"), ("dll-attach", Some(2), "error"),
++    ]);
++}
++
+ /// A title image mapped into this process. A clone names the same mapping
+ /// (no reference of its own): unload one copy only.
+ #[derive(Debug, Clone)]
+@@ -489,22 +524,38 @@ impl LoadedImage {
+             .name("title-main".into())
+             .stack_size(stack)
+             .spawn(move || {
+-                on_start();
++                startup_step("thread-placement", None, startup_receipt, || {
++                    on_start();
++                    Ok(())
++                })?;
+                 #[cfg(feature = "diagnostics")]
+-                crate::tls_watch::arm_this_thread();
+-                for (name, dll) in &dlls {
+-                    // SAFETY: forwarded from the caller of `spawn_main`.
+-                    unsafe { dll.attach() }.with_context(|| format!("attaching {name}"))?;
++                startup_step("diagnostic-tls-watch", None, startup_receipt, || {
++                    crate::tls_watch::arm_this_thread();
++                    Ok(())
++                })?;
++                for (ordinal, (name, dll)) in dlls.iter().enumerate() {
++                    startup_step("dll-attach", Some(ordinal), startup_receipt, || {
++                        // SAFETY: forwarded from the caller of `spawn_main`.
++                        unsafe { dll.attach() }.with_context(|| format!("attaching {name}"))
++                    })?;
+                 }
+-                // SAFETY: forwarded from the caller of `spawn_main`.
+-                unsafe { self.run_tls_callbacks(DLL_PROCESS_ATTACH) };
+-                crate::threads::attached(self.base());
++                startup_step("title-tls", None, startup_receipt, || {
++                    // SAFETY: forwarded from the caller of `spawn_main`.
++                    unsafe { self.run_tls_callbacks(DLL_PROCESS_ATTACH) };
++                    Ok(())
++                })?;
++                startup_step("title-thread-registry", None, startup_receipt, || {
++                    crate::threads::attached(self.base());
++                    Ok(())
++                })?;
+                 type Entry = unsafe extern "system" fn(*mut c_void) -> u32;
+                 // SAFETY: the entry RVA came from the original image header.
+                 let entry: Entry =
+                     unsafe { std::mem::transmute(self.base() + self.info.entry_rva as usize) };
+-                // SAFETY: forwarded from the caller of `spawn_main`.
+-                Ok(unsafe { entry(std::ptr::null_mut()) })
++                startup_step("title-entry", None, startup_receipt, || {
++                    // SAFETY: forwarded from the caller of `spawn_main`.
++                    Ok(unsafe { entry(std::ptr::null_mut()) })
++                })
+             })
+             .context("spawning title main thread")
+     }
