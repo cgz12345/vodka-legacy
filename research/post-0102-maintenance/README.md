@@ -44,3 +44,7 @@ Pending actual independent Windows completion and artifact hash verification.
 Physical correctness, FPS, bed/phone rendering, live-switch mitigation, and
 community compatibility have not been established by this source replay.
 No external candidate distribution, tag, stable branch change or release.
+
+### Separate 55-leaf research baseline receipt
+
+The older **0.10.1-based** research workflow [53218745808](https://github.com/cgz12345/vodka-legacy/actions/runs/53218745808) succeeded independently: 162 exact GPU regressions, three owned-release, eight HLE, 570/570 frontend and mandatory launcher checks; full five-profile manifest `d498d82f64163aa6`, 25,904 programs each. Artifact 18435300761 outer SHA-256 `abe0fcedfddbeb0d122d824119b6233d1155e60298a8b10888c9a5a4d7c22563`; inner SHA-256 `085f425a16d179a2472596c13222561042fe5a5dac100bf56586ea58ed0b0b46` matched checksum. Both ZIP CRCs passed (11 outer and 372 inner entries), source commit `631e1f154a9a7a14999576034a344db0f63e4717` tree `4426e5dbd42a1686a186afbd65ad620413efdcc1`. Exact matching runtime and launcher embedded BUILD-ID `631e1f154a9a-20270102001342`; runtime SHA-256 `ca3332e24ec46683d6413c1fb1cb88229e4aec8bb687fdaa5de29eeca32254e5`, launcher `a101c1522bfe2e7e4aee3236937cf2ae3d16b028a30525ecbcb6b2f80454fc0c`. This is not the released-based candidate above; it retains separately researched experiments, was not physically accepted, and is not a release.
