@@ -59,6 +59,8 @@ jobs:
             research/upstream-1273-save-bounds
             research/upstream-1274-local-save-search
             research/upstream-1275-relay
+            research/vega20-native-392
+            research/title-startup-393
             research/release-0100/translation
       - uses: actions/download-artifact@v4
         with:
@@ -132,7 +134,9 @@ jobs:
             @{ Path='research/upstream-1272-shareable-log/privacy.patch'; Sha='041187b97fb3d555be79a0406eac7edff66e845565a3cf6c0aa1d6be10cd7b9d'; Tree='1d1fae1b003c1bf5f06d4eff89ad522a08634246' },
             @{ Path='research/upstream-1273-save-bounds/save-bounds.patch'; Sha='3c3b83a04d520c09af6b52a020b10b6465fa86b9b1f19c59d8884399f1347298'; Tree='86b2be0d1c3fbbe98908a64a19689a6ed8b784a5' },
             @{ Path='research/upstream-1274-local-save-search/local-saves-cumulative.patch'; Sha='aae65de3011fa2b1ec48621f4bfe2fb0a6926773e8b51f9e1017b7f620e94efc'; Tree='255a69038cf0446bc17ceab5371d7b6878b81b6c' },
-            @{ Path='research/upstream-1275-relay/relay.patch'; Sha='76474383bb956900695ce5637d38da59fdba5a7d3f73ce6dfbc1c1a2799ef6dd'; Tree='d8173dde3d3969ce3ee137106156c0104e21bfb3' }
+            @{ Path='research/upstream-1275-relay/relay.patch'; Sha='76474383bb956900695ce5637d38da59fdba5a7d3f73ce6dfbc1c1a2799ef6dd'; Tree='d8173dde3d3969ce3ee137106156c0104e21bfb3' },
+            @{ Path='research/vega20-native-392/arena-probe.patch'; Sha='1b42ac99657c620e5cf0c83dd486b32a45ac18b163555040a09aa2dd383addef'; Tree='dfc77d1752903b3bd78574cd27685277f62b222d' },
+            @{ Path='research/title-startup-393/startup.patch'; Sha='2ca2132455aac01c8dad87186a37e5e9852a6144daefda85467a4a2978d9261f'; Tree='d9fae2596f9842155a277c3bf0a995998de987d4' }
           )
           foreach ($entry in $patches) {
             $patch = (Resolve-Path $entry.Path).Path
@@ -164,6 +168,10 @@ jobs:
           cargo test --locked -p larp-overlay 2>&1 | Tee-Object -FilePath ../overlay-tests.log
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $tests = @(
+            'mesh_emu::arena_probe::arena_probe_preserves_order_and_exact_slot_limits',
+            'mesh_emu::arena_probe::arena_probe_larger_configs_never_shrink_actual_capacity',
+            'mesh_emu::arena_probe::arena_probe_does_not_treat_slot_64_as_slot_0',
+            'mesh_emu::arena_probe::arena_probe_112_mib_baseline_compares_real_larger_capacities',
             'list::thin::scheduler_tests::aggregated_thin_receipts_keep_earlier_close_and_prefix_send_outside_total',
             'list::thin::scheduler_tests::submission_trace_only_subtracts_close_inside_the_timed_interval',
             'list::thin::scheduler_tests::prefix_waits_for_the_first_gap_and_finishes_the_tail_once',
@@ -362,6 +370,7 @@ jobs:
           RUST_TEST_THREADS: 1
         run: |
           $tests = @(
+            'windows::title_startup_receipts_preserve_result_and_do_not_claim_failed_completion',
             'crash::report_tests::subrender_context_is_thread_local_scoped_and_rejects_stale_role',
             'crash::report_tests::pso_scope_is_thread_local_and_restored_on_unwind',
             'crash::report_tests::unhandled_report_uses_no_heap_and_preserves_crash_evidence'
