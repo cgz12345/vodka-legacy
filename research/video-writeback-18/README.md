@@ -146,3 +146,21 @@ does not disable/coalesce the uploads. No game assets, title execution,
 GPU submission, decoder/audio or display proof in this test.
 [Independent exact WARP run 53231109198](https://github.com/cgz12345/vodka-legacy/actions/runs/53231109198)
 is in progress; do not imply passage until the real output is confirmed.
+
+## Independent isolated results (January 2 UTC)
+
+Both exact runs succeeded and artifacts were downloaded independently.
+[53230395387](https://github.com/cgz12345/vodka-legacy/actions/runs/53230395387),
+artifact 18437229818, SHA-256
+`41cbd500b09be61bcb0b1e6907acc4edd1b8470b212e7e56d658ebb4388f2009`, all five
+members CRC verified, source commit `69dad98934cd50ef12353a360ecbf270ddea9b07`
+/tree `475ed1b61a594ee916dc8f83b2d653f1fa2befb1`; seven exact GPU tests,
+54 overlay, ordinary and diagnostics application checks passed.
+[53231109198](https://github.com/cgz12345/vodka-legacy/actions/runs/53231109198),
+artifact 18437952649, SHA-256
+`b72337ff9adc8d4e61f7ed9df8a925dc5505e5bb7bcacac307c1d300844f25a4`, both
+members CRC verified, commit `9403ddbf8630adc77abe69fec00ee81d4c7d4ede`
+/tree `637ca4651c072b43d24f5638699ff1767459cccc`. Exact repeated-set mapped
+WARP upload test and both counter tests ran one each, all passed. The
+WARP test verifies mapped staging bytes and not actual decoder, GPU
+execution or gameplay. No distribution or repair claim.
