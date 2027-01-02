@@ -35,3 +35,10 @@ official source tree `64254516e68f8eda12054fb2be9fb9eebf2bf8f0` to
 checks matched, whitespace clean. Seven exact tests and app check in
 `.github/workflows/0102-dred-mismatch-1244.yml`, pending completion.
 No GPU stress test, hardware diagnosis or release.
+
+[Exact isolated CI 53223553070](https://github.com/cgz12345/vodka-legacy/actions/runs/53223553070).
+The same patch also applies with exact whitespace checks to the reverified
+22-leaf official-based integrated candidate (previous tree
+`879b907e19f07ff872e457576b998805e3e6a134`, prospective 23rd tree
+`2dc84b91c6e58f88cc3da1b8c7a59ac75d06c056`). It is **not** integrated there
+until its own CI has succeeded and the current 22-leaf package is verified.
