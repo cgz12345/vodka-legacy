@@ -1,0 +1,50 @@
+diff --git a/launcher/src/redesign.css b/launcher/src/redesign.css
+index 44bd345ac..dab24f834 100644
+--- a/launcher/src/redesign.css
++++ b/launcher/src/redesign.css
+@@ -543,9 +543,19 @@
+   overflow: auto;
+ }
+ .launch-notices {
++  display: grid;
++  grid-template-columns: minmax(0, 1fr);
++  gap: 10px;
+   max-height: 35vh;
+   overflow: auto;
+ }
++/* An empty list would still add a gap below the notice above it. */
++.launch-notices:not(:has(> :not([hidden]))) {
++  display: none;
++}
++.launch-notices > .callout {
++  margin: 0;
++}
+ .settings-scroll {
+   padding: 26px var(--gutter) 24px;
+ }
+diff --git a/launcher/src/style.css b/launcher/src/style.css
+index fe4d89097..c40ff3b7f 100644
+--- a/launcher/src/style.css
++++ b/launcher/src/style.css
+@@ -324,7 +324,7 @@ html[dir="rtl"] .console-empty {
+ /* Inline Notice Banner */
+ .notice {
+   display: flex;
+-  align-items: flex-start;
++  align-items: center;
+   justify-content: space-between;
+   gap: 12px;
+   padding: 10px 14px;
+@@ -368,6 +368,12 @@ html[dir="rtl"] .console-empty {
+   transition: color var(--dur) var(--ease), background var(--dur) var(--ease);
+ }
+ 
++/* Takes up one line of text, so it sits level with the first line. */
++.notice > .notice-close {
++  align-self: flex-start;
++  margin-block: -4px;
++}
++
+ .notice-close:hover {
+   color: var(--fg);
+   background: var(--surface);
